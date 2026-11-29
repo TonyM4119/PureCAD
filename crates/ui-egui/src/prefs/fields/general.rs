@@ -66,6 +66,9 @@ macro_rules! general_preferences {
             /// How strongly a print face stands out in the viewport (#8429): the share of the section
             /// colour in its tint, 0 to 1; its outline follows. 0 draws no highlight.
             print_face_highlight: f32 = 0.2, PAGE_GENERAL, accept(0.0..=1.0);
+            /// Which set of PureCAD's own defaults saved preferences already have (`prefs::PURECAD_DEFAULTS`).
+            /// Preferences saved before a set took effect take that set's values once, when they load.
+            purecad_defaults: u32 = crate::prefs::PURECAD_DEFAULTS, PAGE_GENERAL;
             /// Keep offering the single autosave after browser departure; disabling it also affects exits without a prompt.
             recover_after_browser_leave: bool = true, PAGE_GENERAL => check_id_help("prefs.recover_after_browser_leave", "prefs.recover_after_browser_leave_tip");
             /// Reopen the saved designs that were open when the app was last closed (#5542).
@@ -76,10 +79,10 @@ macro_rules! general_preferences {
             /// Ask separately when closing several unsaved designs, as before grouped saving.
             save_prompt_one_at_a_time: bool = false, PAGE_GENERAL => check_id("prefs.save_prompt_one_at_a_time");
             /// The Discord button at the status bar's right end; the × on it turns it off.
-            show_discord_button: bool = true, PAGE_GENERAL => check_id("prefs.show_discord_button");
+            show_discord_button: bool = false, PAGE_GENERAL;
             /// The Donate button (Ko-fi) at the status bar's right end. The button's × turns it off; the Help
             /// menu, About and the start page keep their link.
-            show_donate_button: bool = true, PAGE_GENERAL => check_id("prefs.show_donate_button");
+            show_donate_button: bool = false, PAGE_GENERAL;
             /// Show Home on an ordinary empty launch and after closing the last design.
             show_home_on_startup: bool = true, PAGE_GENERAL;
             /// Slicers that can load a file into the window that is already open do so (default on).

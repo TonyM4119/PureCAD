@@ -22,7 +22,7 @@ macro_rules! design_preferences {
             /// doesn't know).
             default_projection: Projection = Projection::Third, PAGE_DESIGN;
             /// Units of new designs.
-            default_units: String = "mm".into(), PAGE_DESIGN;
+            default_units: String = "in".into(), PAGE_DESIGN;
             /// The folder Save and Save As open in for a design that has never been saved (#5522). Empty:
             /// the folder last used, as before. The desktop app reads it; the web app has no folders.
             designs_folder: String = String::new(), PAGE_DESIGN;
@@ -79,7 +79,7 @@ macro_rules! design_preferences {
             /// stays as read, with its check's warning, and Repair does not heal first, as before.
             heal_tolerance_defects: bool = true, PAGE_DESIGN => check_id("prefs.heal_tolerance_defects");
             /// Whether the browser's Origin folder shows in designs that don't keep its eye themselves.
-            hide_origin: OriginDisplay = OriginDisplay::default(), PAGE_DESIGN;
+            hide_origin: OriginDisplay = OriginDisplay::Hidden, PAGE_DESIGN;
             /// Insert Design lists the designs open in other tabs, each inserted with one click, then
             /// Browse… for a file (#8570). Off: it opens the file picker at once, as before.
             insert_lists_open_designs: bool = true, PAGE_DESIGN => check_id("settings.insert_lists_open_designs");
@@ -99,7 +99,7 @@ macro_rules! design_preferences {
             /// The X, Y and Z origin axes run through the origin to the edges of the view, both ways, so
             /// they stay in sight as references wherever the view is (#11123). Off by default: short axes
             /// from the origin, solid then dashed, as before.
-            origin_axes_across_view: bool = false, PAGE_DESIGN => check_id("prefs.origin_axes_across_view");
+            origin_axes_across_view: bool = true, PAGE_DESIGN => check_id("prefs.origin_axes_across_view");
             /// The names the browser, dialogs and lists show for the origin planes (#6491).
             origin_plane_names: OriginPlaneNames = OriginPlaneNames::default(), PAGE_DESIGN;
             /// The size of the origin planes' squares in the view, as a factor of the size they take on

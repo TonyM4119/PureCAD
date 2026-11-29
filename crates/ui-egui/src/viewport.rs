@@ -56,6 +56,9 @@ mod refine_wait_tests;
 #[path = "body_gizmo.rs"]
 mod body_gizmo;
 
+#[path = "navigation_cube.rs"]
+mod navigation_cube;
+
 #[path = "navigator_controls.rs"]
 mod navigator_controls;
 
@@ -4705,7 +4708,15 @@ pub fn origin_plane_target(app: &SolveApp, proj: &Proj, name: &str) -> Option<Ve
 
 pub fn origin_axes(app: &SolveApp) -> Vec<(&'static str, Vec3)> {
     if !app.origin_visible() {
-        return Vec::new();
+        // PureCAD: with the Origin hidden, an open sketch still shows the origin axes that are its
+        // own x and y axes (red X, green Y), as the sketch's axes.
+        if crate::sketch_view::active_sketch(app).is_none() {
+            return Vec::new();
+        }
+        return [("X", Vec3::X), ("Y", Vec3::Y), ("Z", Vec3::Z)]
+            .into_iter()
+            .filter(|(n, _)| crate::tools::sketch_axis_of(app, n).is_some())
+            .collect();
     }
     [("X", Vec3::X), ("Y", Vec3::Y), ("Z", Vec3::Z)]
         .into_iter()
@@ -6823,7 +6834,7 @@ pub(crate) fn section_clip(
 pub(crate) fn axis_view_size(style: crate::prefs::NavigatorStyle) -> f32 {
     match style {
         crate::prefs::NavigatorStyle::Axes => 116.0,
-        crate::prefs::NavigatorStyle::Custom => navigator_controls::SIZE,
+        crate::prefs::NavigatorStyle::Cube | crate::prefs::NavigatorStyle::Custom => navigator_controls::SIZE,
     }
 }
 // Keep command panels anchored independently of the navigator's display size.
@@ -8250,22 +8261,27 @@ fn build_highlight_with_projection(app: &SolveApp, projection: impl FnOnce() -> 
         // edges of the view (#11123), or dashed a little beyond (the preference off).
         let axes: Vec<_> = origin_axes(app).into_iter().chain(hidden_axis).collect();
         let across = (app.preferences.origin_axes_across_view && !axes.is_empty()).then(projection);
+        // PureCAD: the X and Y axes are lifted a hair toward the eye, so the ground they lie in
+        // doesn't bury them (they read dark, not red and green), and no Z line is drawn.
+        let lift = app.cam.back() * (size * 0.01);
         for (name, dir) in axes {
+            if name == "Z" {
+                continue;
+            }
             let col = match name {
                 "X" => t.axis_x,
-                "Y" => t.axis_y,
-                _ => t.axis_z,
+                _ => t.axis_y,
             };
             let on = sel.iter().any(|x| matches!(x, Sel::Axis { name: n } if n == name))
                 || matches!(hover, Some(Hit::Axis { name: n }) if n == name)
                 || browser_lit == Some(name);
             let w = if on { 4.0 } else { 2.0 };
-            reference_line(&mut sc, [0.0; 3], (dir * size).to_f32(), c4(col), w, through);
+            reference_line(&mut sc, lift.to_f32(), (lift + dir * size).to_f32(), c4(col), w, through);
             if let Some(proj) = &across {
                 if let Some((t0, t1)) = line_in_view(&proj.vp, Vec3::ZERO, dir) {
                     for (start, end) in [(t0, t1.min(0.0)), (t0.max(size), t1)] {
                         if start < end {
-                            reference_line(&mut sc, (dir * start).to_f32(), (dir * end).to_f32(), c4(col), w * 0.75, through);
+                            reference_line(&mut sc, (lift + dir * start).to_f32(), (lift + dir * end).to_f32(), c4(col), w * 0.75, through);
                         }
                     }
                 }
@@ -8274,7 +8290,7 @@ fn build_highlight_with_projection(app: &SolveApp, projection: impl FnOnce() -> 
             let dash = size * 0.08;
             let mut a = size + dash;
             while a < size * AXIS_LEN {
-                reference_line(&mut sc, (dir * a).to_f32(), (dir * (a + dash)).to_f32(), c4(col), w * 0.75, through);
+                reference_line(&mut sc, (lift + dir * a).to_f32(), (lift + dir * (a + dash)).to_f32(), c4(col), w * 0.75, through);
                 a += dash * 2.0;
             }
         }
@@ -11741,6 +11757,22 @@ fn origin_hidden_by_body(app: &SolveApp, proj: &Proj, feedback: Option<&egui::Co
     false
 }
 
+/// PureCAD's origin marker: a ring with two opposite quarters filled in the ring's ink, so the
+/// origin reads apart from the sketch's own points.
+fn origin_marker(painter: &egui::Painter, at: Pos2, fill: Color32, stroke: Stroke) {
+    const R: f32 = 6.0;
+    painter.circle_filled(at, R, fill);
+    for start in [0.0_f32, std::f32::consts::PI] {
+        let mut pts = vec![at];
+        pts.extend((0..=8).map(|i| {
+            let a = start - std::f32::consts::FRAC_PI_2 * (i as f32 / 8.0);
+            at + vec2(a.cos(), a.sin()) * R
+        }));
+        painter.add(egui::Shape::convex_polygon(pts, stroke.color, Stroke::NONE));
+    }
+    painter.circle_stroke(at, R, stroke);
+}
+
 /// Screen-space dots: the origin point, and hovered or selected body vertices.
 fn points_2d(app: &SolveApp, painter: &egui::Painter, proj: &Proj, navigating: bool) {
     crate::snap_wake::draw(app, painter, proj);
@@ -11750,12 +11782,27 @@ fn points_2d(app: &SolveApp, painter: &egui::Painter, proj: &Proj, navigating: b
     let browser_lit = browser_hovered_origin(app).map(|(n, _)| n);
     let lit_dot = (t.hover_edge_halo, Stroke::new(1.5, t.hover_edge));
     let design_lit = browser_lit == Some("O");
-    if (origin_point_shown(app) || design_lit)
-        && !origin_hidden_for_frame(app, proj, painter.ctx(), navigating)
+    // PureCAD: in an open sketch its own X and Y axes are drawn over the grid, in the axis colours
+    // (red X, green Y), across the whole view, so a grid line along them doesn't darken them.
+    if crate::sketch_view::active_sketch(app).is_some() {
+        for (name, dir, colour) in [("X", Vec3::X, t.axis_x), ("Y", Vec3::Y, t.axis_y)] {
+            if crate::tools::sketch_axis_of(app, name).is_none() {
+                continue;
+            }
+            if let Some((t0, t1)) = line_in_view(&proj.vp, Vec3::ZERO, dir)
+                && let (Some(a), Some(b)) = (proj.to_screen(dir * t0), proj.to_screen(dir * t1))
+            {
+                painter.line_segment([a, b], Stroke::new(1.5, colour));
+            }
+        }
+    }
+    // PureCAD: the origin marker is always drawn, with the Origin hidden and outside a sketch, so
+    // 0,0 can always be found; only a body in front of it hides it.
+    if !origin_hidden_for_frame(app, proj, painter.ctx(), navigating)
         && let Some(o) = proj.to_screen(Vec3::ZERO)
     {
         let (fill, stroke) = if design_lit { lit_dot } else { (t.origin_point, Stroke::new(1.0, Color32::from_gray(110))) };
-        painter.circle(o, 4.5, fill, stroke);
+        origin_marker(painter, o, fill, stroke);
     }
     if let Some((name, HoveredOrigin::Point(p))) = hovered_hidden_origin(app)
         && solidcraft_engine::origins::item(&name).is_some()
@@ -12664,6 +12711,9 @@ fn axis_view_orbit(app: &mut SolveApp, ui: &mut egui::Ui, rect: Rect) -> bool {
         let shown = crate::view_gizmo::shown(app);
         match shown.style {
             crate::prefs::NavigatorStyle::Custom if shown.shape.is_some() => body_gizmo::drag_origin(app, rect, p),
+            crate::prefs::NavigatorStyle::Cube => {
+                navigation_cube::drag_origin(app, axis_center(app, rect), p, axis_rect(app, rect).width() / navigator_controls::DESIGN_SIZE)
+            }
             crate::prefs::NavigatorStyle::Axes | crate::prefs::NavigatorStyle::Custom => axis_rect(app, rect).contains(p),
         }
     });
@@ -12716,6 +12766,7 @@ pub(crate) fn axis_view(app: &mut SolveApp, ui: &mut egui::Ui, rect: Rect, focus
     let shown = crate::view_gizmo::shown(app);
     match shown.style {
         crate::prefs::NavigatorStyle::Custom if shown.shape.is_some() => body_gizmo::show(app, ui, rect, shown),
+        crate::prefs::NavigatorStyle::Cube => navigation_cube::show(app, ui, rect),
         crate::prefs::NavigatorStyle::Axes | crate::prefs::NavigatorStyle::Custom => signed_axis_view(app, ui, rect, focused_view),
     }
 }

@@ -152,7 +152,7 @@ pub const ORGANIZATION_NAME: &str = "OrganizationName";
 pub const MAX_NAME: usize = 64;
 
 /// The macOS preference domain of the managed values: the app's bundle identifier.
-pub const MACOS_DOMAIN: &str = "io.tangencylabs.solidcraft";
+pub const MACOS_DOMAIN: &str = "io.github.tonym4119.purecad";
 
 /// Where macOS keeps the managed preferences a profile installs: the computer's in this folder,
 /// a user's in its subfolder named after the user.

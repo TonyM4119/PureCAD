@@ -6,7 +6,7 @@
   <mime-type type="application/x-solidcraft">
     <comment>SolidCraft design</comment>
     <comment xml:lang="ru">Дизайн SolidCraft</comment>
-    <icon name="io.tangencylabs.solidcraft"/>
+    <icon name="io.github.tonym4119.purecad"/>
     <sub-class-of type="application/json"/>
     <!-- shared-mime-info also gives *.sc to Scala scripts (text/x-scala, weight 50); with
          SolidCraft installed its designs win. -->

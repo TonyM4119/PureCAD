@@ -1301,7 +1301,7 @@
   "home.new_mm": "Novo design",
   "home.new_mm_hint": "Milímetros · abre em Design",
   "home.open": "Abrir…",
-  "home.open_hint": "Um design .sc ({shortcut})",
+  "home.open_hint": "Um design .pcad ({shortcut})",
   "home.open_now": "Abrir agora",
   "home.opened_days_ago": "Há {count} dias",
   "home.opened_hours_ago": "Há {count} h",

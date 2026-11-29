@@ -30,15 +30,15 @@ use crate::ui_kit;
 use solidcraft_theme::Tokens;
 
 /// The repository releases come from.
-pub const REPO: &str = "tangency-labs/solidcraft";
+pub const REPO: &str = "TonyM4119/PureCAD";
 /// The one request an update check makes.
-pub const LATEST_API: &str = "https://api.github.com/repos/tangency-labs/solidcraft/releases/latest";
+pub const LATEST_API: &str = "https://api.github.com/repos/TonyM4119/PureCAD/releases/latest";
 /// Where Download goes when no package fits this installation.
-pub const RELEASES_PAGE: &str = "https://github.com/tangency-labs/solidcraft/releases/latest";
+pub const RELEASES_PAGE: &str = "https://github.com/TonyM4119/PureCAD/releases/latest";
 /// Release pages and assets must be on GitHub, under this repository. The repository moved to the
 /// `tangency-labs` organisation, so releases may still name either owner (older releases and the
 /// links GitHub redirects keep the old one).
-const RELEASE_PREFIXES: [&str; 2] = ["https://github.com/bherbruck/solidcraft/releases/", "https://github.com/tangency-labs/solidcraft/releases/"];
+const RELEASE_PREFIXES: [&str; 2] = ["https://github.com/TonyM4119/PureCAD/releases/", "https://github.com/tonym4119/purecad/releases/"];
 
 /// A release page or asset URL: github.com, one of the two owners, exactly `solidcraft`, then
 /// `/releases/` (the trailing slash rules out look-alike names such as `solidcraft-evil`).
@@ -62,7 +62,7 @@ const MAX_ASSETS: usize = 400;
 const TAB_ROOM: f32 = 300.0;
 
 /// The Linux app ID (Flatpak, desktop files).
-pub const APP_ID: &str = "io.tangencylabs.solidcraft";
+pub const APP_ID: &str = solidcraft_engine::io::APP_ID;
 
 pub use solidcraft_engine::plugin::github::{FetchError, HttpGet};
 
@@ -91,7 +91,7 @@ pub fn comparable(v: &semver::Version) -> semver::Version {
 /// candidate and nightly releases are all tagged `v<version>`), else, for a development build or
 /// a string that is not a version, the release history.
 pub fn release_notes_url(version: &str, release_build: bool) -> String {
-    const HISTORY: &str = "https://github.com/tangency-labs/solidcraft/releases";
+    const HISTORY: &str = "https://github.com/TonyM4119/PureCAD/releases";
     if release_build && parse_version(version).is_some() && version.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+')) {
         format!("{HISTORY}/tag/v{version}")
     } else {
@@ -108,7 +108,8 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
 /// This build's version: the release workflow's `SOLIDCRAFT_VERSION` (with any nightly suffix)
 /// when it built this binary, else the crate version.
 pub fn current_version() -> &'static str {
-    option_env!("SOLIDCRAFT_VERSION").filter(|v| !v.is_empty()).unwrap_or(env!("CARGO_PKG_VERSION"))
+    // PureCAD's own version number, not the SolidCraft release its code comes from.
+    option_env!("SOLIDCRAFT_VERSION").filter(|v| !v.is_empty()).unwrap_or(solidcraft_ui_text::BRAND_VERSION)
 }
 
 /// The release workflow built this binary (`SOLIDCRAFT_VERSION` is set there). Anything else is a
@@ -539,7 +540,7 @@ impl Release {
             })
             .collect();
         Ok(Release {
-            name: Some(s("name")).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| format!("SolidCraft {tag}")),
+            name: Some(s("name")).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| format!("PureCAD {tag}")),
             tag,
             notes,
             page,

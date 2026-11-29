@@ -6,10 +6,15 @@
 use std::path::{Path, PathBuf};
 
 /// The Linux app id (Flatpak, desktop entry, AppStream, Wayland `app_id`).
-pub const APP_ID: &str = "io.tangencylabs.solidcraft";
-/// Every earlier app id, newest first (compatibility shim, docs/compatibility.md): 0.8 until the
-/// move to Tangency Labs used `ai.storyteller.solidcraft`.
-pub const PREVIOUS_APP_IDS: [&str; 1] = ["ai.storyteller.solidcraft"];
+pub const APP_ID: &str = "io.github.tonym4119.purecad"; // PureCAD's own
+/// Every earlier app id, newest first (compatibility shim, docs/compatibility.md). PureCAD has had
+/// no other: SolidCraft's (`io.github.tonym4119.purecad`) is another app's, whose settings PureCAD
+/// leaves alone.
+pub const PREVIOUS_APP_IDS: [&str; 0] = [];
+/// PureCAD: the per-user settings, data and cache folders' name, in title case (Windows, macOS)
+/// and in lower case (other systems).
+pub const DATA_FOLDER: &str = "PureCAD";
+pub const DATA_FOLDER_LOWER: &str = "purecad";
 
 /// Most files and nesting copied from a legacy folder (it holds preferences, autosaves and
 /// small caches; anything bigger is not ours).
@@ -103,9 +108,10 @@ mod tests {
     #[test]
     fn flatpak_twins_map_our_sandbox_data_to_the_old_app_ids() {
         let home = Path::new("/home/u");
-        let ours = home.join(".var/app/io.tangencylabs.solidcraft/data/solidcraft");
+        let ours = home.join(".var/app").join(APP_ID).join("data/purecad");
         let id = std::ffi::OsStr::new(APP_ID);
-        assert_eq!(flatpak_twins(&ours, id, home), [home.join(".var/app/ai.storyteller.solidcraft/data/solidcraft")]);
+        // PureCAD has no earlier app id, so there is nothing to map.
+        assert!(flatpak_twins(&ours, id, home).is_empty());
         // Outside our sandbox folder, or in another app's sandbox, there is nothing to map.
         assert!(flatpak_twins(&home.join(".local/share/solidcraft"), id, home).is_empty());
         assert!(flatpak_twins(&ours, std::ffi::OsStr::new("org.example.Other"), home).is_empty());

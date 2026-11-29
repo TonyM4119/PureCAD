@@ -22,7 +22,7 @@ const MAX_BODY: usize = 24_000;
 // context.
 const MAX_REPORT: usize = 3 * 4 * MAX_ANSWER + MAX_BODY + 1000;
 const MAX_IMAGE_PIXELS: usize = 16_000_000;
-const ISSUE_URL: &str = "https://github.com/tangency-labs/solidcraft/issues/new";
+const ISSUE_URL: &str = "https://github.com/TonyM4119/PureCAD/issues/new"; // PureCAD's own issues
 /// GitHub turns away a request whose link and headers together pass about 7,000 bytes: someone
 /// who isn't signed in gets "Whoops, something went wrong!" instead of the form (#20510).
 const GITHUB_REQUEST: usize = 7000;
@@ -605,9 +605,9 @@ pub fn crash_draft(report: &serde_json::Value) -> Draft {
     let what = match kind {
         Some("command_panic") => "An internal error stopped a command (the design was left unchanged)",
         Some("kernel_panic_recovered") => "The geometry kernel hit an internal error (caught; the operation failed)",
-        Some("device_lost_recovered") => "The graphics device was lost and SolidCraft made a new one (nothing closed)",
-        Some("unclean_exit") => "An earlier SolidCraft session ended without recording a clean exit",
-        _ => "SolidCraft hit an internal error",
+        Some("device_lost_recovered") => "The graphics device was lost and PureCAD made a new one (nothing closed)",
+        Some("unclean_exit") => "An earlier PureCAD session ended without recording a clean exit",
+        _ => "PureCAD hit an internal error",
     };
     let detection = if kind == Some("unclean_exit") {
         "\n\nDetected on a later launch; the exact exit time was not recorded. A system shutdown or forced stop can also cause an unclean exit."
@@ -649,7 +649,7 @@ pub fn crash_draft(report: &serde_json::Value) -> Draft {
         },
         s("id"),
         block(&format!(
-            "SolidCraft {} ({}, built {})\nOS: {} {}\n{}",
+            "PureCAD {} ({}, built {})\nOS: {} {}\n{}",
             field(app, "version"),
             field(app, "commit"),
             field(app, "built"),

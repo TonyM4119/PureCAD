@@ -192,10 +192,10 @@ fn menu_bar(app: &SolveApp, recent: &[String]) -> MenuBar {
     let window = vec![item(app.tr_label("Agent Chat"), &FileAction::AgentChat)];
     let help = HELP.iter().map(|h| Item::action(HELP_ID, help_label(app, h), "").with(json!({ "item": h }))).collect();
     MenuBar {
-        title: "SolidCraft".into(),
+        title: "PureCAD".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         app: vec![item(&more("ui.preferences"), &FileAction::Settings), item(&more("ui.keyboard_shortcuts"), &FileAction::Shortcuts)],
-        quit: item(&format!("{} SolidCraft", solidcraft_ui_egui::tr!(app, "ui.quit")), &FileAction::Quit),
+        quit: item(&format!("{} PureCAD", solidcraft_ui_egui::tr!(app, "ui.quit")), &FileAction::Quit),
         menus: vec![
             submenu("menu.file", solidcraft_ui_egui::tr!(app, "ui.file"), file),
             submenu("menu.edit", app.tr_label("Edit"), edit),

@@ -283,6 +283,7 @@ pub use solidcraft_ui_kit::navigation_bar;
 mod navigation_bar_tests;
 mod navigation_bar_view;
 pub mod navigation_slots;
+pub mod new_chooser;
 pub mod new_window;
 pub use navigation::WebWheelGestures;
 pub mod network_prompt;
@@ -934,6 +935,8 @@ pub struct SolveApp {
     pub keymap: keymap::Keymap,
     /// The Help menu and the About window.
     pub help: help::HelpState,
+    /// New…: what to create (`new_chooser`).
+    pub new_chooser: new_chooser::State,
     /// Every status message of this run, for the Messages window ([`messages`], #2763).
     pub messages: messages::Messages,
     /// An editable local issue draft and optional captured app frame.
@@ -1376,6 +1379,7 @@ impl SolveApp {
             sbox: shortcut_box::ShortcutBox::default(),
             keymap: keymap::Keymap::default(),
             help: help::HelpState::default(),
+            new_chooser: new_chooser::State::default(),
             messages: messages::Messages::default(),
             issue_report: issue_report::ReportState::default(),
             tickets: tickets::Tickets::new(),
@@ -1904,14 +1908,11 @@ impl SolveApp {
             if !prefs::MSAA.contains(&p.msaa) {
                 p.msaa = prefs::Prefs::default().msaa;
             }
+            // Preferences saved by an earlier build take PureCAD's own defaults once.
+            let saved = v.pointer("/preferences/purecad_defaults").and_then(Value::as_u64).unwrap_or(0);
+            prefs::apply_purecad_defaults(&mut p, u32::try_from(saved).unwrap_or(u32::MAX));
             self.ui.layout = p.layout;
             self.preferences = p;
-        }
-        // 0.43 removed the cube navigator (#17003), and a cube saved before reads as the signed
-        // axes. Said once: the next save keeps the axes, so the note doesn't come back (#19749).
-        if v.pointer("/preferences/navigator_style").and_then(Value::as_str) == Some("cube") {
-            let note = tr!(self, "ui.navigator.cube_removed").to_string();
-            self.set_status(note, false);
         }
         // Before a design given at start opens: its paths follow the network preferences.
         prefs::sync_surface_analysis(self);

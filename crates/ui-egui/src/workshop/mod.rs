@@ -154,7 +154,7 @@ fn download_name(item: &Resolved) -> String {
     } else {
         "item"
     };
-    let ext = if item.kind == Kind::Model { "sc" } else { "zip" };
+    let ext = if item.kind == Kind::Model { solidcraft_engine::io::DESIGN_EXT } else { "zip" };
     std::format!("{id}-{}.{ext}", item.version)
 }
 

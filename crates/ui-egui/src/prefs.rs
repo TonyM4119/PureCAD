@@ -61,6 +61,26 @@ pub enum GroundShadowStyle {
 }
 
 pub const UNITS: &[&str] = &["mm", "cm", "m", "in", "ft"];
+
+/// The set of PureCAD defaults that differ from SolidCraft's. Raise it when a default changes again,
+/// and add what changes to [`apply_purecad_defaults`].
+pub const PURECAD_DEFAULTS: u32 = 1;
+
+/// Give preferences saved before PureCAD's defaults (by an earlier build) those defaults, once.
+pub fn apply_purecad_defaults(p: &mut Prefs, saved: u32) {
+    if saved >= PURECAD_DEFAULTS {
+        return;
+    }
+    let fresh = Prefs::default();
+    p.browser_eye_left = fresh.browser_eye_left;
+    p.hide_origin = fresh.hide_origin;
+    p.origin_axes_across_view = fresh.origin_axes_across_view;
+    p.navigator_style = fresh.navigator_style;
+    p.default_units = fresh.default_units.clone();
+    p.show_discord_button = fresh.show_discord_button;
+    p.show_donate_button = fresh.show_donate_button;
+    p.purecad_defaults = PURECAD_DEFAULTS;
+}
 pub const OPENSCAD_NAV: &str = "openscad";
 pub const TOUCHPAD_NAV: &str = "touchpad";
 /// A mouse button that can drag the camera.
@@ -759,19 +779,23 @@ pub const SUPERSAMPLING: [f32; 3] = [1.0, 1.5, 2.0];
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NavigatorStyle {
-    /// Also what a navigator this version doesn't know reads as (`lenient`).
-    #[default]
+    /// The signed axes.
     Axes,
+    /// PureCAD's default: a labelled cube with orbit and roll arrows and a Home button. Also what a
+    /// navigator this version doesn't know reads as (`lenient`).
+    #[default]
+    Cube,
     /// A body of the user's choice ([`crate::view_gizmo`]); the signed axes until one is chosen.
     Custom,
 }
 
 impl NavigatorStyle {
-    pub const ALL: [Self; 2] = [Self::Axes, Self::Custom];
+    pub const ALL: [Self; 3] = [Self::Axes, Self::Cube, Self::Custom];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Axes => "Signed axes",
+            Self::Cube => "Cube",
             Self::Custom => "Custom",
         }
     }

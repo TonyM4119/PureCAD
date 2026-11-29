@@ -62,7 +62,7 @@ pub fn system(app: &SolveApp, ctx: Option<&egui::Context>) -> (serde_json::Map<S
     if !gpu.is_empty() {
         f.insert("gpu".into(), json!(gpu));
     }
-    let mut s = format!("SolidCraft {VERSION} ({COMMIT}, built {BUILD_DATE})\nTarget: {arch}-{os}\nRenderer: {renderer}");
+    let mut s = format!("PureCAD {VERSION} ({COMMIT}, built {BUILD_DATE})\nTarget: {arch}-{os}\nRenderer: {renderer}");
     if !gpu.is_empty() {
         s.push_str(&format!(", {gpu}"));
     }
@@ -804,7 +804,7 @@ fn after_send(app: &mut SolveApp, ui: &mut Ui, id: u64, phase: Phase) {
                 crate::scenario::publish_target("report:copy_details", r.rect);
                 if r.clicked() {
                     ui.ctx().copy_text(format!(
-                        "SolidCraft {} ({}): could not send a problem report to {}: {why}",
+                        "PureCAD {} ({}): could not send a problem report to {}: {why}",
                         crate::help::VERSION,
                         crate::help::COMMIT,
                         api::server()

@@ -1310,7 +1310,7 @@
   "home.new_mm": "Нов дизайн",
   "home.new_mm_hint": "Милиметри · отваря се в Дизайн",
   "home.open": "Отваряне…",
-  "home.open_hint": "Дизайн .sc ({shortcut})",
+  "home.open_hint": "Дизайн .pcad ({shortcut})",
   "home.open_now": "Отваряне сега",
   "home.opened_days_ago": "преди {count} дни",
   "home.opened_hours_ago": "преди {count} ч",

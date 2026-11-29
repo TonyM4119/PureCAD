@@ -3619,7 +3619,7 @@ pub fn tabs(app: &mut SolveApp, ui: &mut egui::Ui, r: Rect, x0: f32, x1: f32) {
             crate::app_bar::TabAction::Maximize => crate::titlebar::toggle_maximize(ui.ctx()),
             crate::app_bar::TabAction::New => {
                 if idle {
-                    app.home.show(app.session.revision);
+                    crate::new_chooser::open(app);
                 }
             }
             crate::app_bar::TabAction::RenameDone

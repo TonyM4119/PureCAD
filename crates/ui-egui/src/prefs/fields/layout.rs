@@ -18,7 +18,7 @@ macro_rules! layout_preferences {
             browser_components_open: bool = false, PAGE_LAYOUT;
             /// Each tree row's eye between its fold arrow and its radio, as before #8718, instead of in a
             /// column at the rows' right end. Off by default.
-            browser_eye_left: bool = false, PAGE_LAYOUT;
+            browser_eye_left: bool = true, PAGE_LAYOUT;
             /// Making a component active folds every other placement's row in the Browser and opens the
             /// rows down to the active one, so only the component being worked on is open. Off by
             /// default: activating leaves the rows as they are.

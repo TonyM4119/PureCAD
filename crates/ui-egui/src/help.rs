@@ -115,7 +115,7 @@ pub fn run(app: &mut SolveApp, ctx: &egui::Context, item: &str) {
 fn connect_assistants() -> Vec<String> {
     use solidcraft_engine::agent_setup as setup;
     let Some(cli) = crate::agent_chat::find_cli() else {
-        return vec!["solidcraft-cli was not found next to SolidCraft; run `solidcraft-cli mcp setup` from a terminal.".into()];
+        return vec!["solidcraft-cli was not found next to PureCAD; run `solidcraft-cli mcp setup` from a terminal.".into()];
     };
     let cli = cli.canonicalize().unwrap_or(cli).to_string_lossy().trim_start_matches(r"\\?\").to_owned();
     match setup::setup(&[], &setup::Env::from_process(), &cli) {
@@ -142,7 +142,7 @@ fn connect(app: &mut SolveApp, ctx: &egui::Context) {
                 ui_kit::text(
                     ui,
                     solidcraft_ui_text::tr_label(
-                        "Restart each assistant to load the SolidCraft server. Each file was backed up as .bak before it changed.",
+                        "Restart each assistant to load the PureCAD server. Each file was backed up as .bak before it changed.",
                     ),
                     ui_kit::Text::Note("connect_note"),
                 );
@@ -178,7 +178,9 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context, anchor: egui::Pos2) {
                 items.push(Item::action("version", &label, "update"));
             }
         }
-        items.push(Item::sep());
+        if !crate::links::LINKS.is_empty() {
+            items.push(Item::sep());
+        }
         items.extend(crate::links::LINKS.iter().map(|link| Item::action(link.id, solidcraft_ui_text::tr_by_id(link.menu), link.icon)));
         let plugins = crate::plugin_slots::items(app, crate::plugin_slots::Slot::Menu("Help"));
         if !plugins.is_empty() {
@@ -200,6 +202,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context, anchor: egui::Pos2) {
         ctx.data_mut(|d| d.insert_temp(egui::Id::unique("sc_help_opened"), false));
     }
     about(app, ctx);
+    crate::new_chooser::show(app, ctx);
     connect(app, ctx);
     crate::crash_ui::show(app, ctx);
     crate::messages::show(app, ctx);

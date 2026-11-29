@@ -216,6 +216,8 @@ pub use gerber_set::is_zip_path;
 pub use gerber_set::read_gerber_set;
 pub use gerber_set::zip_entries;
 pub use legacy_dir::APP_ID;
+pub use legacy_dir::DATA_FOLDER;
+pub use legacy_dir::DATA_FOLDER_LOWER;
 pub use legacy_dir::PREVIOUS_APP_IDS;
 pub use legacy_dir::adopt_legacy_dir;
 pub use legacy_dir::legacy_flatpak_paths;
@@ -309,14 +311,15 @@ use solidcraft_geom::{MassProperties, Mesh};
 /// Identifies committed source; uncommitted changes are not marked.
 pub const SOURCE_COMMIT: &str = env!("SOLIDCRAFT_SOURCE_COMMIT");
 
-/// Design file extension: new designs, autosaves and recovery files are written as `.sc`.
-pub const DESIGN_EXT: &str = "sc";
+/// Design file extension: new designs, autosaves and recovery files are written as `.pcad`
+/// (PureCAD; SolidCraft's `.sc` and `.solidcraft` still open).
+pub const DESIGN_EXT: &str = "pcad";
 /// The design extensions of earlier releases, newest first. Compatibility shim
 /// (docs/compatibility.md): such files still open everywhere a design opens, and Save keeps
 /// writing an opened file under its own name; new designs are saved as [`DESIGN_EXT`].
-pub const LEGACY_DESIGN_EXTS: [&str; 1] = ["solidcraft"];
+pub const LEGACY_DESIGN_EXTS: [&str; 2] = ["sc", "solidcraft"];
 /// Every extension a design file may have, current first.
-pub const DESIGN_EXTS: [&str; 2] = [DESIGN_EXT, LEGACY_DESIGN_EXTS[0]];
+pub const DESIGN_EXTS: [&str; 3] = [DESIGN_EXT, LEGACY_DESIGN_EXTS[0], LEGACY_DESIGN_EXTS[1]];
 
 /// Is this extension (without the dot) one a design file may have (`sc` or a legacy one), any case?
 pub fn is_design_ext(ext: &str) -> bool {
@@ -2816,8 +2819,8 @@ mod tests {
         assert_eq!(Format::from_name("new.sc").unwrap(), Format::Design);
         assert_eq!(Format::from_name("NEW.SC").unwrap(), Format::Design);
         assert!(!is_design_path("/d/old.SOLVECRAFT") && is_design_path("older.solidcraft") && is_design_path("new.sc") && !is_design_path("a.step"));
-        assert_eq!(DESIGN_EXT, "sc");
-        assert_eq!(DESIGN_EXTS, ["sc", "solidcraft"], "new extension first, then every older one");
+        assert_eq!(DESIGN_EXT, "pcad");
+        assert_eq!(DESIGN_EXTS, ["pcad", "sc", "solidcraft"], "new extension first, then every older one");
         assert!(read_stl(&[0u8; 10]).is_err());
         let mut fake = vec![0u8; 84];
         fake[80..84].copy_from_slice(&u32::MAX.to_le_bytes());

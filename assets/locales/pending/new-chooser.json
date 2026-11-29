@@ -1,0 +1,17 @@
+{
+  "en": {
+    "new_chooser.create": "Create New",
+    "new_chooser.design": "Design",
+    "new_chooser.design_about": "Model bodies and components in one design, and place other designs in it as components.",
+    "new_chooser.drawing": "Drawing",
+    "new_chooser.drawing_about": "A drawing of the open design: its views, dimensions and parts list on a sheet.",
+    "new_chooser.drawing_needs_design": "Open a design first: a drawing shows a design's views.",
+    "new_chooser.heading": "What do you want to create?",
+    "new_chooser.import": "Import",
+    "new_chooser.import_about": "A new design from a STEP, IGES, mesh or other CAD file, chosen next.",
+    "new_chooser.menu": "New…",
+    "new_chooser.remember": "Use for every new design",
+    "new_chooser.title": "New",
+    "new_chooser.units": "Units"
+  }
+}
