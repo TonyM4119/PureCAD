@@ -151,7 +151,7 @@ pub fn initialize_params(version: &str) -> Value {
             "auth": {"terminal": true},
             "_meta": {"terminal-auth": true},
         },
-        "clientInfo": {"name": "solidcraft", "title": "SolidCraft", "version": version},
+        "clientInfo": {"name": "solidcraft", "title": "PureCAD", "version": version},
     })
 }
 
@@ -387,7 +387,7 @@ pub fn system_note(instructions: &str) -> String {
     if text.is_empty() {
         return SYSTEM_NOTE.to_string();
     }
-    format!("{SYSTEM_NOTE}\n\nThe user's custom instructions, set in SolidCraft's preferences:\n{text}")
+    format!("{SYSTEM_NOTE}\n\nThe user's custom instructions, set in PureCAD's preferences:\n{text}")
 }
 
 /// The Claude Code adapter's own tools that reach the computer rather than the design: turned off

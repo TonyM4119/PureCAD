@@ -115,7 +115,7 @@ pub fn run(app: &mut SolveApp, ctx: &egui::Context, item: &str) {
 fn connect_assistants() -> Vec<String> {
     use solidcraft_engine::agent_setup as setup;
     let Some(cli) = crate::agent_chat::find_cli() else {
-        return vec!["solidcraft-cli was not found next to SolidCraft; run `solidcraft-cli mcp setup` from a terminal.".into()];
+        return vec!["solidcraft-cli was not found next to PureCAD; run `solidcraft-cli mcp setup` from a terminal.".into()];
     };
     let cli = cli.canonicalize().unwrap_or(cli).to_string_lossy().trim_start_matches(r"\\?\").to_owned();
     match setup::setup(&[], &setup::Env::from_process(), &cli) {
@@ -142,7 +142,7 @@ fn connect(app: &mut SolveApp, ctx: &egui::Context) {
                 ui_kit::text(
                     ui,
                     solidcraft_ui_text::tr_label(
-                        "Restart each assistant to load the SolidCraft server. Each file was backed up as .bak before it changed.",
+                        "Restart each assistant to load the PureCAD server. Each file was backed up as .bak before it changed.",
                     ),
                     ui_kit::Text::Note("connect_note"),
                 );

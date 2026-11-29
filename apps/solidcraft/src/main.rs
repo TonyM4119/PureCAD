@@ -1232,9 +1232,9 @@ fn services(cc: &eframe::CreationContext<'_>, folder: &DialogFolder) -> Services
             let dialog = save_folder.start(kind, parent.clone()).set_file_name(name);
             let dialog = if design {
                 if name.ends_with(".json") {
-                    dialog.add_filter("Plain JSON design", &["json"]).add_filter("SolidCraft container", &[io::DESIGN_EXT])
+                    dialog.add_filter("Plain JSON design", &["json"]).add_filter("PureCAD container", &[io::DESIGN_EXT])
                 } else {
-                    dialog.add_filter("SolidCraft container", &[io::DESIGN_EXT]).add_filter("Plain JSON design", &["json"])
+                    dialog.add_filter("PureCAD container", &[io::DESIGN_EXT]).add_filter("Plain JSON design", &["json"])
                 }
             } else {
                 dialog.add_filter("File", exts)
@@ -1277,13 +1277,13 @@ fn services(cc: &eframe::CreationContext<'_>, folder: &DialogFolder) -> Services
         easyprint_upload: Some(std::sync::Arc::new(easyprint_upload)),
         browser_files: None,
         agent_http: Some(std::sync::Arc::new(agent_http)),
-        secrets: Some(std::sync::Arc::new(Keychain("SolidCraft agent chat"))),
+        secrets: Some(std::sync::Arc::new(Keychain("PureCAD agent chat"))),
         // PureCAD: no in-app reports to SolidCraft's ticket server; Report a Problem opens
         // PureCAD's GitHub issue form instead.
         tickets_http: None,
         #[cfg(feature = "usage-stats")]
         usage_http: Some(std::sync::Arc::new(usage_http)),
-        ticket_secrets: Some(std::sync::Arc::new(Keychain("SolidCraft tickets"))),
+        ticket_secrets: Some(std::sync::Arc::new(Keychain("PureCAD tickets"))),
         show_in_folder: Some(Box::new(|path| {
             let folder = std::path::Path::new(path).parent().unwrap_or_else(|| std::path::Path::new("."));
             let mut command = std::process::Command::new(if cfg!(target_os = "windows") {
@@ -1336,7 +1336,7 @@ fn workshop_get(url: &str) -> Result<solidcraft_ui_egui::workshop::Signed, Strin
         .http_status_as_error(false)
         .timeout_global(Some(Duration::from_secs(30)))
         .timeout_connect(Some(Duration::from_secs(10)))
-        .user_agent("SolidCraft")
+        .user_agent("PureCAD")
         .max_redirects(0)
         .build()
         .into();
@@ -1365,7 +1365,7 @@ fn agent_http(r: &solidcraft_ui_egui::agent_chat::backend::HttpRequest) -> Resul
         .http_status_as_error(false)
         .timeout_global(Some(Duration::from_secs(r.timeout_s.clamp(1, 3600))))
         .timeout_connect(Some(Duration::from_secs(10)))
-        .user_agent("SolidCraft")
+        .user_agent("PureCAD")
         .max_redirects(0)
         .build()
         .into();
@@ -1455,7 +1455,7 @@ fn tickets_call(r: &solidcraft_ui_egui::agent_chat::backend::HttpRequest) -> Res
         .http_status_as_error(false)
         .timeout_global(Some(Duration::from_secs(r.timeout_s.clamp(1, 3600))))
         .timeout_connect(Some(Duration::from_secs(10)))
-        .user_agent(concat!("SolidCraft/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("PureCAD/", env!("CARGO_PKG_VERSION")))
         .max_redirects(0)
         .build()
         .into();
@@ -1685,7 +1685,7 @@ fn main() -> eframe::Result {
     // A start after a crash: open what the crashed run had open.
     let restart = watchdog::claim().flatten();
     #[cfg(target_os = "macos")]
-    objc2_foundation::NSProcessInfo::processInfo().setProcessName(objc2_foundation::ns_string!("SolidCraft"));
+    objc2_foundation::NSProcessInfo::processInfo().setProcessName(objc2_foundation::ns_string!("PureCAD"));
     mark("main");
     // The kernel's fix set, named to solidcore-ops before any call runs on it.
     solidcraft_engine::kernel::start();
@@ -2434,7 +2434,7 @@ fn main() -> eframe::Result {
     let result = if own_runner {
         own_runner::run(options, make, own_x11, &own_wake)
     } else {
-        eframe::run_native("SolidCraft", options, Box::new(move |cc| make(cc, None).map(|app| Box::new(app) as Box<dyn eframe::App>)))
+        eframe::run_native("PureCAD", options, Box::new(move |cc| make(cc, None).map(|app| Box::new(app) as Box<dyn eframe::App>)))
     };
     control_server::remove_token_file();
     single_instance::stop();
@@ -2684,13 +2684,13 @@ fn no_window(
         }
     }
     let message = if explicit {
-        format!("SolidCraft could not open its window with WGPU_BACKEND.\n\n{error}\n\nChange or remove WGPU_BACKEND to try another graphics API.")
+        format!("PureCAD could not open its window with WGPU_BACKEND.\n\n{error}\n\nChange or remove WGPU_BACKEND to try another graphics API.")
     } else {
         startup::no_window_message(&error.to_string(), settings)
     };
     let _ = rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Error)
-        .set_title("SolidCraft could not start")
+        .set_title("PureCAD could not start")
         .set_description(message)
         .set_buttons(rfd::MessageButtons::Ok)
         .show();

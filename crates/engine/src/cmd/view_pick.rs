@@ -36,7 +36,7 @@ pub static COMMANDS: &[CommandSpec] = &[CommandSpec::new("view.pick", "Pick by R
 fn pick(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "view.pick";
     if p.get("pixels").is_some() {
-        return Err(bad(ID, "`pixels` need the running SolidCraft app (its camera and window); give world `rays` [{origin, dir}] here"));
+        return Err(bad(ID, "`pixels` need the running PureCAD app (its camera and window); give world `rays` [{origin, dir}] here"));
     }
     let rays = p.get("rays").and_then(Value::as_array).ok_or_else(|| bad(ID, "give `rays`: [{origin: [x, y, z], dir: [x, y, z]}]"))?;
     if rays.is_empty() || rays.len() > MAX_RAYS {

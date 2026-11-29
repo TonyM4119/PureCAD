@@ -485,7 +485,7 @@ pub fn run(
         match after_crash(ran, restart.as_ref(), crashes) {
             Some(again) => {
                 solidcraft_engine::note!(
-                    "SolidCraft: crashed ({why}); starting again{}{}",
+                    "PureCAD: crashed ({why}); starting again{}{}",
                     if again.restore { " into the open designs" } else { " normally" },
                     if again.software { " on the software renderer" } else { "" }
                 );
@@ -493,7 +493,7 @@ pub fn run(
             }
             None => {
                 solidcraft_engine::note!(
-                    "SolidCraft: crashed ({why}) {} times within {} minutes; not starting again",
+                    "PureCAD: crashed ({why}) {} times within {} minutes; not starting again",
                     MAX_CRASHES + 1,
                     WINDOW_SECS / 60
                 );
@@ -637,17 +637,17 @@ pub fn note(restart: &Restart, behind: Option<usize>, dead: Option<&solidcraft_e
     let mut note = if restart.restore {
         match dead {
             Some(d) if d.complete && d.changes_since_copy == 0 && behind == Some(0) => {
-                format!("SolidCraft restarted after {what}; nothing was lost.")
+                format!("PureCAD restarted after {what}; nothing was lost.")
             }
             Some(d) if d.complete && d.changes_since_copy > 0 => format!(
-                "SolidCraft restarted after {what}. Your designs are back as last copied; the last {} before the crash may not be in them.",
+                "PureCAD restarted after {what}. Your designs are back as last copied; the last {} before the crash may not be in them.",
                 if d.changes_since_copy == 1 { "change".to_string() } else { format!("{} changes", d.changes_since_copy) }
             ),
-            _ => format!("SolidCraft restarted after {what}. Your designs are back as last copied, which may miss the last changes."),
+            _ => format!("PureCAD restarted after {what}. Your designs are back as last copied, which may miss the last changes."),
         }
     } else {
         format!(
-            "SolidCraft crashed {} times within {} minutes, so this start doesn't reopen your designs by itself: their unsaved changes are offered for recovery.",
+            "PureCAD crashed {} times within {} minutes, so this start doesn't reopen your designs by itself: their unsaved changes are offered for recovery.",
             restart.crashed.len(),
             WINDOW_SECS / 60
         )

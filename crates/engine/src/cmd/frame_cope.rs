@@ -86,7 +86,7 @@ pub(super) fn export(s: &mut Session, p: &Value) -> Result<Value> {
     let seam_direction = unwrapped.seam_direction;
     let labels = [
         format!(
-            "SolidCraft | {member} | {} end | mm | 1:1 | OD {:.6} | circumference {:.6} mm",
+            "PureCAD | {member} | {} end | mm | 1:1 | OD {:.6} | circumference {:.6} mm",
             end.label(),
             unwrapped.outer_diameter,
             circumference
