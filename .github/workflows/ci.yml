@@ -55,7 +55,7 @@
 # PureCAD runs every job on GitHub's standard runners (ubuntu-24.04 and windows-latest), which are
 # free for public repositories. The repository variables CI_RUNNER and CI_RUNNER_WINDOWS still
 # override the labels, for example with larger runners. The Blacksmith sticky-disk caches that
-# SolidCraft's CI uses are turned off (`if: false`); Swatinem/rust-cache still caches the registry.
+# SolidCraft CI uses are removed; Swatinem/rust-cache still caches the registry.
 name: CI
 
 on:
@@ -727,15 +727,6 @@ jobs:
       - name: Size parallel compiles to the job's memory
         run: scripts/ci/build-jobs.sh
       - uses: dtolnay/rust-toolchain@1.99.1
-      # target/ from main's last build (see WARM_TARGET); only main commits it.
-      - name: Mount the build directory
-        uses: useblacksmith/stickydisk@3f6be1451e3cad893b778bc93495c80452a5da26 # v1.7.2
-        if: false # Blacksmith sticky disks: PureCAD runs on GitHub's runners
-        continue-on-error: true
-        with:
-          key: ${{ github.repository }}-${{ env.WARM_TARGET }}-quick-compile
-          path: ${{ github.workspace }}/target
-          commit: ${{ github.ref == 'refs/heads/main' && 'on-change' || 'false' }}
       - name: Mark what changed since the build directory's tree
         run: python3 -I scripts/ci/warm_target.py prepare --target target ${{ github.ref == 'refs/heads/main' && '--writer' || '' }}
       # The registry and git checkouts only: target/ is on the disk above.
@@ -763,15 +754,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.99.1
         with:
           components: clippy
-      # target/ from main's last build (see WARM_TARGET); only main commits it.
-      - name: Mount the build directory
-        uses: useblacksmith/stickydisk@3f6be1451e3cad893b778bc93495c80452a5da26 # v1.7.2
-        if: false # Blacksmith sticky disks: PureCAD runs on GitHub's runners
-        continue-on-error: true
-        with:
-          key: ${{ github.repository }}-${{ env.WARM_TARGET }}-clippy
-          path: ${{ github.workspace }}/target
-          commit: ${{ github.ref == 'refs/heads/main' && 'on-change' || 'false' }}
       - name: Mark what changed since the build directory's tree
         id: target
         run: python3 -I scripts/ci/warm_target.py prepare --target target ${{ github.ref == 'refs/heads/main' && '--writer' || '' }}
@@ -822,15 +804,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/merge-main
       - uses: dtolnay/rust-toolchain@1.99.1
-      # target/ from main's last build (see WARM_TARGET); only main commits it.
-      - name: Mount the build directory
-        uses: useblacksmith/stickydisk@3f6be1451e3cad893b778bc93495c80452a5da26 # v1.7.2
-        if: false # Blacksmith sticky disks: PureCAD runs on GitHub's runners
-        continue-on-error: true
-        with:
-          key: ${{ github.repository }}-${{ env.WARM_TARGET }}-shared
-          path: ${{ github.workspace }}/target
-          commit: ${{ github.ref == 'refs/heads/main' && 'on-change' || 'false' }}
       - name: Mark what changed since the build directory's tree
         run: python3 -I scripts/ci/warm_target.py prepare --target target ${{ github.ref == 'refs/heads/main' && '--writer' || '' }}
       # The registry and git checkouts only: target/ is on the disk above.
@@ -864,17 +837,6 @@ jobs:
       - name: Size parallel compiles to the job's memory
         run: scripts/ci/build-jobs.sh
       - uses: dtolnay/rust-toolchain@1.99.1
-      # sccache lives on a Blacksmith sticky disk (an ext4 volume cloned from the last snapshot,
-      # no 10 GB limit and no download). Only main commits it; pull requests, the merge queue and
-      # forks mount a clone and never write back, so nothing they build can reach main's cache.
-      - name: Mount the compiler cache
-        uses: useblacksmith/stickydisk@3f6be1451e3cad893b778bc93495c80452a5da26 # v1.7.2
-        if: false # Blacksmith sticky disks: PureCAD runs on GitHub's runners
-        continue-on-error: true
-        with:
-          key: ${{ github.repository }}-sccache-archive
-          path: /home/runner/.cache/sccache
-          commit: ${{ github.ref == 'refs/heads/main' && 'on-change' || 'false' }}
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           key: native-tests
@@ -966,26 +928,6 @@ jobs:
       - name: Size parallel compiles to the job's memory
         run: scripts/ci/build-jobs.sh
       - uses: dtolnay/rust-toolchain@1.99.1
-      # sccache lives on a Blacksmith sticky disk (an ext4 volume cloned from the last snapshot,
-      # no 10 GB limit and no download). Only main commits it; pull requests, the merge queue and
-      # forks mount a clone and never write back, so nothing they build can reach main's cache.
-      - name: Mount the compiler cache
-        uses: useblacksmith/stickydisk@3f6be1451e3cad893b778bc93495c80452a5da26 # v1.7.2
-        if: false # Blacksmith sticky disks: PureCAD runs on GitHub's runners
-        continue-on-error: true
-        with:
-          key: ${{ github.repository }}-sccache-tests
-          path: /home/runner/.cache/sccache
-          commit: ${{ github.ref == 'refs/heads/main' && 'on-change' || 'false' }}
-      # target/ from main's last build (see WARM_TARGET); only main commits it.
-      - name: Mount the build directory
-        uses: useblacksmith/stickydisk@3f6be1451e3cad893b778bc93495c80452a5da26 # v1.7.2
-        if: false # Blacksmith sticky disks: PureCAD runs on GitHub's runners
-        continue-on-error: true
-        with:
-          key: ${{ github.repository }}-${{ env.WARM_TARGET }}-tests
-          path: ${{ github.workspace }}/target
-          commit: ${{ github.ref == 'refs/heads/main' && 'on-change' || 'false' }}
       - name: Mark what changed since the build directory's tree
         id: target
         run: python3 -I scripts/ci/warm_target.py prepare --target target ${{ github.ref == 'refs/heads/main' && '--writer' || '' }}
@@ -1174,30 +1116,6 @@ jobs:
       - name: Size parallel compiles to the job's memory
         run: scripts/ci/build-jobs.sh
       - uses: dtolnay/rust-toolchain@1.99.1
-      # sccache lives on a Blacksmith sticky disk (an ext4 volume cloned from the last snapshot,
-      # no 10 GB limit and no download). Only main commits it; pull requests, the merge queue and
-      # forks mount a clone and never write back, so nothing they build can reach main's cache.
-      # The shards build the same thing, so only the first one commits it (and saves the cache).
-      - name: Mount the compiler cache
-        uses: useblacksmith/stickydisk@3f6be1451e3cad893b778bc93495c80452a5da26 # v1.7.2
-        if: false # Blacksmith sticky disks: PureCAD runs on GitHub's runners
-        continue-on-error: true
-        with:
-          key: ${{ github.repository }}-sccache-gpu
-          path: /home/runner/.cache/sccache
-          commit: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 && 'on-change' || 'false' }}
-      # The first test in a shard to build the path pipeline compiles it cold on lavapipe (335 to
-      # 665 s, against the 600 s setup budget); every later one reads Mesa's disk cache (about
-      # 30 s). Keeping that cache from main's last run lets the first test read it too, until the
-      # shaders change. Same sticky disk rules as the compiler cache.
-      - name: Mount lavapipe's shader cache
-        uses: useblacksmith/stickydisk@3f6be1451e3cad893b778bc93495c80452a5da26 # v1.7.2
-        if: false # Blacksmith sticky disks: PureCAD runs on GitHub's runners
-        continue-on-error: true
-        with:
-          key: ${{ github.repository }}-mesa-gpu
-          path: /home/runner/.cache/mesa-gpu
-          commit: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 && 'on-change' || 'false' }}
       # On GitHub's runners (a fork with CI_RUNNER set) there is no sticky disk: keep Mesa's cache in
       # GitHub's cache instead, keyed by the shaders, so only a fork's first run after a shader
       # change compiles the pipeline cold.
@@ -1371,17 +1289,6 @@ jobs:
       - name: Size parallel compiles to the job's memory
         run: scripts/ci/build-jobs.sh
       - uses: dtolnay/rust-toolchain@1.99.1
-      # sccache lives on a Blacksmith sticky disk (an ext4 volume cloned from the last snapshot,
-      # no 10 GB limit and no download). Only main commits it; pull requests, the merge queue and
-      # forks mount a clone and never write back, so nothing they build can reach main's cache.
-      - name: Mount the compiler cache
-        uses: useblacksmith/stickydisk@3f6be1451e3cad893b778bc93495c80452a5da26 # v1.7.2
-        if: false # Blacksmith sticky disks: PureCAD runs on GitHub's runners
-        continue-on-error: true
-        with:
-          key: ${{ github.repository }}-sccache-doc
-          path: /home/runner/.cache/sccache
-          commit: ${{ github.ref == 'refs/heads/main' && 'on-change' || 'false' }}
       # Main saves the cache; every other run restores it, read-only.
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
@@ -1440,17 +1347,6 @@ jobs:
       - name: Size parallel compiles to the job's memory
         run: scripts/ci/build-jobs.sh
       - uses: dtolnay/rust-toolchain@1.99.1
-      # sccache lives on a Blacksmith sticky disk (an ext4 volume cloned from the last snapshot,
-      # no 10 GB limit and no download). Only main commits it; pull requests, the merge queue and
-      # forks mount a clone and never write back, so nothing they build can reach main's cache.
-      - name: Mount the compiler cache
-        uses: useblacksmith/stickydisk@3f6be1451e3cad893b778bc93495c80452a5da26 # v1.7.2
-        if: false # Blacksmith sticky disks: PureCAD runs on GitHub's runners
-        continue-on-error: true
-        with:
-          key: ${{ github.repository }}-sccache-oracle
-          path: /home/runner/.cache/sccache
-          commit: ${{ github.ref == 'refs/heads/main' && 'on-change' || 'false' }}
       # Main saves the cache; every other run restores it, read-only.
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
@@ -1618,15 +1514,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.99.1
         with:
           targets: wasm32-unknown-unknown
-      # target/ from main's last build (see WARM_TARGET); only main commits it.
-      - name: Mount the build directory
-        uses: useblacksmith/stickydisk@3f6be1451e3cad893b778bc93495c80452a5da26 # v1.7.2
-        if: false # Blacksmith sticky disks: PureCAD runs on GitHub's runners
-        continue-on-error: true
-        with:
-          key: ${{ github.repository }}-${{ env.WARM_TARGET }}-no-usage-stats
-          path: ${{ github.workspace }}/target
-          commit: ${{ github.ref == 'refs/heads/main' && 'on-change' || 'false' }}
       - name: Mark what changed since the build directory's tree
         run: python3 -I scripts/ci/warm_target.py prepare --target target ${{ github.ref == 'refs/heads/main' && '--writer' || '' }}
       # The registry and git checkouts only: target/ is on the disk above.
@@ -2115,16 +2002,6 @@ jobs:
       - uses: ./.github/actions/merge-main
       - name: Toolchain (solidcore/rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
-      # Main saves the cache; every other run restores it, read-only.
-      # target/ from main's last build (see WARM_TARGET); only main commits it.
-      - name: Mount the build directory
-        uses: useblacksmith/stickydisk@3f6be1451e3cad893b778bc93495c80452a5da26 # v1.7.2
-        if: false # Blacksmith sticky disks: PureCAD runs on GitHub's runners
-        continue-on-error: true
-        with:
-          key: ${{ github.repository }}-${{ env.WARM_TARGET }}-solidcore-tests
-          path: ${{ github.workspace }}/solidcore/bin
-          commit: ${{ github.ref == 'refs/heads/main' && 'on-change' || 'false' }}
       - name: Mark what changed since the build directory's tree
         working-directory: .
         run: python3 -I scripts/ci/warm_target.py prepare --target solidcore/bin ${{ github.ref == 'refs/heads/main' && '--writer' || '' }}

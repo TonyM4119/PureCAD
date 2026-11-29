@@ -84,6 +84,11 @@ EXTENSION_FIXES = [
     (r'(<Extension Id=")sc(")', r"\1pcad\2"),
     (r'(<glob pattern="\*\.)sc(")', r"\1pcad\2"),
     (r"(<string>)sc(</string>)", r"\1pcad\2"),
+    # "Open with" lists PureCAD's .pcad, and SolidCraft's .solidcraft, which it still opens.
+    (r'(SupportedTypes" Name=")\.sc(")', r"\1.pcad\2"),
+    (r'(SupportedTypes" Name=")\.purecad(")', r"\1.solidcraft\2"),
+    # The installer check looks for the association PureCAD's installer writes.
+    (r"(Classes\\)\.sc(')", r"\1.pcad\2"),
 ]
 
 
@@ -116,7 +121,7 @@ def rebrand(text: str, path: Path) -> str:
     for pattern, replacement in RENAMES:
         text = re.sub(pattern, replacement, text)
     text = re.sub(r"\x00(\d+)\x00", lambda m: kept[int(m.group(1))], text)
-    if path.suffix in {".wxs", ".wxi", ".xml", ".plist", ".in"}:
+    if path.suffix in {".wxs", ".wxi", ".xml", ".plist", ".in", ".ps1"}:
         for pattern, replacement in EXTENSION_FIXES:
             text = re.sub(pattern, replacement, text)
     if path.suffix in {".wxs", ".wxi"}:
