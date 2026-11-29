@@ -367,7 +367,7 @@ fn check(owner: Owner, key: &str, value: Value) -> Result<Option<Value>> {
     }
     let shown: String = key.chars().take(64).collect();
     Err(invalid(format!(
-        "`{shown}` is not a {}: SolidCraft's are {}; another tool's data goes under a reverse-DNS key such as `com.example.tool`",
+        "`{shown}` is not a {}: PureCAD's are {}; another tool's data goes under a reverse-DNS key such as `com.example.tool`",
         owner.names().0,
         key_list(owner)
     )))

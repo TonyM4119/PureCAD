@@ -372,12 +372,12 @@ ui_kit::empty_box(ui, "none", "No crash reports.");
                 ),
                 (
                     "crash2",
-                    "SolidCraft closed unexpectedly",
+                    "PureCAD closed unexpectedly",
                     "23 Nov, 18:14 · while running Shell",
                     "stop",
                     t.warning,
                     "solid.shell",
-                    "The previous SolidCraft session did not close cleanly",
+                    "The previous PureCAD session did not close cleanly",
                 ),
                 (
                     "crash3",

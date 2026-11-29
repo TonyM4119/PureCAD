@@ -59,7 +59,7 @@ impl std::fmt::Display for ScriptError {
             ScriptError::Cancelled { reason: CancelReason::Deadline { ms } } => write!(f, "script stopped: it ran longer than {ms} ms"),
             ScriptError::Command { line, column, command, error } => write!(f, "script failed: {}{command} failed: {error}", at(line, column)),
             ScriptError::Refused { message, .. } => f.write_str(message),
-            ScriptError::Internal { message } => write!(f, "internal error in the script runtime (a SolidCraft bug): {message}"),
+            ScriptError::Internal { message } => write!(f, "internal error in the script runtime (a PureCAD bug): {message}"),
         }
     }
 }

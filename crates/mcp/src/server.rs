@@ -598,7 +598,7 @@ pub struct Server {
 
 impl Server {
     pub fn new(backend: Box<dyn Backend>) -> Self {
-        let info = Info { name: "solidcraft", title: "SolidCraft", version: env!("CARGO_PKG_VERSION"), max_line: solidcraft_engine::MAX_LINE };
+        let info = Info { name: "purecad", title: "PureCAD", version: env!("CARGO_PKG_VERSION"), max_line: solidcraft_engine::MAX_LINE };
         let agent = Agent {
             backend,
             scope: None,

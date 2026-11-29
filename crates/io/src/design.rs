@@ -1422,7 +1422,7 @@ fn read_document<R: Read + Seek>(reader: &mut PackageReader<R>) -> Result<Docume
 /// (tests read with fewer than [`MAX_RECORD_BODIES`]).
 fn read_document_within<R: Read + Seek>(reader: &mut PackageReader<R>, record_bodies: usize) -> Result<Document> {
     if drawing::container_kind(reader)? == FileKind::Drawing {
-        return Err(IoError::Invalid("this file is a SolidCraft drawing, not a design: open it as a drawing".into()));
+        return Err(IoError::Invalid("this file is a PureCAD drawing, not a design: open it as a drawing".into()));
     }
     let bytes = reader.document(max_design())?;
     let mut metadata: Value = serde_json::from_slice(&bytes).map_err(invalid)?;

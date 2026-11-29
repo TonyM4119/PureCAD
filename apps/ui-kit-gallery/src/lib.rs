@@ -160,7 +160,7 @@ impl Gallery {
         ui.horizontal_centered(|ui| {
             let mark = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::hover()).0;
             solidcraft_look::glyphs::brand_mark(ui.painter(), mark.center());
-            ui.label(egui::RichText::new("SolidCraft UI kit").size(t.font_heading).strong().color(t.app_bar_text));
+            ui.label(egui::RichText::new("PureCAD UI kit").size(t.font_heading).strong().color(t.app_bar_text));
             ui.label(egui::RichText::new(format!("{} components", PAGES.len())).size(t.font_small).color(t.text_dim));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let label = if self.theme_open { "Close theme" } else { "Theme…" };

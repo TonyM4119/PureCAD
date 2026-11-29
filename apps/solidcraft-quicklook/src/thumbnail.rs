@@ -40,7 +40,7 @@ mod provider {
         // SAFETY: QLThumbnailProvider has no subclassing requirements beyond overriding
         // `provideThumbnailForFileRequest:completionHandler:`, and the class adds no ivars or Drop.
         #[unsafe(super(QLThumbnailProvider))]
-        #[name = "SolidCraftThumbnailProvider"]
+        #[name = "PureCADThumbnailProvider"]
         pub struct ThumbnailProvider;
 
         impl ThumbnailProvider {

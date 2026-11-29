@@ -114,7 +114,7 @@ pub use remote::{Auto, Remote};
 
 /// How a tool error starts when no app listens at the bridged address. The agent reads it, and
 /// `batch` uses it to tell "never sent" from "sent, reply lost".
-pub(crate) const NOT_RUNNING: &str = "no SolidCraft app is listening at";
+pub(crate) const NOT_RUNNING: &str = "no PureCAD app is listening at";
 
 /// What a call refused at the app's connection limit says (#10967): the app ran nothing, so
 /// `batch` says that, not that the steps may have run.
@@ -309,7 +309,7 @@ impl Backend for Headless {
         false
     }
     fn describe(&self) -> String {
-        "headless in-process SolidCraft session".into()
+        "headless in-process PureCAD session".into()
     }
     fn design_path(&self) -> Option<String> {
         self.session.path.clone()

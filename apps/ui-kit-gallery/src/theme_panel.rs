@@ -260,7 +260,7 @@ impl ThemeEditor {
             }
         });
         if self.copied {
-            ui_kit::status_line(ui, "Copied. Import it in SolidCraft under Preferences › Appearance › Import theme file.", ui_kit::StatusTone::Dim);
+            ui_kit::status_line(ui, "Copied. Import it in PureCAD under Preferences › Appearance › Import theme file.", ui_kit::StatusTone::Dim);
         }
         ui.add_space(t.space_8);
         ui_kit::section(ui, "theme_file", "Theme file", false, |ui| {

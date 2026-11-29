@@ -55,7 +55,7 @@ fn call(url: &str, timeout: std::time::Duration) -> Result<ureq::http::Response<
         .http_status_as_error(false)
         .timeout_global(Some(timeout))
         .timeout_connect(Some(Duration::from_secs(5)))
-        .user_agent("SolidCraft-update-check")
+        .user_agent("PureCAD-update-check")
         .max_redirects(3)
         .build()
         .into();

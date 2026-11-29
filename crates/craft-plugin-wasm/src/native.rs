@@ -1922,7 +1922,7 @@ fn compile_component(engine: &Engine, bytes: &[u8]) -> Result<Component> {
 fn refuse_multi_memory<T>(panic: Box<dyn std::any::Any + Send>) -> Result<T> {
     let text = panic.downcast_ref::<String>().map(String::as_str).or_else(|| panic.downcast_ref::<&str>().copied());
     if text.is_some_and(|text| text.starts_with("invalid adapter module generated: multiple memories")) {
-        return Err(component_error("this component needs WebAssembly multi-memory, which SolidCraft does not enable"));
+        return Err(component_error("this component needs WebAssembly multi-memory, which PureCAD does not enable"));
     }
     std::panic::resume_unwind(panic)
 }

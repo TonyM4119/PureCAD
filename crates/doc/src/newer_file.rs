@@ -31,7 +31,7 @@ use crate::{DocError, Document, Result};
 pub use solidcraft_format::newer::NewerFile;
 
 /// The app, as a newer file's notice names it.
-const APP: &str = "SolidCraft";
+const APP: &str = "PureCAD";
 /// How a [`RawFeature`] is written while it is inside this build; [`restore`] unwraps it.
 const FOREIGN_TAG: &str = "newer_file_feature";
 /// Sections a design can't open without: filled in when the file's can't be read.
@@ -52,7 +52,7 @@ impl RawFeature {
 
     /// Why it doesn't build here.
     pub fn why(&self) -> String {
-        format!("saved by a newer SolidCraft: this version can't read a `{}` feature. Update SolidCraft to build it; saving keeps it", self.kind())
+        format!("saved by a newer PureCAD: this version can't read a `{}` feature. Update PureCAD to build it; saving keeps it", self.kind())
     }
 }
 
@@ -78,7 +78,7 @@ pub(crate) fn read(
             let mut foreign = BTreeMap::new();
             let mut doc = salvage(&mut raw, version, applied_names, &mut file, &mut foreign, drawing_text).map_err(|why| {
                 DocError::Invalid(format!(
-                    "this design was saved by a newer SolidCraft (format {}, this version reads up to {}) and this version can't read it: {why}. Update SolidCraft to open it",
+                    "this design was saved by a newer PureCAD (format {}, this version reads up to {}) and this version can't read it: {why}. Update PureCAD to open it",
                     newer.format, newer.reads_up_to
                 ))
             })?;

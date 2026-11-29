@@ -370,7 +370,7 @@ impl Backend for Remote {
     }
     fn describe(&self) -> String {
         if self.conn.is_connected() {
-            format!("connected to the SolidCraft app at {} (the user watches the viewport)", self.conn.addr())
+            format!("connected to the PureCAD app at {} (the user watches the viewport)", self.conn.addr())
         } else {
             // Still "connected to the SolidCraft app": the skills tell bridged from headless by it.
             format!(
@@ -441,7 +441,7 @@ impl Auto {
             return;
         }
         if let Some(port) = (self.discover)() {
-            solidcraft_engine::note!("solidcraft mcp: the SolidCraft app is running now; bridged to 127.0.0.1:{port}");
+            solidcraft_engine::note!("solidcraft mcp: the PureCAD app is running now; bridged to 127.0.0.1:{port}");
             if self.render_gpu {
                 solidcraft_engine::note!("solidcraft mcp: --render-gpu is ignored while bridged to the running app");
             }

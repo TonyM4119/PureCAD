@@ -177,7 +177,7 @@ impl Backend for Occt {
 
     fn import(&self, record: &Brep) -> Result<Shape, BackendError> {
         let body = Body::from_record(record.clone()).map_err(|e| exchange("the record", e))?;
-        let text = crate::step_export(&[&body], "SolidCraft").map_err(|e| exchange("solidcore's STEP writer", e))?;
+        let text = crate::step_export(&[&body], "PureCAD").map_err(|e| exchange("solidcore's STEP writer", e))?;
         Shape::from_step(&text).map_err(|e| exchange("OCCT's STEP reader", e))
     }
 

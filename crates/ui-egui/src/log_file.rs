@@ -26,7 +26,7 @@ pub const KEEP: usize = 5;
 /// Bytes the logs older than [`PREVIOUS`] may take together: the oldest go first.
 pub const MAX_KEPT_BYTES: u64 = 8 << 20;
 /// The first line of each run's log says which run it is ([`run_header`]).
-const RUN_HEADER: &str = "SolidCraft log of process ";
+const RUN_HEADER: &str = "PureCAD log of process ";
 /// A log stops growing at this size; the line that reaches it says so.
 const MAX_BYTES: u64 = 4 << 20;
 /// The longest line written.

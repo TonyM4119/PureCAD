@@ -442,7 +442,7 @@ pub fn run(
                 return None;
             }
             Err(e) => {
-                solidcraft_engine::note!("SolidCraft: could not start again after a crash: {e}");
+                solidcraft_engine::note!("PureCAD: could not start again after a crash: {e}");
                 return Some(1);
             }
         };
@@ -458,7 +458,7 @@ pub fn run(
                     log::warn!("watchdog: could not start the app: {e}; running unwatched");
                     return None;
                 }
-                solidcraft_engine::note!("SolidCraft: could not start again after a crash: {e}");
+                solidcraft_engine::note!("PureCAD: could not start again after a crash: {e}");
                 return Some(1);
             }
         };
@@ -588,7 +588,7 @@ pub fn helper() -> ! {
     let (Ok(exe), Ok(token)) = (std::env::current_exe(), Token::create(Some(&again))) else { std::process::exit(0) };
     if let Err(e) = command(&exe, &watch.args, &token, Some(&again)).spawn() {
         token.remove();
-        solidcraft_engine::note!("SolidCraft: could not start again after a crash: {e}");
+        solidcraft_engine::note!("PureCAD: could not start again after a crash: {e}");
     }
     std::process::exit(0)
 }

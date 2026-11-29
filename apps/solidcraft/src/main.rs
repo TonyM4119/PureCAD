@@ -616,7 +616,7 @@ impl eframe::App for App {
         self.unkept = solidcraft_ui_egui::recovery_ui::close(&mut self.solve);
         for design in &self.unkept {
             log::error!("recovery: unsaved changes not kept: {design}");
-            solidcraft_engine::note!("SolidCraft: unsaved changes not kept for recovery: {design}");
+            solidcraft_engine::note!("PureCAD: unsaved changes not kept for recovery: {design}");
         }
         // A GPU path tracer setup still running did not stop the app (#9236).
         solidcraft_ui_egui::render_workspace::close(&mut self.solve);
@@ -782,7 +782,7 @@ impl App {
         if self.up && self.recovery.available() {
             let software = self.recovery.lost();
             log::error!("graphics: the device was lost ({reason}); making a new one (loss {} this session)", self.recovery.losses);
-            solidcraft_engine::note!("SolidCraft graphics: the device was lost ({reason}); making a new one, software {software}");
+            solidcraft_engine::note!("PureCAD graphics: the device was lost ({reason}); making a new one, software {software}");
             // No crash: the session goes on and nothing closed. The loss is still kept, as a report
             // of its own kind (`device_lost_recovered`, with the renderer), so it can be counted.
             solidcraft_engine::crash::device_lost_recovered(&reason);
@@ -802,7 +802,7 @@ impl App {
             return;
         }
         log::error!("graphics: the device was lost ({reason}); closing to start again");
-        solidcraft_engine::note!("SolidCraft graphics: the device was lost ({reason}); starting again");
+        solidcraft_engine::note!("PureCAD graphics: the device was lost ({reason}); starting again");
         // A report the next start offers, as it does a crash's, with this run's renderer and log
         // (before the step below, which would read as a startup step in it).
         solidcraft_engine::crash::device_lost(&reason);
@@ -826,7 +826,7 @@ impl App {
     pub(crate) fn device_recreated(&mut self, render_state: Option<&eframe::egui_wgpu::RenderState>) {
         let Some(rs) = render_state else {
             log::error!("graphics: no new device could be made; closing to start again");
-            solidcraft_engine::note!("SolidCraft graphics: no new device could be made; starting again");
+            solidcraft_engine::note!("PureCAD graphics: no new device could be made; starting again");
             if let Some(lost) = self.recovery.lost.take() {
                 lost.lost.mark("no new device could be made");
                 self.gpu = Some(lost);
@@ -1813,12 +1813,12 @@ fn main() -> eframe::Result {
     if let Some(dir) = solidcraft_engine::recovery::data_dir() {
         solidcraft_ui_egui::log_file::install(&dir.join("logs"));
     }
-    log::info!("SolidCraft {} ({}) started", solidcraft_ui_egui::help::VERSION, solidcraft_ui_egui::help::COMMIT);
+    log::info!("PureCAD {} ({}) started", solidcraft_ui_egui::help::VERSION, solidcraft_ui_egui::help::COMMIT);
     // `--max-file-size 2GB`: the largest files this run reads, over Preferences, never saved (#4086).
     if let Some(value) = max_file_size {
         let applied = startup::max_file_size(value.as_deref()).and_then(|bytes| solidcraft_engine::io::limits::set_override(Some(bytes)));
         if let Err(error) = applied {
-            solidcraft_engine::note!("SolidCraft: {error}");
+            solidcraft_engine::note!("PureCAD: {error}");
             return Err(eframe::Error::AppCreation(std::io::Error::other(error).into()));
         }
     }
@@ -1890,7 +1890,7 @@ fn main() -> eframe::Result {
         None => safe_mode.then_some(startup::SafeGraphicsReason::Asked),
     };
     if let Some(reason) = safe_graphics {
-        solidcraft_engine::note!("SolidCraft graphics: safe graphics mode ({reason:?})");
+        solidcraft_engine::note!("PureCAD graphics: safe graphics mode ({reason:?})");
     }
     let safe = safe_graphics.is_some();
     if safe_mode {
@@ -1899,7 +1899,7 @@ fn main() -> eframe::Result {
     let fallback_note = std::env::var(startup::FALLBACK_NOTE_ENV).ok().map(|s| s.chars().take(4096).collect::<String>()).or(backend_note);
     if let Some(note) = &fallback_note {
         log::warn!("{note}");
-        solidcraft_engine::note!("SolidCraft: {note}");
+        solidcraft_engine::note!("PureCAD: {note}");
         notes.push(note.clone());
     }
     let saved_samples = if safe_mode { None } else { msaa() };
@@ -1924,7 +1924,7 @@ fn main() -> eframe::Result {
         let choice = gpu_probe::run_for_launch(settings.as_deref(), backend_launch.backend.as_deref(), adapter.as_deref(), &build, previous_failed);
         mark("graphics start-up test");
         if !choice.waited.is_zero() {
-            solidcraft_engine::note!("SolidCraft graphics: start-up test took {:.0} ms", choice.waited.as_secs_f64() * 1000.0);
+            solidcraft_engine::note!("PureCAD graphics: start-up test took {:.0} ms", choice.waited.as_secs_f64() * 1000.0);
         }
         choice
     };
@@ -1932,7 +1932,7 @@ fn main() -> eframe::Result {
     if probe.software {
         let why = probe.why.as_deref().unwrap_or_default();
         log::warn!("graphics: the start-up test failed ({why}); using the software renderer");
-        solidcraft_engine::note!("SolidCraft graphics: start-up test failed ({why}); using the software renderer");
+        solidcraft_engine::note!("PureCAD graphics: start-up test failed ({why}); using the software renderer");
         cpu_renderer = true;
         // A newly chosen API that failed the test goes back to the one before; it is not
         // confirmed by a launch that ran on the software renderer.
@@ -2142,7 +2142,7 @@ fn main() -> eframe::Result {
         let custom_titlebar = custom_titlebar && !opengl_window;
         if switch_to_system {
             cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(true));
-            solidcraft_engine::note!("SolidCraft window: OpenGL adapter; using the system title bar");
+            solidcraft_engine::note!("PureCAD window: OpenGL adapter; using the system title bar");
         }
         app.custom_titlebar = custom_titlebar;
         #[cfg(target_os = "windows")]
@@ -2150,7 +2150,7 @@ fn main() -> eframe::Result {
             // Windows: the taskbar button shows the mark even when slow first frames keep the
             // taskbar waiting for the window's icon.
             if !native_frame::set_class_icon(creation_window) {
-                solidcraft_engine::note!("SolidCraft window: no class icon; the taskbar may show a generic one");
+                solidcraft_engine::note!("PureCAD window: no class icon; the taskbar may show a generic one");
             }
             // Every window that draws SolidCraft's title bar hands it to Windows: the main
             // window here, a pop-out when it first draws its bar (#13996).
@@ -2159,13 +2159,13 @@ fn main() -> eframe::Result {
             // message (#1381).
             app.native_resize_border = custom_titlebar && native_frame::install(creation_window);
             if custom_titlebar && !app.native_resize_border {
-                solidcraft_engine::note!("SolidCraft window: no native resize border; egui edge zones instead");
+                solidcraft_engine::note!("PureCAD window: no native resize border; egui edge zones instead");
             }
         }
         // macOS: AppKit must not move the window from a press on a tab or a bar button.
         #[cfg(target_os = "macos")]
         if !native_titlebar_macos::install(cc) {
-            solidcraft_engine::note!("SolidCraft window: could not stop native title bar drags; tabs may move the window");
+            solidcraft_engine::note!("PureCAD window: could not stop native title bar drags; tabs may move the window");
         }
         app.integrated_titlebar = cfg!(target_os = "macos");
         app.cpu_meshing = safe_mode || safe;
@@ -2480,7 +2480,7 @@ fn gpu_setup(app: &mut SolveApp, rs: &eframe::egui_wgpu::RenderState, saved_samp
     };
     if !app.preferences.graphics_adapter.is_empty() && !info.name.eq_ignore_ascii_case(app.preferences.graphics_adapter.as_str()) {
         solidcraft_engine::note!(
-            "SolidCraft graphics: preferred adapter {:?} was not used; using {:?} instead",
+            "PureCAD graphics: preferred adapter {:?} was not used; using {:?} instead",
             app.preferences.graphics_adapter,
             info.name
         );
@@ -2518,7 +2518,7 @@ fn view_step(a: &mut App, ctx: &egui::Context, gpu: &GpuSetup) -> bool {
     let Some(job) = &a.gpu_job else {
         let info = gpu.rs.adapter.get_info();
         solidcraft_engine::note!(
-            "SolidCraft graphics: {:?}, MSAA {scene_samples}x (requested {}x), {} ({:?})",
+            "PureCAD graphics: {:?}, MSAA {scene_samples}x (requested {}x), {} ({:?})",
             info.backend,
             gpu.samples,
             info.name,
@@ -2602,7 +2602,7 @@ fn wgpu_options(cpu: bool, preference: Option<&str>) -> eframe::egui_wgpu::WgpuC
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_setup {
         let env_set = std::env::var(startup::WGPU_BACKEND_ENV).is_ok_and(|v| !v.trim().is_empty());
         if let Some(backends) = startup::window_backends(cfg!(target_os = "windows"), env_set, cpu, preference) {
-            solidcraft_engine::note!("SolidCraft graphics: starting {backends:?}");
+            solidcraft_engine::note!("PureCAD graphics: starting {backends:?}");
             setup.instance_descriptor.backends = backends;
         }
         let environment = std::env::var("WGPU_ADAPTER_NAME").ok();
@@ -2627,7 +2627,7 @@ fn no_window(
     backend_attempt: Option<&(std::path::PathBuf, startup::BackendAttempt)>,
 ) -> eframe::Result {
     log::error!("the window could not open: {error}");
-    solidcraft_engine::note!("SolidCraft: the window could not open: {error}");
+    solidcraft_engine::note!("PureCAD: the window could not open: {error}");
     // This failure was handled, so neither the marker nor the journal should call it a crash.
     if let Some(dir) = settings {
         startup::started(dir);
@@ -2660,7 +2660,7 @@ fn no_window(
         let previous = std::env::var(startup::FALLBACK_NOTE_ENV).unwrap_or_default();
         let note = startup::fallback_note(&previous, &error.to_string());
         log::warn!("{note}");
-        solidcraft_engine::note!("SolidCraft: {note}");
+        solidcraft_engine::note!("PureCAD: {note}");
         let mut command = std::process::Command::new(exe);
         command
             .args(std::env::args_os().skip(1))

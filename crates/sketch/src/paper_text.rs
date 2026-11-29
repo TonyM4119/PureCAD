@@ -368,7 +368,7 @@ fn flow_fingerprint(run: &TextRun, records: &mut usize) -> Result<[u8; 32]> {
         .filter(|count| *count <= MAX_RECORDS)
         .ok_or_else(|| flow_invalid("aggregate source-flow records exceed the paper bound"))?;
     let mut hash = Sha256::new();
-    hash.update(b"SolidCraft paper text source-flow run v1\0");
+    hash.update(b"PureCAD paper text source-flow run v1\0");
     hash.update(run.font);
     for value in [run.scale, run.origin.x, run.origin.y, run.angle, run.slant] {
         hash.update(value.to_bits().to_le_bytes());

@@ -1,6 +1,6 @@
 [package]
 name = "solidcraft-geom"
-description = "SolidCraft geometry foundation: vectors, planes, frames, meshes and their measures"
+description = "PureCAD geometry foundation: vectors, planes, frames, meshes and their measures"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

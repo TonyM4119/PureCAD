@@ -1,6 +1,6 @@
 [package]
 name = "solidcraft-doc"
-description = "SolidCraft document model: parameters and expressions, sketches and features on a parametric timeline, incremental evaluation"
+description = "PureCAD document model: parameters and expressions, sketches and features on a parametric timeline, incremental evaluation"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

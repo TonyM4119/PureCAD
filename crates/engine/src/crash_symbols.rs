@@ -109,16 +109,16 @@ fn index_path() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
     let dir = exe.parent()?;
-    let arch = format!("SolidCraft-{}.sym.gz", std::env::consts::ARCH);
-    let mut candidates = vec![dir.join(&arch), dir.join("SolidCraft.sym.gz")];
+    let arch = format!("PureCAD-{}.sym.gz", std::env::consts::ARCH);
+    let mut candidates = vec![dir.join(&arch), dir.join("PureCAD.sym.gz")];
     for folder in ["lib", "share"] {
         let at = dir.join("..").join(folder).join("solidcraft");
         candidates.push(at.join(&arch));
-        candidates.push(at.join("SolidCraft.sym.gz"));
+        candidates.push(at.join("PureCAD.sym.gz"));
     }
     let resources = dir.join("..").join("Resources");
     candidates.push(resources.join(&arch));
-    candidates.push(resources.join("SolidCraft.sym.gz"));
+    candidates.push(resources.join("PureCAD.sym.gz"));
     candidates.into_iter().find(|candidate| candidate.is_file())
 }
 

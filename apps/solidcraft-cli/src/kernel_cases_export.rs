@@ -110,10 +110,10 @@ pub fn write(root: &Path, dir: &str, out: &Value, capture: Capture) -> Result<()
     let has = |k: &str| want.get(k).is_some_and(|v| !v.is_null());
 
     if let Some(missing) = want["missing"].as_str() {
-        why_not.push(format!("SolidCraft has no command for it yet: {missing}"));
+        why_not.push(format!("PureCAD has no command for it yet: {missing}"));
     }
     for k in GRADER_ONLY.iter().filter(|k| has(k)) {
-        ungraded.push(format!("{k}: SolidCraft computes it"));
+        ungraded.push(format!("{k}: PureCAD computes it"));
     }
 
     let mut result: Vec<Value> = Vec::new();
@@ -138,12 +138,12 @@ pub fn write(root: &Path, dir: &str, out: &Value, capture: Capture) -> Result<()
                     if let Err(k) = c.3 {
                         outcome["kernel_error"] = json!(k);
                         if let Some(why) = want["refusal"].as_str().filter(|w| !k.contains(*w)) {
-                            ungraded.push(format!("refusal {why:?}: SolidCraft's wording of the kernel's error"));
+                            ungraded.push(format!("refusal {why:?}: PureCAD's wording of the kernel's error"));
                         }
                     }
                 }
                 None if t.calls.is_empty() => why_not.push(format!("no kernel operation ran before the failure: {e}")),
-                None => why_not.push(format!("the failure is SolidCraft's, not a kernel operation's: {e}")),
+                None => why_not.push(format!("the failure is PureCAD's, not a kernel operation's: {e}")),
             }
         }
         (Some(Ok(world)), false) => {
@@ -163,7 +163,7 @@ pub fn write(root: &Path, dir: &str, out: &Value, capture: Capture) -> Result<()
                         result.push(json!({"body": name, "operand": format!("b{id}")}));
                     }
                     (None, None) => why_not.push(format!(
-                        "body {name:?} is no kernel operation's output nor an operand: SolidCraft built it or changed the kernel's record"
+                        "body {name:?} is no kernel operation's output nor an operand: PureCAD built it or changed the kernel's record"
                     )),
                 }
             }

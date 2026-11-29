@@ -302,13 +302,13 @@ fn validate_manifest(manifest: Manifest) -> Result<Manifest> {
         for entry in &runtime.entries {
             let id = format!("{}.{}", manifest.id, entry.name);
             if crate::find_command(&id).is_some() {
-                return Err(refuse("runtime.entries", format!("entry `{id}` conflicts with a SolidCraft command")));
+                return Err(refuse("runtime.entries", format!("entry `{id}` conflicts with a PureCAD command")));
             }
         }
         if let Some(group) = runtime.permissions.command_groups.iter().find(|g| !COMMAND_GROUPS.contains(&g.as_str())) {
             return Err(refuse(
                 "runtime.permissions.command_groups",
-                format!("unknown command group `{group}`; SolidCraft has {}", COMMAND_GROUPS.join(", ")),
+                format!("unknown command group `{group}`; PureCAD has {}", COMMAND_GROUPS.join(", ")),
             ));
         }
         if runtime.is_exporter() {
@@ -322,7 +322,7 @@ fn validate_manifest(manifest: Manifest) -> Result<Manifest> {
             if catalog_command(command).is_none() {
                 return Err(refuse(
                     "runtime.commands",
-                    format!("uses `{command}`, which this version of SolidCraft does not have; update SolidCraft or the plugin"),
+                    format!("uses `{command}`, which this version of PureCAD does not have; update PureCAD or the plugin"),
                 ));
             }
             if let Some(group) = command_group(command)
@@ -1070,7 +1070,7 @@ impl PluginHost for SolidCraftHost {
     }
     fn evaluate_open(&mut self, design: &[u8]) -> craft_plugin::Result<()> {
         let doc = solidcraft_io::read_design(design)
-            .map_err(|e| HostError::InvalidInput { field: "design".into(), reason: format!("SolidCraft can't read this design: {e}") })?;
+            .map_err(|e| HostError::InvalidInput { field: "design".into(), reason: format!("PureCAD can't read this design: {e}") })?;
         let validation = self.session.validation();
         // No file reaches this session: not a font, not a linked design.
         let opened = solidcraft_io::vfs::scoped(Some(Default::default()), || Session::opened_at_validating(doc, None, None, validation));

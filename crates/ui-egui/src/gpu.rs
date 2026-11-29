@@ -85,7 +85,7 @@ pub(crate) fn tick_tessellation(app: &mut crate::SolveApp) {
         if let Some(gpu) = app.viewport.gpu.as_mut() {
             gpu.tess = true;
             #[cfg(not(target_arch = "wasm32"))]
-            solidcraft_engine::note!("SolidCraft graphics: GPU tessellation ready; bodies are evaluated on the GPU from now on");
+            solidcraft_engine::note!("PureCAD graphics: GPU tessellation ready; bodies are evaluated on the GPU from now on");
         }
     }
 }
@@ -95,7 +95,7 @@ pub(crate) fn tick_tessellation(app: &mut crate::SolveApp) {
 /// terminal or crash report shows beside the app's own lines.
 pub(crate) fn report_gpu_error(e: &wgpu::Error) {
     #[cfg(not(target_arch = "wasm32"))]
-    solidcraft_engine::note!("SolidCraft graphics: {e}");
+    solidcraft_engine::note!("PureCAD graphics: {e}");
     #[cfg(target_arch = "wasm32")]
     let _ = e;
 }
