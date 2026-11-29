@@ -7,7 +7,8 @@ use crate::SolveApp;
 use crate::ui_kit;
 use crate::ui_kit::BackingTooltipExt as _;
 
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// PureCAD: the product's version as the interface shows it ([`solidcraft_ui_text::BRAND_VERSION`]).
+pub const VERSION: &str = solidcraft_ui_text::BRAND_VERSION;
 pub const COMMIT: &str = env!("SOLIDCRAFT_COMMIT");
 pub const BUILD_DATE: &str = env!("SOLIDCRAFT_BUILD_DATE");
 /// The user and developer guide (docs/book, published by .github/workflows/pages.yml).
@@ -41,9 +42,10 @@ pub(crate) fn diagnostics_for_session(
     session: &solidcraft_engine::Session,
 ) -> String {
     let renderer = if has_gpu { "GPU" } else { "CPU" };
+    let brand = solidcraft_ui_text::BRAND_NAME;
     let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     format!(
-        "SolidCraft {VERSION} ({COMMIT}, built {BUILD_DATE})\nOS: {} {}\nRenderer: {renderer}{}\nWindow: {}\nDesign: {} ({}, {}){}",
+        "{brand} {VERSION} ({COMMIT}, built {BUILD_DATE})\nOS: {} {}\nRenderer: {renderer}{}\nWindow: {}\nDesign: {} ({}, {}){}",
         std::env::consts::OS,
         std::env::consts::ARCH,
         gpu.map(|g| format!(", {g}")).unwrap_or_default(),

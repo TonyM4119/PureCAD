@@ -28,6 +28,16 @@ const ENGLISH_ID: &str = "en";
 /// A shared crate's tests read it to check that the ids the crate names are in it.
 pub const SHARED_ENGLISH: &str = include_str!("../locales/en.json");
 
+/// PureCAD: the product's name, as the interface shows it. The message catalogs' texts say
+/// "SolidCraft" (the upstream project's name); the build swaps it for this name in the tables the
+/// app reads (`crates/ui-egui/build.rs`, `brand_text`), and code that draws the name uses this.
+pub const BRAND_NAME: &str = "PureCAD";
+/// PureCAD: the product's version, as the interface shows it (title, About, diagnostics). The crates
+/// keep the upstream version (`CARGO_PKG_VERSION`) for plugins, files and caches.
+pub const BRAND_VERSION: &str = "0.1.0";
+/// The upstream project's name, as its texts write it.
+pub const UPSTREAM_NAME: &str = "SolidCraft";
+
 /// One language's messages, parsed from JSON (`{"id": "text", …}`) the first time they are read.
 pub struct Catalog {
     pub id: &'static str,
@@ -368,7 +378,8 @@ impl Locale {
     /// The message with the id `id`: in this language, then in English, then the id itself. For
     /// an id built at run time; one written in the code is `tr!("id")`, which checks it.
     pub fn text(self, id: &str) -> &str {
-        self.own(id).or_else(|| english().messages().get(id).map(String::as_str)).unwrap_or(id)
+        // PureCAD: English from its table first, which says the product's name (`BRAND_NAME`).
+        self.own(id).or_else(|| Locale(english()).own(id)).or_else(|| english().messages().get(id).map(String::as_str)).unwrap_or(id)
     }
 
     /// Translate source labels from engine/UI tables, preserving unknown labels.

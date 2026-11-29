@@ -18,9 +18,9 @@ macro_rules! appearance_preferences {
             logo_accent: bool = false, PAGE_APPEARANCE;
             /// `dark`, `light` or `system` (follow the operating system), or a theme file's id: a
             /// built-in one (`gruvbox-dark`, …) or one of `custom_themes` (#2255).
-            theme: String = "dark".into(), PAGE_APPEARANCE;
+            theme: String = "purecad".into(), PAGE_APPEARANCE; // PureCAD: its own theme by default
             /// Theme used when the operating system is light; unknown ids resolve to Light.
-            theme_day: String = "light".into(), PAGE_APPEARANCE;
+            theme_day: String = "purecad".into(), PAGE_APPEARANCE; // PureCAD
             /// Desktop: a `solidcraft-theme/1` file another tool writes, followed as the theme and
             /// reloaded when it changes (#7573). Empty (the default): no file is followed.
             theme_follow: String = String::new(), PAGE_APPEARANCE;
