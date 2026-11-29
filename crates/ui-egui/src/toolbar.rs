@@ -723,7 +723,8 @@ pub(crate) fn file_rows(app: &SolveApp) -> Vec<crate::ui_kit::Item> {
     };
     // Insert, Save and Export act on the design, which Home hides.
     let shown = design_shown(app);
-    let mut rows = vec![row("new", tr!(app, "ui.new_design"), "Ctrl+N", "new", true)];
+    let mut rows = vec![row("new_chooser", tr!(app, "new_chooser.menu"), "Ctrl+N", "new", true)];
+    rows.push(row("new", tr!(app, "ui.new_design"), "", "new", true));
     // The icon `drawing.create` itself uses.
     rows.push(row("new_drawing", tr!(app, "ui.new_drawing"), "", "new", FileAction::NewDrawing.enabled(app)));
     rows.push(row("open", &format!("{}…", tr!(app, "ui.open")), "Ctrl+O", "open", true));
@@ -896,6 +897,7 @@ pub(crate) fn run_file_row(app: &mut SolveApp, id: &str) {
     }
     match id {
         "ui.appBarCustomize" => app.start(id),
+        "new_chooser" => crate::new_chooser::open(app),
         "new" => FileAction::New.run(app),
         "new_drawing" => FileAction::NewDrawing.run(app),
         "open" => FileAction::Open.run(app),
@@ -3180,7 +3182,7 @@ fn shortcuts_focused(app: &mut SolveApp, ctx: &egui::Context) {
             match k {
                 // An editing embed's host has its own New, Open, Save, Close and settings.
                 Key::N | Key::O | Key::S | Key::W | Key::Comma if app.embed_editor => {}
-                Key::N => crate::documents::new_design(app),
+                Key::N => crate::new_chooser::open(app),
                 Key::Comma => crate::prefs::open_at(app, 0),
                 Key::O if !mods.alt => {
                     app.pick_open(|app, path| {

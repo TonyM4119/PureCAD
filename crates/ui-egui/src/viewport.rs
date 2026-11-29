@@ -11744,6 +11744,22 @@ fn origin_hidden_by_body(app: &SolveApp, proj: &Proj, feedback: Option<&egui::Co
     false
 }
 
+/// PureCAD's origin marker: a ring with two opposite quarters filled in the ring's ink, so the
+/// origin reads apart from the sketch's own points.
+fn origin_marker(painter: &egui::Painter, at: Pos2, fill: Color32, stroke: Stroke) {
+    const R: f32 = 6.0;
+    painter.circle_filled(at, R, fill);
+    for start in [0.0_f32, std::f32::consts::PI] {
+        let mut pts = vec![at];
+        pts.extend((0..=8).map(|i| {
+            let a = start - std::f32::consts::FRAC_PI_2 * (i as f32 / 8.0);
+            at + vec2(a.cos(), a.sin()) * R
+        }));
+        painter.add(egui::Shape::convex_polygon(pts, stroke.color, Stroke::NONE));
+    }
+    painter.circle_stroke(at, R, stroke);
+}
+
 /// Screen-space dots: the origin point, and hovered or selected body vertices.
 fn points_2d(app: &SolveApp, painter: &egui::Painter, proj: &Proj, navigating: bool) {
     crate::snap_wake::draw(app, painter, proj);
@@ -11758,7 +11774,7 @@ fn points_2d(app: &SolveApp, painter: &egui::Painter, proj: &Proj, navigating: b
         && let Some(o) = proj.to_screen(Vec3::ZERO)
     {
         let (fill, stroke) = if design_lit { lit_dot } else { (t.origin_point, Stroke::new(1.0, Color32::from_gray(110))) };
-        painter.circle(o, 4.5, fill, stroke);
+        origin_marker(painter, o, fill, stroke);
     }
     if let Some((name, HoveredOrigin::Point(p))) = hovered_hidden_origin(app)
         && solidcraft_engine::origins::item(&name).is_some()

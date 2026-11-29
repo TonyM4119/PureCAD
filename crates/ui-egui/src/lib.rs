@@ -283,6 +283,7 @@ pub use solidcraft_ui_kit::navigation_bar;
 mod navigation_bar_tests;
 mod navigation_bar_view;
 pub mod navigation_slots;
+pub mod new_chooser;
 pub mod new_window;
 pub use navigation::WebWheelGestures;
 pub mod network_prompt;
@@ -934,6 +935,8 @@ pub struct SolveApp {
     pub keymap: keymap::Keymap,
     /// The Help menu and the About window.
     pub help: help::HelpState,
+    /// New…: what to create (`new_chooser`).
+    pub new_chooser: new_chooser::State,
     /// Every status message of this run, for the Messages window ([`messages`], #2763).
     pub messages: messages::Messages,
     /// An editable local issue draft and optional captured app frame.
@@ -1376,6 +1379,7 @@ impl SolveApp {
             sbox: shortcut_box::ShortcutBox::default(),
             keymap: keymap::Keymap::default(),
             help: help::HelpState::default(),
+            new_chooser: new_chooser::State::default(),
             messages: messages::Messages::default(),
             issue_report: issue_report::ReportState::default(),
             tickets: tickets::Tickets::new(),

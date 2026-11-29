@@ -1490,7 +1490,7 @@
   "home.new_mm": "ແບບຈຳລອງໃໝ່",
   "home.new_mm_hint": "ມິນລິແມັດ · ເປີດເຂົ້າສູ່ພື້ນທີ່ອອກແບບ",
   "home.open": "ເປີດ…",
-  "home.open_hint": "ແບບຈຳລອງ .sc ({shortcut})",
+  "home.open_hint": "ແບບຈຳລອງ .pcad ({shortcut})",
   "home.open_now": "ເປີດດຽວນີ້",
   "home.opened_days_ago": "{count} ມື້ກ່ອນ",
   "home.opened_hours_ago": "{count} ຊົ່ວໂມງກ່ອນ",

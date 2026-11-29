@@ -2212,7 +2212,7 @@ fn reads_natively(path: &str) -> bool {
     super::drawing_import_command(path).is_some()
         || solidcraft_io::is_kicad_path(path)
         || solidcraft_io::formats::open_extensions(true).iter().any(|e| e.eq_ignore_ascii_case(&extension))
-        || matches!(extension.as_str(), "sc" | "solidcraft" | "json")
+        || matches!(extension.as_str(), "pcad" | "sc" | "solidcraft" | "json")
 }
 
 /// For SolidCraft's own lock file (`.~<design>.lock`, #5467): what it is and which design to open,
@@ -2238,7 +2238,7 @@ fn unreadable_design(path: &str, reason: &str) -> EngineError {
         return error;
     }
     let extension = std::path::Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or_default();
-    if matches!(extension.to_ascii_lowercase().as_str(), "sc" | "solidcraft" | "json") {
+    if matches!(extension.to_ascii_lowercase().as_str(), "pcad" | "sc" | "solidcraft" | "json") {
         return EngineError::Other(format!("{path}: {reason}"));
     }
     let kind = if extension.is_empty() { "this file".to_string() } else { format!(".{extension} files") };

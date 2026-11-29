@@ -76,10 +76,10 @@ macro_rules! general_preferences {
             /// Ask separately when closing several unsaved designs, as before grouped saving.
             save_prompt_one_at_a_time: bool = false, PAGE_GENERAL => check_id("prefs.save_prompt_one_at_a_time");
             /// The Discord button at the status bar's right end; the × on it turns it off.
-            show_discord_button: bool = true, PAGE_GENERAL => check_id("prefs.show_discord_button");
+            show_discord_button: bool = false, PAGE_GENERAL;
             /// The Donate button (Ko-fi) at the status bar's right end. The button's × turns it off; the Help
             /// menu, About and the start page keep their link.
-            show_donate_button: bool = true, PAGE_GENERAL => check_id("prefs.show_donate_button");
+            show_donate_button: bool = false, PAGE_GENERAL;
             /// Show Home on an ordinary empty launch and after closing the last design.
             show_home_on_startup: bool = true, PAGE_GENERAL;
             /// Slicers that can load a file into the window that is already open do so (default on).

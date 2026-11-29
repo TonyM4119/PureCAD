@@ -934,8 +934,10 @@ fn rail(app: &SolveApp) -> Vec<start_page::RailItem<'_, FileAction>> {
             chosen,
         }));
     }
-    // Support and community links, always listed; the status bar's buttons are optional.
-    rail.push(start_page::RailItem::Separator);
+    // Support and community links (PureCAD has none), always listed when there are any.
+    if !crate::links::LINKS.is_empty() {
+        rail.push(start_page::RailItem::Separator);
+    }
     for link in crate::links::LINKS {
         rail.push(start_page::RailItem::Entry(start_page::RailEntry {
             id: format!("home:{}", link.id).into(),
@@ -976,8 +978,8 @@ fn start_body(app: &SolveApp) -> start_page::Start<'_, FileAction> {
     let shortcut = if cfg!(target_os = "macos") { "⌘O" } else { "Ctrl+O" };
     let open_hint = tr!("home.open_hint", shortcut = shortcut);
     let tiles = [
-        ("home:new_mm", "new", tr!(app, "home.new_mm"), start_page::Label::from(tr!(app, "home.new_mm_hint")), true, FileAction::New("mm")),
-        ("home:new_inches", "new", tr!(app, "home.new_inches"), tr!(app, "home.new_inches_hint").into(), false, FileAction::New("in")),
+        ("home:new_inches", "new", tr!(app, "home.new_inches"), start_page::Label::from(tr!(app, "home.new_inches_hint")), true, FileAction::New("in")),
+        ("home:new_mm", "new", tr!(app, "home.new_mm"), tr!(app, "home.new_mm_hint").into(), false, FileAction::New("mm")),
         ("home:open_tile", "open", tr!(app, "home.open"), open_hint.into(), false, FileAction::Open),
         ("home:import", "import", tr!(app, "home.import"), tr!(app, "home.import_hint").into(), false, FileAction::Import),
     ]
