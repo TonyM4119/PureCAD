@@ -625,6 +625,40 @@ pub const SECTIONS: &[Section] = &[
         promoted: 3,
         ids: &["construct.plane", "construct.axis", "construct.point", "construct.plane.offset"],
     },
+    // PureCAD: Inspect, Insert and Select follow Construct on MODEL, as a Fusion user expects. The
+    // INSPECT and INSERT tabs keep every command; these menus hold the ones used while modelling.
+    Section {
+        tab: "MODEL",
+        panel: "INSPECT",
+        promoted: 2,
+        ids: &[
+            "inspect.measure",
+            "inspect.section",
+            "inspect.interference",
+            "inspect.center_of_mass",
+            "component.properties",
+            "inspect.draft",
+            "inspect.zebra",
+            "inspect.curvature_map",
+        ],
+    },
+    Section {
+        tab: "MODEL",
+        panel: "INSERT",
+        promoted: 3,
+        ids: &[
+            "component.insert_design",
+            "canvas.insert",
+            "file.insert_mesh",
+            "file.insert_step",
+            "sketch.insert_dxf",
+            "sketch.insert_svg",
+            "canvas.decal",
+            "parts.fastener",
+            "pointcloud.insert",
+        ],
+    },
+    Section { tab: "MODEL", panel: "SELECT", promoted: 0, ids: &[] },
     // Only while a component other than the design is active (`toolbar::panel_shown`), pinned at
     // the right as FINISH SKETCH is. The next group comes after it when both show.
     Section { tab: "MODEL", panel: "ACTIVE COMPONENT", promoted: 1, ids: &["component.activate.parent"] },
