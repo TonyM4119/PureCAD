@@ -750,6 +750,8 @@ enum FileAction {
     Back,
     Section(Section),
     New(&'static str),
+    /// New…: ask what to create (`new_chooser`), as Ctrl+N does.
+    NewChooser,
     Open,
     Import,
     Save,
@@ -908,7 +910,7 @@ fn rail(app: &SolveApp) -> Vec<start_page::RailItem<'_, FileAction>> {
     };
     let nav: [(&str, start_page::Label<'_>, String, Option<Section>, bool, FileAction); 12] = [
         ("home:start", app.tr_label("Start").into(), String::new(), Some(Section::Start), true, FileAction::Section(Section::Start)),
-        ("home:new", app.tr_label("New").into(), format!("{primary}N"), None, true, FileAction::New("preferred")),
+        ("home:new", app.tr_label("New").into(), format!("{primary}N"), None, true, FileAction::NewChooser),
         ("home:open", tr!(app, "ui.open").into(), format!("{primary}O"), None, true, FileAction::Open),
         ("home:recover", recover, String::new(), Some(Section::Recovery), true, FileAction::Section(Section::Recovery)),
         ("home:save", tr!(app, "ui.save").into(), format!("{primary}S"), None, design, FileAction::Save),
@@ -1201,6 +1203,7 @@ fn dispatch(app: &mut SolveApp, ctx: &egui::Context, action: FileAction) {
                 }
             }
         }
+        FileAction::NewChooser => crate::new_chooser::open(app),
         FileAction::New(units) => {
             crate::documents::new_design(app);
             if units != "preferred" && !app.home.open && crate::documents::active_is_blank(app) {
