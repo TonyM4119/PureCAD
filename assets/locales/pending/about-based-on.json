@@ -1,0 +1,6 @@
+{
+  "en": {
+    "about.based_on": "Based on {upstream}, by the {upstream} contributors, under the MIT and Apache 2.0 licences.",
+    "about.based_on_link": "{upstream} project"
+  }
+}
