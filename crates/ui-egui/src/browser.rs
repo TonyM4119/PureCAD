@@ -2063,7 +2063,8 @@ fn component_rows_inner(
     let open = is_open(app, key, true);
     let active = app.session.active_component == id;
     let bodies = &cache.root_bodies;
-    let visible = id == 0 || bodies.is_empty() || bodies.iter().any(|b| !app.session.visibility.hidden_bodies.contains(b));
+    // PureCAD: the design row has an eye too, for every body of the design.
+    let visible = bodies.is_empty() || bodies.iter().any(|b| !app.session.visibility.hidden_bodies.contains(b));
     let faded = app.session.active_component != 0 && !app.session.doc.component_within(id, app.session.active_component) && !active;
     let name = &root.name;
     let link = app.tree.links.get(id).cloned();
@@ -2074,7 +2075,7 @@ fn component_rows_inner(
     let row = Row {
         depth,
         fold: Some(open),
-        eye: (id != 0).then_some(visible),
+        eye: Some(visible),
         icon: "component",
         label: name,
         name: true,
@@ -2438,7 +2439,7 @@ fn doc_settings(app: &mut SolveApp, rows: &mut Rows<'_>, depth: usize) {
     let r = node_row(
         rows,
         Spec { key, ..Default::default() },
-        Row { depth, fold: Some(open), icon: "settings", label: "Document Settings", ..Default::default() },
+        Row { depth, fold: Some(open), icon: "folder", label: "Document Settings", ..Default::default() },
     );
     if r.fold || r.clicked {
         toggle(app, key, false);
@@ -2556,7 +2557,7 @@ fn origin_rows_at(app: &mut SolveApp, rows: &mut Rows<'_>, depth: usize, acts: &
             depth,
             fold: Some(open),
             eye: Some(shown),
-            icon: "origin",
+            icon: "folder",
             label: "Origin",
             handle: component.then_some(key),
             dim: faded,

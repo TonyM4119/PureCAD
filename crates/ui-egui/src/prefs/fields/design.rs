@@ -99,7 +99,7 @@ macro_rules! design_preferences {
             /// The X, Y and Z origin axes run through the origin to the edges of the view, both ways, so
             /// they stay in sight as references wherever the view is (#11123). Off by default: short axes
             /// from the origin, solid then dashed, as before.
-            origin_axes_across_view: bool = false, PAGE_DESIGN => check_id("prefs.origin_axes_across_view");
+            origin_axes_across_view: bool = true, PAGE_DESIGN => check_id("prefs.origin_axes_across_view");
             /// The names the browser, dialogs and lists show for the origin planes (#6491).
             origin_plane_names: OriginPlaneNames = OriginPlaneNames::default(), PAGE_DESIGN;
             /// The size of the origin planes' squares in the view, as a factor of the size they take on
