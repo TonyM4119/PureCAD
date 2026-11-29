@@ -8261,22 +8261,27 @@ fn build_highlight_with_projection(app: &SolveApp, projection: impl FnOnce() -> 
         // edges of the view (#11123), or dashed a little beyond (the preference off).
         let axes: Vec<_> = origin_axes(app).into_iter().chain(hidden_axis).collect();
         let across = (app.preferences.origin_axes_across_view && !axes.is_empty()).then(projection);
+        // PureCAD: the X and Y axes are lifted a hair toward the eye, so the ground they lie in
+        // doesn't bury them (they read dark, not red and green), and no Z line is drawn.
+        let lift = app.cam.back() * (size * 0.01);
         for (name, dir) in axes {
+            if name == "Z" {
+                continue;
+            }
             let col = match name {
                 "X" => t.axis_x,
-                "Y" => t.axis_y,
-                _ => t.axis_z,
+                _ => t.axis_y,
             };
             let on = sel.iter().any(|x| matches!(x, Sel::Axis { name: n } if n == name))
                 || matches!(hover, Some(Hit::Axis { name: n }) if n == name)
                 || browser_lit == Some(name);
             let w = if on { 4.0 } else { 2.0 };
-            reference_line(&mut sc, [0.0; 3], (dir * size).to_f32(), c4(col), w, through);
+            reference_line(&mut sc, lift.to_f32(), (lift + dir * size).to_f32(), c4(col), w, through);
             if let Some(proj) = &across {
                 if let Some((t0, t1)) = line_in_view(&proj.vp, Vec3::ZERO, dir) {
                     for (start, end) in [(t0, t1.min(0.0)), (t0.max(size), t1)] {
                         if start < end {
-                            reference_line(&mut sc, (dir * start).to_f32(), (dir * end).to_f32(), c4(col), w * 0.75, through);
+                            reference_line(&mut sc, (lift + dir * start).to_f32(), (lift + dir * end).to_f32(), c4(col), w * 0.75, through);
                         }
                     }
                 }
@@ -8285,7 +8290,7 @@ fn build_highlight_with_projection(app: &SolveApp, projection: impl FnOnce() -> 
             let dash = size * 0.08;
             let mut a = size + dash;
             while a < size * AXIS_LEN {
-                reference_line(&mut sc, (dir * a).to_f32(), (dir * (a + dash)).to_f32(), c4(col), w * 0.75, through);
+                reference_line(&mut sc, (lift + dir * a).to_f32(), (lift + dir * (a + dash)).to_f32(), c4(col), w * 0.75, through);
                 a += dash * 2.0;
             }
         }
@@ -11780,7 +11785,7 @@ fn points_2d(app: &SolveApp, painter: &egui::Painter, proj: &Proj, navigating: b
     // PureCAD: in an open sketch its own X and Y axes are drawn over the grid, in the axis colours
     // (red X, green Y), across the whole view, so a grid line along them doesn't darken them.
     if crate::sketch_view::active_sketch(app).is_some() {
-        for (name, dir, colour) in [("X", Vec3::X, t.axis_x), ("Y", Vec3::Y, t.axis_y), ("Z", Vec3::Z, t.axis_z)] {
+        for (name, dir, colour) in [("X", Vec3::X, t.axis_x), ("Y", Vec3::Y, t.axis_y)] {
             if crate::tools::sketch_axis_of(app, name).is_none() {
                 continue;
             }
