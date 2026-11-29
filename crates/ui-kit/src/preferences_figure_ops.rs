@@ -363,6 +363,11 @@ pub fn paint_navigation_axes(p: &Painter, rect: Rect, axes: &[NavigatorAxis]) {
     }
 }
 
+/// A cube with its orbit and roll arrows, in the navigator palette.
+pub fn paint_navigation_cube(p: &Painter, rect: Rect) {
+    paint_with_tokens(p, rect, &super::preferences_figure_data::NAVIGATOR_CUBE, None, None, &Tokens::get(), Palette::Navigator);
+}
+
 /// An original flanged body in the navigator palette: the user's chosen body stands in its place.
 pub fn paint_navigation_custom(p: &Painter, rect: Rect) {
     let Some((p, scale)) = navigation_canvas(p, rect) else { return };

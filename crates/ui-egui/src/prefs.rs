@@ -759,19 +759,23 @@ pub const SUPERSAMPLING: [f32; 3] = [1.0, 1.5, 2.0];
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NavigatorStyle {
-    /// Also what a navigator this version doesn't know reads as (`lenient`).
-    #[default]
+    /// The signed axes.
     Axes,
+    /// PureCAD's default: a labelled cube with orbit and roll arrows and a Home button. Also what a
+    /// navigator this version doesn't know reads as (`lenient`).
+    #[default]
+    Cube,
     /// A body of the user's choice ([`crate::view_gizmo`]); the signed axes until one is chosen.
     Custom,
 }
 
 impl NavigatorStyle {
-    pub const ALL: [Self; 2] = [Self::Axes, Self::Custom];
+    pub const ALL: [Self; 3] = [Self::Axes, Self::Cube, Self::Custom];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Axes => "Signed axes",
+            Self::Cube => "Cube",
             Self::Custom => "Custom",
         }
     }
