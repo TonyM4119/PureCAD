@@ -20,7 +20,7 @@ SolidCraft supports three ways to work with AI agents and models. Pick the one t
 |---|---|---|---|
 | **In-app Assistant + coding agent (ACP)** | Interactive modelling inside SolidCraft with Claude Code, Codex, OpenCode, Mistral Vibe, XAI Grok, Google Antigravity, etc. | Install the agent's ACP adapter; SolidCraft detects it automatically (see [Agents](#agents)). | Uses SolidCraft's built-in `solidcraft-app` MCP server, **Attach selection** / **Pick context** pills, **Attach view**, one undo step per message, and per-agent **Ask / Edits / All** approvals. Agent shell/file tools stay off where supported. |
 | **In-app Assistant + API / local model** | Running a local model (Ollama, LM Studio) or calling an OpenAI- or Anthropic-compatible API directly without installing a coding agent CLI. | **Preferences → Assistant → Add agent…**; API keys are stored in your system keychain. | Same panel, selection pills, undo grouping, and approval policy as ACP agents. Requires a model with native tool calling. |
-| **External MCP client (bridged or headless)** | Driving SolidCraft from a coding agent in your terminal or IDE alongside your own repo/shell tools, or running repeatable headless scripts and CI pipelines. | `uvx solidcraft mcp` or `solidcraft-cli mcp setup` (see [Driving SolidCraft with an AI agent (MCP)](mcp.md)). | Bridged mode connects to the open desktop app (live viewport, selection, desktop management tools); `--headless` runs with no window for scripted batch jobs. |
+| **External MCP client (bridged or headless)** | Driving SolidCraft from a coding agent in your terminal or IDE alongside your own repo/shell tools, or running repeatable headless scripts and CI pipelines. | `uvx solidcraft mcp` or `purecad-cli mcp setup` (see [Driving SolidCraft with an AI agent (MCP)](mcp.md)). | Bridged mode connects to the open desktop app (live viewport, selection, desktop management tools); `--headless` runs with no window for scripted batch jobs. |
 
 ## Turning it on and off
 
@@ -713,7 +713,7 @@ or "ask" to see the agent ask its own permission.
 
 ## Benchmarking the Assistant
 
-`solidcraft-cli bench-assistant` runs the eleven tasks of the
+`purecad-cli bench-assistant` runs the eleven tasks of the
 [standard model test (v1, #4851)](https://github.com/tangency-labs/solidcraft/issues/4851) against a
 desktop app that is already running with a control port, and checks each result on the design
 itself. Use it to see how well a local model drives SolidCraft before you post its results.
@@ -721,7 +721,7 @@ itself. Use it to see how well a local model drives SolidCraft before you post i
 ```sh
 solidcraft --control 9271
 # In another terminal:
-solidcraft-cli bench-assistant --connect 127.0.0.1:9271 \
+purecad-cli bench-assistant --connect 127.0.0.1:9271 \
   --base-url http://localhost:11434/v1 --model qwen2.5:7b \
   --json results.json --markdown results.md
 ```

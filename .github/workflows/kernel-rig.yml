@@ -221,7 +221,7 @@ jobs:
         run: echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"
       - name: Build the CLI (release) and the rig's runner
         run: |
-          cargo build --release --locked -p solidcraft-cli
+          cargo build --release --locked -p purecad-cli
           cargo build --locked -p xtask
       # A tar keeps the executable bits, which an artifact drops. xtask finds the repository from
       # the path it was built in (CARGO_MANIFEST_DIR), which is the same checkout path in every

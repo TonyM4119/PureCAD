@@ -54,7 +54,7 @@ fn install_kinds_are_told_apart() {
         probe(
             "linux",
             true,
-            &[("SNAP", "/snap/solidcraft/12"), ("SNAP_NAME", "solidcraft"), ("SNAP_REVISION", rev)],
+            &[("SNAP", "/snap/solidcraft/12"), ("SNAP_NAME", "purecad"), ("SNAP_REVISION", rev)],
             "/snap/solidcraft/12/usr/bin/solidcraft",
             &[],
         )
@@ -74,12 +74,12 @@ fn install_kinds_are_told_apart() {
     assert_eq!(probe("linux", true, &[], home, &[]), InstallKind::LinuxTarball);
 
     let pf = [("ProgramFiles", "C:\\Program Files"), ("ProgramFiles(x86)", "C:\\Program Files (x86)")];
-    assert_eq!(probe("windows", true, &pf, "C:\\Program Files\\SolidCraft\\solidcraft.exe", &[]), InstallKind::WindowsMsi);
-    assert_eq!(probe("windows", true, &pf, "c:\\program files\\SolidCraft\\solidcraft.exe", &[]), InstallKind::WindowsMsi, "case-insensitive");
+    assert_eq!(probe("windows", true, &pf, "C:\\Program Files\\SolidCraft\\purecad.exe", &[]), InstallKind::WindowsMsi);
+    assert_eq!(probe("windows", true, &pf, "c:\\program files\\SolidCraft\\purecad.exe", &[]), InstallKind::WindowsMsi, "case-insensitive");
     // "C:\Program Files Extra" is not under "C:\Program Files".
-    assert_eq!(probe("windows", true, &pf, "C:\\Program Files Extra\\solidcraft.exe", &[]), InstallKind::WindowsExe);
-    let portable = "C:\\Users\\me\\solidcraft-0.10.0-windows-x64-portable\\solidcraft.exe";
-    let cli = "C:\\Users\\me\\solidcraft-0.10.0-windows-x64-portable\\solidcraft-cli.exe";
+    assert_eq!(probe("windows", true, &pf, "C:\\Program Files Extra\\purecad.exe", &[]), InstallKind::WindowsExe);
+    let portable = "C:\\Users\\me\\purecad-0.10.0-windows-x64-portable\\purecad.exe";
+    let cli = "C:\\Users\\me\\purecad-0.10.0-windows-x64-portable\\purecad-cli.exe";
     // Path::parent splits on `\` only on Windows; this test describes the layout either way.
     if cfg!(windows) {
         assert_eq!(probe("windows", true, &pf, portable, &[cli]), InstallKind::WindowsPortable);
@@ -101,24 +101,24 @@ fn install_kinds_are_told_apart() {
 fn portable_windows_layout_is_recognised() {
     let exe = PathBuf::from("/portable/solidcraft.exe");
     let get = |k: &str| (k == "ProgramFiles").then(|| "C:\\Program Files".to_string());
-    let exists = |p: &Path| p == Path::new("/portable/solidcraft-cli.exe");
+    let exists = |p: &Path| p == Path::new("/portable/purecad-cli.exe");
     assert_eq!(
         detect(&Probe { os: "windows", release_build: true, env: &get, exe: Some(exe), exists: &exists, msi_dir: None, msi_user_dir: None }),
         InstallKind::WindowsPortable
     );
 }
 
-/// #1870: the installer's wizard can put SolidCraft anywhere, and it puts solidcraft-cli.exe
+/// #1870: the installer's wizard can put SolidCraft anywhere, and it puts purecad-cli.exe
 /// beside it as the portable zip does. The folder it recorded is what tells its copy apart.
 #[test]
 fn an_msi_install_outside_program_files_is_recognised() {
-    let exe = PathBuf::from(r"D:\Program Files\SolidCraft\solidcraft.exe");
+    let exe = PathBuf::from(r"D:\Program Files\SolidCraft\purecad.exe");
     let get = |k: &str| match k {
         "ProgramFiles" | "ProgramW6432" => Some(r"C:\Program Files".to_string()),
         "ProgramFiles(x86)" => Some(r"C:\Program Files (x86)".to_string()),
         _ => None,
     };
-    // solidcraft-cli.exe is beside it.
+    // purecad-cli.exe is beside it.
     let exists = |_: &Path| true;
     let kind = |msi_dir: Option<&str>| {
         detect(&Probe {
@@ -133,7 +133,7 @@ fn an_msi_install_outside_program_files_is_recognised() {
     };
     // The installer records [INSTALLFOLDER], which ends in a backslash; Windows paths ignore case.
     assert_eq!(kind(Some(r"D:\Program Files\SolidCraft\")), InstallKind::WindowsMsi);
-    assert_eq!(kind(Some(r"d:\program files\solidcraft")), InstallKind::WindowsMsi);
+    assert_eq!(kind(Some(r"d:\program files\purecad")), InstallKind::WindowsMsi);
     // No installer copy here: the portable zip, as before.
     assert_eq!(kind(None), InstallKind::WindowsPortable);
     assert_eq!(kind(Some("")), InstallKind::WindowsPortable);
@@ -145,7 +145,7 @@ fn an_msi_install_outside_program_files_is_recognised() {
 /// looks the same; an all-users record of the same folder wins.
 #[test]
 fn per_user_msi_install_is_told_apart() {
-    let exe = PathBuf::from(r"C:\Users\a b\AppData\Local\Programs\SolidCraft\solidcraft.exe");
+    let exe = PathBuf::from(r"C:\Users\a b\AppData\Local\Programs\SolidCraft\purecad.exe");
     let get = |k: &str| match k {
         "ProgramFiles" | "ProgramW6432" => Some(r"C:\Program Files".to_string()),
         "LOCALAPPDATA" => Some(r"C:\Users\a b\AppData\Local".to_string()),
@@ -171,32 +171,32 @@ fn per_user_msi_install_is_told_apart() {
     assert_eq!(kind(Some(r"C:\Users\a b\AppData\Local\Programs\"), Some(here)), InstallKind::WindowsMsiPerUser);
     assert_eq!(kind(Some(here), Some(r"C:\Users\a b\AppData\Local\Programs")), InstallKind::WindowsMsi);
     assert_eq!(kind(None, None), InstallKind::WindowsPortable);
-    assert_eq!(asset_name(&InstallKind::WindowsMsiPerUser, "x86_64", "0.51.0").as_deref(), Some("solidcraft-windows-x64.msi"));
+    assert_eq!(asset_name(&InstallKind::WindowsMsiPerUser, "x86_64", "0.51.0").as_deref(), Some("purecad-windows-x64.msi"));
 }
 
 /// The assets of v0.10.0, as published.
 fn release() -> Release {
     let names = [
         "SHA256SUMS.txt",
-        "solidcraft-0.10.0-linux-x86_64.AppImage",
-        "solidcraft-0.10.0-linux-x86_64.AppImage.zsync",
-        "solidcraft-0.10.0-linux-x86_64.tar.gz",
-        "solidcraft-0.10.0-linux-aarch64.tar.gz",
+        "purecad-0.10.0-linux-x86_64.AppImage",
+        "purecad-0.10.0-linux-x86_64.AppImage.zsync",
+        "purecad-0.10.0-linux-x86_64.tar.gz",
+        "purecad-0.10.0-linux-aarch64.tar.gz",
         "SolidCraft-0.10.0-windows-x64.exe",
-        "solidcraft-linux-aarch64.AppImage",
-        "solidcraft-linux-aarch64.deb",
-        "solidcraft-linux-x86_64.AppImage",
-        "solidcraft-linux-x86_64.deb",
-        "solidcraft-linux-x86_64.flatpak",
-        "solidcraft-linux-x86_64.rpm",
-        "solidcraft-linux-x86_64.snap",
-        "solidcraft-macos-universal.dmg",
-        "solidcraft-windows-arm64-portable.zip",
-        "solidcraft-windows-arm64.msi",
-        "solidcraft-windows-x64-portable.zip",
-        "solidcraft-windows-x64.msi",
-        "solidcraft-windows-x86-portable.zip",
-        "solidcraft-windows-x86.msi",
+        "purecad-linux-aarch64.AppImage",
+        "purecad-linux-aarch64.deb",
+        "purecad-linux-x86_64.AppImage",
+        "purecad-linux-x86_64.deb",
+        "purecad-linux-x86_64.flatpak",
+        "purecad-linux-x86_64.rpm",
+        "purecad-linux-x86_64.snap",
+        "purecad-macos-universal.dmg",
+        "purecad-windows-arm64-portable.zip",
+        "purecad-windows-arm64.msi",
+        "purecad-windows-x64-portable.zip",
+        "purecad-windows-x64.msi",
+        "purecad-windows-x86-portable.zip",
+        "purecad-windows-x86.msi",
     ];
     let assets: Vec<Value> = names
         .iter()
@@ -213,18 +213,18 @@ fn release() -> Release {
 fn each_installation_gets_its_own_file() {
     let r = release();
     let name = |k: InstallKind, arch: &str| r.asset_for(&k, arch).map(|a| a.name.clone());
-    assert_eq!(name(InstallKind::AppImage("/a".into()), "x86_64").as_deref(), Some("solidcraft-linux-x86_64.AppImage"));
-    assert_eq!(name(InstallKind::AppImage("/a".into()), "aarch64").as_deref(), Some("solidcraft-linux-aarch64.AppImage"));
-    assert_eq!(name(InstallKind::Deb, "x86_64").as_deref(), Some("solidcraft-linux-x86_64.deb"));
-    assert_eq!(name(InstallKind::Rpm, "x86_64").as_deref(), Some("solidcraft-linux-x86_64.rpm"));
-    assert_eq!(name(InstallKind::LinuxTarball, "aarch64").as_deref(), Some("solidcraft-0.10.0-linux-aarch64.tar.gz"));
-    assert_eq!(name(InstallKind::WindowsMsi, "x86_64").as_deref(), Some("solidcraft-windows-x64.msi"));
-    assert_eq!(name(InstallKind::WindowsMsi, "aarch64").as_deref(), Some("solidcraft-windows-arm64.msi"));
-    assert_eq!(name(InstallKind::WindowsMsi, "x86").as_deref(), Some("solidcraft-windows-x86.msi"));
-    assert_eq!(name(InstallKind::WindowsPortable, "x86_64").as_deref(), Some("solidcraft-windows-x64-portable.zip"));
+    assert_eq!(name(InstallKind::AppImage("/a".into()), "x86_64").as_deref(), Some("purecad-linux-x86_64.AppImage"));
+    assert_eq!(name(InstallKind::AppImage("/a".into()), "aarch64").as_deref(), Some("purecad-linux-aarch64.AppImage"));
+    assert_eq!(name(InstallKind::Deb, "x86_64").as_deref(), Some("purecad-linux-x86_64.deb"));
+    assert_eq!(name(InstallKind::Rpm, "x86_64").as_deref(), Some("purecad-linux-x86_64.rpm"));
+    assert_eq!(name(InstallKind::LinuxTarball, "aarch64").as_deref(), Some("purecad-0.10.0-linux-aarch64.tar.gz"));
+    assert_eq!(name(InstallKind::WindowsMsi, "x86_64").as_deref(), Some("purecad-windows-x64.msi"));
+    assert_eq!(name(InstallKind::WindowsMsi, "aarch64").as_deref(), Some("purecad-windows-arm64.msi"));
+    assert_eq!(name(InstallKind::WindowsMsi, "x86").as_deref(), Some("purecad-windows-x86.msi"));
+    assert_eq!(name(InstallKind::WindowsPortable, "x86_64").as_deref(), Some("purecad-windows-x64-portable.zip"));
     assert_eq!(name(InstallKind::WindowsExe, "x86_64").as_deref(), Some("SolidCraft-0.10.0-windows-x64.exe"));
-    assert_eq!(name(InstallKind::WindowsExe, "aarch64").as_deref(), Some("solidcraft-windows-arm64-portable.zip"));
-    assert_eq!(name(InstallKind::MacApp("/A.app".into()), "aarch64").as_deref(), Some("solidcraft-macos-universal.dmg"));
+    assert_eq!(name(InstallKind::WindowsExe, "aarch64").as_deref(), Some("purecad-windows-arm64-portable.zip"));
+    assert_eq!(name(InstallKind::MacApp("/A.app".into()), "aarch64").as_deref(), Some("purecad-macos-universal.dmg"));
     assert_eq!(name(InstallKind::Other, "x86_64"), None);
     assert_eq!(name(InstallKind::Deb, "riscv64"), None);
     // Download: the file, or the page when there is none or a package manager updates it.
@@ -240,12 +240,12 @@ fn each_installation_gets_its_own_file() {
         "https://github.com/bherbruck/solidcraft/releases/download/v0.10.0/solidcraft-linux-x86_64.snap"
     );
     assert_eq!(
-        InstallKind::Snap { store: false }.update_command(Some("solidcraft-linux-x86_64.snap")).as_deref(),
+        InstallKind::Snap { store: false }.update_command(Some("purecad-linux-x86_64.snap")).as_deref(),
         Some("sudo snap install --dangerous ./solidcraft-linux-x86_64.snap")
     );
     assert_eq!(InstallKind::Flatpak(APP_ID.into()).update_command(None).as_deref(), Some("flatpak update io.github.tonym4119.purecad"));
     assert_eq!(
-        InstallKind::Deb.update_command(Some("solidcraft-linux-x86_64.deb")).as_deref(),
+        InstallKind::Deb.update_command(Some("purecad-linux-x86_64.deb")).as_deref(),
         Some("sudo apt install ./solidcraft-linux-x86_64.deb")
     );
     assert_eq!(InstallKind::WindowsMsi.update_command(None), None);
@@ -263,8 +263,8 @@ fn release_answers_are_checked() {
     // Links elsewhere are dropped: the page falls back to the releases page, foreign assets go.
     let r = Release::parse(
         json!({"tag_name": "v1.0.0", "html_url": "https://evil.example/x", "assets": [
-            {"name": "solidcraft-windows-x64.msi", "browser_download_url": "https://evil.example/a.msi"},
-            {"name": "solidcraft-windows-x86.msi", "browser_download_url": "https://github.com/bherbruck/solidcraft/releases/download/v1.0.0/solidcraft-windows-x86.msi"},
+            {"name": "purecad-windows-x64.msi", "browser_download_url": "https://evil.example/a.msi"},
+            {"name": "purecad-windows-x86.msi", "browser_download_url": "https://github.com/bherbruck/solidcraft/releases/download/v1.0.0/solidcraft-windows-x86.msi"},
         ]})
         .to_string()
         .as_bytes(),
@@ -345,7 +345,7 @@ impl Drop for Scratch {
 fn scratch() -> Scratch {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("solidcraft-update-test-{}-{n}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("purecad-update-test-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     Scratch(dir)
 }
@@ -907,7 +907,7 @@ fn the_memo_survives_with_the_preferences() {
 
 #[test]
 fn release_notes_read_as_markdown() {
-    let md = "## What's new\n\n**Why 0.10:** a minor\nbump.\n\n- **Surface tools.** Revolve and `solidcraft-cli mcp`\n  continued ([#925](https://x/925)).\n  - nested\n* Fix by @a in https://github.com/bherbruck/solidcraft/pull/1064\n\nSee https://example.com/x.";
+    let md = "## What's new\n\n**Why 0.10:** a minor\nbump.\n\n- **Surface tools.** Revolve and `purecad-cli mcp`\n  continued ([#925](https://x/925)).\n  - nested\n* Fix by @a in https://github.com/bherbruck/solidcraft/pull/1064\n\nSee https://example.com/x.";
     let b = parse_markdown(md);
     assert_eq!(b.first(), Some(&Block::Heading(vec![Span::Text("What's new".into())])));
     assert_eq!(b.get(1), Some(&Block::Paragraph(vec![Span::Strong("Why 0.10:".into()), Span::Text(" a minor bump.".into())])));
@@ -918,7 +918,7 @@ fn release_notes_read_as_markdown() {
             vec![
                 Span::Strong("Surface tools.".into()),
                 Span::Text(" Revolve and ".into()),
-                Span::Code("solidcraft-cli mcp".into()),
+                Span::Code("purecad-cli mcp".into()),
                 Span::Text(" continued (".into()),
                 Span::Link { text: "#925".into(), url: Some("https://x/925".into()) },
                 Span::Text(").".into()),
@@ -979,10 +979,10 @@ fn a_pipe_table_reads_as_one_entry_per_row() {
 /// addresses are kept (a relative or other link shows as text that opens nothing).
 #[test]
 fn release_note_links_keep_their_web_targets() {
-    let spans = inline("[guide](https://docs.solidcraft.io/guide) and [file](file:///etc/passwd) and [rel](../x)");
+    let spans = inline("[guide](https://docs.purecad.io/guide) and [file](file:///etc/passwd) and [rel](../x)");
     let links: Vec<(String, Option<String>)> =
         spans.into_iter().filter_map(|s| if let Span::Link { text, url } = s { Some((text, url)) } else { None }).collect();
-    assert_eq!(links, vec![("guide".into(), Some("https://docs.solidcraft.io/guide".into())), ("file".into(), None), ("rel".into(), None)]);
+    assert_eq!(links, vec![("guide".into(), Some("https://docs.purecad.io/guide".into())), ("file".into(), None), ("rel".into(), None)]);
 }
 
 #[test]
@@ -991,7 +991,7 @@ fn releases_under_either_owner_are_accepted() {
         let base = format!("https://github.com/{owner}/releases");
         Release::parse(
             json!({"tag_name": "v1.0.0", "html_url": format!("{base}/tag/v1.0.0"), "assets": [
-                {"name": "solidcraft-windows-x64.msi", "browser_download_url": format!("{base}/download/v1.0.0/solidcraft-windows-x64.msi")},
+                {"name": "purecad-windows-x64.msi", "browser_download_url": format!("{base}/download/v1.0.0/solidcraft-windows-x64.msi")},
             ]})
             .to_string()
             .as_bytes(),
@@ -1030,7 +1030,7 @@ fn the_version_links_to_its_release_notes() {
 fn unavailable_preferences_show_disabled_update_controls_and_real_values() {
     use egui::accesskit::{Role, Toggled};
     let _language = solidcraft_ui_text::scope("en");
-    for kind in [InstallKind::Dev, InstallKind::Web, InstallKind::Flatpak("io.solidcraft.SolidCraft".into())] {
+    for kind in [InstallKind::Dev, InstallKind::Web, InstallKind::Flatpak("io.purecad.SolidCraft".into())] {
         for checked in [false, true] {
             let mut h = crate::scenario::Harness::new();
             h.app.home.open = false;
@@ -1129,7 +1129,7 @@ fn no_env(_: &str) -> Option<String> {
 }
 
 fn record(path: &str) -> Vec<u8> {
-    json!({"apps": {"solidcraft": {"version": "0.25.1", "kind": "AppImage", "path": path, "installed_at": 1}}}).to_string().into_bytes()
+    json!({"apps": {"purecad": {"version": "0.25.1", "kind": "AppImage", "path": path, "installed_at": 1}}}).to_string().into_bytes()
 }
 
 #[test]
@@ -1173,7 +1173,7 @@ fn the_launchers_record_marks_the_install_it_made() {
     let one = |bytes: &'static [u8]| managed_by("linux", &env, Some(exe), &appimage, &|_: &Path| Some(bytes.to_vec()));
     assert_eq!(one(b"{not json"), None);
     assert_eq!(one(br#"{"apps": {"photocraft": {"path": "/home/me/Apps/SolidCraft.AppImage"}}}"#), None);
-    assert_eq!(one(br#"{"apps": {"solidcraft": {"path": 7}}}"#), None);
+    assert_eq!(one(br#"{"apps": {"purecad": {"path": 7}}}"#), None);
     assert_eq!(one(b"[]"), None);
     assert_eq!(managed_by("linux", &env, Some(exe), &appimage, &|_: &Path| None), None);
     // XDG_DATA_HOME moves the record.
@@ -1210,7 +1210,7 @@ fn the_record_matches_folders_bundles_and_windows_paths() {
     assert_eq!(managed_by("macos", &home, Some(exe), &mac, &read).as_deref(), Some("ArtCraft Launcher"));
     // Windows: case and the verbatim prefix don't matter, and the record is under LOCALAPPDATA.
     let local = |k: &str| (k == "LOCALAPPDATA").then(|| r"C:\Users\me\AppData\Local".to_string());
-    let exe = Path::new(r"C:\Users\me\AppData\Local\Programs\SolidCraft\solidcraft.exe");
+    let exe = Path::new(r"C:\Users\me\AppData\Local\Programs\SolidCraft\purecad.exe");
     let read = nothing_else(record(r"\\?\c:\users\me\appdata\local\programs\solidcraft\SOLIDCRAFT.EXE"));
     assert_eq!(managed_by("windows", &local, Some(exe), &InstallKind::WindowsExe, &read).as_deref(), Some("ArtCraft Launcher"));
     let read = nothing_else(record(r"C:\Users\me\AppData\Local\Programs\SolidCraft2"));
@@ -1421,7 +1421,7 @@ fn an_installer_completing_during_graphics_restart_owns_the_pending_launch() {
     restart_graphics(&mut h.app);
     assert!(h.app.updater.graphics_restart && h.app.docs.quitting.is_some() && !h.app.quit_requested);
 
-    let installer = PathBuf::from("solidcraft-installer");
+    let installer = PathBuf::from("purecad-installer");
     let arguments = vec!["install-package".to_string()];
     let (tx, rx) = std::sync::mpsc::channel();
     h.app.updater.job = Some((rx, Arc::new(install::Progress::default())));

@@ -1,11 +1,11 @@
 [package]
-name = "solidcraft"
-description = "SolidCraft desktop app"
+name = "purecad"
+description = "PureCAD desktop app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
-default-run = "solidcraft"
+default-run = "purecad"
 
 [features]
 default = ["raytrace-cpu", "bundled-render-library", "profile", "usage-stats"]

@@ -109,13 +109,13 @@ pub fn run(app: &mut SolveApp, ctx: &egui::Context, item: &str) {
     }
 }
 
-/// Add SolidCraft's MCP server to the AI assistants installed here (`solidcraft-cli mcp setup`),
-/// with the `solidcraft-cli` beside this program. One line per client.
+/// Add SolidCraft's MCP server to the AI assistants installed here (`purecad-cli mcp setup`),
+/// with the `purecad-cli` beside this program. One line per client.
 #[cfg(not(target_arch = "wasm32"))]
 fn connect_assistants() -> Vec<String> {
     use solidcraft_engine::agent_setup as setup;
     let Some(cli) = crate::agent_chat::find_cli() else {
-        return vec!["solidcraft-cli was not found next to PureCAD; run `solidcraft-cli mcp setup` from a terminal.".into()];
+        return vec!["purecad-cli was not found next to PureCAD; run `purecad-cli mcp setup` from a terminal.".into()];
     };
     let cli = cli.canonicalize().unwrap_or(cli).to_string_lossy().trim_start_matches(r"\\?\").to_owned();
     match setup::setup(&[], &setup::Env::from_process(), &cli) {
@@ -167,7 +167,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context, anchor: egui::Pos2) {
             ("report", "Report an Issue…", "bug_report"),
             ("crashes", "Crash Reports…", "status_error"),
             ("connect", "Connect AI assistants…", "settings"),
-            ("install_cli", "Install solidcraft-cli command", "settings"),
+            ("install_cli", "Install purecad-cli command", "settings"),
         ]
         .into_iter()
         .filter(|(id, ..)| *id != "install_cli" || cfg!(target_os = "macos"))
@@ -208,6 +208,9 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context, anchor: egui::Pos2) {
     crate::messages::show(app, ctx);
 }
 
+/// The project PureCAD is based on (the About window's credit).
+const UPSTREAM_URL: &str = "https://github.com/tangency-labs/solidcraft";
+
 fn about(app: &mut SolveApp, ctx: &egui::Context) {
     if !app.help.about {
         return;
@@ -222,6 +225,18 @@ fn about(app: &mut SolveApp, ctx: &egui::Context) {
                 solidcraft_ui_text::tr_label("Open-source parametric 3D CAD in Rust. Licensed MIT OR Apache-2.0."),
                 ui_kit::Text::Note("description"),
             );
+            // PureCAD: the credit to the project it is based on, with a link to it.
+            ui_kit::text(
+                ui,
+                &tr!("about.based_on", upstream = solidcraft_ui_text::UPSTREAM_NAME),
+                ui_kit::Text::Note("based_on"),
+            );
+            let upstream = ui_kit::button(ui, &tr!("about.based_on_link", upstream = solidcraft_ui_text::UPSTREAM_NAME), ui_kit::Button::Normal)
+                .backing_on_hover_text(UPSTREAM_URL);
+            crate::scenario::publish_target("about:upstream", upstream.rect);
+            if upstream.clicked() {
+                crate::links::open(ui.ctx(), UPSTREAM_URL);
+            }
             crate::policy::note(app, ui, "about:managed");
             ui.horizontal(|ui| {
                 for link in crate::links::LINKS {

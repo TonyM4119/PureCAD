@@ -1,14 +1,14 @@
 # Russian translation © 2026 SuperSfera LLC, MIT OR Apache-2.0
 [Desktop Entry]
 Type=Application
-Name=SolidCraft
-Name[ru]=SolidCraft
+Name=PureCAD
+Name[ru]=PureCAD
 GenericName=3D CAD
 GenericName[ru]=3D САПР
 Comment=Parametric 3D CAD
 Comment[ru]=Параметрическая 3D САПР
-Exec=solidcraft %f
-TryExec=solidcraft
+Exec=purecad %f
+TryExec=purecad
 Icon=io.github.tonym4119.purecad
 Terminal=false
 StartupNotify=true
@@ -16,6 +16,6 @@ StartupWMClass=io.github.tonym4119.purecad
 Categories=Graphics;3DGraphics;Engineering;
 Keywords=cad;3d;parametric;sketch;step;stl;modelling;modeling;
 Keywords[ru]=cad;сапр;3d;параметрический;эскиз;step;stl;моделирование;
-MimeType=application/x-solidcraft;model/step;model/iges;model/stl;model/3mf;
+MimeType=application/x-purecad;model/step;model/iges;model/stl;model/3mf;
 # Desktop ids of earlier releases; launchers keep pinned entries across the renames.
-X-Flatpak-RenamedFrom=ai.storyteller.solidcraft.desktop;
+X-Flatpak-RenamedFrom=ai.storyteller.purecad.desktop;

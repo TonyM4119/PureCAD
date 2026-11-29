@@ -1,6 +1,6 @@
 # Sketch tool panel review
 
-Inventory before the port, checked against `solidcraft-cli commands`, `dialogs::Kind`,
+Inventory before the port, checked against `purecad-cli commands`, `dialogs::Kind`,
 the sketch tool dispatchers, and all sketch sources' window/area helpers.
 Control requests below are JSON lines sent to an already running app. Add the launch
 token to the first request on each connection and use distinct request IDs.
@@ -182,7 +182,7 @@ binaries, a native app launch, screenshots or process-management commands.
 
 | Check | Result | Evidence |
 | --- | --- | --- |
-| `cargo run -p solidcraft-cli -- commands` | Passed; registry used for inventory | `/private/tmp/solidcraft-sketch-commands.json` (subsequent CLI registry capture) |
+| `cargo run -p purecad-cli -- commands` | Passed; registry used for inventory | `/private/tmp/solidcraft-sketch-commands.json` (subsequent CLI registry capture) |
 | `cargo test -p solidcraft-ui-egui --lib sketch_ --no-fail-fast` | 228 passed | `/private/tmp/solidcraft-sketch-tests.log` |
 | `cargo test -p solidcraft-ui-egui --lib dialogs --no-fail-fast` | 191 passed | `/private/tmp/solidcraft-dialog-tests.log` |
 | `cargo test -p solidcraft-ui-egui --lib browser --no-fail-fast` | 39 passed | `/private/tmp/solidcraft-browser-check.log` |

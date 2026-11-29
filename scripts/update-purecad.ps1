@@ -1,8 +1,8 @@
 <#
 .SYNOPSIS
-    SolidCraft Update & Build Script for Windows Environments
+    PureCAD Update & Build Script for Windows Environments
 .DESCRIPTION
-    Fetches, tests, builds, and deploys SolidCraft binaries. Native binaries
+    Fetches, tests, builds, and deploys PureCAD binaries. Native binaries
     are deployed to the repository root; timestamped backups remain under
     target\<profile>\backup\. The WebAssembly
     target is deployed to the configured web root.
@@ -27,9 +27,9 @@ $PreviousCargoTargetDir = $env:CARGO_TARGET_DIR
 
 function Show-Usage {
     @'
-SolidCraft Windows Build & Update Script
+PureCAD Windows Build & Update Script
 
-Usage: .\update-solidcraft.ps1 [options]
+Usage: .\update-purecad.ps1 [options]
 
 Options:
     -f, -ForceBuild          Force a clean rebuild even if Git commits match.
@@ -138,7 +138,7 @@ function Clear-ProfileBuildArtifactsPreservingBackups {
 
 try {
     Write-Host '=================================================='
-    Write-Host "Starting SolidCraft update: $(Get-Date)"
+    Write-Host "Starting PureCAD update: $(Get-Date)"
     Write-Host "Selected build profile: $Profile"
     Write-Host "Log file: $LogFile"
 
@@ -180,10 +180,10 @@ try {
     try { $HashBytes = $Sha256.ComputeHash([System.Text.Encoding]::UTF8.GetBytes("$SourceRef|$Profile")) } finally { $Sha256.Dispose() }
     $StateKey = [BitConverter]::ToString($HashBytes).Replace('-', '').ToLowerInvariant()
     $TargetRoot = Join-Path $RepoRoot 'target'
-    $StateDir = Join-Path $TargetRoot '.solidcraft-build-state'
+    $StateDir = Join-Path $TargetRoot '.purecad-build-state'
     New-Item -ItemType Directory -Path $StateDir -Force | Out-Null
     $StateFile = Join-Path $StateDir $StateKey
-    $WebInstallState = if ($env:WEB_INSTALL_DIR) { $env:WEB_INSTALL_DIR } else { 'C:\inetpub\wwwroot\solidcraft' }
+    $WebInstallState = if ($env:WEB_INSTALL_DIR) { $env:WEB_INSTALL_DIR } else { 'C:\inetpub\wwwroot\purecad' }
     $BuildState = "$SourceRef|$SourceCommit|$Profile|$BuildGui|$BuildCli|$BuildWeb|$SkipTests|$WebInstallState"
     $LastBuildState = ''
     if (Test-Path -LiteralPath $StateFile -PathType Leaf) {
@@ -202,7 +202,7 @@ try {
         Write-Host "New $SourceLabel revision/configuration detected: $SourceCommit"
     }
 
-    $BuildWorktree = Join-Path ([System.IO.Path]::GetTempPath()) "solidcraft-build-$PID"
+    $BuildWorktree = Join-Path ([System.IO.Path]::GetTempPath()) "purecad-build-$PID"
     if (Test-Path -LiteralPath $BuildWorktree) { throw "Temporary build worktree path already exists: $BuildWorktree" }
     Write-Host "[STEP 2] Preparing detached build worktree at $SourceLabel..."
     Invoke-Native -Command 'git' -Arguments @('worktree', 'add', '--detach', $BuildWorktree, $SourceCommit)
@@ -213,7 +213,7 @@ try {
     $BackupDir = Join-Path $TargetDir 'backup'
     if ($ForceBuild) {
         # Protect WEB_INSTALL_DIR from being wiped out by target profile cleanup
-        $WebInstallDir = if ($env:WEB_INSTALL_DIR) { $env:WEB_INSTALL_DIR } else { 'C:\inetpub\wwwroot\solidcraft' }
+        $WebInstallDir = if ($env:WEB_INSTALL_DIR) { $env:WEB_INSTALL_DIR } else { 'C:\inetpub\wwwroot\purecad' }
         $TargetFull = [System.IO.Path]::GetFullPath($TargetDir).TrimEnd([System.IO.Path]::DirectorySeparatorChar)
         $WebFull = [System.IO.Path]::GetFullPath($WebInstallDir).TrimEnd([System.IO.Path]::DirectorySeparatorChar)
         if ($WebFull -eq $TargetFull -or $WebFull.StartsWith($TargetFull + [System.IO.Path]::DirectorySeparatorChar)) {
@@ -260,8 +260,8 @@ try {
     if ($BuildGui) {
         Write-Host "[STEP 4] Building native GUI binary ($Profile)..."
         try {
-            Invoke-Native -Command 'cargo' -Arguments (@('build') + $CargoProfileFlag + @('--bin', 'solidcraft') + $JobsArg)
-            Deploy-Binary -Source (Join-Path $TargetDir 'solidcraft.exe') -Destination (Join-Path $RepoRoot 'solidcraft.exe') -Label 'GUI' -BackupDirectory $BackupDir
+            Invoke-Native -Command 'cargo' -Arguments (@('build') + $CargoProfileFlag + @('--bin', 'purecad') + $JobsArg)
+            Deploy-Binary -Source (Join-Path $TargetDir 'purecad.exe') -Destination (Join-Path $RepoRoot 'purecad.exe') -Label 'GUI' -BackupDirectory $BackupDir
         }
         catch {
             Write-Host "ERROR: GUI build or deployment failed: $_" -ForegroundColor Red
@@ -272,8 +272,8 @@ try {
     if ($BuildCli) {
         Write-Host "[STEP 5] Building CLI binary ($Profile)..."
         try {
-            Invoke-Native -Command 'cargo' -Arguments (@('build') + $CargoProfileFlag + @('--bin', 'solidcraft-cli') + $JobsArg)
-            Deploy-Binary -Source (Join-Path $TargetDir 'solidcraft-cli.exe') -Destination (Join-Path $RepoRoot 'solidcraft-cli.exe') -Label 'CLI' -BackupDirectory $BackupDir
+            Invoke-Native -Command 'cargo' -Arguments (@('build') + $CargoProfileFlag + @('--bin', 'purecad-cli') + $JobsArg)
+            Deploy-Binary -Source (Join-Path $TargetDir 'purecad-cli.exe') -Destination (Join-Path $RepoRoot 'purecad-cli.exe') -Label 'CLI' -BackupDirectory $BackupDir
         }
         catch {
             Write-Host "ERROR: CLI build or deployment failed: $_" -ForegroundColor Red
@@ -287,12 +287,12 @@ try {
             Invoke-Native -Command 'cargo' -Arguments (@('build') + $CargoProfileFlag + @('--target', 'wasm32-unknown-unknown', '--bin', 'solidcraft-web') + $JobsArg)
             $SourceWeb = Join-Path $RepoRoot (Join-Path 'target' (Join-Path 'wasm32-unknown-unknown' (Join-Path $Profile 'solidcraft-web.wasm')))
             if (-not (Test-Path -LiteralPath $SourceWeb -PathType Leaf)) { throw "WebAssembly build succeeded but expected artifact is missing: $SourceWeb" }
-            $WebInstallDir = if ($env:WEB_INSTALL_DIR) { $env:WEB_INSTALL_DIR } else { 'C:\inetpub\wwwroot\solidcraft' }
+            $WebInstallDir = if ($env:WEB_INSTALL_DIR) { $env:WEB_INSTALL_DIR } else { 'C:\inetpub\wwwroot\purecad' }
             New-Item -ItemType Directory -Path $WebInstallDir -Force | Out-Null
-            $WebStaged = Join-Path $WebInstallDir "solidcraft.wasm.new.$PID"
+            $WebStaged = Join-Path $WebInstallDir "purecad.wasm.new.$PID"
             try {
                 Copy-Item -LiteralPath $SourceWeb -Destination $WebStaged -Force
-                Move-Item -LiteralPath $WebStaged -Destination (Join-Path $WebInstallDir 'solidcraft.wasm') -Force
+                Move-Item -LiteralPath $WebStaged -Destination (Join-Path $WebInstallDir 'purecad.wasm') -Force
             }
             finally {
                 if (Test-Path -LiteralPath $WebStaged) { Remove-Item -LiteralPath $WebStaged -Force -ErrorAction SilentlyContinue }

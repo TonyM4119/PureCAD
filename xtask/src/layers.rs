@@ -161,7 +161,12 @@ pub const UI_CRATES: &[&str] = &["egui", "eframe", "egui-wgpu", "wgpu", "winit",
 pub const UI_MIN_LAYER: u8 = 5;
 
 pub fn short_name(pkg: &str) -> &str {
-    pkg.strip_prefix("solidcraft-").unwrap_or(pkg)
+    // PureCAD's two programs keep the places of SolidCraft's app and CLI in the table.
+    match pkg {
+        "purecad" => "solidcraft",
+        "purecad-cli" => "cli",
+        _ => pkg.strip_prefix("solidcraft-").unwrap_or(pkg),
+    }
 }
 
 pub fn classify(pkg: &str) -> Option<Class> {
@@ -375,7 +380,7 @@ fn plugin_reaches_solidcraft(crates: &[Crate]) -> Vec<Violation> {
         while let Some(name) = todo.pop() {
             let Some(k) = by_name.get(name) else { continue };
             for d in &k.deps {
-                if d.name == "solidcraft" || d.name.starts_with("solidcraft-") {
+                if d.name == "solidcraft" || d.name.starts_with("solidcraft-") || d.name == "purecad" || d.name == "purecad-cli" {
                     out.push(Violation::PluginDependsOnSolidCraft { krate: c.name.clone(), via: name.to_owned(), dep: d.name.clone() });
                 }
                 if d.workspace && seen.insert(d.name.as_str()) {
@@ -773,7 +778,7 @@ mod tests {
             c("solidcraft-doc", &[("solidcraft-geom", Normal, true)]),
             c("solidcraft-engine", &[("solidcraft-doc", Normal, true), ("solidcraft-testkit", Dev, true)]),
             c("solidcraft-ui-egui", &[("solidcraft-engine", Normal, true), ("egui", Normal, false)]),
-            c("solidcraft-cli", &[("solidcraft-ui-egui", Normal, true)]),
+            c("purecad-cli", &[("solidcraft-ui-egui", Normal, true)]),
         ];
         assert!(check(&g).is_empty(), "{:?}", check(&g));
     }
@@ -863,7 +868,7 @@ mod tests {
 
     #[test]
     fn apps_and_xtask_exempt() {
-        for app in ["solidcraft", "solidcraft-cli", "xtask"] {
+        for app in ["purecad", "purecad-cli", "xtask"] {
             assert!(check(&[c(app, &[("egui", Normal, false), ("solidcraft-ui-egui", Normal, true)])]).is_empty());
         }
     }

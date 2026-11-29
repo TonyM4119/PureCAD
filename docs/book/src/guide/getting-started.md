@@ -1,6 +1,6 @@
 # Getting started
 
-The desktop executable is `solidcraft`, the CLI is `solidcraft-cli`, and designs are saved as
+The desktop executable is `solidcraft`, the CLI is `purecad-cli`, and designs are saved as
 `.sc` (`.solidcraft` designs from earlier releases still open, and Save keeps their name). Designs, settings and setups from builds released under the previous product name keep
 working (see the [compatibility notes](https://github.com/tangency-labs/solidcraft/blob/main/docs/compatibility.md)).
 
@@ -14,12 +14,12 @@ Download the installer for your system from the
 
 ```sh
 git clone https://github.com/tangency-labs/solidcraft && cd solidcraft
-cargo run --release -p solidcraft -- --sample   # opens with a sample part
+cargo run --release -p purecad -- --sample   # opens with a sample part
 ```
 
 `solidcraft part.step` opens a STEP, IGES, 3MF, STL or OBJ file as a new design, and
 `solidcraft design.sc` opens a saved design. Windows builds cross-compile from Linux with
-`cargo xwin build --release --target x86_64-pc-windows-msvc -p solidcraft`.
+`cargo xwin build --release --target x86_64-pc-windows-msvc -p purecad`.
 
 ### The start page
 
@@ -48,7 +48,7 @@ is for:
   the Start menu entry, `.sc` files and `solidcraft://` links set up for everyone on the computer.
   Windows asks for an administrator's permission.
 - **Install just for me**: into `%LocalAppData%\Programs\SolidCraft`, with the Start menu entry,
-  `.sc` files, `solidcraft://` links and `solidcraft-cli` on the PATH set up for your account
+  `.sc` files, `solidcraft://` links and `purecad-cli` on the PATH set up for your account
   only. No administrator is needed.
 
 An update keeps the choice: the installer, and SolidCraft's own **Install** button, update an
@@ -99,7 +99,7 @@ Tip: For command line convenience, symlink the executable to your `usr/local/bin
 sudo ln -s /Applications/SolidCraft.app/Contents/MacOS/SolidCraft /usr/local/bin/SolidCraft
 sudo ln -s /Applications/SolidCraft.app/Contents/MacOS/solidcraft-cli /usr/local/bin/solidcraft-cli
 ```
-`SolidCraft` and `solidcraft-cli` will now work natively in the terminal.
+`SolidCraft` and `purecad-cli` will now work natively in the terminal.
 
 ### Linux AppImage
 
@@ -363,15 +363,15 @@ Setting it back to `true` undoes it.
 
 ## CLI
 
-`solidcraft-cli` runs the same commands without a window:
+`purecad-cli` runs the same commands without a window:
 
 ```sh
-cargo run --release -p solidcraft-cli -- commands                       # every command, as JSON
-cargo run --release -p solidcraft-cli -- run examples/bracket.json --out bracket.step
-cargo run --release -p solidcraft-cli -- eval examples/bracket.json     # volume, area, faces…
-cargo run --release -p solidcraft-cli -- snapshot examples/bracket.json --out bracket.png
-cargo run --release -p solidcraft-cli -- exec solid.box '{"length": 20, "width": 10, "height": 5}'
-cargo run --release -p solidcraft-cli -- run mechanism.json --in arm.sc  # with a motion.export_animation step: a GIF
+cargo run --release -p purecad-cli -- commands                       # every command, as JSON
+cargo run --release -p purecad-cli -- run examples/bracket.json --out bracket.step
+cargo run --release -p purecad-cli -- eval examples/bracket.json     # volume, area, faces…
+cargo run --release -p purecad-cli -- snapshot examples/bracket.json --out bracket.png
+cargo run --release -p purecad-cli -- exec solid.box '{"length": 20, "width": 10, "height": 5}'
+cargo run --release -p purecad-cli -- run mechanism.json --in arm.sc  # with a motion.export_animation step: a GIF
 ```
 
 A script is a list of commands:
@@ -386,14 +386,14 @@ A script is a list of commands:
 ]}
 ```
 
-![The bracket example, rendered by solidcraft-cli snapshot](../generated/bracket.png)
+![The bracket example, rendered by purecad-cli snapshot](../generated/bracket.png)
 
-`snapshot` looks at the model from the iso view. `--view NAME` takes another standard view (`front`, `back`, `top`, `bottom`, `left`, `right`) or the name of a view saved in the design with `view.save`. `--camera JSON` takes any camera, as the MCP `screenshot` tool does (its conventions are in [the MCP page](mcp.md#camera-and-close-up-recipe)). A script that applies a view itself with `view.apply` sets the camera too. The ground grid lies on Z 0, so it cuts through a part that straddles it: `--no-grid` leaves it out of the picture, and `--no-axes` the origin's axes. `--transparent` saves the picture on a transparent background instead of the gradient. Where nothing is drawn the picture is fully transparent; the model is fully opaque, and its anti-aliased edges and see-through bodies are partly transparent. The picture is drawn twice to recover the alpha, so it takes about twice as long. The grid and the axes stay unless `--no-grid` and `--no-axes` leave them out. The picture is drawn on the GPU with the viewport's own pipelines, so it shows what the window would (a surface analysis such as `inspect.zebra` included); a machine without a GPU uses a software one (Mesa's lavapipe on Linux, WARP on Windows), and with neither (a Mac without usable Metal, a Linux box without Mesa's Vulkan) the CPU rasterizer draws it, without surface analysis colours, and the reply's `renderer` says `cpu` with a warning. `SOLIDCRAFT_GPU=auto|hardware|software|cpu` chooses (`hardware` and `software` fail rather than fall to the CPU), and `solidcraft-cli gpu` lists the adapters and the tier a snapshot would use.
+`snapshot` looks at the model from the iso view. `--view NAME` takes another standard view (`front`, `back`, `top`, `bottom`, `left`, `right`) or the name of a view saved in the design with `view.save`. `--camera JSON` takes any camera, as the MCP `screenshot` tool does (its conventions are in [the MCP page](mcp.md#camera-and-close-up-recipe)). A script that applies a view itself with `view.apply` sets the camera too. The ground grid lies on Z 0, so it cuts through a part that straddles it: `--no-grid` leaves it out of the picture, and `--no-axes` the origin's axes. `--transparent` saves the picture on a transparent background instead of the gradient. Where nothing is drawn the picture is fully transparent; the model is fully opaque, and its anti-aliased edges and see-through bodies are partly transparent. The picture is drawn twice to recover the alpha, so it takes about twice as long. The grid and the axes stay unless `--no-grid` and `--no-axes` leave them out. The picture is drawn on the GPU with the viewport's own pipelines, so it shows what the window would (a surface analysis such as `inspect.zebra` included); a machine without a GPU uses a software one (Mesa's lavapipe on Linux, WARP on Windows), and with neither (a Mac without usable Metal, a Linux box without Mesa's Vulkan) the CPU rasterizer draws it, without surface analysis colours, and the reply's `renderer` says `cpu` with a warning. `SOLIDCRAFT_GPU=auto|hardware|software|cpu` chooses (`hardware` and `software` fail rather than fall to the CPU), and `purecad-cli gpu` lists the adapters and the tier a snapshot would use.
 
 ```sh
-solidcraft-cli snapshot part.sc --out photo.png --view Photo
-solidcraft-cli snapshot part.sc --out close-up.png --no-grid --no-axes --camera '{"target": [30, -20, 0], "yaw": 0.6, "pitch": 0.25, "distance": 60}'
-solidcraft-cli snapshot part.sc --out cut-out.png --transparent --no-grid --no-axes
+purecad-cli snapshot part.sc --out photo.png --view Photo
+purecad-cli snapshot part.sc --out close-up.png --no-grid --no-axes --camera '{"target": [30, -20, 0], "yaw": 0.6, "pitch": 0.25, "distance": 60}'
+purecad-cli snapshot part.sc --out cut-out.png --transparent --no-grid --no-axes
 ```
 
 ### Seeing what a cut or a join is about to do
@@ -414,9 +414,9 @@ the other side, `XY`, `XZ` or `YZ` for a plane through the origin, or the comman
 
 ```sh
 # The pin the cut would remove, inside the plate it stops 6 mm short of.
-solidcraft-cli snapshot plate.sc --out preview.png --tool Pin
-solidcraft-cli snapshot plate.sc --out cut.png --tool Pin --section z=12
-solidcraft-cli snapshot plate.sc --out glass.png --body "Plate:opacity=0.25" --body "Pin:color=#1a7f4b"
+purecad-cli snapshot plate.sc --out preview.png --tool Pin
+purecad-cli snapshot plate.sc --out cut.png --tool Pin --section z=12
+purecad-cli snapshot plate.sc --out glass.png --body "Plate:opacity=0.25" --body "Pin:color=#1a7f4b"
 ```
 
 A body drawn see-through is drawn see-through everywhere a picture is drawn, not only here:
@@ -444,7 +444,7 @@ follows curved faces, as `file.export`'s `quality` does: a chord tolerance of 2e
 can come out the same. The default is `standard`.
 
 ```sh
-solidcraft-cli run --in part.sc --out part.stl --quality fine
+purecad-cli run --in part.sc --out part.stl --quality fine
 ```
 
 `--param NAME=EXPR` sets a parameter of the design as `parameters.change` would, for this run
@@ -455,13 +455,13 @@ any `--param`. The name must already be a parameter of the design (or of one of 
 one the script sets itself, so a typo fails the run and names the parameter, rather than adding a new
 one. A parameter the script sets with `parameters.add` (or `parameters.change`) takes the value given
 instead of the script's at the first step that sets it, so a plain JSON command script can be a template
-whose sizes come from the command line; a later `parameters.change` in the script still changes it: `solidcraft-cli run cabinet.json --param "W=900 mm"`. A script
+whose sizes come from the command line; a later `parameters.change` in the script still changes it: `purecad-cli run cabinet.json --param "W=900 mm"`. A script
 given as `--in` runs as it loads, before any override, so overrides are refused there. A missing `=`, an
 empty name or expression, or an expression that does not evaluate fails the run with the command's own
 message, and nothing is written. `eval` takes the same two options.
 
 ```sh
-solidcraft-cli run part.sc --param width=30mm --param depth=width/2 --out part.step
+purecad-cli run part.sc --param width=30mm --param depth=width/2 --out part.step
 ```
 
 `--param-check warn|strict` checks each step against its command's parameter contract, for the
@@ -478,8 +478,8 @@ PowerShell's `>` re-encodes a program's output, as UTF-16 or as UTF-8 with a byt
 depending on its settings, and strict JSON readers such as Python's `json.load` then refuse it.
 
 ```sh
-cargo run --release -p solidcraft-cli -- run examples/bracket.json --results --json-out results.json
-cargo run --release -p solidcraft-cli -- eval examples/bracket.json --json-out measures.json
+cargo run --release -p purecad-cli -- run examples/bracket.json --results --json-out results.json
+cargo run --release -p purecad-cli -- eval examples/bracket.json --json-out measures.json
 ```
 
 To find the slow steps of a script, `--timings` prints how long each command took instead of
@@ -493,15 +493,15 @@ Chrome trace. `--profile` works on a design or STEP file too. With
 prints a plain array.
 
 ```sh
-cargo run --release -p solidcraft-cli -- run examples/bracket.json --profile
+cargo run --release -p purecad-cli -- run examples/bracket.json --profile
 ```
 
 A design's history turns into a script that rebuilds it, which makes a bug that only shows
 on one design a one-file reproduction:
 
 ```sh
-cargo run --release -p solidcraft-cli -- script part.sc --out repro.json
-cargo run --release -p solidcraft-cli -- eval repro.json               # the same part
+cargo run --release -p purecad-cli -- script part.sc --out repro.json
+cargo run --release -p purecad-cli -- eval repro.json               # the same part
 ```
 
 The script starts with the user parameters (`parameters.add`) and the design's units, sheet
@@ -519,7 +519,7 @@ and Z is up.
 ## Name and compatibility
 
 SolidCraft was renamed from an earlier working name, and that name is gone: the `solidcraft`
-and `solidcraft-cli` programs, `.sc` designs, `SOLIDCRAFT_*` environment variables, settings
+and `purecad-cli` programs, `.sc` designs, `SOLIDCRAFT_*` environment variables, settings
 folders and the `solidcraft` MCP server all use the current name. Designs saved by earlier
 builds still open, whatever their file extension. Every compatibility shim is listed in the
 [compatibility notes](https://github.com/tangency-labs/solidcraft/blob/main/docs/compatibility.md).

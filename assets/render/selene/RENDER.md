@@ -33,7 +33,7 @@ The image uses the original saved visibility and neutral pose. There is no mesh 
 Build the native CLI once, then reuse the loaded model and device:
 
 ```sh
-cargo build --locked --profile ci -p solidcraft-cli --bin solidcraft-cli
+cargo build --locked --profile ci -p purecad-cli --bin purecad-cli
 python -i tools/render-library/selene_studio.py --cli /path/to/solidcraft-cli   --out /new/output/directory
 ```
 

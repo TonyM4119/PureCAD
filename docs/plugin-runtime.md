@@ -251,8 +251,8 @@ explicit startup file:
 ```
 
 ```text
-solidcraft-cli --plugin-limits plugin-limits.json run inspect-plugin.json --results
-solidcraft-cli --plugin-limits plugin-limits.json mcp --headless --allow-path /path/to/plugins
+purecad-cli --plugin-limits plugin-limits.json run inspect-plugin.json --results
+purecad-cli --plugin-limits plugin-limits.json mcp --headless --allow-path /path/to/plugins
 ```
 
 This UTF-8 JSON file is at most 16 KiB; a UTF-8 BOM is accepted for Windows editors. Its keys are

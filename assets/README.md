@@ -1,6 +1,6 @@
 # Application resources
 
-`assets/` is the design resource home for SolidCraft.
+`assets/` is the design resource home for PureCAD.
 [ATTRIBUTION.md](../ATTRIBUTION.md) is the file inventory and provenance record.
 Keep one editable master per resource and place shipped derivatives in `exports/`.
 
@@ -9,8 +9,7 @@ assets/
   icons/
     app/
       shared/source/                 # original Rust mark and executable ICO encoder
-      macos/source/SolidCraft.icon/   # approved Composer project and linked SVGs
-      macos/exports/                 # paired Assets.car and icon.icns
+      macos/exports/                 # icon.icns, rendered from branding/logo/purecad-icon.svg
       windows/exports/               # executable DIB ICO and installer PNG ICO
       linux/exports/hicolor/         # Linux/FreeBSD package images, 16–512 px
     ui/design/svg/                   # authoritative original UI icon masters
@@ -37,10 +36,8 @@ Read the mandatory [UI style guide](icons/ui/STYLE_GUIDE.md) before editing an i
 Edit SVG geometry and its command/UI assignments together; inspect both themes
 and small sizes. Temporary media and generated reports belong in ignored target/. Palettes and model presets are also editable Rust data.
 
-The current macOS master is `icons/app/macos/source/SolidCraft.icon/`, including
-its linked SVG layers and appearance settings. The earlier VectorCraft document
-is preserved in the archive. No other native design projects were available for
-the current UI set or preview card. Keep any future `.vectorcraft`, `.ai` or other
+PureCAD's app icon master is `branding/logo/purecad-icon.svg` (and `purecad-icon-small.svg` for
+48 px and below); the macOS `icon.icns` is rendered from it. Keep any future `.vectorcraft`, `.ai` or other
 native work and linked inputs under that resource's `source/work/`, with an
 attribution row; retain the editable document alongside its exports.
 
@@ -50,31 +47,21 @@ Regenerate all exports of the shared Windows/Linux/FreeBSD mark together:
 cargo xtask app-icons
 ```
 
-For macOS, use Xcode with Icon Composer support:
-
-```sh
-mkdir -p target/resources/macos-icon
-xcrun actool assets/icons/app/macos/source/SolidCraft.icon \
-  --compile target/resources/macos-icon --platform macosx \
-  --minimum-deployment-target 11.0 --app-icon SolidCraft \
-  --output-partial-info-plist target/resources/macos-icon/icon-info.plist \
-  --output-format human-readable-text
-cp target/resources/macos-icon/Assets.car assets/icons/app/macos/exports/Assets.car
-cp target/resources/macos-icon/SolidCraft.icns assets/icons/app/macos/exports/icon.icns
-```
+For macOS, render `icon.icns` from `branding/logo/purecad-icon.svg` (16 to 1024 px), for example
+with `iconutil` on a Mac or Pillow elsewhere.
 
 Review and commit source changes and required exports together. Temporary renders,
 tool caches and package staging belong under ignored `target/` or `dist/`.
 Normal builds use the committed exports and require no design applications.
-The CLI still supports arbitrary PNG/ICO exports with `solidcraft-cli icon`.
+The CLI still supports arbitrary PNG/ICO exports with `purecad-cli icon`.
 
 ## Platform bindings
 
 | Platform | Resources and output paths |
 | --- | --- |
-| macOS | Composer master and paired exports; bundle installs `Assets.car` and `SolidCraft.icns` |
-| Windows executable | `solidcraft-executable.ico`: original DIB/mask representations at 16/24/32/48/64/128/256 px |
-| Windows installer | `solidcraft.ico`: PNG representations at 16/20/24/32/40/48/64/128/256 px; `SOLIDCRAFT_ICONS` override retained |
+| macOS | `icon.icns`, installed in the bundle as the app icon |
+| Windows executable | `purecad-executable.ico`: original DIB/mask representations at 16/24/32/48/64/128/256 px |
+| Windows installer | `purecad.ico`: PNG representations at 16/20/24/32/40/48/64/128/256 px; `SOLIDCRAFT_ICONS` override retained |
 | Linux, Nix, deb/rpm, tar, Flatpak, Snap | Copy canonical hicolor images; icon name stays `io.github.tonym4119.purecad` |
 | AppImage | Uses the Linux 256 px image and `.DirIcon` alias |
 | FreeBSD | Shares Linux hicolor images and freedesktop metadata |

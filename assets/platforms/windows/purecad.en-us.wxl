@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Overrides for the setup wizard's WixUI strings, so its pages name the version being installed
+  ([PurecadVersion] is the full version, pre-release tag included, set in purecad.wxs).
+  Adapted from PhotoCraft's (storytold/photocraft, Apache-2.0; see ATTRIBUTION.md).
+-->
+<WixLocalization Culture="en-US" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="WelcomeDlgTitle" Value="{\WixUI_Font_Bigger}Welcome to the [ProductName] [PurecadVersion] Setup Wizard" />
+  <String Id="WelcomeDlgDescription" Value="The Setup Wizard will install [ProductName] version [PurecadVersion] on your computer. Click Next to continue or Cancel to exit the Setup Wizard." />
+  <String Id="VerifyReadyDlgInstallTitle" Value="{\WixUI_Font_Title}Ready to install [ProductName] [PurecadVersion]" />
+  <String Id="PurecadScopeDlgTitle" Value="{\WixUI_Font_Title}Who is PureCAD for?" />
+  <String Id="PurecadScopeDlgDescription" Value="Install it for everyone on this computer, or just for you." />
+  <String Id="PurecadScopeDlgPerMachine" Value="{\WixUI_Font_Emphasized}Install for &amp;all users (needs admin)" />
+  <String Id="PurecadScopeDlgPerMachineDescription" Value="Installs in Program Files for everyone who uses this computer. Windows asks for an administrator's permission." />
+  <String Id="PurecadScopeDlgPerUser" Value="{\WixUI_Font_Emphasized}Install &amp;just for me" />
+  <String Id="PurecadScopeDlgPerUserDescription" Value="Installs in your own folder (AppData\Local\Programs\PureCAD), with no administrator needed. The Start menu entry, .pcad files and purecad:// links are set up for your account only." />
+  <String Id="ExitDialogTitle" Value="{\WixUI_Font_Bigger}Completed the [ProductName] [PurecadVersion] Setup Wizard" />
+</WixLocalization>

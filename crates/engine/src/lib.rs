@@ -1488,7 +1488,7 @@ impl SurfaceAnalysis {
 }
 
 /// Why a [`Session::provisional`] design refuses a command that would change, save or export it.
-pub const PROVISIONAL_REFUSAL: &str = "this design is still being rebuilt by this version of SolidCraft: it shows the model saved in its file, view only (no edits, picks, measurements or exports), until the rebuild is done";
+pub const PROVISIONAL_REFUSAL: &str = "this design is still being rebuilt by this version of PureCAD: it shows the model saved in its file, view only (no edits, picks, measurements or exports), until the rebuild is done";
 
 const MAX_UNDO: usize = 200;
 /// Checkpoints kept (the oldest go first).

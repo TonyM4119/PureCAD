@@ -1257,7 +1257,7 @@ pub fn mass_properties(b: &solidcraft_kernel::Body) -> Result<Option<MassPropert
 pub fn stl_binary(meshes: &[Mesh], name: &str) -> Vec<u8> {
     let n: usize = meshes.iter().map(|m| m.triangles.len()).sum();
     let mut out = Vec::with_capacity(84 + n * 50);
-    let mut header = format!("SolidCraft STL {name}").into_bytes();
+    let mut header = format!("PureCAD STL {name}").into_bytes();
     header.resize(80, b' ');
     out.extend_from_slice(&header);
     out.extend_from_slice(&u32::try_from(n).unwrap_or(u32::MAX).to_le_bytes());
@@ -1406,11 +1406,11 @@ pub fn obj(meshes: &[(String, Mesh)]) -> String {
 /// material name cannot hold replaced by an underscore.
 pub fn obj_files(bodies: &[ObjBody<'_>], mtl_name: &str) -> ObjFiles {
     let materials = material_names(bodies);
-    let mut obj = String::from("# SolidCraft OBJ export (mm)\n");
+    let mut obj = String::from("# PureCAD OBJ export (mm)\n");
     let mut mtl = String::new();
     if materials.iter().any(|m| m.is_some()) {
         obj += &format!("mtllib {mtl_name}\n");
-        mtl = String::from("# SolidCraft material library\n");
+        mtl = String::from("# PureCAD material library\n");
     }
     let (mut vbase, mut nbase) = (1usize, 1usize);
     for (i, b) in bodies.iter().enumerate() {
@@ -2087,13 +2087,13 @@ pub fn read_design(bytes: &[u8]) -> Result<Document> {
     }
     if is_dwg(bytes) {
         return Err(IoError::Invalid(
-            "this is a DWG file, which SolidCraft can't read: export the model as STEP and open that, or the drawing as DXF and use Insert DXF in a sketch".into(),
+            "this is a DWG file, which PureCAD can't read: export the model as STEP and open that, or the drawing as DXF and use Insert DXF in a sketch".into(),
         ));
     }
     let s = std::str::from_utf8(bytes).map_err(|_| IoError::Invalid("design file is not UTF-8 JSON".into()))?;
     // Only a file that isn't a design pays for asking whether it is a drawing.
     Document::from_json(s).map_err(|e| match file_kind(bytes) {
-        Ok(FileKind::Drawing) => IoError::Invalid("this file is a SolidCraft drawing, not a design: open it as a drawing".into()),
+        Ok(FileKind::Drawing) => IoError::Invalid("this file is a PureCAD drawing, not a design: open it as a drawing".into()),
         _ => e.into(),
     })
 }

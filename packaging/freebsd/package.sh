@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Build and package SolidCraft for FreeBSD:
+# Build and package PureCAD for FreeBSD:
 #
-#   $DIST/solidcraft-<version>-freebsd-x86_64.tar.gz   a /usr/local-style tree:
-#       solidcraft-<version>-freebsd-x86_64/{bin, share/applications, share/icons, share/mime,
-#       share/metainfo, share/doc/solidcraft}
+#   $DIST/purecad-<version>-freebsd-x86_64.tar.gz   a /usr/local-style tree:
+#       purecad-<version>-freebsd-x86_64/{bin, share/applications, share/icons, share/mime,
+#       share/metainfo, share/doc/purecad}
 #
 # Install by copying the tree's contents into /usr/local:
-#   tar -xzf solidcraft-<version>-freebsd-x86_64.tar.gz --strip-components 1 -C /usr/local
+#   tar -xzf purecad-<version>-freebsd-x86_64.tar.gz --strip-components 1 -C /usr/local
 #
 # Usage: packaging/freebsd/package.sh [--skip-build]
 # Needs: bash, cargo, and the packages installed by release.yml's FreeBSD job.
@@ -31,13 +31,13 @@ case "$(uname -m)" in
   arm64 | aarch64) ARCH=aarch64 ;;
   *) echo "unsupported architecture $(uname -m)" >&2; exit 2 ;;
 esac
-BASENAME="solidcraft-$VERSION-freebsd-$ARCH"
-echo "==> SolidCraft $VERSION for FreeBSD $ARCH"
+BASENAME="purecad-$VERSION-freebsd-$ARCH"
+echo "==> PureCAD $VERSION for FreeBSD $ARCH"
 
 # The release VM has 12 GB; full parallelism on the biggest crates runs it out of memory.
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
 if [ "$SKIP_BUILD" = 0 ]; then
-  (cd "$ROOT" && cargo build --release --locked -p solidcraft -p solidcraft-cli)
+  (cd "$ROOT" && cargo build --release --locked -p purecad -p purecad-cli)
 fi
 WORK="$CARGO_TARGET_DIR/freebsd-package"
 STAGE="$WORK/$BASENAME"
@@ -46,30 +46,30 @@ rm -rf "$WORK"
 
 # FreeBSD's install(1) has no -D: create the directories first.
 mkdir -p "$STAGE/bin" "$STAGE/share/applications" "$STAGE/share/mime/packages" \
-  "$STAGE/share/metainfo" "$STAGE/share/icons" "$STAGE/share/doc/solidcraft" "$STAGE/share/solidcraft"
-install -m 755 "$BIN/solidcraft" "$BIN/solidcraft-cli" "$STAGE/bin/"
-strip "$STAGE/bin/solidcraft" "$STAGE/bin/solidcraft-cli" 2>/dev/null || true
+  "$STAGE/share/metainfo" "$STAGE/share/icons" "$STAGE/share/doc/purecad" "$STAGE/share/purecad"
+install -m 755 "$BIN/purecad" "$BIN/purecad-cli" "$STAGE/bin/"
+strip "$STAGE/bin/purecad" "$STAGE/bin/purecad-cli" 2>/dev/null || true
 # The crash symbol index: the app ships stripped, so its frame names live here
 # (docs/crash-reports.md). Written from the unstripped binary; strip does not move addresses.
-(cd "$ROOT" && cargo xtask symbols "$BIN/solidcraft" --out "$WORK/index/SolidCraft.sym.gz")
-install -m 644 "$WORK/index/SolidCraft.sym.gz" "$STAGE/share/solidcraft/SolidCraft.sym.gz"
+(cd "$ROOT" && cargo xtask symbols "$BIN/purecad" --out "$WORK/index/PureCAD.sym.gz")
+install -m 644 "$WORK/index/PureCAD.sym.gz" "$STAGE/share/purecad/PureCAD.sym.gz"
 # The desktop entry, MIME type, metainfo and icons are the freedesktop files Linux ships.
 install -m 644 "$LINUX/$APP_ID.desktop" "$STAGE/share/applications/$APP_ID.desktop"
 install -m 644 "$LINUX/$APP_ID.workshop-links.desktop" "$STAGE/share/applications/$APP_ID.workshop-links.desktop"
 install -m 644 "$LINUX/$APP_ID.mime.xml" "$STAGE/share/mime/packages/$APP_ID.xml"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@DATE@/$SOLIDCRAFT_BUILD_DATE/g" \
   "$LINUX/$APP_ID.metainfo.xml.in" >"$STAGE/share/metainfo/$APP_ID.metainfo.xml"
-make_icons "$STAGE/bin/solidcraft-cli" "$WORK/icons"
+make_icons "$STAGE/bin/purecad-cli" "$WORK/icons"
 cp -R "$WORK/icons/hicolor" "$STAGE/share/icons/"
-copy_docs "$STAGE/share/doc/solidcraft"
+copy_docs "$STAGE/share/doc/purecad"
 
-for f in bin/solidcraft bin/solidcraft-cli share/solidcraft/SolidCraft.sym.gz "share/applications/$APP_ID.desktop" "share/applications/$APP_ID.workshop-links.desktop" \
-  "share/icons/hicolor/256x256/apps/$APP_ID.png" share/doc/solidcraft/LICENSE-MIT \
-  share/doc/solidcraft/LICENSE-APACHE share/doc/solidcraft/THIRD-PARTY-LICENSES.txt; do
+for f in bin/purecad bin/purecad-cli share/purecad/PureCAD.sym.gz "share/applications/$APP_ID.desktop" "share/applications/$APP_ID.workshop-links.desktop" \
+  "share/icons/hicolor/256x256/apps/$APP_ID.png" share/doc/purecad/LICENSE-MIT \
+  share/doc/purecad/LICENSE-APACHE share/doc/purecad/THIRD-PARTY-LICENSES.txt; do
   if [ ! -e "$STAGE/$f" ]; then echo "error: $f is missing from the package" >&2; exit 1; fi
 done
 
 tar -C "$WORK" -czf "$DIST/$BASENAME.tar.gz" "$BASENAME"
 echo "wrote $DIST/$BASENAME.tar.gz"
-"$STAGE/bin/solidcraft-cli" --version
+"$STAGE/bin/purecad-cli" --version
 echo "==> done"

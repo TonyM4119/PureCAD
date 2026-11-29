@@ -15,7 +15,7 @@ scope). The design behind them is [RFC 0002](../../../rfcs/0002-plugins.md).
 A plugin is a folder (shipped as a `.zip`) holding a manifest, `plugin.json`, and one WebAssembly
 component. SolidCraft runs the component in a sandbox:
 
-- A **command plugin** runs SolidCraft's own commands (the ones in `solidcraft-cli commands`, which
+- A **command plugin** runs SolidCraft's own commands (the ones in `purecad-cli commands`, which
   MCP clients use too) on the open design. One run is one undo step, and a failure changes
   nothing.
 - An **importer** reads a file of a format SolidCraft doesn't read and writes a SolidCraft design.
@@ -48,7 +48,7 @@ the same package structure if you prefer to start from an empty folder.
 
 1. Rust, with the WebAssembly target: `rustup target add wasm32-unknown-unknown`.
 2. `wasm-tools`, which wraps a WebAssembly module as a component: `cargo install wasm-tools`.
-3. `solidcraft-cli`, which comes with SolidCraft. It checks and tests plugins.
+3. `purecad-cli`, which comes with SolidCraft. It checks and tests plugins.
 
 ## Lay out the folders
 
@@ -183,7 +183,7 @@ impl Guest for Plugin {
                 let size = params["size"].as_f64().unwrap_or(40.0);
                 let thickness = params["thickness"].as_f64().unwrap_or(3.0);
                 let args = json!({"length": size, "width": size, "height": thickness});
-                // The same command, parameters and reply as `solidcraft-cli exec solid.box`.
+                // The same command, parameters and reply as `purecad-cli exec solid.box`.
                 commands::run("solid.box", &args.to_string())?;
                 Ok(json!({"plate": [size, size, thickness]}).to_string())
             }
@@ -200,7 +200,7 @@ export!(Plugin);
 ```
 
 `commands::run` takes a command id and its parameters as JSON and returns its reply as JSON.
-`solidcraft-cli commands` lists every command with its parameters, and `solidcraft-cli exec <id>
+`purecad-cli commands` lists every command with its parameters, and `purecad-cli exec <id>
 '{...}'` tries one on an empty design. An error from a command (or `?` on it) ends the run, and
 SolidCraft undoes everything the run did.
 
@@ -221,7 +221,7 @@ steps after this one run in the folder that holds `plate-maker` and `plate-maker
 ## Step 6: check it
 
 ```sh
-solidcraft-cli plugin check plate-maker
+purecad-cli plugin check plate-maker
 ```
 
 ```text
@@ -263,7 +263,7 @@ A plugin's tests are JSON files in its `tests` folder, one case per file. Create
 and run them:
 
 ```sh
-solidcraft-cli plugin test plate-maker
+purecad-cli plugin test plate-maker
 ```
 
 ```text
@@ -286,7 +286,7 @@ installed for you, and your files are not touched. A case is:
 | `expect.error` | The run fails with this kind of error: `permission_denied`, `command_failed`, `limit_exceeded` (or, more exactly, `exhausted` when a budget ran out and `over_ceiling` when the app refused it before it ran), `invalid_input`, `unsupported`, `trap`, `cancelled`, or `any`. Default: it succeeds. |
 | `expect.message` | Text the error contains. |
 | `expect.reply` | Values the reply holds: `plugin.run`'s is `{"result": <what the entry returned>}`; `file.import`'s has `bodies`, `features`, `errors` and the `loss_report`. |
-| `expect.model` | Values `inspect.measure` gives for the resulting design, as `solidcraft-cli eval` prints them: `body_count`, `total.volume_mm3`, each body. |
+| `expect.model` | Values `inspect.measure` gives for the resulting design, as `purecad-cli eval` prints them: `body_count`, `total.volume_mm3`, each body. |
 | `expect.files` | Files the plugin wrote, as `<folder name>/<path>`. |
 | `expect.tolerance` | How far a number may be off: relative, or absolute below 1. Default 1e-6. |
 
@@ -318,8 +318,8 @@ In your repository's CI, build the component against the WIT from the SolidCraft
 support. Run these checks on the built package folder before making its installation archive:
 
 ```sh
-solidcraft-cli plugin check plate-maker
-solidcraft-cli plugin test plate-maker --require-cases
+purecad-cli plugin check plate-maker
+purecad-cli plugin test plate-maker --require-cases
 ```
 
 Use a CLI release matching the WIT you build against. For an entry without an explicit
@@ -334,7 +334,7 @@ repository. For release automation:
    (for example, `v0.2.0`).
 3. Run the build and checks above, then publish a stable GitHub release with the checked
    archive attached as `<id>.zip` or `<id>-<version>.zip`. Check the archive with
-   `solidcraft-cli plugin check` before publication.
+   `purecad-cli plugin check` before publication.
 4. Verify the release asset has a SHA-256 digest listed by GitHub. SolidCraft uses this digest
    to verify downloads.
 
@@ -397,7 +397,7 @@ step; any refusal discards it, even when guest code catches the error.
 
 A plugin that runs 300 commands must request at least `"host_calls": 300` in `runtime.limits`.
 The user must raise **Max plugin host calls** in **Preferences › Plugins**, or set
-`"max_host_calls": 300` in the file passed to `solidcraft-cli --plugin-limits`.
+`"max_host_calls": 300` in the file passed to `purecad-cli --plugin-limits`.
 The deadline uses **Max plugin guest time (ms)** and `max_deadline_ms` in the same way.
 Changing either manifest budget requires a fresh inspected content hash and approval.
 Raising a host ceiling does not increase the package's request or run it automatically.
@@ -432,7 +432,7 @@ the dot. It calls no commands; its `input_schema`, if any, is its options.
 The component implements the `importer-plugin` world. It reads the file through `source`, in
 chunks of at most 1 MiB, and writes a SolidCraft design through `design`. A design file is what
 SolidCraft saves: a `.sc` file, or the same design as plain JSON. To see the JSON for a design,
-build it with a script and save it as `.json`: `solidcraft-cli run box.json --save design.json`,
+build it with a script and save it as `.json`: `purecad-cli run box.json --save design.json`,
 where `box.json` is `{"commands": [{"command": "solid.box", "params": {"length": 20, "width": 10,
 "height": 3}}]}`. Copy its `format` from a design your SolidCraft saves.
 

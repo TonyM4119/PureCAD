@@ -93,7 +93,7 @@ define_class!(
     // superclass's signature; the ivars need no particular drop order.
     #[unsafe(super(NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "SolidCraftModelView"]
+    #[name = "PureCADModelView"]
     #[ivars = Ivars]
     pub struct ModelView;
 

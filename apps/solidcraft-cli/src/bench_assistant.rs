@@ -9,7 +9,7 @@
 //! put in one of the issue's failure categories from the conversation's items.
 //!
 //! ```text
-//! solidcraft-cli bench-assistant --connect 127.0.0.1:PORT --base-url URL --model NAME
+//! purecad-cli bench-assistant --connect 127.0.0.1:PORT --base-url URL --model NAME
 //!     [--token T] [--tasks 1,2,5] [--repeat N] [--timeout-s 300]
 //!     [--json out.json] [--markdown out.md]
 //! ```
@@ -321,7 +321,7 @@ pub(super) fn markdown(model: &str, version: &str, results: &[Value], run: u64) 
     let rows: Vec<&Value> = results.iter().filter(|r| r["repeat"] == run).collect();
     let passed = rows.iter().filter(|r| r["passed"] == true).count();
     let mut out = format!(
-        "### {} (<quant>, <download size>)\nRuntime: <Ollama/LM Studio/... version>, context <num_ctx if changed>\nSolidCraft: {}\nResult: {passed}/11\n| # | pass/fail | how it failed |\n|---|---|---|\n",
+        "### {} (<quant>, <download size>)\nRuntime: <Ollama/LM Studio/... version>, context <num_ctx if changed>\nPureCAD: {}\nResult: {passed}/11\n| # | pass/fail | how it failed |\n|---|---|---|\n",
         clean(model),
         clean(version)
     );
@@ -461,7 +461,7 @@ fn run_tasks(control: &mut Control, o: &Options, tasks: &[Value], version: &str)
     let mut kept = 0;
     let mut stdout = std::io::stdout().lock();
     let mut say = |line: String| writeln!(stdout, "{line}").map_err(|e| format!("stdout: {e}"));
-    say(format!("bench-assistant v1: {} on SolidCraft {version}", o.model))?;
+    say(format!("bench-assistant v1: {} on PureCAD {version}", o.model))?;
     say("| run | # | task | pass/fail | how it failed | seconds |\n|---|---|---|---|---|---|".into())?;
     for run in 1..=o.repeat {
         for &n in &o.tasks {

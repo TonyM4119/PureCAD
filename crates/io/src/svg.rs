@@ -89,7 +89,7 @@ fn geom_is_finite(g: &Geom2) -> bool {
     }
 }
 
-const OUT_OF_RANGE: &str = "SVG geometry is out of range: a transform or size scales a shape past the largest number SolidCraft can store";
+const OUT_OF_RANGE: &str = "SVG geometry is out of range: a transform or size scales a shape past the largest number PureCAD can store";
 
 fn numbers(s: &str) -> Vec<f64> {
     // Numbers separated by commas/space, also "1-2" and "1.5.5" forms.
@@ -220,7 +220,7 @@ impl std::fmt::Display for CurveWarning {
         write!(f, "curve {n} of the drawing, from ({:.4}, {:.4}) to ({:.4}, {:.4}) mm, ", a.x, a.y, b.x, b.y)?;
         match &self.unchecked {
             None => f.write_str(
-                "bends too sharply or slows almost to a stop near an end: SolidCraft's curve check refuses it, so a body made from it will fail. Move its handles away from its ends, or draw it as a line",
+                "bends too sharply or slows almost to a stop near an end: PureCAD's curve check refuses it, so a body made from it will fail. Move its handles away from its ends, or draw it as a line",
             ),
             Some(why) => write!(f, "could not be checked: {why}"),
         }
@@ -979,7 +979,7 @@ pub fn decode_svg(bytes: &[u8]) -> Result<String> {
     }
     if bytes.starts_with(&[0x1f, 0x8b]) {
         return Err(IoError::Invalid(
-            "this SVG is gzip-compressed (an .svgz file); SolidCraft reads plain SVG only: save it as plain (uncompressed) SVG in a vector editor first"
+            "this SVG is gzip-compressed (an .svgz file); PureCAD reads plain SVG only: save it as plain (uncompressed) SVG in a vector editor first"
                 .into(),
         ));
     }
@@ -1043,9 +1043,9 @@ pub fn svg_nothing_to_import(text: &str) -> String {
         );
     }
     if external_uses > 0 {
-        return "the SVG's shapes are drawn with <use> from another file, which SolidCraft does not follow; save the drawing as a single self-contained SVG first".into();
+        return "the SVG's shapes are drawn with <use> from another file, which PureCAD does not follow; save the drawing as a single self-contained SVG first".into();
     }
-    "the SVG has no shapes SolidCraft reads (path, line, rect, circle, ellipse, polyline, polygon or text)".into()
+    "the SVG has no shapes PureCAD reads (path, line, rect, circle, ellipse, polyline, polygon or text)".into()
 }
 
 #[cfg(test)]

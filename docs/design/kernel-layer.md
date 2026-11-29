@@ -679,7 +679,7 @@ That holds by construction and is checked on every pull request.
 **Checked in every pull request of §12:**
 
 - **The naming corpus**
-  (`cargo test --profile ci -p solidcraft-cli --test naming_corpus`) is identical twice:
+  (`cargo test --profile ci -p purecad-cli --test naming_corpus`) is identical twice:
   - on the default build;
   - on a build with an alternative backend compiled in but `SOLIDCRAFT_KERNEL` unset, which
     proves that compiling a backend in changes nothing.
@@ -810,7 +810,7 @@ versions. This covers the in-app bug report, a crash report, the system block a 
   non-solidcore backend's `operation` starts with its adapter's crate path (§6). A report also
   names the backend that made each body the failing feature read, which the router knows.
 - **Triage replays on solidcore first.** A report on a non-default route is replayed with
-  `solidcraft-cli run replay.json --in <design>.sc --kernel solidcore`, then on the reported
+  `purecad-cli run replay.json --in <design>.sc --kernel solidcore`, then on the reported
   route. That separates the cases:
   - fails on both routes: an app or solidcore bug, triaged as today;
   - fails only on the reported route: a bug in that backend or its adapter, labelled with the
@@ -944,7 +944,7 @@ waited would show. This design fits that unchanged:
 | Level | How | Default | When |
 |---|---|---|---|
 | Build | Cargo features on `solidcraft-kernel`: `backend-solidcore` (always on), one `backend-<name>` per other kernel whose authors bring an adapter, and `backend-loopback` (tests only). The apps forward them. | solidcore only | phase 1 has the solidcore feature only |
-| Run, whole session | `SOLIDCRAFT_KERNEL=<name>` or `solidcraft-cli --kernel <name>`: every routable `OpKind` the named backend supports goes to it; the rest stay on solidcore | unset (solidcore) | **later**, not phase 1 |
+| Run, whole session | `SOLIDCRAFT_KERNEL=<name>` or `purecad-cli --kernel <name>`: every routable `OpKind` the named backend supports goes to it; the rest stay on solidcore | unset (solidcore) | **later**, not phase 1 |
 | Run, per operation | `SOLIDCRAFT_KERNEL_ROUTE=fillet=<name>,boolean=solidcore`, or `--kernel-route route.toml`; this wins over `SOLIDCRAFT_KERNEL` | none | **later**, not phase 1 |
 | Shipped route | `crates/kernel/route.toml`, compiled in: the per-operation choices measurement supports | all solidcore | **later**; changes are the owner's (§13) |
 | Per design | the design's recorded route (§5), offered when the design opens on a build that has those backends | follow the running route | **future** |

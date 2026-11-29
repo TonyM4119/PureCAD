@@ -1368,8 +1368,8 @@ fn a_title_that_mentions_solidcraft_goes_through_the_users_mode() {
     app.agent_chat.running_id = "codex".into();
     let opts = || vec![PermissionOption { id: "allow".into(), name: "Allow".into(), kind: "allow_once".into() }];
     let titles = [
-        ("run solidcraft-cli; ls", Some("execute")),
-        ("run solidcraft-cli; ls", None),
+        ("run purecad-cli; ls", Some("execute")),
+        ("run purecad-cli; ls", None),
         ("Edit ~/.local/share/solidcraft/agent-chat/work/notes.txt", Some("edit")),
         ("mcp__solidcraft__batch", Some("other")),
         ("mcp__solidcraft-app__batch", Some("execute")),
@@ -2858,7 +2858,7 @@ while IFS= read -r line; do
 done
 "#;
     let argv = vec!["sh".to_string(), "-c".to_string(), script.to_string(), "fake-agent".to_string(), log.to_string_lossy().into_owned()];
-    let bridge = acp::McpBridge { cli: dir.join("solidcraft-cli"), port: 7878, allow_paths: Vec::new() };
+    let bridge = acp::McpBridge { cli: dir.join("purecad-cli"), port: 7878, allow_paths: Vec::new() };
     let start = backend::StartContext { cwd: dir.clone(), bridge: Some(bridge.clone()), tools: None, wake: Box::new(|| {}) };
     let mut app = SolveApp::new(solidcraft_engine::Session::default(), crate::Services::default());
     app.agent_chat.backend = Some(Box::new(acp_client::AcpBackend::start(&argv, start).unwrap()));
@@ -5141,7 +5141,7 @@ fn assistant_marks_follow_chat_login_turns_and_approvals() {
     assert_eq!(assistant_mark_for(State::Ready, "signed_in", true, 0, false, true), Stopped);
 }
 
-/// #12283: an agent started without SolidCraft's tools (no solidcraft-cli beside the app) can't
+/// #12283: an agent started without SolidCraft's tools (no purecad-cli beside the app) can't
 /// reach the design. The panel's badge and the application bar's mark say so, not Ready; the
 /// badge's hover text says how to get the tools.
 #[test]
@@ -5172,7 +5172,7 @@ fn an_agent_without_the_design_tools_is_not_shown_as_ready() {
     h.app.agent_chat.tools_port = Some(12345);
     assert_eq!(h.app.agent_chat.no_design_hint(), tr_by_id("ui.agent_chat_no_design_hint"));
     assert!(assistant_tip(&h.app, AssistantMark::NoDesign).contains(tr_by_id("ui.agent_chat_no_design_hint")));
-    // solidcraft-cli was found and handed to the agent, but its tools did not start (an endpoint
+    // purecad-cli was found and handed to the agent, but its tools did not start (an endpoint
     // agent whose MCP start failed): the hint does not say the CLI is missing.
     h.app.agent_chat.tools_bridged = true;
     assert_eq!(h.app.agent_chat.no_design_hint(), tr_by_id("ui.agent_chat_tools_not_started"));

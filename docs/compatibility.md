@@ -1,15 +1,19 @@
 # Compatibility with earlier names
 
-SolidCraft was first called SolveCraft. That name is gone: there is no `solvecraft-cli`, no
-`SOLVECRAFT_*` variable, no `.solvecraft` file association and no pre-rename settings-folder
-copy. What stays is what an existing design or install still needs:
+PureCAD is based on SolidCraft (see NOTICE), and SolidCraft was first called SolveCraft. PureCAD
+takes its own identity so that it installs beside SolidCraft without touching it, and keeps what an
+existing design still needs:
 
-- Designs saved by any earlier release open, whatever their file name, because opening goes by
-  the file's contents (section 2).
-- The `.solidcraft` extension (saved before designs moved to `.sc`) is still a design extension
-  (section 1).
-- The app-ID move in the packages (`ai.storyteller.solidcraft` to `io.github.tonym4119.purecad`,
-  [Linux app ID](#linux-app-id)).
+- **Designs:** PureCAD saves `.pcad`. SolidCraft's `.sc` and `.solidcraft` files open everywhere a
+  design opens (section 1), and any design opens by its contents whatever its name (section 2).
+  The format tag inside a design stays `solidcraft/N`, so the two programs read each other's files.
+- **Its own app:** app ID `io.github.tonym4119.purecad` on every platform, settings and recovery
+  folders named PureCAD (section 3), programs `purecad` and `purecad-cli` (section 4), its own
+  Windows installer identity (Package IDs). Nothing of SolidCraft's install is read, copied or
+  replaced.
+- **SolidCraft's own history** (the SolveCraft rename, the move from `ai.storyteller.solidcraft`
+  to Tangency Labs) is not PureCAD's: the shims for it that remain in the packaging (the Linux app
+  ID section) point at IDs PureCAD never used and do nothing.
 
 `git grep -i solvecraft` should list only: the content tags in section 2, the tests that pin that
 a file under the old name opens by contents, this file, and changelog / release notes. When you
@@ -52,7 +56,7 @@ groups), `saving_an_opened_legacy_design_keeps_its_name` (engine),
 A design saved under the name SolveCraft, with the `.solvecraft` extension, is not associated
 with the app any more, but it opens like any other design: the loader looks at the file's
 contents (the ZIP signature of a container, else JSON), not at its extension, so opening it by
-path, dragging it in, or `doc.open` / MCP `open` / `solidcraft-cli eval` all work. The container
+path, dragging it in, or `doc.open` / MCP `open` / `purecad-cli eval` all work. The container
 format is the same as `.sc`. Tests: `legacy_extension_and_format_tag_still_open` (CLI,
 `run_results.rs`, a JSON and a container under `.solvecraft`) and
 `legacy_design_files_open_by_contents` (MCP `open`).
@@ -71,14 +75,15 @@ Every runtime variable is read through one helper, `solidcraft_geom::env` (`var`
 `SOLIDCRAFT_<NAME>` only. The shell entry points read `SOLIDCRAFT_*` only too
 (`packaging/linux/AppRun`, `packaging/env.sh`).
 
-Settings and recovery use the SolidCraft name:
+Settings and recovery use the PureCAD name (`solidcraft_io::DATA_FOLDER`, `DATA_FOLDER_LOWER`):
 
 | | Linux | macOS | Windows |
 |---|---|---|---|
-| Preferences, graphics settings | `~/.local/share/solidcraft` | `~/Library/Application Support/SolidCraft` | `%APPDATA%\SolidCraft\data` |
-| Recovery (autosave) | `…/solidcraft/recovery` | `…/SolidCraft/recovery` | `%LOCALAPPDATA%\SolidCraft\recovery` |
+| Preferences, graphics settings | `~/.local/share/purecad` | `~/Library/Application Support/PureCAD` | `%APPDATA%\PureCAD\data` |
+| Recovery (autosave) | `…/purecad/recovery` | `…/PureCAD/recovery` | `%LOCALAPPDATA%\PureCAD\recovery` |
 
-Folders of releases before the rename are not read or copied. In the Flatpak sandbox these folders
+SolidCraft's folders are not read or copied: PureCAD starts with its own settings. The
+environment variables keep SolidCraft's `SOLIDCRAFT_` prefix. In the Flatpak sandbox these folders
 live under `~/.var/app/<app id>/data`; for data kept under the app IDs of earlier releases, see
 [Linux app ID](#linux-app-id). The copy helper is `solidcraft_io::adopt_legacy_dir`, used for
 those (`adopt_legacy_settings`, `solidcraft_engine::recovery::default_dir`). Tests: `legacy_dir`
@@ -88,24 +93,28 @@ those (`adopt_legacy_settings`, `solidcraft_engine::recovery::default_dir`). Tes
 
 ## 4. CLI and MCP
 
-The CLI is `solidcraft-cli`; there is no forwarding binary under the old name. MCP
-`serverInfo.name` is `solidcraft`, and clients set up with:
+The CLI is `purecad-cli`; there is no forwarding binary under SolidCraft's name. MCP
+`serverInfo.name` is `purecad`, and clients set up with:
 
 ```sh
-claude mcp add solidcraft -- solidcraft-cli mcp
+claude mcp add purecad -- purecad-cli mcp
 ```
 
 Resources are listed as `solidcraft://design` and `solidcraft://commands`.
 
 ## Package IDs
 
-| Package | Decision | Why |
+| Package | PureCAD's | Why |
 |---|---|---|
-| Flatpak app ID / Linux desktop ID | changed in 0.42 from `ai.storyteller.solidcraft` to `io.github.tonym4119.purecad` | The project's own reverse-DNS domain. The `.desktop`, metainfo and MIME file names, the icon name, and the Wayland `app_id` / X11 class follow it. Existing installs are moved over; see [Linux app ID](#linux-app-id). |
-| macOS bundle ID | changed to `ai.storyteller.solidcraft`, then to `io.github.tonym4119.purecad`; the CLI's signing identifier is `io.github.tonym4119.purecad.cli` (was `ai.storyteller.solidcraft-cli`) | No updater depends on it; the app is drag-installed and replaces the old `SolidCraft.app`. Settings live in folders named after the product, not the bundle ID, so they stay. macOS ties privacy permissions (such as access to Documents or Downloads) to the bundle ID, so it asks for them once more after the update. |
-| MSI `UpgradeCode` | **kept** (also through the `io.tangencylabs` move; the Windows build sets no AppUserModelID and its ProgIDs `Solidcraft.Design` / `Solidcraft.Model` don't carry the app ID, so nothing there changes) | So the new MSI upgrades the old install in place. Product name is SolidCraft; the default folder becomes `Program Files\SolidCraft` (the major upgrade removes the old folder). A custom install folder isn't remembered across this one upgrade. |
+| Linux app ID, Flatpak, desktop and MIME files | `io.github.tonym4119.purecad` | Its own reverse-DNS name; the icon name and the Wayland `app_id` / X11 class follow it. |
+| macOS bundle ID | `io.github.tonym4119.purecad` (the CLI `io.github.tonym4119.purecad.cli`), app `PureCAD.app` | Installs beside `SolidCraft.app`. |
+| MSI `UpgradeCode` and component GUIDs | new, made by name from SolidCraft's (`scripts/rebrand.py`) | A PureCAD MSI never upgrades or removes a SolidCraft install. Product name PureCAD, folder `Program Files\PureCAD`, registry `Software\PureCAD`, policies `Software\Policies\PureCAD`. |
+| File associations | `.pcad` (`application/x-purecad`, ProgID `Purecad.Design`) | `.sc` stays SolidCraft's; PureCAD is offered for it under Open with on Windows. |
 
 ## Linux app ID
+
+*SolidCraft's history, kept in the packaging as SolidCraft has it; the IDs below were
+renamed with everything else and point at nothing PureCAD ever used.*
 
 Releases before the move to Tangency Labs used `ai.storyteller.solidcraft`; releases since use `io.github.tonym4119.purecad` everywhere (Flatpak,
 deb, rpm, AppImage, Snap, FreeBSD, Nix, and the macOS bundle). The settings and autosave folders

@@ -3,7 +3,7 @@
 //! then its reader): how many come back with the faces, edges, volume and area they had, how
 //! many each way refuses, and the time each takes.
 //!
-//! `cargo run --release -p solidcraft-cli --example exact_corpus` (the corpus of
+//! `cargo run --release -p purecad-cli --example exact_corpus` (the corpus of
 //! `tests/naming_corpus.rs`, without the oracle recipes, which need the CLI binary).
 
 use std::path::{Path, PathBuf};

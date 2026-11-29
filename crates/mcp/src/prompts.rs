@@ -9,7 +9,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         json!({
             "name": "model-part",
             "title": "Model a parametric part",
-            "description": "Plan, build in staged batches, and quantitatively verify a new parametric 3D part in SolidCraft",
+            "description": "Plan, build in staged batches, and quantitatively verify a new parametric 3D part in PureCAD",
             "arguments": [
                 {"name": "part", "description": "Short description of the part to model (dimensions, features, constraints)", "required": false},
                 {"name": "material", "description": "Optional material or manufacturing process (e.g. 6061 Aluminum, PLA, sheet metal)", "required": false},
@@ -18,7 +18,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         json!({
             "name": "edit-design",
             "title": "Edit an existing design",
-            "description": "Map an open SolidCraft design and apply parametric in-place edits without rebuilding from scratch",
+            "description": "Map an open PureCAD design and apply parametric in-place edits without rebuilding from scratch",
             "arguments": [
                 {"name": "goal", "description": "Requested change (resize, move a feature, add a fillet/cut, or make a fixed dimension parametric)", "required": false},
                 {"name": "target", "description": "Optional body, sketch, or feature name to focus on", "required": false},
@@ -56,13 +56,13 @@ pub(crate) fn definitions() -> Vec<Value> {
 /// Fill prompt `name` with validated string `args` (MCP `GetPromptResult`).
 pub(crate) fn get(name: &str, args: &Value) -> Result<Value, String> {
     let (description, text) = match name {
-        "model-part" => ("Plan, build, and verify a parametric 3D part in SolidCraft", model_part_prompt(arg(args, "part"), arg(args, "material"))),
-        "edit-design" => ("Map and edit an existing SolidCraft design in place", edit_design_prompt(arg(args, "goal"), arg(args, "target"))),
+        "model-part" => ("Plan, build, and verify a parametric 3D part in PureCAD", model_part_prompt(arg(args, "part"), arg(args, "material"))),
+        "edit-design" => ("Map and edit an existing PureCAD design in place", edit_design_prompt(arg(args, "goal"), arg(args, "target"))),
         "check-parameters" => (
             "Validate driving parameters across ranges without keeping changes",
             check_parameters_prompt(arg(args, "parameters"), arg(args, "ranges")),
         ),
-        "diagnose-feature" => ("Diagnose and repair a failing or warning SolidCraft timeline feature", diagnose_feature_prompt(arg(args, "feature"))),
+        "diagnose-feature" => ("Diagnose and repair a failing or warning PureCAD timeline feature", diagnose_feature_prompt(arg(args, "feature"))),
         "assembly-clearance" => {
             ("Check assembly clearances, grounding, and motion interference", assembly_clearance_prompt(arg(args, "occurrences"), arg(args, "joint")))
         }
@@ -84,7 +84,7 @@ fn arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 fn model_part_prompt(part: Option<&str>, material: Option<&str>) -> String {
-    let mut out = String::from("Model a parametric 3D part in SolidCraft following the `solidcraft-modeling` workflow.\n\n");
+    let mut out = String::from("Model a parametric 3D part in PureCAD following the `solidcraft-modeling` workflow.\n\n");
     if let Some(p) = part {
         out.push_str(&format!("Part specification: {p}\n"));
     }
@@ -110,7 +110,7 @@ fn model_part_prompt(part: Option<&str>, material: Option<&str>) -> String {
 }
 
 fn edit_design_prompt(goal: Option<&str>, target: Option<&str>) -> String {
-    let mut out = String::from("Edit the open SolidCraft design in place following the `solidcraft-editing` workflow.\n\n");
+    let mut out = String::from("Edit the open PureCAD design in place following the `solidcraft-editing` workflow.\n\n");
     if let Some(g) = goal {
         out.push_str(&format!("Requested change: {g}\n"));
     }
@@ -131,7 +131,7 @@ fn edit_design_prompt(goal: Option<&str>, target: Option<&str>) -> String {
 }
 
 fn check_parameters_prompt(parameters: Option<&str>, ranges: Option<&str>) -> String {
-    let mut out = String::from("Validate the open SolidCraft design's parametric stability following the `solidcraft-checking` workflow.\n\n");
+    let mut out = String::from("Validate the open PureCAD design's parametric stability following the `solidcraft-checking` workflow.\n\n");
     if let Some(p) = parameters {
         out.push_str(&format!("Parameters to test: {p}\n"));
     }
@@ -152,7 +152,7 @@ fn check_parameters_prompt(parameters: Option<&str>, ranges: Option<&str>) -> St
 }
 
 fn diagnose_feature_prompt(feature: Option<&str>) -> String {
-    let mut out = String::from("Diagnose and fix a failing or warning timeline feature in SolidCraft.\n\n");
+    let mut out = String::from("Diagnose and fix a failing or warning timeline feature in PureCAD.\n\n");
     if let Some(f) = feature {
         out.push_str(&format!("Target feature: {f}\n\n"));
     }

@@ -100,7 +100,7 @@ already expects, one observed failure at a time:
 
 ## Setup
 
-You need Python 3.10+ and SolidCraft 0.40 (built and tested on 0.40.0-rc). `solidcraft-cli` must be on PATH,
+You need Python 3.10+ and SolidCraft 0.40 (built and tested on 0.40.0-rc). `purecad-cli` must be on PATH,
 or set `SCX_CLI` to its path.
 
 Against a running SolidCraft window (you watch the model work):
@@ -113,7 +113,7 @@ solidcraft --control 7879
 { "mcpServers": { "solidcraft": { "command": "python", "args": ["-I", "/path/to/scx.py", "--port", "7879"] } } }
 ```
 
-Headless, for scripts and benchmarks (scx starts its own SolidCraft through `solidcraft-cli`):
+Headless, for scripts and benchmarks (scx starts its own SolidCraft through `purecad-cli`):
 
 ```json
 { "mcpServers": { "solidcraft": { "command": "python", "args": ["-I", "/path/to/scx.py", "--headless"] } } }

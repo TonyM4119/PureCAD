@@ -94,7 +94,7 @@ fn schema(version: u32) -> String {
     let schema = json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$id": format!("solidcraft-ui.v{version}.schema.json"),
-        "title": format!("SolidCraft plugin UI, version {version}: one node of a controls panel"),
+        "title": format!("PureCAD plugin UI, version {version}: one node of a controls panel"),
         "$comment": HEADER,
         "$ref": "#/$defs/node",
         "$defs": defs,
@@ -104,7 +104,7 @@ fn schema(version: u32) -> String {
 
 fn rust() -> String {
     let mut out = format!(
-        "// {HEADER}\n// SolidCraft plugin UI, version {VERSION}: builders for the nodes of a `controls` panel.\n// Needs only `serde_json`. Each builder's `into_json` gives the node as the manifest holds it.\n\n"
+        "// {HEADER}\n// PureCAD plugin UI, version {VERSION}: builders for the nodes of a `controls` panel.\n// Needs only `serde_json`. Each builder's `into_json` gives the node as the manifest holds it.\n\n"
     );
     out += r#"use serde_json::{Map, Value};
 

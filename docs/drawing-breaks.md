@@ -7,7 +7,7 @@ view in the application. W36 remains open for that integration.
 ## Try the developer example
 
 ```sh
-cargo run --profile ci -p solidcraft --example broken_view
+cargo run --profile ci -p purecad --example broken_view
 ```
 
 For the reproducible oblique sample, append `-- --oblique-sample`. Its two holes

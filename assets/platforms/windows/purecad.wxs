@@ -1,0 +1,277 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  PureCAD MSI (WiX Toolset v5, plus the UI and Util extensions). Built by package.ps1:
+
+    wix build purecad.wxs -arch x64 -ext WixToolset.UI.wixext -ext WixToolset.Util.wixext
+      -culture en-US -loc purecad.en-us.wxl -d Version=1.2.3 -d DisplayVersion=1.2.3-rc.1
+      -d SortableVersion=00001.00002.00003 -d BinDir=... -d IconPath=... -o out.msi
+
+  A setup wizard: Welcome, who to install for (all users, the default, or just me), install folder
+  (Program Files\PureCAD, or %LocalAppData%\Programs\PureCAD just for me; an update keeps
+  the installed scope and folder and skips both pages), Ready, progress, and a Finish page with a
+  ticked "Launch PureCAD" box. Installs a Start Menu shortcut, purecad-cli (and adds its folder to the system PATH), the licence files (including
+  THIRD-PARTY-LICENSES.txt), makes PureCAD the owner of `.pcad` (and of the older `.purecad`) and of `purecad://` links, and offers it under
+  "Open with" for STEP, IGES, 3MF and STL. `msiexec /qn` installs silently.
+
+  Install scope (docs/book/src/guide/getting-started.md, "Installing on Windows"). The package is
+  per-machine exactly as before unless asked otherwise: ALLUSERS=1, and the Word Count summary
+  keeps elevation, so `msiexec /i purecad.msi /qn` and an update behave as they always have.
+  "Just for me" is Windows Installer's per-user context: `ALLUSERS=2 MSIINSTALLPERUSER=1` on the
+  command line, or the choice in the wizard. Then the folder is %LocalAppData%\Programs\PureCAD,
+  HKMU registry values and the file types go to HKCU, the Start menu shortcut to the user's own
+  Start menu, purecad-cli to the user's PATH, and no administrator is needed. A per-user
+  install is updated in its own context (the wizard finds it, the in-app updater passes the two
+  properties); Windows keeps the two contexts apart, so a per-user and a per-machine install
+  can live side by side, each updated on its own.
+  Adapted from PhotoCraft's (storytold/photocraft, Apache-2.0; see ATTRIBUTION.md).
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <!-- This install is per-user ("just for me"). Windows Installer clears ALLUSERS for a per-user
+       install, or leaves ALLUSERS=2 with MSIINSTALLPERUSER=1; both mean the user's own context. -->
+  <?define PerUser = (NOT ALLUSERS OR (ALLUSERS=2 AND MSIINSTALLPERUSER=1)) ?>
+  <!-- Never change the UpgradeCode: it is what lets a new MSI replace every earlier install,
+       including those from before the product was renamed (docs/compatibility.md). -->
+  <Package
+      Name="PureCAD"
+      Manufacturer="PureCAD contributors"
+      Version="$(var.Version)"
+      UpgradeCode="62D2DF33-5ECB-5BB0-B6C3-25957BFEFA73"
+      Scope="perMachine"
+      Compressed="yes"
+      Language="1033">
+    <SummaryInformation Description="PureCAD parametric 3D CAD" Manufacturer="PureCAD contributors" />
+    <!-- Same-version upgrades let successive pre-releases of one X.Y.Z replace each other.
+         The new version is installed first and the old one removed afterwards
+         (afterInstallExecute), so purecad.exe and the Start menu shortcut stay at their path
+         through an update: removing them first made Windows drop a Start menu or taskbar pin on
+         every update (#9366). This relies on the component rules: a component keeps its GUID and
+         its files keep their names and folder; a file that moves or is renamed gets a new
+         component. The Start menu shortcut is part of the PurecadApp component and is not
+         advertised, so removing the old product leaves it in place (see StartMenuShortcut for the
+         one upgrade path that still loses it). -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallExecute"
+        DowngradeErrorMessage="A newer version of PureCAD is already installed." />
+    <!-- With the old files still in place during the install, the default rules ("o": replace
+         only an older file version) would keep the old purecad.exe of a pre-release or nightly
+         of the same X.Y.Z, whose file version is the same. "a" replaces every file; all of them
+         are PureCAD's own. -->
+    <Property Id="REINSTALLMODE" Value="amus" />
+    <!-- Never restart the computer at the end of an install or update, whoever starts it: the
+         in-app updater of an older PureCAD runs `msiexec /passive` without REBOOT, and Windows
+         then restarted the PC by itself when a file was in use (#18774). A file that is in use is
+         replaced at the next restart instead. -->
+    <Property Id="REBOOT" Value="ReallySuppress" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- This MSI icon is only for Programs and Features. A shortcut must use the installed
+         executable's embedded icon instead: Windows caches an MSI Icon-table image under the
+         ProductCode, then removes that old path on upgrade (#9366). -->
+    <Icon Id="PurecadIcon.exe" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="PurecadIcon.exe" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/TonyM4119/PureCAD" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/TonyM4119/PureCAD/releases" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/TonyM4119/PureCAD/issues" />
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLFOLDER" Name="PureCAD" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <!-- An upgrade installs where the user put the previous version (written by PurecadApp,
+         under HKLM for all users and HKCU just for me). Each context reads only its own record. -->
+    <!-- A pre-rename install recorded a different key, which isn't read: its upgrade (same
+         UpgradeCode) removes the old folder and installs into Program Files\PureCAD
+         (docs/compatibility.md). -->
+    <Property Id="SOLIDCRAFTMACHINEDIR">
+      <RegistrySearch Id="PreviousInstallFolder" Root="HKLM" Key="Software\PureCAD" Name="InstallDir" Type="raw" />
+    </Property>
+    <Property Id="SOLIDCRAFTUSERDIR">
+      <RegistrySearch Id="PreviousUserInstallFolder" Root="HKCU" Key="Software\PureCAD" Name="InstallDir" Type="raw" />
+    </Property>
+    <Property Id="SOLIDCRAFTUSERVERSION">
+      <RegistrySearch Id="PreviousUserVersion" Root="HKCU" Key="Software\PureCAD" Name="SortableVersion" Type="raw" />
+    </Property>
+    <Property Id="SOLIDCRAFTUSERPRODUCT">
+      <RegistrySearch Id="PreviousUserProductCode" Root="HKCU" Key="Software\PureCAD" Name="ProductCode" Type="raw" />
+    </Property>
+    <!-- The program itself in that folder: a record alone (a folder deleted by hand) is no install. -->
+    <Property Id="SOLIDCRAFTUSEREXE">
+      <RegistrySearch Id="PreviousUserInstallExe" Root="HKCU" Key="Software\PureCAD" Name="InstallDir" Type="directory">
+        <FileSearch Id="PreviousUserInstallExeFile" Name="purecad.exe" />
+      </RegistrySearch>
+    </Property>
+    <!-- After the wizard's own scope actions below (InstallUISequence), before costing. -->
+    <SetProperty Id="INSTALLFOLDER" Action="SetInstallFolderMachine" Value="[SOLIDCRAFTMACHINEDIR]" Before="CostInitialize" Sequence="both"
+        Condition="SOLIDCRAFTMACHINEDIR AND NOT $(var.PerUser)" />
+    <SetProperty Id="INSTALLFOLDER" Action="SetInstallFolderUser" Value="[SOLIDCRAFTUSERDIR]" After="SetInstallFolderMachine" Sequence="both"
+        Condition="SOLIDCRAFTUSERDIR AND $(var.PerUser)" />
+    <!-- Just for me, a first install: the user's own programs folder (FOLDERID_UserProgramFiles). -->
+    <SetProperty Id="INSTALLFOLDER" Action="SetInstallFolderUserDefault" Value="[LocalAppDataFolder]Programs\PureCAD\" After="SetInstallFolderUser" Sequence="both"
+        Condition="NOT INSTALLFOLDER AND $(var.PerUser)" />
+
+    <!-- The wizard (full UI only; `/qn` and `/passive` skip it and take the command line as it is).
+         A scope given on the command line is kept and its page skipped. -->
+    <SetProperty Id="PurecadScopeFixed" Action="SetPurecadScopeFixed" Value="1" After="AppSearch" Sequence="ui"
+        Condition="MSIINSTALLPERUSER=1 OR NOT ALLUSERS" />
+    <!-- Only a per-user PureCAD is installed: update it there, as a per-machine one is. The
+         wizard's process keeps the context it started in (all users), where FindRelatedProducts
+         can't see a per-user install, and the install reuses the wizard's result. So the wizard
+         names the per-user version to replace itself, from the ProductCode it recorded. -->
+    <SetProperty Id="PurecadUserUpgrade" Action="SetPurecadUserUpgrade" Value="1" After="SetPurecadScopeFixed" Sequence="ui"
+        Condition="SOLIDCRAFTUSEREXE AND SOLIDCRAFTUSERPRODUCT AND NOT SOLIDCRAFTMACHINEDIR AND NOT WIX_UPGRADE_DETECTED AND NOT PurecadScopeFixed AND NOT (SOLIDCRAFTUSERVERSION &gt; &quot;$(var.SortableVersion)&quot;)" />
+    <!-- MajorUpgrade's downgrade check can't see that install either: refuse an older version
+         here (SortableVersion is zero-padded, so strings compare as versions). -->
+    <SetProperty Id="PurecadUserDowngrade" Action="SetPurecadUserDowngrade" Value="1" After="SetPurecadUserUpgrade" Sequence="ui"
+        Condition="SOLIDCRAFTUSEREXE AND NOT SOLIDCRAFTMACHINEDIR AND NOT WIX_UPGRADE_DETECTED AND NOT PurecadScopeFixed AND SOLIDCRAFTUSERVERSION &gt; &quot;$(var.SortableVersion)&quot;" />
+    <Launch Condition="NOT PurecadUserDowngrade" Message="A newer version of PureCAD is already installed." />
+    <SetProperty Id="ALLUSERS" Action="SetPerUserUpgradeAllUsers" Value="2" After="SetPurecadUserUpgrade" Sequence="ui"
+        Condition="PurecadUserUpgrade" />
+    <SetProperty Id="MSIINSTALLPERUSER" Action="SetPerUserUpgradeInstall" Value="1" After="SetPerUserUpgradeAllUsers" Sequence="ui"
+        Condition="PurecadUserUpgrade" />
+    <SetProperty Id="WIX_UPGRADE_DETECTED" Action="SetPerUserUpgradeProduct" Value="[SOLIDCRAFTUSERPRODUCT]" After="SetPerUserUpgradeInstall" Sequence="ui"
+        Condition="PurecadUserUpgrade" />
+    <!-- The two folders the scope page switches between; an earlier install's folder in each. -->
+    <SetProperty Id="PurecadMachineFolder" Action="SetPurecadMachineFolder" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="ui" Condition="NOT $(var.PerUser)" />
+    <SetProperty Id="PurecadUserFolder" Action="SetPurecadUserFolder" Value="[LocalAppDataFolder]Programs\PureCAD\" After="SetPurecadMachineFolder" Sequence="ui" />
+    <Property Id="PurecadScope" Value="machine" />
+
+    <Feature Id="Main" Title="PureCAD" Level="1">
+      <ComponentGroupRef Id="PurecadFiles" />
+    </Feature>
+
+    <!-- WixUI_InstallDir without its licence page (MIT OR Apache-2.0: nothing to accept). -->
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <UI>
+      <DialogRef Id="PurecadScopeDlg" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="PurecadScopeDlg" Order="2" Condition="NOT Installed" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="3" Condition="NOT Installed AND PurecadScopeFixed" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="PurecadScopeDlg" Order="2" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="3" Condition="PurecadScopeFixed" />
+      <!-- An update keeps the scope and folder of the installed version: the components keep their
+           GUIDs (see MajorUpgrade), so they must not move to another folder. -->
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="4" Condition="NOT Installed AND (WIX_UPGRADE_DETECTED OR PurecadUserUpgrade)" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="3" Condition="NOT Installed AND (WIX_UPGRADE_DETECTED OR PurecadUserUpgrade)" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchPurecad"
+          Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
+    </UI>
+
+    <Property Id="PurecadVersion" Value="$(var.DisplayVersion)" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALTEXT" Value="PureCAD $(var.DisplayVersion) is installed. You can start it any time from the Start menu." />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch PureCAD" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="WixShellExecTarget" Value="[#PurecadExe]" />
+    <!-- Runs in the wizard's own (unelevated) process, so the app starts as the user. -->
+    <CustomAction Id="LaunchPurecad" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixShellExec" Impersonate="yes" Return="ignore" />
+  </Package>
+
+  <!-- Who to install for. All users stays the default: the same per-machine install as always. -->
+  <Fragment>
+    <UI>
+      <TextStyle Id="WixUI_Font_Emphasized" FaceName="Tahoma" Size="8" Bold="yes" />
+      <Dialog Id="PurecadScopeDlg" Width="370" Height="270" Title="!(loc.InstallScopeDlg_Title)">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.InstallScopeDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15" Transparent="yes" NoPrefix="yes" Text="!(loc.PurecadScopeDlgTitle)" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="!(loc.PurecadScopeDlgDescription)" />
+        <Control Id="Scope" Type="RadioButtonGroup" X="20" Y="55" Width="330" Height="130" Property="PurecadScope">
+          <RadioButtonGroup Property="PurecadScope">
+            <RadioButton Value="machine" X="0" Y="0" Width="320" Height="16" Text="!(loc.PurecadScopeDlgPerMachine)" />
+            <RadioButton Value="user" X="0" Y="62" Width="320" Height="16" Text="!(loc.PurecadScopeDlgPerUser)" />
+          </RadioButtonGroup>
+        </Control>
+        <Control Id="PerMachineDescription" Type="Text" X="37" Y="73" Width="310" Height="40" NoPrefix="yes" Text="!(loc.PurecadScopeDlgPerMachineDescription)" />
+        <Control Id="PerUserDescription" Type="Text" X="37" Y="135" Width="310" Height="40" NoPrefix="yes" Text="!(loc.PurecadScopeDlgPerUserDescription)" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)">
+          <Publish Event="NewDialog" Value="WelcomeDlg" />
+        </Control>
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
+          <Publish Property="ALLUSERS" Value="1" Order="1" Condition="PurecadScope = &quot;machine&quot;" />
+          <Publish Property="MSIINSTALLPERUSER" Value="{}" Order="2" Condition="PurecadScope = &quot;machine&quot;" />
+          <Publish Property="INSTALLFOLDER" Value="[PurecadMachineFolder]" Order="3" Condition="PurecadScope = &quot;machine&quot; AND PurecadMachineFolder" />
+          <Publish Property="ALLUSERS" Value="2" Order="4" Condition="PurecadScope = &quot;user&quot;" />
+          <Publish Property="MSIINSTALLPERUSER" Value="1" Order="5" Condition="PurecadScope = &quot;user&quot;" />
+          <Publish Property="INSTALLFOLDER" Value="[PurecadUserFolder]" Order="6" Condition="PurecadScope = &quot;user&quot;" />
+          <Publish Event="NewDialog" Value="InstallDirDlg" Order="7" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+    </UI>
+  </Fragment>
+
+  <Fragment>
+    <ComponentGroup Id="PurecadFiles" Directory="INSTALLFOLDER">
+      <!-- A new GUID with the rename: the key file changed name. The UpgradeCode above is
+           unchanged, so this MSI major-upgrades a pre-rename install. -->
+      <Component Id="PurecadApp" Guid="5940572B-CBCF-5F27-9DD4-D0CCBAA81DF0">
+        <File Id="PurecadExe" Source="$(var.BinDir)\purecad.exe" KeyPath="yes">
+          <!-- The shortcut is "PureCAD.lnk" again. Releases 0.30.1 and earlier advertised their
+               shortcut, and an advertised shortcut is removed with its feature, by file name: when
+               the old product is removed after this one is installed (afterInstallExecute), its
+               ShortcutRemove deletes "PureCAD.lnk" and nothing recreates it. So upgrading
+               straight from 0.30.1 or older can leave no Start menu entry until the user reinstalls
+               or repairs. We accept that: those releases are many versions old. Later releases
+               write a non-advertised shortcut of this name, which the old removal does not touch,
+               and an update keeps it in place. 0.42 shipped it as "PureCAD CAD"; the RemoveFile
+               below deletes that leftover so an install or upgrade does not leave two entries. -->
+          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="PureCAD"
+              Description="PureCAD parametric 3D CAD" WorkingDirectory="INSTALLFOLDER" Advertise="no" />
+        </File>
+        <RemoveFile Id="RemoveStartMenuShortcutCad" Directory="ProgramMenuFolder" Name="PureCAD CAD.lnk" On="both" />
+
+        <!-- .pcad: PureCAD's own format; PureCAD is its default app. -->
+        <ProgId Id="Purecad.Design" Description="PureCAD Design" Icon="PurecadExe" IconIndex="0">
+          <Extension Id="pcad" ContentType="application/x-purecad">
+            <Verb Id="open" Command="Open" TargetFile="PurecadExe" Argument="&quot;%1&quot;" />
+          </Extension>
+        </ProgId>
+        <!-- STEP, IGES and meshes: offered under "Open with", never forced as the default
+             (the rest of their registration is in purecad-registry.wxi). -->
+        <ProgId Id="Purecad.Model" Description="3D model" Icon="PurecadExe" IconIndex="0" />
+      </Component>
+
+      <!-- Everything else PureCAD registers, under HKMU: HKLM for all users, HKCU just for me.
+           One component per scope, each with a GUID of its own: a component installed in both
+           contexts at once (both kinds of install on one PC) keeps its per-user registry values
+           when the per-user install is removed, which would leave this user's .pcad files and
+           purecad:// links pointing at a deleted program. -->
+      <Component Id="PurecadRegistryMachine" Guid="CCB483EF-0932-5C73-AE43-010D35BCEB06" Condition="NOT $(var.PerUser)">
+        <?include purecad-registry.wxi ?>
+      </Component>
+      <Component Id="PurecadRegistryUser" Guid="9DF871FF-5F25-5CF0-B8F6-1E0301C94251" Condition="$(var.PerUser)">
+        <?include purecad-registry.wxi ?>
+        <!-- The same goes for the Start menu shortcut (part of PurecadApp): removed with the
+             per-user install, from the user's own Start menu only. -->
+        <!-- Which version is installed, for the wizard's per-user update (SetPerUserUpgradeProduct). -->
+        <RegistryValue Root="HKMU" Key="Software\PureCAD" Name="ProductCode" Value="[ProductCode]" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\PureCAD" Name="SortableVersion" Value="$(var.SortableVersion)" Type="string" />
+        <RemoveFile Id="RemoveUserStartMenuShortcut" Directory="ProgramMenuFolder" Name="PureCAD.lnk" On="uninstall" />
+      </Component>
+
+      <Component Id="PurecadCli">
+        <File Id="PurecadCliExe" Source="$(var.BinDir)\purecad-cli.exe" KeyPath="yes" />
+      </Component>
+      <!-- The install folder on the PATH, so MCP clients and shells find `purecad-cli` by name;
+           removed again on uninstall. The system PATH for all users, the user's own PATH just for
+           me (writing the system one needs an administrator). -->
+      <Component Id="PurecadPathMachine" Guid="08898D1D-0DEC-54D3-A6FB-7744CE25B6A3" Condition="NOT $(var.PerUser)">
+        <RegistryValue Root="HKMU" Key="Software\PureCAD" Name="CliOnPath" Value="system" Type="string" KeyPath="yes" />
+        <Environment Id="PurecadPath" Name="PATH" Value="[INSTALLFOLDER]" Action="set" Part="last" System="yes" Permanent="no" />
+      </Component>
+      <Component Id="PurecadPathUser" Guid="6B3EBFBA-5ECC-5A3A-B83A-10FFE3054E43" Condition="$(var.PerUser)">
+        <RegistryValue Root="HKMU" Key="Software\PureCAD" Name="CliOnPath" Value="user" Type="string" KeyPath="yes" />
+        <Environment Id="PurecadUserPath" Name="PATH" Value="[INSTALLFOLDER]" Action="set" Part="last" System="no" Permanent="no" />
+      </Component>
+      <!-- Several unversioned files: an explicit GUID (WIX0367). -->
+      <Component Id="PurecadLicences" Guid="7B2553EB-F8B6-5889-8A06-6B332D62175C">
+        <File Id="LicenseMit" Source="$(var.BinDir)\LICENSE-MIT" KeyPath="yes" />
+        <File Id="LicenseApache" Source="$(var.BinDir)\LICENSE-APACHE" />
+        <File Id="Notice" Source="$(var.BinDir)\NOTICE" />
+        <File Id="ThirdParty" Source="$(var.BinDir)\THIRD-PARTY-LICENSES.txt" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

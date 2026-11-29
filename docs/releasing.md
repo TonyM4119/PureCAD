@@ -10,7 +10,7 @@ version bump and no patch release for every merge.
 
 Every release asset, binary, installer product name and package uses the SolidCraft name
 (`solidcraft-<version>-linux-<arch>.AppImage`, `SolidCraft-<version>-windows-x64.exe`,
-`solidcraft-cli` archives, …). The old name survives only in the shims listed in
+`purecad-cli` archives, …). The old name survives only in the shims listed in
 [compatibility.md](compatibility.md) (the end-of-life Flatpak refs of the old Linux app ID, the legacy `.zsync` and `.flatpakrepo`
 copies, the deprecated old-name CLI alias); keep them until that document says they can go. Do not
 rewrite published assets, checksums, tags or historical release notes of earlier versions.
@@ -334,7 +334,7 @@ published while the secret was missing or expired, submit it afterwards with
 `release.yml`'s `python` job builds the Python client's one wheel (`python/`,
 [python-api.md](python-api.md)), `py3-none-any` with no binary, and the CLI archives the client
 downloads on first use, with `packaging/python/wheels.sh`. The archives repackage the
-`solidcraft-cli` that the Linux, FreeBSD and Windows jobs built and signed; nothing is rebuilt:
+`purecad-cli` that the Linux, FreeBSD and Windows jobs built and signed; nothing is rebuilt:
 
 | Package | CLI archive |
 |---|---|
@@ -378,7 +378,7 @@ The workflow does nothing until the owner turns it on, once:
    before each upload.
 3. Set the repository variable: `gh variable set PYTHON_PUBLISH -R tangency-labs/solidcraft --body true`.
 
-A platform wheel holds the whole `solidcraft-cli`. PyPI's default limit is 100 MB per file, and the
+A platform wheel holds the whole `purecad-cli`. PyPI's default limit is 100 MB per file, and the
 universal macOS binary may come close to it: the `python` job's log lists every wheel's size. If one
 is over the limit, ask PyPI for a larger limit for the project
 (<https://github.com/pypi/support>), and upload the wheels again with `pypi.yml` once it is granted.
@@ -426,7 +426,7 @@ and the API key secrets (`APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSU
 When the `SIGNPATH_API_TOKEN` secret (the API token of the SignPath CI user) exists, the release
 workflow's Windows jobs Authenticode-sign through [SignPath Foundation](https://signpath.org)
 (organization `fa603ff4-c702-404b-8588-a524371c7a4e`, project `solidcraft`). Each architecture
-sends two signing requests: `solidcraft.exe` and `solidcraft-cli.exe` first,
+sends two signing requests: `solidcraft.exe` and `purecad-cli.exe` first,
 so the MSI, the portable zip and the plain `.exe` are made from signed binaries, then the MSI. Each
 request uploads the files as a workflow artifact, SignPath fetches and signs it, and the job checks
 that every file came back signed. Without the secret (forks) the jobs build unsigned as before.

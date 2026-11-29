@@ -20,7 +20,7 @@ use crate::SolveApp;
 use std::collections::BTreeMap;
 
 /// The registry key of the mandatory values, under either hive.
-pub const KEY: &str = r"Software\Policies\SolidCraft";
+pub const KEY: &str = r"Software\Policies\PureCAD";
 
 /// The subkey of [`KEY`] with the recommended values.
 pub const RECOMMENDED: &str = "Recommended";
@@ -1452,11 +1452,11 @@ mod tests {
 
     #[test]
     fn the_templates_offer_every_policy_the_app_reads() {
-        let admx = include_str!("../../../packaging/windows/policies/solidcraft.admx");
+        let admx = include_str!("../../../packaging/windows/policies/purecad.admx");
         let adml = include_str!("../../../packaging/windows/policies/en-US/solidcraft.adml");
         for name in LOCKS.iter().map(|lock| lock.policy).chain(ALLOWS.iter().map(|(policy, _)| *policy)).chain([ORGANIZATION_NAME, USAGE_STATISTICS])
         {
-            assert!(admx.contains(&format!(r#"valueName="{name}""#)), "{name} is missing from solidcraft.admx");
+            assert!(admx.contains(&format!(r#"valueName="{name}""#)), "{name} is missing from purecad.admx");
             assert!(adml.contains(&format!(r#"<string id="{name}">"#)), "{name} is missing from solidcraft.adml");
         }
         for lock in LOCKS {
@@ -1517,8 +1517,8 @@ mod tests {
         let linux = Policy::from_json(include_str!("../../../packaging/linux/policies/policy.json"));
         assert_eq!(linux.locked(), ["check_updates", "usage_statistics"]);
         assert_eq!(linux.organization(), Some("Example Corp"));
-        let admx = include_str!("../../../packaging/windows/policies/solidcraft.admx");
-        let mobileconfig = include_str!("../../../packaging/macos/policies/solidcraft.mobileconfig");
+        let admx = include_str!("../../../packaging/windows/policies/purecad.admx");
+        let mobileconfig = include_str!("../../../packaging/macos/policies/purecad.mobileconfig");
         for name in [CHECK_FOR_UPDATES, USAGE_STATISTICS, ORGANIZATION_NAME] {
             assert!(admx.contains(&format!("valueName=\"{name}\"")), "{name} in the ADMX");
             assert!(mobileconfig.contains(&format!("<key>{name}</key>")), "{name} in the profile");

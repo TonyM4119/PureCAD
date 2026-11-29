@@ -288,7 +288,7 @@ const DESIGN_ALIASES: [Alias; 1] = [Alias { format: 29, name: "physical-material
 /// Designs (`solidcraft/N`): the upgrade steps written out up to format 22, then the change files
 /// in `src/format/`.
 pub const DESIGN: Family<'static> = Family {
-    app: "SolidCraft",
+    app: "PureCAD",
     noun: "design",
     prefix: "solidcraft/",
     legacy_prefix: Some(LEGACY_FORMAT_PREFIX),
@@ -300,7 +300,7 @@ pub const DESIGN: Family<'static> = Family {
 /// Drawings (`solidcraft-drawing/N`, #3890): format 1 is the first drawing record, and every later
 /// change is a file in `src/drawing/format/`.
 pub const DRAWING: Family<'static> = Family {
-    app: "SolidCraft",
+    app: "PureCAD",
     noun: "drawing",
     prefix: "solidcraft-drawing/",
     legacy_prefix: None,
@@ -585,14 +585,14 @@ fn v2_to_v3(v: &mut Value) -> Result<()> {
 
 /// Read a design file's JSON, upgrading older formats.
 pub fn read(s: &str) -> Result<Document> {
-    let mut v: Value = serde_json::from_str(s).map_err(|e| DocError::Invalid(format!("not a SolidCraft design: {e}")))?;
+    let mut v: Value = serde_json::from_str(s).map_err(|e| DocError::Invalid(format!("not a PureCAD design: {e}")))?;
     let drawings = if v.get("drawings").is_some() {
         #[derive(serde::Deserialize)]
         struct Inline<'a> {
             #[serde(borrow)]
             drawings: &'a serde_json::value::RawValue,
         }
-        let raw: Inline<'_> = serde_json::from_str(s).map_err(|e| DocError::Invalid(format!("not a SolidCraft design: {e}")))?;
+        let raw: Inline<'_> = serde_json::from_str(s).map_err(|e| DocError::Invalid(format!("not a PureCAD design: {e}")))?;
         serde_json::from_str::<Vec<&serde_json::value::RawValue>>(raw.drawings.get()).ok()
     } else {
         None

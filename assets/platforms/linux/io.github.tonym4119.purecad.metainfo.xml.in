@@ -5,20 +5,20 @@
   <id>io.github.tonym4119.purecad</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT OR Apache-2.0</project_license>
-  <name>SolidCraft</name>
+  <name>PureCAD</name>
   <summary>Independent parametric 3D CAD</summary>
   <summary xml:lang="ru">Независимая параметрическая 3D САПР</summary>
   <developer id="io.github.bherbruck">
-    <name>SolidCraft contributors</name>
+    <name>PureCAD contributors</name>
   </developer>
   <description>
     <p>
-      SolidCraft is an open-source parametric 3D CAD application written in Rust. Sketch on a
+      PureCAD is an open-source parametric 3D CAD application written in Rust. Sketch on a
       plane, constrain and dimension the sketch, turn profiles into solids on a feature
       timeline, and change a parameter to watch the timeline rebuild.
     </p>
     <p xml:lang="ru">
-      SolidCraft — открытая параметрическая 3D САПР, написанная на Rust. Рисуйте эскиз на
+      PureCAD — открытая параметрическая 3D САПР, написанная на Rust. Рисуйте эскиз на
       плоскости, задавайте в нём ограничения и размеры, превращайте профили в тела на
       шкале операций и меняйте параметр, чтобы увидеть, как шкала перестраивается.
     </p>
@@ -37,9 +37,9 @@
   </description>
   <launchable type="desktop-id">io.github.tonym4119.purecad.desktop</launchable>
   <icon type="stock">io.github.tonym4119.purecad</icon>
-  <url type="homepage">https://docs.solidcraft.io/</url>
-  <url type="bugtracker">https://github.com/bherbruck/solidcraft/issues</url>
-  <url type="help">https://docs.solidcraft.io/</url>
+  <url type="homepage">https://github.com/TonyM4119/PureCAD</url>
+  <url type="bugtracker">https://github.com/TonyM4119/PureCAD/issues</url>
+  <url type="help">https://github.com/TonyM4119/PureCAD</url>
   <categories>
     <category>Graphics</category>
     <category>3DGraphics</category>
@@ -57,7 +57,7 @@
     <screenshot type="default">
       <caption>A sample part with its sketches and feature timeline</caption>
       <caption xml:lang="ru">Пример детали с эскизами и шкалой операций</caption>
-      <image>https://raw.githubusercontent.com/bherbruck/solidcraft/main/docs/screenshots/sample-plate.png</image>
+      <image>https://raw.githubusercontent.com/TonyM4119/PureCAD/main/docs/screenshots/sample-plate.png</image>
     </screenshot>
   </screenshots>
   <requires>
@@ -68,17 +68,17 @@
     <control>pointing</control>
   </supports>
   <provides>
-    <binary>solidcraft</binary>
-    <binary>solidcraft-cli</binary>
-    <mediatype>application/x-solidcraft</mediatype>
+    <binary>purecad</binary>
+    <binary>purecad-cli</binary>
+    <mediatype>application/x-purecad</mediatype>
     <!-- The app and desktop ids of earlier releases (docs/compatibility.md). -->
-    <id>ai.storyteller.solidcraft</id>
-    <id>ai.storyteller.solidcraft.desktop</id>
+    <id>ai.storyteller.purecad</id>
+    <id>ai.storyteller.purecad.desktop</id>
   </provides>
-  <!-- Earlier app ids (docs/compatibility.md): ai.storyteller.solidcraft from 0.8 until the move
+  <!-- Earlier app ids (docs/compatibility.md): ai.storyteller.purecad from 0.8 until the move
        to Tangency Labs. -->
   <replaces>
-    <id>ai.storyteller.solidcraft</id>
+    <id>ai.storyteller.purecad</id>
   </replaces>
   <content_rating type="oars-1.1"/>
   <releases>

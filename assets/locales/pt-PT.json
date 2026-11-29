@@ -2519,7 +2519,7 @@
   "ui.agent_chat_new": "Nova conversa",
   "ui.agent_chat_new_confirm": "Iniciar uma nova conversa? A atual será limpa.",
   "ui.agent_chat_next_picture": "Imagem seguinte",
-  "ui.agent_chat_no_cli": "O solidcraft-cli não foi encontrado junto da aplicação, por isso o agente não consegue aceder ao design.",
+  "ui.agent_chat_no_cli": "O purecad-cli não foi encontrado junto da aplicação, por isso o agente não consegue aceder ao design.",
   "ui.agent_chat_no_control": "O endpoint da conversa com o agente não foi iniciado, por isso o agente não consegue aceder ao design.",
   "ui.agent_chat_no_images": "Este agente não aceita imagens",
   "ui.agent_chat_no_picture": "Não há nenhuma imagem na área de transferência",

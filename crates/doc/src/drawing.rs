@@ -512,7 +512,7 @@ impl Drawing {
         if s.len() > MAX_DRAWING_BYTES {
             return Err(DocError::Invalid(format!("drawing too large (at most {} MiB)", MAX_DRAWING_BYTES >> 20)));
         }
-        let v: Value = serde_json::from_str(s).map_err(|e| DocError::Invalid(format!("not a SolidCraft drawing: {e}")))?;
+        let v: Value = serde_json::from_str(s).map_err(|e| DocError::Invalid(format!("not a PureCAD drawing: {e}")))?;
         Self::read_value(v, Some(s))
     }
 
@@ -572,7 +572,7 @@ impl Drawing {
             .and_then(|()| Self::decode_record(v))
             .map_err(|why| {
                 DocError::Invalid(format!(
-                    "this drawing was saved by a newer SolidCraft (format {}, this version reads up to {}) and this version can't read it: {why}. Update SolidCraft to open it",
+                    "this drawing was saved by a newer PureCAD (format {}, this version reads up to {}) and this version can't read it: {why}. Update PureCAD to open it",
                     file.format, file.reads_up_to
                 ))
             })?;

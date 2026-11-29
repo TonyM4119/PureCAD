@@ -4917,6 +4917,75 @@ dependencies = [
 ]
 
 [[package]]
+name = "purecad"
+version = "0.52.0"
+dependencies = [
+ "block2 0.6.2",
+ "eframe",
+ "egui",
+ "embed-resource",
+ "hidapi",
+ "interprocess",
+ "keyring",
+ "libc",
+ "log",
+ "muda",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "pollster 0.4.0",
+ "quick-xml",
+ "raw-window-handle",
+ "rfd",
+ "ron",
+ "rustix 1.1.6",
+ "rustls",
+ "serde",
+ "serde_json",
+ "signal-hook",
+ "smed-client",
+ "solidcraft-3dx-client",
+ "solidcraft-control",
+ "solidcraft-engine",
+ "solidcraft-gpu",
+ "solidcraft-look",
+ "solidcraft-mcp",
+ "solidcraft-space-mouse",
+ "solidcraft-theme",
+ "solidcraft-ui-egui",
+ "solidcraft-ui-kit",
+ "solidcraft-ui-text",
+ "solidcraft-viewport",
+ "solidcraft-viewport-gpu",
+ "solidcraft-window-gpu",
+ "ureq",
+ "windows-sys 0.61.2",
+ "winit",
+ "winreg",
+ "x11rb",
+ "zbus 5.19.0",
+]
+
+[[package]]
+name = "purecad-cli"
+version = "0.52.0"
+dependencies = [
+ "image",
+ "log",
+ "serde",
+ "serde_json",
+ "solidcore-record",
+ "solidcraft-engine",
+ "solidcraft-exchange",
+ "solidcraft-gpu",
+ "solidcraft-kernel",
+ "solidcraft-mcp",
+ "solidcraft-viewport",
+ "solidcraft-viewport-gpu",
+ "wat",
+]
+
+[[package]]
 name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6144,77 +6213,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "solidcraft"
-version = "0.52.0"
-dependencies = [
- "block2 0.6.2",
- "eframe",
- "egui",
- "embed-resource",
- "hidapi",
- "interprocess",
- "keyring",
- "libc",
- "log",
- "muda",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "pollster 0.4.0",
- "quick-xml",
- "raw-window-handle",
- "rfd",
- "ron",
- "rustix 1.1.6",
- "rustls",
- "serde",
- "serde_json",
- "signal-hook",
- "smed-client",
- "solidcraft-3dx-client",
- "solidcraft-control",
- "solidcraft-engine",
- "solidcraft-gpu",
- "solidcraft-look",
- "solidcraft-mcp",
- "solidcraft-space-mouse",
- "solidcraft-theme",
- "solidcraft-ui-egui",
- "solidcraft-ui-kit",
- "solidcraft-ui-text",
- "solidcraft-viewport",
- "solidcraft-viewport-gpu",
- "solidcraft-window-gpu",
- "ureq",
- "windows-sys 0.61.2",
- "winit",
- "winreg",
- "x11rb",
- "zbus 5.19.0",
-]
-
-[[package]]
 name = "solidcraft-3dx-client"
 version = "0.52.0"
-
-[[package]]
-name = "solidcraft-cli"
-version = "0.52.0"
-dependencies = [
- "image",
- "log",
- "serde",
- "serde_json",
- "solidcore-record",
- "solidcraft-engine",
- "solidcraft-exchange",
- "solidcraft-gpu",
- "solidcraft-kernel",
- "solidcraft-mcp",
- "solidcraft-viewport",
- "solidcraft-viewport-gpu",
- "wat",
-]
 
 [[package]]
 name = "solidcraft-color"

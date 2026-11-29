@@ -353,7 +353,7 @@ fn cmd_action_matrix(bless: bool, results: Option<&str>, from: Option<&str>) -> 
         "--profile",
         "ci",
         "-p",
-        "solidcraft-cli",
+        "purecad-cli",
         "--test",
         "action_matrix",
         "action_matrix_all",
@@ -373,7 +373,7 @@ fn cmd_action_matrix(bless: bool, results: Option<&str>, from: Option<&str>) -> 
         let p = std::path::absolute(d).map_err(|e| format!("{d}: {e}"))?;
         c.env("ACTION_MATRIX_MERGE", p);
     }
-    run(c, "cargo test --profile ci -p solidcraft-cli --test action_matrix action_matrix_all")
+    run(c, "cargo test --profile ci -p purecad-cli --test action_matrix action_matrix_all")
 }
 
 fn cmd_layers() -> Result<(), String> {
@@ -482,7 +482,7 @@ fn cmd_oracle(cli: Option<&str>) -> Result<(), String> {
         }
         None => {
             let mut c = cargo();
-            c.args(["run", "-q", "--release", "-p", "solidcraft-cli", "--"]);
+            c.args(["run", "-q", "--release", "-p", "purecad-cli", "--"]);
             c
         }
     };

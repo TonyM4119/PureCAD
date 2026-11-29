@@ -46,7 +46,7 @@ mod provider {
         // controllers implement QLPreviewingController, as this one does. No ivars, no Drop.
         #[unsafe(super(NSViewController, NSResponder, NSObject))]
         #[thread_kind = MainThreadOnly]
-        #[name = "SolidCraftPreviewController"]
+        #[name = "PureCADPreviewController"]
         pub struct PreviewController;
 
         unsafe impl NSObjectProtocol for PreviewController {}

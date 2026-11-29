@@ -94,7 +94,7 @@ cube, solidcore's whole body), 0 looser; trim 2 cases, 2 pass, 1 looser below 1e
 a side, splits and trims by faces or sketch curves, trims keeping picked regions and trims of
 solids stay on solidcore. Pieces and trims carry no history yet.
 
-**Naming corpus** (`cargo test --profile ci -p solidcraft-cli --test naming_corpus --features
+**Naming corpus** (`cargo test --profile ci -p purecad-cli --test naming_corpus --features
 solidcraft-kernel/backend-occt`, with `SOLIDCRAFT_KERNEL` set to each kernel, at 650f436b37): 182
 of 185 designs pass on solidcore, whose route runs the code a build without the feature runs. 179
 pass on OCCT, with every primitive, extrude, revolve, boolean, constant fillet, equal chamfer,
