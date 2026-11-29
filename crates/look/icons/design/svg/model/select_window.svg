@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Select</title>
+  <path d="M8 8L48 8L48 42L8 42Z" fill="#b9ddf8"/>
+  <path d="M8 8L48 8L48 42L8 42Z" fill="none" stroke="#236ead" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5 5"/>
+  <path d="M32 24L32 58L40 50L46 62L52 59L46 47L57 46Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

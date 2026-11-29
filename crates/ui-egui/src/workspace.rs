@@ -702,7 +702,7 @@ pub const SECTIONS: &[Section] = &[
     Section { tab: "MODEL", panel: "CONSTRUCT", promoted: 1, ids: CONSTRUCT_GROUP },
     Section { tab: "MODEL", panel: "INSPECT", promoted: 2, ids: INSPECT_GROUP },
     Section { tab: "MODEL", panel: "INSERT", promoted: 3, ids: INSERT_GROUP },
-    Section { tab: "MODEL", panel: "SELECT", promoted: 0, ids: &[] },
+    Section { tab: "MODEL", panel: "SELECT", promoted: 1, ids: &["select.filter"] },
     // Only while a component other than the design is active (`toolbar::panel_shown`), pinned at
     // the right as FINISH SKETCH is. The next group comes after it when both show.
     Section { tab: "MODEL", panel: "ACTIVE COMPONENT", promoted: 1, ids: &["component.activate.parent"] },
@@ -739,7 +739,7 @@ pub const SECTIONS: &[Section] = &[
     Section { tab: "SURFACE", panel: "CONSTRUCT", promoted: 1, ids: CONSTRUCT_GROUP },
     Section { tab: "SURFACE", panel: "INSPECT", promoted: 2, ids: INSPECT_GROUP },
     Section { tab: "SURFACE", panel: "INSERT", promoted: 3, ids: INSERT_GROUP },
-    Section { tab: "SURFACE", panel: "SELECT", promoted: 0, ids: &[] },
+    Section { tab: "SURFACE", panel: "SELECT", promoted: 1, ids: &["select.filter"] },
     Section {
         tab: "ASSEMBLE",
         panel: "COMPONENTS",
@@ -953,7 +953,7 @@ pub const SECTIONS: &[Section] = &[
     Section { tab: "SHEET METAL", panel: "CONSTRUCT", promoted: 1, ids: CONSTRUCT_GROUP },
     Section { tab: "SHEET METAL", panel: "INSPECT", promoted: 2, ids: INSPECT_GROUP },
     Section { tab: "SHEET METAL", panel: "INSERT", promoted: 3, ids: INSERT_GROUP },
-    Section { tab: "SHEET METAL", panel: "SELECT", promoted: 0, ids: &[] },
+    Section { tab: "SHEET METAL", panel: "SELECT", promoted: 1, ids: &["select.filter"] },
     // A frame starts from a sketch of its lines; its profile sizes are often parameters.
     Section { tab: "WELDMENTS", panel: "SKETCH", promoted: 1, ids: &["sketch.create"] },
     Section { tab: "WELDMENTS", panel: "CREATE", promoted: 4, ids: &["frame.member", "weld.create", "frame.end_cap", "frame.plate", "frame.gusset"] },
@@ -963,7 +963,7 @@ pub const SECTIONS: &[Section] = &[
     Section { tab: "WELDMENTS", panel: "CONSTRUCT", promoted: 1, ids: CONSTRUCT_GROUP },
     Section { tab: "WELDMENTS", panel: "INSPECT", promoted: 2, ids: INSPECT_GROUP },
     Section { tab: "WELDMENTS", panel: "INSERT", promoted: 3, ids: INSERT_GROUP },
-    Section { tab: "WELDMENTS", panel: "SELECT", promoted: 0, ids: &[] },
+    Section { tab: "WELDMENTS", panel: "SELECT", promoted: 1, ids: &["select.filter"] },
 ];
 
 const LEGACY_SURFACE_CREATE: Section =
@@ -1028,6 +1028,8 @@ const LEGACY_RENDER_SECTIONS: &[Section] = &[
 /// Compact source labels for painted big buttons only. Menus, search and tooltips
 /// retain the engine label. Route these through `tr_label`, like other UI labels.
 pub const RIBBON_LABELS: &[(&str, &str)] = &[
+    // PureCAD: the Select group's button opens the selection filter, as its label does.
+    ("select.filter", "Select"),
     ("render.batch", "All Shots"),
     ("render.cancel", "Cancel"),
     ("render.export", "Export Image"),

@@ -2197,6 +2197,16 @@ fn ribbon_contents(app: &mut SolveApp, ui: &mut egui::Ui, shape: RibbonShape) ->
                         crate::plugin_slots::begin(app, &id);
                         continue;
                     }
+                    // PureCAD: the Select group's button opens its menu (the selection filter), as
+                    // the group's label does.
+                    if id == "select.filter"
+                        && let Some(group) = out.buttons.iter().find(|d| d.whole == rect).map(|d| d.group)
+                        && let Some(popup_id) = panels.popup_id(group)
+                    {
+                        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("sc_panel_open"), popup_id));
+                        opened.push(group);
+                        continue;
+                    }
                     let Some(command) = solidcraft_engine::find_command(&id) else { continue };
                     match place {
                         ribbon::Place::Button => {
