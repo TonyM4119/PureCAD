@@ -83,7 +83,7 @@ class IconGuard(unittest.TestCase):
 class InstallerShortcutIcons(unittest.TestCase):
     def check_shortcuts(self, change=None):
         root = pathlib.Path(__file__).resolve().parents[2]
-        document = ET.parse(root / "assets/platforms/windows/solidcraft.wxs")
+        document = ET.parse(root / "assets/platforms/windows/purecad.wxs")
         if change:
             shortcut = document.find(".//{http://wixtoolset.org/schemas/v4/wxs}Shortcut")
             change(shortcut)
@@ -98,7 +98,7 @@ class InstallerShortcutIcons(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_a_product_code_scoped_icon_is_rejected(self):
-        result = self.check_shortcuts(lambda shortcut: shortcut.set("Icon", "SolidcraftIcon.exe"))
+        result = self.check_shortcuts(lambda shortcut: shortcut.set("Icon", "PurecadIcon.exe"))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("MSI-cached Icon", result.stderr)
 

@@ -36,7 +36,7 @@ export DIST
 export SOLIDCRAFT_BUILD_DATE="${SOLIDCRAFT_BUILD_DATE:-$(date -u +%Y-%m-%d)}"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 # The reverse-DNS id: Flatpak app id, desktop, metainfo and MIME file names, icon name and the
-# window's Wayland app_id / X11 class. Earlier releases used ai.storyteller.solidcraft (0.8 until
+# window's Wayland app_id / X11 class. Earlier releases used ai.storyteller.purecad (0.8 until
 # the move to Tangency Labs); the Flatpak repository rebases it to this one (packaging/flatpak-site.sh, docs/compatibility.md).
 APP_ID=io.github.tonym4119.purecad
 export APP_ID
@@ -47,7 +47,7 @@ warn() {
 }
 
 # Copy the licence, notice and readme files into a package directory. The programs also carry
-# them (Help > About > Licences, `solidcraft-cli licences`).
+# them (Help > About > Licences, `purecad-cli licences`).
 copy_docs() {
   local dest="$1" f
   for f in README.md LICENSE-MIT LICENSE-APACHE NOTICE THIRD-PARTY-LICENSES.txt; do
@@ -62,5 +62,5 @@ make_icons() {
     mkdir -p "$out/hicolor/${s}x${s}/apps"
     cp "$ROOT/assets/icons/app/linux/exports/hicolor/${s}x${s}/apps/$APP_ID.png" "$out/hicolor/${s}x${s}/apps/$APP_ID.png" || return
   done
-  cp "$ROOT/assets/icons/app/windows/exports/solidcraft.ico" "$out/solidcraft.ico"
+  cp "$ROOT/assets/icons/app/windows/exports/purecad.ico" "$out/purecad.ico"
 }

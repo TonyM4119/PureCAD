@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # WEB_INSTALL_DIR is used only as the WebAssembly deployment directory.
-WEB_INSTALL_DIR="${WEB_INSTALL_DIR:-/var/www/html/solidcraft/}"
+WEB_INSTALL_DIR="${WEB_INSTALL_DIR:-/var/www/html/purecad/}"
 BUILD_GUI="${BUILD_GUI:-true}"
 BUILD_CLI="${BUILD_CLI:-true}"
 BUILD_WEB="${BUILD_WEB:-false}"
@@ -15,7 +15,7 @@ CARGO_PROFILE_FLAG="--release"
 
 show_usage() {
     cat << EOF
-SolidCraft Linux Build & Update Script
+PureCAD Linux Build & Update Script
 
 Usage: $0 [options]
 
@@ -32,7 +32,7 @@ Options:
     -h, --help                     Display this help message.
 
 Native binaries are deployed to the repository root; timestamped backups are stored under target/<profile>/backup/.
-The WebAssembly target is deployed to WEB_INSTALL_DIR (default: /var/www/html/solidcraft/).
+The WebAssembly target is deployed to WEB_INSTALL_DIR (default: /var/www/html/purecad/).
 EOF
 }
 
@@ -92,7 +92,7 @@ cd "$REPO_ROOT"
 
 # Prevent concurrent execution races using a non-blocking flock guard
 mkdir -p "$REPO_ROOT/target"
-exec 200>>"$REPO_ROOT/target/.solidcraft-update.lock"
+exec 200>>"$REPO_ROOT/target/.purecad-update.lock"
 if ! flock -n 200; then
     fail "Another update script instance is already running."
 fi
@@ -146,7 +146,7 @@ clean_build_artifacts_preserving_backups() {
 }
 
 echo "=================================================="
-echo "Starting SolidCraft update: $(date)"
+echo "Starting PureCAD update: $(date)"
 echo "Log file: $LOG_FILE"
 echo "Selected build profile: $PROFILE"
 
@@ -185,7 +185,7 @@ git -c maintenance.auto=false -c fetch.writeCommitGraph=false fetch "$FETCH_REMO
 SOURCE_COMMIT="$(git rev-parse "$SOURCE_REF^{commit}")" || fail "Unable to resolve selected remote branch '$SOURCE_REF'."
 SOURCE_LABEL="${SOURCE_REF#refs/remotes/}"
 STATE_KEY="$(printf '%s' "$SOURCE_REF|$PROFILE" | sha256sum | awk '{print $1}')"
-STATE_DIR="$REPO_ROOT/target/.solidcraft-build-state"
+STATE_DIR="$REPO_ROOT/target/.purecad-build-state"
 STATE_FILE="$STATE_DIR/$STATE_KEY"
 mkdir -p "$STATE_DIR"
 BUILD_STATE="$SOURCE_REF|$SOURCE_COMMIT|$PROFILE|$BUILD_GUI|$BUILD_CLI|$BUILD_WEB|$SKIP_TESTS|$WEB_INSTALL_DIR"
@@ -203,7 +203,7 @@ else
     echo "New $SOURCE_LABEL revision/configuration detected: $SOURCE_COMMIT"
 fi
 
-BUILD_WORKTREE_PARENT="$(mktemp -d "${TMPDIR:-/tmp}/solidcraft-build.XXXXXX")"
+BUILD_WORKTREE_PARENT="$(mktemp -d "${TMPDIR:-/tmp}/purecad-build.XXXXXX")"
 BUILD_WORKTREE="$BUILD_WORKTREE_PARENT/checkout"
 cleanup_build_worktree() {
     cd "$REPO_ROOT" 2>/dev/null || true
@@ -247,9 +247,9 @@ mkdir -p "$TARGET_DIR/backup"
 if [[ "$BUILD_GUI" == true ]]; then
     echo "[STEP 4] Building native GUI binary ($PROFILE)..."
     if cargo build ${CARGO_PROFILE_FLAG:-} --bin purecad ${JOBS_ARG:-}; then
-        SOURCE_GUI="$TARGET_DIR/solidcraft"
+        SOURCE_GUI="$TARGET_DIR/purecad"
         if [[ -f "$SOURCE_GUI" ]]; then
-            if ! deploy_binary "$SOURCE_GUI" "$REPO_ROOT/solidcraft" "GUI" "$TARGET_DIR/backup"; then
+            if ! deploy_binary "$SOURCE_GUI" "$REPO_ROOT/purecad" "GUI" "$TARGET_DIR/backup"; then
                 TARGET_FAILED=1
             fi
         else
@@ -265,9 +265,9 @@ fi
 if [[ "$BUILD_CLI" == true ]]; then
     echo "[STEP 5] Building CLI binary ($PROFILE)..."
     if cargo build ${CARGO_PROFILE_FLAG:-} --bin purecad-cli ${JOBS_ARG:-}; then
-        SOURCE_CLI="$TARGET_DIR/solidcraft-cli"
+        SOURCE_CLI="$TARGET_DIR/purecad-cli"
         if [[ -f "$SOURCE_CLI" ]]; then
-            if ! deploy_binary "$SOURCE_CLI" "$REPO_ROOT/solidcraft-cli" "CLI" "$TARGET_DIR/backup"; then
+            if ! deploy_binary "$SOURCE_CLI" "$REPO_ROOT/purecad-cli" "CLI" "$TARGET_DIR/backup"; then
                 TARGET_FAILED=1
             fi
         else
@@ -286,8 +286,8 @@ if [[ "$BUILD_WEB" == true ]]; then
         SOURCE_WEB="$REPO_ROOT/target/wasm32-unknown-unknown/$PROFILE/solidcraft-web.wasm"
         if [[ -f "$SOURCE_WEB" ]]; then
             mkdir -p "$WEB_INSTALL_DIR"
-            WEB_STAGED="$WEB_INSTALL_DIR/solidcraft.wasm.new.$$"
-            if cp -- "$SOURCE_WEB" "$WEB_STAGED" && mv -f -- "$WEB_STAGED" "$WEB_INSTALL_DIR/solidcraft.wasm"; then
+            WEB_STAGED="$WEB_INSTALL_DIR/purecad.wasm.new.$$"
+            if cp -- "$SOURCE_WEB" "$WEB_STAGED" && mv -f -- "$WEB_STAGED" "$WEB_INSTALL_DIR/purecad.wasm"; then
                 echo "Web deployment successful to $WEB_INSTALL_DIR."
             else
                 rm -f -- "$WEB_STAGED"

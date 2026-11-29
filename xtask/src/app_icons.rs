@@ -15,12 +15,12 @@ pub fn run(root: &Path) -> Result<(), String> {
         draw(&png, size)?;
         exports.push((png, format!("linux/exports/hicolor/{size}x{size}/apps/io.github.tonym4119.purecad.png")));
     }
-    let installer = stage.join("solidcraft.ico");
+    let installer = stage.join("purecad.ico");
     draw(&installer, 256)?;
-    exports.push((installer, "windows/exports/solidcraft.ico".into()));
-    let executable = stage.join("solidcraft-executable.ico");
+    exports.push((installer, "windows/exports/purecad.ico".into()));
+    let executable = stage.join("purecad-executable.ico");
     std::fs::write(&executable, windows_ico::encode().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    exports.push((executable, "windows/exports/solidcraft-executable.ico".into()));
+    exports.push((executable, "windows/exports/purecad-executable.ico".into()));
 
     // Finish generation before replacing any canonical exports.
     for (source, relative) in exports {

@@ -1,5 +1,5 @@
 {
-  description = "SolidCraft — native app development shell and package for Linux and macOS";
+  description = "PureCAD — native app development shell and package for Linux and macOS";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -60,11 +60,11 @@
       shellHook = pkgs: ''
         ${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
           if [ ! -d ${driverLibDir pkgs} ]; then
-            echo "SolidCraft: ${driverLibDir pkgs} is missing — on NixOS enable hardware.graphics; on other distributions use a matching nixGL driver wrapper." >&2
+            echo "PureCAD: ${driverLibDir pkgs} is missing — on NixOS enable hardware.graphics; on other distributions use a matching nixGL driver wrapper." >&2
           fi
         ''}
-        command -v cc >/dev/null || echo "solidcraft: no C linker on PATH, cargo cannot link — use nix develop .#rust" >&2
-        echo "solidcraft: cargo run --release -p purecad -- --sample"
+        command -v cc >/dev/null || echo "purecad: no C linker on PATH, cargo cannot link — use nix develop .#rust" >&2
+        echo "purecad: cargo run --release -p purecad -- --sample"
         ${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
           export XDG_DATA_DIRS="${driverShareDir pkgs}:''${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
         ''}
@@ -77,7 +77,7 @@
         # second rustc — or mkShell's second gcc, with another glibc behind it — would make every
         # `cargo build` produce binaries from somewhere else.
         default = pkgs.mkShellNoCC {
-          name = "solidcraft";
+          name = "purecad";
           LD_LIBRARY_PATH = libraryPath pkgs;
           shellHook = shellHook pkgs;
         };
@@ -85,7 +85,7 @@
         # For a machine with no Rust at all: `nix develop .#rust`. Its own target directory, so
         # switching between this toolchain and the system one does not thrash the cache.
         rust = pkgs.mkShell {
-          name = "solidcraft-rust";
+          name = "purecad-rust";
           packages = [
             pkgs.cargo
             pkgs.rustc
@@ -97,18 +97,18 @@
           CARGO_TARGET_DIR = "target/nix";
           shellHook = ''
             ${shellHook pkgs}
-            echo "solidcraft: $(rustc --version), building into target/nix"
+            echo "purecad: $(rustc --version), building into target/nix"
           '';
         };
       });
 
       packages = forAllSystems (pkgs: rec {
-        default = solidcraft;
-        solidcraft = assert pkgs.lib.assertMsg
+        default = purecad;
+        purecad = assert pkgs.lib.assertMsg
           (pkgs.lib.versionAtLeast pkgs.rustc.version (pkgs.lib.importTOML ./Cargo.toml).workspace.package.rust-version)
-          "SolidCraft requires the Rust version advertised in Cargo.toml; update the pinned nixpkgs input.";
+          "PureCAD requires the Rust version advertised in Cargo.toml; update the pinned nixpkgs input.";
           pkgs.rustPlatform.buildRustPackage {
-          pname = "solidcraft";
+          pname = "purecad";
           version = (pkgs.lib.importTOML ./Cargo.toml).workspace.package.version;
           src = self;
 
@@ -119,15 +119,15 @@
           # The CLI draws the same packaging icons as the other Linux distributions.
           cargoBuildFlags = [
             "-p"
-            "solidcraft"
+            "purecad"
             "-p"
-            "solidcraft-cli"
+            "purecad-cli"
           ];
           cargoInstallFlags = [
             "-p"
-            "solidcraft"
+            "purecad"
             "-p"
-            "solidcraft-cli"
+            "purecad-cli"
           ];
           # `cargo xtask ci` is the test gate (it wants a wasm target and a GPU); the sandbox has
           # neither.
@@ -162,7 +162,7 @@
           # desktop portal and fall back to zenity without one (#2177), so zenity comes along,
           # after the system's own on PATH. macOS needs no wrapper.
           postFixup = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
-            wrapProgram $out/bin/solidcraft \
+            wrapProgram $out/bin/purecad \
               --prefix LD_LIBRARY_PATH : "${libraryPath pkgs}" \
               --suffix PATH : "${pkgs.lib.makeBinPath [ pkgs.zenity ]}" \
               --set-default XDG_DATA_DIRS /usr/local/share:/usr/share \
@@ -171,23 +171,23 @@
 
           meta = {
             description = "Rust-native parametric 3D CAD app";
-            homepage = "https://github.com/bherbruck/solidcraft";
+            homepage = "https://github.com/TonyM4119/PureCAD";
             license = with pkgs.lib.licenses; [
               mit
               asl20
             ];
-            mainProgram = "solidcraft";
+            mainProgram = "purecad";
           };
         };
       });
 
       apps = forAllSystems (pkgs: let
-        package = self.packages.${pkgs.stdenv.hostPlatform.system}.solidcraft;
-        desktop = { type = "app"; program = "${package}/bin/solidcraft"; };
+        package = self.packages.${pkgs.stdenv.hostPlatform.system}.purecad;
+        desktop = { type = "app"; program = "${package}/bin/purecad"; };
       in {
         default = desktop;
-        solidcraft = desktop;
-        cli = { type = "app"; program = "${package}/bin/solidcraft-cli"; };
+        purecad = desktop;
+        cli = { type = "app"; program = "${package}/bin/purecad-cli"; };
       });
     };
 }

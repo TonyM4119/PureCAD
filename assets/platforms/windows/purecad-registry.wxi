@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  PureCAD's registry values, included by purecad.wxs once per install scope (its
+  PurecadRegistryMachine and PurecadRegistryUser components). HKMU is HKLM for all users and
+  HKCU just for me.
+-->
+<Include xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- Compatibility shim (docs/compatibility.md): designs saved as .purecad (before .pcad)
+       open as the same ProgId. Registered by hand: a
+       second Extension under one ProgId would write its open verb twice (WIX0091). -->
+  <RegistryValue Root="HKMU" Key="Software\Classes\.purecad" Value="Purecad.Design" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\.purecad" Name="Content Type" Value="application/x-purecad" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\Purecad.Model\shell\open\command" Value="&quot;[#PurecadExe]&quot; &quot;%1&quot;" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\.step\OpenWithProgids" Name="Purecad.Model" Value="" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\.stp\OpenWithProgids" Name="Purecad.Model" Value="" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\.igs\OpenWithProgids" Name="Purecad.Model" Value="" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\.iges\OpenWithProgids" Name="Purecad.Model" Value="" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\.3mf\OpenWithProgids" Name="Purecad.Model" Value="" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\.stl\OpenWithProgids" Name="Purecad.Model" Value="" Type="string" />
+
+  <!-- purecad:// links (a Workshop page's Open in PureCAD button, docs/workshop-links.md):
+       the browser starts the app with the link as its open-url argument. The app looks the item up
+       in the signed Workshop index and asks before it opens or installs anything. -->
+  <RegistryValue Root="HKMU" Key="Software\Classes\purecad" Value="URL:PureCAD" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\purecad" Name="URL Protocol" Value="" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\purecad\DefaultIcon" Value="&quot;[#PurecadExe]&quot;,0" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\purecad\shell\open\command" Value="&quot;[#PurecadExe]&quot; --open-url &quot;%1&quot;" Type="string" />
+
+  <!-- "Open with" app list and the Run dialog (Win+R "purecad"). -->
+  <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe" Name="FriendlyAppName" Value="PureCAD" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\shell\open\command" Value="&quot;[#PurecadExe]&quot; &quot;%1&quot;" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\SupportedTypes" Name=".sc" Value="" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\SupportedTypes" Name=".purecad" Value="" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\SupportedTypes" Name=".step" Value="" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\SupportedTypes" Name=".stp" Value="" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\SupportedTypes" Name=".igs" Value="" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\SupportedTypes" Name=".iges" Value="" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\SupportedTypes" Name=".3mf" Value="" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\SupportedTypes" Name=".stl" Value="" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Microsoft\Windows\CurrentVersion\App Paths\purecad.exe" Value="[#PurecadExe]" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\PureCAD" Name="InstallDir" Value="[INSTALLFOLDER]" Type="string" KeyPath="yes" />
+</Include>

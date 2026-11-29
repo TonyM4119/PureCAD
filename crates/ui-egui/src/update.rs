@@ -41,7 +41,7 @@ pub const RELEASES_PAGE: &str = "https://github.com/TonyM4119/PureCAD/releases/l
 const RELEASE_PREFIXES: [&str; 2] = ["https://github.com/TonyM4119/PureCAD/releases/", "https://github.com/tonym4119/purecad/releases/"];
 
 /// A release page or asset URL: github.com, one of the two owners, exactly `solidcraft`, then
-/// `/releases/` (the trailing slash rules out look-alike names such as `solidcraft-evil`).
+/// `/releases/` (the trailing slash rules out look-alike names such as `purecad-evil`).
 fn is_release_url(url: &str) -> bool {
     RELEASE_PREFIXES.iter().any(|p| url.starts_with(p))
 }
@@ -237,7 +237,7 @@ pub fn detect(p: &Probe) -> InstallKind {
 /// The SolidCraft Snap is running: `SNAP` is set and `SNAP_NAME`, when set, is ours. SolidCraft
 /// started from a terminal inside another snap (a confined editor) sees that snap's variables.
 pub(crate) fn is_snap(env: &dyn Fn(&str) -> Option<String>) -> bool {
-    env("SNAP").is_some() && env("SNAP_NAME").is_none_or(|n| n.starts_with("solidcraft"))
+    env("SNAP").is_some() && env("SNAP_NAME").is_none_or(|n| n.starts_with("purecad"))
 }
 
 /// `path` is inside `dir` (Windows paths: case-insensitive).
@@ -279,12 +279,12 @@ pub fn this_install() -> InstallKind {
     }
 }
 
-/// The folder the Windows installer recorded (solidcraft.wxs writes it for upgrades), if any:
+/// The folder the Windows installer recorded (purecad.wxs writes it for upgrades), if any:
 /// under HKLM for an all-users install (`machine`), under HKCU for a "just for me" one.
 #[cfg(windows)]
 fn msi_install_dir(machine: bool) -> Option<PathBuf> {
     let hive = if machine { winreg::enums::HKEY_LOCAL_MACHINE } else { winreg::enums::HKEY_CURRENT_USER };
-    let key = winreg::RegKey::predef(hive).open_subkey(r"Software\SolidCraft").ok()?;
+    let key = winreg::RegKey::predef(hive).open_subkey(r"Software\PureCAD").ok()?;
     key.get_value::<String, _>("InstallDir").ok().map(PathBuf::from)
 }
 
@@ -303,7 +303,7 @@ pub const MANAGED_ENV: &str = "SOLIDCRAFT_MANAGED_BY";
 const LAUNCHER_NAME: &str = "ArtCraft Launcher";
 
 /// The key the launcher files SolidCraft under in its `installed.json`.
-const LAUNCHER_APP_ID: &str = "solidcraft";
+const LAUNCHER_APP_ID: &str = "purecad";
 
 /// The longest manager name shown (the variable is untrusted text).
 const MAX_MANAGER_NAME: usize = 64;
@@ -437,19 +437,19 @@ impl InstallKind {
     pub fn update_command(&self, asset: Option<&str>) -> Option<String> {
         match self {
             InstallKind::Flatpak(id) => Some(format!("flatpak update {id}")),
-            InstallKind::Snap { store: true } => Some("sudo snap refresh solidcraft".into()),
+            InstallKind::Snap { store: true } => Some("sudo snap refresh purecad".into()),
             InstallKind::Snap { store: false } => {
-                Some(format!("sudo snap install --dangerous ./{}", asset.unwrap_or("solidcraft-linux-x86_64.snap")))
+                Some(format!("sudo snap install --dangerous ./{}", asset.unwrap_or("purecad-linux-x86_64.snap")))
             }
-            InstallKind::Deb => Some(format!("sudo apt install ./{}", asset.unwrap_or("solidcraft-linux-x86_64.deb"))),
-            InstallKind::Rpm => Some(format!("sudo dnf install ./{}", asset.unwrap_or("solidcraft-linux-x86_64.rpm"))),
+            InstallKind::Deb => Some(format!("sudo apt install ./{}", asset.unwrap_or("purecad-linux-x86_64.deb"))),
+            InstallKind::Rpm => Some(format!("sudo dnf install ./{}", asset.unwrap_or("purecad-linux-x86_64.rpm"))),
             _ => None,
         }
     }
 }
 
 /// The release asset that installs or replaces this installation, by its fixed name
-/// (docs/releasing.md: `solidcraft-windows-x64.msi`, `solidcraft-linux-x86_64.AppImage`, …), or
+/// (docs/releasing.md: `purecad-windows-x64.msi`, `purecad-linux-x86_64.AppImage`, …), or
 /// the versioned name for the packages without one. `arch` is `std::env::consts::ARCH`.
 pub fn asset_name(kind: &InstallKind, arch: &str, version: &str) -> Option<String> {
     let linux = match arch {
@@ -464,18 +464,18 @@ pub fn asset_name(kind: &InstallKind, arch: &str, version: &str) -> Option<Strin
     };
     let version = version.trim_start_matches('v');
     Some(match kind {
-        InstallKind::AppImage(_) => format!("solidcraft-linux-{}.AppImage", linux?),
-        InstallKind::Flatpak(_) => format!("solidcraft-linux-{}.flatpak", linux?),
-        InstallKind::Snap { .. } => format!("solidcraft-linux-{}.snap", linux?),
-        InstallKind::Deb => format!("solidcraft-linux-{}.deb", linux?),
-        InstallKind::Rpm => format!("solidcraft-linux-{}.rpm", linux?),
-        InstallKind::LinuxTarball => format!("solidcraft-{version}-linux-{}.tar.gz", linux?),
-        InstallKind::WindowsMsi | InstallKind::WindowsMsiPerUser => format!("solidcraft-windows-{}.msi", windows?),
-        InstallKind::WindowsPortable => format!("solidcraft-windows-{}-portable.zip", windows?),
+        InstallKind::AppImage(_) => format!("purecad-linux-{}.AppImage", linux?),
+        InstallKind::Flatpak(_) => format!("purecad-linux-{}.flatpak", linux?),
+        InstallKind::Snap { .. } => format!("purecad-linux-{}.snap", linux?),
+        InstallKind::Deb => format!("purecad-linux-{}.deb", linux?),
+        InstallKind::Rpm => format!("purecad-linux-{}.rpm", linux?),
+        InstallKind::LinuxTarball => format!("purecad-{version}-linux-{}.tar.gz", linux?),
+        InstallKind::WindowsMsi | InstallKind::WindowsMsiPerUser => format!("purecad-windows-{}.msi", windows?),
+        InstallKind::WindowsPortable => format!("purecad-windows-{}-portable.zip", windows?),
         // Only x64 has the lone .exe; elsewhere the portable zip is the same thing.
-        InstallKind::WindowsExe if windows == Some("x64") => format!("SolidCraft-{version}-windows-x64.exe"),
-        InstallKind::WindowsExe => format!("solidcraft-windows-{}-portable.zip", windows?),
-        InstallKind::MacApp(_) => "solidcraft-macos-universal.dmg".into(),
+        InstallKind::WindowsExe if windows == Some("x64") => format!("PureCAD-{version}-windows-x64.exe"),
+        InstallKind::WindowsExe => format!("purecad-windows-{}-portable.zip", windows?),
+        InstallKind::MacApp(_) => "purecad-macos-universal.dmg".into(),
         InstallKind::Dev | InstallKind::Web | InstallKind::Other => return None,
     })
 }
@@ -886,7 +886,7 @@ pub fn start_install(app: &mut SolveApp, ctx: &egui::Context) {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let ctx = ctx.clone();
-        let staging = std::env::temp_dir().join("solidcraft-update");
+        let staging = std::env::temp_dir().join("purecad-update");
         let net = install::Net { get, download, feed };
         let spawned = std::thread::Builder::new().name("update-install".into()).spawn(move || {
             let result = install::run(&release, &kind, &method, std::env::consts::ARCH, &net, &staging, &progress);

@@ -55,32 +55,32 @@ jobs:
           }
       - name: XML, desktop entry, AppStream, Flatpak manifest
         run: |
-          xmllint --noout assets/platforms/windows/solidcraft.wxs assets/platforms/windows/solidcraft-registry.wxi assets/platforms/windows/solidcraft.en-us.wxl assets/platforms/macos/*.plist* assets/platforms/linux/*.xml* packaging/windows/policies/*.admx packaging/windows/policies/*/*.adml packaging/macos/policies/*.mobileconfig
+          xmllint --noout assets/platforms/windows/purecad.wxs assets/platforms/windows/purecad-registry.wxi assets/platforms/windows/purecad.en-us.wxl assets/platforms/macos/*.plist* assets/platforms/linux/*.xml* packaging/windows/policies/*.admx packaging/windows/policies/*/*.adml packaging/macos/policies/*.mobileconfig
           # An MSI update installs before it removes the old version, so Start menu pins survive (#9366).
-          grep -q 'Schedule="afterInstallExecute"' assets/platforms/windows/solidcraft.wxs
-          grep -q 'Id="REINSTALLMODE" Value="amus"' assets/platforms/windows/solidcraft.wxs
-          grep -q 'Id="REBOOT" Value="ReallySuppress"' assets/platforms/windows/solidcraft.wxs || { echo '::error file=assets/platforms/windows/solidcraft.wxs::the MSI must set REBOOT=ReallySuppress, so no install or update restarts the PC (#18774)'; exit 1; }
+          grep -q 'Schedule="afterInstallExecute"' assets/platforms/windows/purecad.wxs
+          grep -q 'Id="REINSTALLMODE" Value="amus"' assets/platforms/windows/purecad.wxs
+          grep -q 'Id="REBOOT" Value="ReallySuppress"' assets/platforms/windows/purecad.wxs || { echo '::error file=assets/platforms/windows/purecad.wxs::the MSI must set REBOOT=ReallySuppress, so no install or update restarts the PC (#18774)'; exit 1; }
           # No advertised shortcuts: their Start menu app ID follows the ProductCode, which changes every build, so pins are dropped on update (#9366).
-          ! grep -q 'Advertise="yes"' assets/platforms/windows/solidcraft.wxs || { echo '::error file=assets/platforms/windows/solidcraft.wxs::Advertise="yes": an advertised shortcut loses its Start menu pin on every update; use Advertise="no" (#9366)'; exit 1; }
-          # The Start menu shortcut is named "SolidCraft"; a leftover "SolidCraft CAD.lnk" from 0.42 is removed on install. Upgrading straight from 0.30.1 or older can lose the entry until a repair: accepted.
-          grep -q 'Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="SolidCraft"' assets/platforms/windows/solidcraft.wxs || { echo '::error file=assets/platforms/windows/solidcraft.wxs::the Start menu shortcut must stay Name="SolidCraft"'; exit 1; }
-          grep -q 'RemoveFile Id="RemoveStartMenuShortcutCad".*Name="SolidCraft CAD.lnk"' assets/platforms/windows/solidcraft.wxs
+          ! grep -q 'Advertise="yes"' assets/platforms/windows/purecad.wxs || { echo '::error file=assets/platforms/windows/purecad.wxs::Advertise="yes": an advertised shortcut loses its Start menu pin on every update; use Advertise="no" (#9366)'; exit 1; }
+          # The Start menu shortcut is named "PureCAD"; a leftover "PureCAD CAD.lnk" from 0.42 is removed on install. Upgrading straight from 0.30.1 or older can lose the entry until a repair: accepted.
+          grep -q 'Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="PureCAD"' assets/platforms/windows/purecad.wxs || { echo '::error file=assets/platforms/windows/purecad.wxs::the Start menu shortcut must stay Name="PureCAD"'; exit 1; }
+          grep -q 'RemoveFile Id="RemoveStartMenuShortcutCad".*Name="PureCAD CAD.lnk"' assets/platforms/windows/purecad.wxs
           desktop-file-validate assets/platforms/linux/io.github.tonym4119.purecad.desktop
           desktop-file-validate assets/platforms/linux/io.github.tonym4119.purecad.workshop-links.desktop
-          # Double-clicking a file runs the visible entry as it always has; solidcraft:// links have the hidden entry of their own.
-          grep -qx 'Exec=solidcraft %f' assets/platforms/linux/io.github.tonym4119.purecad.desktop
-          ! grep -q 'x-scheme-handler' assets/platforms/linux/io.github.tonym4119.purecad.desktop || { echo '::error file=assets/platforms/linux/io.github.tonym4119.purecad.desktop::solidcraft:// links belong to the hidden workshop-links entry, not the visible one'; exit 1; }
-          grep -qx 'Exec=solidcraft --open-url %u' assets/platforms/linux/io.github.tonym4119.purecad.workshop-links.desktop
+          # Double-clicking a file runs the visible entry as it always has; purecad:// links have the hidden entry of their own.
+          grep -qx 'Exec=purecad %f' assets/platforms/linux/io.github.tonym4119.purecad.desktop
+          ! grep -q 'x-scheme-handler' assets/platforms/linux/io.github.tonym4119.purecad.desktop || { echo '::error file=assets/platforms/linux/io.github.tonym4119.purecad.desktop::purecad:// links belong to the hidden workshop-links entry, not the visible one'; exit 1; }
+          grep -qx 'Exec=purecad --open-url %u' assets/platforms/linux/io.github.tonym4119.purecad.workshop-links.desktop
           grep -qx 'NoDisplay=true' assets/platforms/linux/io.github.tonym4119.purecad.workshop-links.desktop
           # The window's X11 class is its app id; the old ids stay only as the rename shims.
           grep -qx 'StartupWMClass=io.github.tonym4119.purecad' assets/platforms/linux/io.github.tonym4119.purecad.desktop
-          grep -q '<id>ai.storyteller.solidcraft</id>' assets/platforms/linux/io.github.tonym4119.purecad.metainfo.xml.in
-          grep -qx 'X-Flatpak-RenamedFrom=ai.storyteller.solidcraft.desktop;' assets/platforms/linux/io.github.tonym4119.purecad.desktop
+          grep -q '<id>ai.storyteller.purecad</id>' assets/platforms/linux/io.github.tonym4119.purecad.metainfo.xml.in
+          grep -qx 'X-Flatpak-RenamedFrom=ai.storyteller.purecad.desktop;' assets/platforms/linux/io.github.tonym4119.purecad.desktop
           grep -qF -e '--end-of-life-rebase=' packaging/flatpak-site.sh
           sed -e 's/@VERSION@/0.0.0/' -e 's/@DATE@/2026-01-01/' assets/platforms/linux/io.github.tonym4119.purecad.metainfo.xml.in >"$RUNNER_TEMP/io.github.tonym4119.purecad.metainfo.xml"
           appstreamcli validate --no-net --explain "$RUNNER_TEMP/io.github.tonym4119.purecad.metainfo.xml"
-          python3 -c "import yaml; m = yaml.safe_load(open('packaging/linux/flatpak/io.github.tonym4119.purecad.bundle.yml')); assert m['id'] == 'io.github.tonym4119.purecad' and m['command'] == 'solidcraft'"
-          python3 -c "import yaml; m = yaml.safe_load(open('packaging/linux/snap/snapcraft.yaml')); assert m['name'] == 'solidcraft' and m['confinement'] == 'strict' and m['apps']['solidcraft']['command'] == 'usr/bin/solidcraft'"
+          python3 -c "import yaml; m = yaml.safe_load(open('packaging/linux/flatpak/io.github.tonym4119.purecad.bundle.yml')); assert m['id'] == 'io.github.tonym4119.purecad' and m['command'] == 'purecad'"
+          python3 -c "import yaml; m = yaml.safe_load(open('packaging/linux/snap/snapcraft.yaml')); assert m['name'] == 'purecad' and m['confinement'] == 'strict' and m['apps']['purecad']['command'] == 'usr/bin/purecad'"
           python3 -m py_compile packaging/linux/snap-smoke.py
 
   # The MSI's two install scopes on a real Windows machine: all users (the default, unchanged) and
@@ -105,7 +105,7 @@ jobs:
           foreach ($f in git ls-tree --name-only FETCH_HEAD assets/platforms/windows/) {
             git show "FETCH_HEAD:$f" | Set-Content (Join-Path target/msi-scopes/main (Split-Path -Leaf $f))
           }
-          ./packaging/windows/check-msi-scopes.ps1 -Out target/msi-scopes -BaselineWxs target/msi-scopes/main/solidcraft.wxs -FromRelease -Ui
+          ./packaging/windows/check-msi-scopes.ps1 -Out target/msi-scopes -BaselineWxs target/msi-scopes/main/purecad.wxs -FromRelease -Ui
       - name: Upload logs and wizard screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

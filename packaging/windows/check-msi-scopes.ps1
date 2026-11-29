@@ -3,7 +3,7 @@
   Build the MSI around stand-in binaries and install it both ways: for all users and just for me.
 
 .DESCRIPTION
-  A check of solidcraft.wxs on a Windows machine where the caller is an administrator (the
+  A check of purecad.wxs on a Windows machine where the caller is an administrator (the
   packaging-lint workflow's Windows job). It needs no Rust build: the two executables are copies
   of a system program, which is enough for Windows Installer.
 
@@ -29,7 +29,7 @@ param(
   [string] $Out = 'target/msi-scopes',
   [switch] $FromRelease,
   [switch] $Ui,
-  # solidcraft.wxs as main has it: its ICE findings are the baseline.
+  # purecad.wxs as main has it: its ICE findings are the baseline.
   [string] $BaselineWxs,
   [ValidateSet('x64', 'x86', 'arm64')] [string] $Arch = 'x64'
 )
@@ -47,21 +47,21 @@ function Check([bool] $Ok, [string] $What) {
 $Stage = Join-Path $Out 'stage'
 New-Item -ItemType Directory -Force -Path $Stage | Out-Null
 # Stand-ins: any PE file will do for the installer; the wizard's Launch box is left unticked.
-Copy-Item "$env:SystemRoot\System32\where.exe" (Join-Path $Stage 'solidcraft.exe')
-Copy-Item "$env:SystemRoot\System32\where.exe" (Join-Path $Stage 'solidcraft-cli.exe')
+Copy-Item "$env:SystemRoot\System32\where.exe" (Join-Path $Stage 'purecad.exe')
+Copy-Item "$env:SystemRoot\System32\where.exe" (Join-Path $Stage 'purecad-cli.exe')
 foreach ($f in 'LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE', 'THIRD-PARTY-LICENSES.txt') { Copy-Item (Join-Path $Root $f) $Stage }
-$Icon = Join-Path $Root 'assets/icons/app/windows/exports/solidcraft.ico'
+$Icon = Join-Path $Root 'assets/icons/app/windows/exports/purecad.ico'
 
 function Build-Msi([string] $Version, [string] $Wxs, [string] $Name) {
   $msi = Join-Path $Out $Name
   $sortable = (($Version -split '\.') | ForEach-Object { $_.PadLeft(5, '0') }) -join '.'
   & wix build $Wxs -arch $Arch -ext WixToolset.UI.wixext -ext WixToolset.Util.wixext `
-    -culture en-US -loc (Join-Path $Root 'assets/platforms/windows/solidcraft.en-us.wxl') `
+    -culture en-US -loc (Join-Path $Root 'assets/platforms/windows/purecad.en-us.wxl') `
     -d "Version=$Version" -d "DisplayVersion=$Version" -d "SortableVersion=$sortable" -d "BinDir=$Stage" -d "IconPath=$Icon" -o $msi 2>&1 | Out-Host
   if ($LASTEXITCODE -ne 0) { throw "wix build $Name failed ($LASTEXITCODE)" }
   return $msi
 }
-$Wxs = Join-Path $Root 'assets/platforms/windows/solidcraft.wxs'
+$Wxs = Join-Path $Root 'assets/platforms/windows/purecad.wxs'
 $V1 = Build-Msi '99.0.1' $Wxs 'v1.msi'
 $V2 = Build-Msi '99.0.2' $Wxs 'v2.msi'
 $V3 = Build-Msi '99.0.3' $Wxs 'v3.msi'
@@ -120,7 +120,7 @@ $WordCount = Invoke-Com $si 'Property' 'GetProperty' @(15)
 Write-Output "==> Summary: Word Count = $WordCount (bit 8 clear: Windows asks for elevation as it always did)"
 Check (($WordCount -band 8) -eq 0) 'Word Count keeps elevation for the default per-machine install'
 foreach ($q in @(
-    "SELECT ``Property``, ``Value`` FROM ``Property`` WHERE ``Property``='ALLUSERS' OR ``Property``='MSIINSTALLPERUSER' OR ``Property``='SolidcraftScope' OR ``Property``='REINSTALLMODE'",
+    "SELECT ``Property``, ``Value`` FROM ``Property`` WHERE ``Property``='ALLUSERS' OR ``Property``='MSIINSTALLPERUSER' OR ``Property``='PurecadScope' OR ``Property``='REINSTALLMODE'",
     'SELECT `Component`, `Directory_`, `Condition`, `KeyPath` FROM `Component`',
     'SELECT `Root`, `Key`, `Name`, `Value`, `Component_` FROM `Registry`',
     'SELECT `Environment`, `Name`, `Value`, `Component_` FROM `Environment`',
@@ -145,11 +145,11 @@ function Invoke-Msi([string[]] $Arguments, [string] $What) {
   Write-Host "==> msiexec $($Arguments -join ' ')  ->  $($p.ExitCode)  ($What)"
   return $p.ExitCode
 }
-$MachineDir = if ($Arch -eq 'x86') { "${env:ProgramFiles(x86)}\SolidCraft" } else { "$env:ProgramFiles\SolidCraft" }
-$UserDir = "$env:LOCALAPPDATA\Programs\SolidCraft"
-$MachineMenu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\SolidCraft.lnk"
-$UserMenu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\SolidCraft.lnk"
-# The installed SolidCraft versions in one Windows Installer context: 4 all users, 2 this user
+$MachineDir = if ($Arch -eq 'x86') { "${env:ProgramFiles(x86)}\PureCAD" } else { "$env:ProgramFiles\PureCAD" }
+$UserDir = "$env:LOCALAPPDATA\Programs\PureCAD"
+$MachineMenu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\PureCAD.lnk"
+$UserMenu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\PureCAD.lnk"
+# The installed PureCAD versions in one Windows Installer context: 4 all users, 2 this user
 # (unmanaged). Windows lists both in Programs and Features, and keeps a per-user product's
 # uninstall entry under HKLM too, so the context is what tells them apart.
 function Get-Installed([int] $Context) {
@@ -157,7 +157,7 @@ function Get-Installed([int] $Context) {
   $found = @()
   foreach ($product in @(Invoke-Com $Installer 'ProductsEx' 'GetProperty' @('', '', $Context))) {
     if ($null -eq $product) { continue }
-    if ((Invoke-Com $product 'InstallProperty' 'GetProperty' @('ProductName')) -eq 'SolidCraft') {
+    if ((Invoke-Com $product 'InstallProperty' 'GetProperty' @('ProductName')) -eq 'PureCAD') {
       $found += Invoke-Com $product 'InstallProperty' 'GetProperty' @('VersionString')
     }
   }
@@ -171,42 +171,42 @@ function Get-Command-Value([string] $Key) {
   return (Get-ItemProperty -LiteralPath $Key -ErrorAction SilentlyContinue).'(default)'
 }
 function Assert-Machine([string] $Version) {
-  Check (Test-Path "$MachineDir\solidcraft.exe") "all users: $MachineDir\solidcraft.exe"
-  Check (Test-Path "$MachineDir\solidcraft-cli.exe") 'all users: solidcraft-cli.exe'
+  Check (Test-Path "$MachineDir\purecad.exe") "all users: $MachineDir\purecad.exe"
+  Check (Test-Path "$MachineDir\purecad-cli.exe") 'all users: purecad-cli.exe'
   Check (Test-Path $MachineMenu) 'all users: Start menu shortcut in ProgramData'
-  Check ((Get-Command-Value 'HKLM:\Software\Classes\solidcraft\shell\open\command') -like '*--open-url*') 'all users: solidcraft:// under HKLM\Software\Classes'
-  Check ((Get-Command-Value 'HKLM:\Software\Classes\.sc') -eq 'Solidcraft.Design') 'all users: .sc under HKLM\Software\Classes'
-  Check ((Get-ItemProperty 'HKLM:\Software\SolidCraft' -ErrorAction SilentlyContinue).InstallDir.TrimEnd('\') -ieq $MachineDir) 'all users: HKLM\Software\SolidCraft InstallDir'
+  Check ((Get-Command-Value 'HKLM:\Software\Classes\purecad\shell\open\command') -like '*--open-url*') 'all users: purecad:// under HKLM\Software\Classes'
+  Check ((Get-Command-Value 'HKLM:\Software\Classes\.sc') -eq 'Purecad.Design') 'all users: .pcad under HKLM\Software\Classes'
+  Check ((Get-ItemProperty 'HKLM:\Software\PureCAD' -ErrorAction SilentlyContinue).InstallDir.TrimEnd('\') -ieq $MachineDir) 'all users: HKLM\Software\PureCAD InstallDir'
   Check ((Get-PathEntries 'Machine' $MachineDir) -eq 1) 'all users: install folder once on the system PATH'
   $v = Get-Installed 4
   Check ($v.Count -eq 1 -and $v[0] -eq $Version) "all users: one installed product, version $Version (found $($v -join ', '))"
 }
 function Assert-NoMachine {
-  Check (-not (Test-Path "$MachineDir\solidcraft.exe")) 'no all-users files'
-  Check (-not (Test-Path 'HKLM:\Software\Classes\solidcraft')) 'no solidcraft:// under HKLM'
-  Check (-not (Test-Path 'HKLM:\Software\SolidCraft')) 'no HKLM\Software\SolidCraft'
+  Check (-not (Test-Path "$MachineDir\purecad.exe")) 'no all-users files'
+  Check (-not (Test-Path 'HKLM:\Software\Classes\purecad')) 'no purecad:// under HKLM'
+  Check (-not (Test-Path 'HKLM:\Software\PureCAD')) 'no HKLM\Software\PureCAD'
   Check ((Get-PathEntries 'Machine' $MachineDir) -eq 0) 'not on the system PATH'
   Check ((Get-Installed 4).Count -eq 0) 'no all-users product'
 }
 function Assert-User([string] $Version) {
-  Check (Test-Path "$UserDir\solidcraft.exe") "just for me: $UserDir\solidcraft.exe"
-  Check (Test-Path "$UserDir\solidcraft-cli.exe") 'just for me: solidcraft-cli.exe'
+  Check (Test-Path "$UserDir\purecad.exe") "just for me: $UserDir\purecad.exe"
+  Check (Test-Path "$UserDir\purecad-cli.exe") 'just for me: purecad-cli.exe'
   Check (Test-Path $UserMenu) "just for me: Start menu shortcut in the user's profile"
-  Check ((Get-Command-Value 'HKCU:\Software\Classes\solidcraft\shell\open\command') -like '*--open-url*') 'just for me: solidcraft:// under HKCU\Software\Classes'
-  Check ((Get-Command-Value 'HKCU:\Software\Classes\.sc') -eq 'Solidcraft.Design') 'just for me: .sc under HKCU\Software\Classes'
-  Check ((Get-ItemProperty 'HKCU:\Software\SolidCraft' -ErrorAction SilentlyContinue).InstallDir.TrimEnd('\') -ieq $UserDir) 'just for me: HKCU\Software\SolidCraft InstallDir'
-  Check ((Get-Command-Value 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\solidcraft.exe') -like "$UserDir*") 'just for me: App Paths under HKCU'
+  Check ((Get-Command-Value 'HKCU:\Software\Classes\purecad\shell\open\command') -like '*--open-url*') 'just for me: purecad:// under HKCU\Software\Classes'
+  Check ((Get-Command-Value 'HKCU:\Software\Classes\.sc') -eq 'Purecad.Design') 'just for me: .pcad under HKCU\Software\Classes'
+  Check ((Get-ItemProperty 'HKCU:\Software\PureCAD' -ErrorAction SilentlyContinue).InstallDir.TrimEnd('\') -ieq $UserDir) 'just for me: HKCU\Software\PureCAD InstallDir'
+  Check ((Get-Command-Value 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\purecad.exe') -like "$UserDir*") 'just for me: App Paths under HKCU'
   Check ((Get-PathEntries 'User' $UserDir) -eq 1) "just for me: install folder once on the user's PATH"
   $v = Get-Installed 2
   Check ($v.Count -eq 1 -and $v[0] -eq $Version) "just for me: one installed product, version $Version (found $($v -join ', '))"
 }
 function Assert-NoUser {
-  Check (-not (Test-Path "$UserDir\solidcraft.exe")) 'no per-user files'
-  Check (-not (Test-Path 'HKCU:\Software\Classes\solidcraft')) 'no solidcraft:// under HKCU'
-  Check (-not (Test-Path 'HKCU:\Software\Classes\.sc')) 'no .sc under HKCU'
-  Check (-not (Test-Path 'HKCU:\Software\Classes\Solidcraft.Design')) 'no Solidcraft.Design under HKCU'
+  Check (-not (Test-Path "$UserDir\purecad.exe")) 'no per-user files'
+  Check (-not (Test-Path 'HKCU:\Software\Classes\purecad')) 'no purecad:// under HKCU'
+  Check (-not (Test-Path 'HKCU:\Software\Classes\.sc')) 'no .pcad under HKCU'
+  Check (-not (Test-Path 'HKCU:\Software\Classes\Purecad.Design')) 'no Purecad.Design under HKCU'
   Check (-not (Test-Path $UserMenu)) "no Start menu shortcut in the user's profile"
-  Check (-not (Test-Path 'HKCU:\Software\SolidCraft')) 'no HKCU\Software\SolidCraft'
+  Check (-not (Test-Path 'HKCU:\Software\PureCAD')) 'no HKCU\Software\PureCAD'
   Check ((Get-PathEntries 'User' $UserDir) -eq 0) "not on the user's PATH"
   Check ((Get-Installed 2).Count -eq 0) 'no per-user product'
 }
@@ -271,9 +271,9 @@ $r = [ordered]@{ user = [Security.Principal.WindowsIdentity]::GetCurrent().Name 
 $r.admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $p = Start-Process msiexec -ArgumentList '/i', 'C:\sc-scope-test\v1.msi', '/qn', 'ALLUSERS=2', 'MSIINSTALLPERUSER=1', '/l*v', 'C:\sc-scope-test\user-install.log' -Wait -PassThru
 $r.perUserExit = $p.ExitCode
-$r.perUserExe = Test-Path "$env:SystemDrive\Users\$([Environment]::UserName)\AppData\Local\Programs\SolidCraft\solidcraft.exe"
-$r.perUserHandler = Test-Path 'HKCU:\Software\Classes\solidcraft\shell\open\command'
-$r.machineHandler = Test-Path 'HKLM:\Software\Classes\solidcraft'
+$r.perUserExe = Test-Path "$env:SystemDrive\Users\$([Environment]::UserName)\AppData\Local\Programs\PureCAD\purecad.exe"
+$r.perUserHandler = Test-Path 'HKCU:\Software\Classes\purecad\shell\open\command'
+$r.machineHandler = Test-Path 'HKLM:\Software\Classes\purecad'
 $p = Start-Process msiexec -ArgumentList '/x', 'C:\sc-scope-test\v1.msi', '/qn', 'ALLUSERS=2', 'MSIINSTALLPERUSER=1' -Wait -PassThru
 $r.perUserUninstallExit = $p.ExitCode
 # The default (all users) still needs an administrator: without one it must fail, not install.
@@ -303,7 +303,7 @@ if (Test-Path $resultFile) {
   Get-Content $resultFile | Write-Output
   Check (-not $r.admin) "standard user $($r.user) is not an administrator"
   Check ($r.perUserExit -eq 0) "standard user: just-for-me install succeeds without an administrator (exit $($r.perUserExit))"
-  Check ($r.perUserExe -and $r.perUserHandler -and -not $r.machineHandler) 'standard user: files and solidcraft:// in the profile and HKCU only'
+  Check ($r.perUserExe -and $r.perUserHandler -and -not $r.machineHandler) 'standard user: files and purecad:// in the profile and HKCU only'
   Check ($r.perUserUninstallExit -eq 0) 'standard user: uninstall'
   Check ($r.perMachineExit -ne 0) "standard user: the default all-users install still needs an administrator (exit $($r.perMachineExit))"
 } else {
@@ -314,7 +314,7 @@ foreach ($f in 'user-install.log', 'user-machine.log') { Copy-Item (Join-Path $S
 # ---- the latest release, then this MSI over it ------------------------------------------------
 if ($FromRelease) {
   $released = Join-Path $Out 'released.msi'
-  Invoke-WebRequest "https://github.com/tangency-labs/solidcraft/releases/latest/download/solidcraft-windows-$Arch.msi" -OutFile $released
+  Invoke-WebRequest "https://github.com/TonyM4119/PureCAD/releases/latest/download/purecad-windows-$Arch.msi" -OutFile $released
   Check ((Invoke-Msi @('/i', "`"$released`"", '/qn') 'released install') -eq 0) 'the latest release installs'
   Check ((Invoke-Msi @('/i', "`"$V1`"", '/qn') 'upgrade from release') -eq 0) 'this MSI upgrades it by default'
   Assert-Machine '99.0.1'
@@ -349,7 +349,7 @@ public static class Win {
   function Save-Window([string] $Name) {
     Start-Sleep -Milliseconds 1500
     $h = Wait-Window
-    if ($h -eq [IntPtr]::Zero) { throw 'no "SolidCraft Setup" window' }
+    if ($h -eq [IntPtr]::Zero) { throw 'no "PureCAD Setup" window' }
     [Win]::SetForegroundWindow($h) | Out-Null
     $r = New-Object Win+RECT
     [Win]::GetWindowRect($h, [ref] $r) | Out-Null
@@ -361,7 +361,7 @@ public static class Win {
     $g.Dispose(); $bmp.Dispose()
     Write-Output "  saved $Name.png ($w x $hgt)"
   }
-  function Send([string] $Keys) { $h = Wait-Window; if ($h -eq [IntPtr]::Zero) { throw 'no "SolidCraft Setup" window' }; [Win]::SetForegroundWindow($h) | Out-Null; $shell.SendKeys($Keys) }
+  function Send([string] $Keys) { $h = Wait-Window; if ($h -eq [IntPtr]::Zero) { throw 'no "PureCAD Setup" window' }; [Win]::SetForegroundWindow($h) | Out-Null; $shell.SendKeys($Keys) }
 
   # A first install through the wizard, choosing "just for me".
   $p = Start-Process msiexec -ArgumentList '/i', "`"$V1`"", 'WIXUI_EXITDIALOGOPTIONALCHECKBOX=0', '/l*v', "`"$(Join-Path $Out 'ui-install.log')`"" -PassThru
@@ -383,7 +383,7 @@ if ($Ui) {
   Send '{ENTER}'
   Save-Window 'wizard-5-ready'
   Send '{ENTER}'
-  for ($i = 0; $i -lt 120 -and -not ((Test-Path "$UserDir\solidcraft.exe") -and (Get-Installed 2).Count); $i++) { Start-Sleep -Milliseconds 500 }
+  for ($i = 0; $i -lt 120 -and -not ((Test-Path "$UserDir\purecad.exe") -and (Get-Installed 2).Count); $i++) { Start-Sleep -Milliseconds 500 }
   Save-Window 'wizard-6-finish'
   Send '{ENTER}'
   $p.WaitForExit(60000) | Out-Null

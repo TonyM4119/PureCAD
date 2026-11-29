@@ -151,8 +151,8 @@ Editable drawing code, native projects and shipped exports are collected under `
 | assets/icons/app/linux/exports/hicolor/64x64/apps/io.github.tonym4119.purecad.png | PureCAD contributors | Rendered from assets/branding/logo/purecad-icon.svg (purecad-icon-small.svg at 48 px and under) | PureCAD Brand Licence (LICENSE-BRAND-PURECAD) |
 | assets/icons/app/shared/source/app_icon.rs | PureCAD contributors | Original PureCAD drawing code: the app icon (a chamfered cube on a teal tile), from assets/branding/logo/purecad-icon.svg | PureCAD Brand Licence (LICENSE-BRAND-PURECAD) |
 | assets/icons/app/shared/source/windows_ico.rs | PureCAD contributors | writes the Windows executable icon from app_icon.rs (ICO of 32-bit bitmaps), original PureCAD code | MIT OR Apache-2.0 |
-| assets/icons/app/windows/exports/solidcraft-executable.ico | PureCAD contributors | Rendered from assets/branding/logo/purecad-icon.svg (purecad-icon-small.svg at 48 px and under) | PureCAD Brand Licence (LICENSE-BRAND-PURECAD) |
-| assets/icons/app/windows/exports/solidcraft.ico | PureCAD contributors | Rendered from assets/branding/logo/purecad-icon.svg (purecad-icon-small.svg at 48 px and under) | PureCAD Brand Licence (LICENSE-BRAND-PURECAD) |
+| assets/icons/app/windows/exports/purecad-executable.ico | PureCAD contributors | Rendered from assets/branding/logo/purecad-icon.svg (purecad-icon-small.svg at 48 px and under) | PureCAD Brand Licence (LICENSE-BRAND-PURECAD) |
+| assets/icons/app/windows/exports/purecad.ico | PureCAD contributors | Rendered from assets/branding/logo/purecad-icon.svg (purecad-icon-small.svg at 48 px and under) | PureCAD Brand Licence (LICENSE-BRAND-PURECAD) |
 | crates/look/src/glyphs.rs | SolidCraft / VectorCraft contributors | Original glyphs; caption geometry adapted from VectorCraft titlebar.rs (https://github.com/storytold/vectorcraft) | MIT OR Apache-2.0 |
 | crates/ui-egui/src/icons/markers.rs | SolidCraft contributors | Original SolidCraft resource data or drawing code, collected without redesign | MIT OR Apache-2.0 |
 | crates/ui-egui/src/icons/navigation.rs | SolidCraft contributors | Original SolidCraft resource data or drawing code, collected without redesign | MIT OR Apache-2.0 |
@@ -194,8 +194,8 @@ Editable drawing code, native projects and shipped exports are collected under `
 | assets/platforms/macos/dmg/settings.py | SolidCraft contributors | dmgbuild settings (MIT, https://github.com/dmgbuild/dmgbuild) for the SolidCraft disk image; original settings, no dmgbuild code copied | MIT OR Apache-2.0 |
 | assets/platforms/macos/Info.plist.in | PhotoCraft / SolidCraft contributors | PhotoCraft packaging templates (https://github.com/storytold/photocraft), adapted for SolidCraft | Apache-2.0 |
 | assets/platforms/macos/README.txt | PhotoCraft / SolidCraft contributors | PhotoCraft packaging templates (https://github.com/storytold/photocraft), adapted for SolidCraft | Apache-2.0 |
-| assets/platforms/windows/solidcraft.en-us.wxl | PhotoCraft / SolidCraft contributors | PhotoCraft packaging templates (https://github.com/storytold/photocraft), adapted for SolidCraft | Apache-2.0 |
-| assets/platforms/windows/solidcraft.wxs | PhotoCraft / SolidCraft contributors | PhotoCraft packaging templates (https://github.com/storytold/photocraft), adapted for SolidCraft | Apache-2.0 |
+| assets/platforms/windows/purecad.en-us.wxl | PhotoCraft / SolidCraft contributors | PhotoCraft packaging templates (https://github.com/storytold/photocraft), adapted for SolidCraft | Apache-2.0 |
+| assets/platforms/windows/purecad.wxs | PhotoCraft / SolidCraft contributors | PhotoCraft packaging templates (https://github.com/storytold/photocraft), adapted for SolidCraft | Apache-2.0 |
 | crates/viewport-gpu/shaders/viewport.wgsl | SolidCraft contributors | Original SolidCraft resource data or drawing code, collected without redesign | MIT OR Apache-2.0 |
 | crates/look/themes/gruvbox-dark.json | SolidCraft contributors | original SolidCraft theme file mapping SolidCraft's UI colours to the Gruvbox palette's colour values (Gruvbox by Pavel Pertsev, https://github.com/morhetz/gruvbox, MIT) | MIT OR Apache-2.0 |
 | crates/look/themes/gruvbox-light.json | SolidCraft contributors | original SolidCraft theme file mapping SolidCraft's UI colours to the Gruvbox palette's colour values (Gruvbox by Pavel Pertsev, https://github.com/morhetz/gruvbox, MIT) | MIT OR Apache-2.0 |
@@ -1154,7 +1154,7 @@ Original SolidCraft drawings, Open for owner review; no runtime assignments.
 | assets/locales/pending/forms-transform-feedback.json | SolidCraft contributors | Original Forms transform feedback labels and translations | MIT OR Apache-2.0 |
 | assets/locales/pending/forms-translation-snap.json | SolidCraft contributors | Original Forms translation snapping labels and translations | MIT OR Apache-2.0 |
 | assets/locales/pending/importer-progress-stage.json | SolidCraft contributors | Original importer progress messages and translations | MIT OR Apache-2.0 |
-| assets/platforms/windows/solidcraft-registry.wxi | PhotoCraft / SolidCraft contributors | PhotoCraft packaging templates (https://github.com/storytold/photocraft), adapted for SolidCraft (split out of solidcraft.wxs) | Apache-2.0 |
+| assets/platforms/windows/purecad-registry.wxi | PhotoCraft / SolidCraft contributors | PhotoCraft packaging templates (https://github.com/storytold/photocraft), adapted for SolidCraft (split out of solidcraft.wxs) | Apache-2.0 |
 | assets/locales/pending/plugin-optional-capability-review.json | SolidCraft contributors | Original optional capability review labels and translations | MIT OR Apache-2.0 |
 | assets/locales/pending/plugin-permission-comparison.json | SolidCraft contributors | Original permission comparison labels and translations | MIT OR Apache-2.0 |
 | `assets/locales/pending/sketch-selected-constraint-glyphs.json` | SolidCraft contributors | Original Sketch Palette display label and translations | MIT OR Apache-2.0 |
