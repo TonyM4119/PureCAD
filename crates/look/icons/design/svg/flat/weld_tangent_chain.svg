@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Tangent chain</title>
-  <path d="M7 48L23 48C37 48 33 16 47 16L57 16" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
-  <circle cx="23" cy="48" r="5.5" fill="currentColor"/>
-  <circle cx="47" cy="16" r="5.5" fill="currentColor"/>
+  <path d="M8 46C20 46 22 18 34 18C46 18 48 40 56 40" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M8 41A5 5 0 1 1 8 51A5 5 0 1 1 8 41Z" fill="currentColor"/>
+  <path d="M56 35A5 5 0 1 1 56 45A5 5 0 1 1 56 35Z" fill="currentColor"/>
 </svg>

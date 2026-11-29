@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Tint concave below surface</title>
-  <path d="M6 18L18 18M46 18L58 18" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M20 18L44 18" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="1 8"/>
-  <path d="M20 18Q32 46 44 18Z" fill="currentColor" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <title>Shade concave faces</title>
+  <path d="M10 14L10 50L46 50" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M10 20C12 38 22 48 40 50L10 50Z" fill="currentColor"/>
+  <path d="M50 12A7 7 0 1 1 50 26A7 7 0 1 1 50 12Z" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/>
 </svg>

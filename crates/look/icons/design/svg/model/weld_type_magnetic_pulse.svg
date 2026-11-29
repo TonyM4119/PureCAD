@@ -1,10 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Weld type: magnetic pulse (look to be decided)</title>
-  <path d="M6 16L58 16L58 26L6 26Z" fill="#b8c3cf"/>
-  <path d="M6 16L58 16L58 26L6 26Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M6 38L58 38L58 48L6 48Z" fill="#b8c3cf"/>
-  <path d="M6 38L58 38L58 48L6 48Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M6 26L58 26L58 38L6 38Z" fill="#b8c3cf"/>
-  <path d="M6 26L58 26L58 38L6 38Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M34 24L58 24L58 40L34 40Z" fill="none" stroke="#236ead" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5 4"/>
+  <title>Magnetic pulse weld</title>
+  <path d="M4 26L60 26L60 38L4 38Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M14 32A4 14 0 1 0 22 32A4 14 0 1 0 14 32Z" fill="none" stroke="#236ead" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M24 32A4 14 0 1 0 32 32A4 14 0 1 0 24 32Z" fill="none" stroke="#236ead" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M34 32A4 14 0 1 0 42 32A4 14 0 1 0 34 32Z" fill="none" stroke="#236ead" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M44 32A4 14 0 1 0 52 32A4 14 0 1 0 44 32Z" fill="none" stroke="#236ead" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 </svg>

@@ -1,9 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Weld type: spot</title>
-  <path d="M22 32L58 32L58 44L22 44Z" fill="#b8c3cf"/>
-  <path d="M22 32L58 32L58 44L22 44Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M6 20L42 20L42 32L6 32Z" fill="#b8c3cf"/>
-  <path d="M6 20L42 20L42 32L6 32Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M24 32A8 8 0 1 0 40 32A8 8 0 1 0 24 32Z" fill="#328bd3"/>
-  <path d="M24 32A8 8 0 1 0 40 32A8 8 0 1 0 24 32Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <title>Spot weld</title>
+  <path d="M4 36L44 36L44 46L4 46Z" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M20 26L60 26L60 36L20 36Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M24 36A8 4 0 1 0 40 36A8 4 0 1 0 24 36Z" fill="#328bd3" stroke="#34465b" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M26 6L38 6L34 20L30 20Z" fill="#8e9faf"/>
+  <path d="M26 62L38 62L34 52L30 52Z" fill="#8e9faf"/>
 </svg>
