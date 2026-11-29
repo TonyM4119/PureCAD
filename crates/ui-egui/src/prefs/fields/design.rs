@@ -79,7 +79,7 @@ macro_rules! design_preferences {
             /// stays as read, with its check's warning, and Repair does not heal first, as before.
             heal_tolerance_defects: bool = true, PAGE_DESIGN => check_id("prefs.heal_tolerance_defects");
             /// Whether the browser's Origin folder shows in designs that don't keep its eye themselves.
-            hide_origin: OriginDisplay = OriginDisplay::default(), PAGE_DESIGN;
+            hide_origin: OriginDisplay = OriginDisplay::Hidden, PAGE_DESIGN;
             /// Insert Design lists the designs open in other tabs, each inserted with one click, then
             /// Browse… for a file (#8570). Off: it opens the file picker at once, as before.
             insert_lists_open_designs: bool = true, PAGE_DESIGN => check_id("settings.insert_lists_open_designs");

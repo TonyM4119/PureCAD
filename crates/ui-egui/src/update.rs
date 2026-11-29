@@ -108,7 +108,8 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
 /// This build's version: the release workflow's `SOLIDCRAFT_VERSION` (with any nightly suffix)
 /// when it built this binary, else the crate version.
 pub fn current_version() -> &'static str {
-    option_env!("SOLIDCRAFT_VERSION").filter(|v| !v.is_empty()).unwrap_or(env!("CARGO_PKG_VERSION"))
+    // PureCAD's own version number, not the SolidCraft release its code comes from.
+    option_env!("SOLIDCRAFT_VERSION").filter(|v| !v.is_empty()).unwrap_or(solidcraft_ui_text::BRAND_VERSION)
 }
 
 /// The release workflow built this binary (`SOLIDCRAFT_VERSION` is set there). Anything else is a

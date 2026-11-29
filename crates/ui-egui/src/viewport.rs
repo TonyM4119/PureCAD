@@ -4708,7 +4708,15 @@ pub fn origin_plane_target(app: &SolveApp, proj: &Proj, name: &str) -> Option<Ve
 
 pub fn origin_axes(app: &SolveApp) -> Vec<(&'static str, Vec3)> {
     if !app.origin_visible() {
-        return Vec::new();
+        // PureCAD: with the Origin hidden, an open sketch still shows the origin axes that are its
+        // own x and y axes (red X, green Y), as the sketch's axes.
+        if crate::sketch_view::active_sketch(app).is_none() {
+            return Vec::new();
+        }
+        return [("X", Vec3::X), ("Y", Vec3::Y), ("Z", Vec3::Z)]
+            .into_iter()
+            .filter(|(n, _)| crate::tools::sketch_axis_of(app, n).is_some())
+            .collect();
     }
     [("X", Vec3::X), ("Y", Vec3::Y), ("Z", Vec3::Z)]
         .into_iter()
