@@ -11777,8 +11777,23 @@ fn points_2d(app: &SolveApp, painter: &egui::Painter, proj: &Proj, navigating: b
     let browser_lit = browser_hovered_origin(app).map(|(n, _)| n);
     let lit_dot = (t.hover_edge_halo, Stroke::new(1.5, t.hover_edge));
     let design_lit = browser_lit == Some("O");
-    if (origin_point_shown(app) || design_lit)
-        && !origin_hidden_for_frame(app, proj, painter.ctx(), navigating)
+    // PureCAD: in an open sketch its own X and Y axes are drawn over the grid, in the axis colours
+    // (red X, green Y), across the whole view, so a grid line along them doesn't darken them.
+    if crate::sketch_view::active_sketch(app).is_some() {
+        for (name, dir, colour) in [("X", Vec3::X, t.axis_x), ("Y", Vec3::Y, t.axis_y), ("Z", Vec3::Z, t.axis_z)] {
+            if crate::tools::sketch_axis_of(app, name).is_none() {
+                continue;
+            }
+            if let Some((t0, t1)) = line_in_view(&proj.vp, Vec3::ZERO, dir)
+                && let (Some(a), Some(b)) = (proj.to_screen(dir * t0), proj.to_screen(dir * t1))
+            {
+                painter.line_segment([a, b], Stroke::new(1.5, colour));
+            }
+        }
+    }
+    // PureCAD: the origin marker is always drawn, with the Origin hidden and outside a sketch, so
+    // 0,0 can always be found; only a body in front of it hides it.
+    if !origin_hidden_for_frame(app, proj, painter.ctx(), navigating)
         && let Some(o) = proj.to_screen(Vec3::ZERO)
     {
         let (fill, stroke) = if design_lit { lit_dot } else { (t.origin_point, Stroke::new(1.0, Color32::from_gray(110))) };

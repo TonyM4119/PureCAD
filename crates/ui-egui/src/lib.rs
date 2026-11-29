@@ -1908,6 +1908,9 @@ impl SolveApp {
             if !prefs::MSAA.contains(&p.msaa) {
                 p.msaa = prefs::Prefs::default().msaa;
             }
+            // Preferences saved by an earlier build take PureCAD's own defaults once.
+            let saved = v.pointer("/preferences/purecad_defaults").and_then(Value::as_u64).unwrap_or(0);
+            prefs::apply_purecad_defaults(&mut p, u32::try_from(saved).unwrap_or(u32::MAX));
             self.ui.layout = p.layout;
             self.preferences = p;
         }

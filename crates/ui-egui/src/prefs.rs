@@ -61,6 +61,26 @@ pub enum GroundShadowStyle {
 }
 
 pub const UNITS: &[&str] = &["mm", "cm", "m", "in", "ft"];
+
+/// The set of PureCAD defaults that differ from SolidCraft's. Raise it when a default changes again,
+/// and add what changes to [`apply_purecad_defaults`].
+pub const PURECAD_DEFAULTS: u32 = 1;
+
+/// Give preferences saved before PureCAD's defaults (by an earlier build) those defaults, once.
+pub fn apply_purecad_defaults(p: &mut Prefs, saved: u32) {
+    if saved >= PURECAD_DEFAULTS {
+        return;
+    }
+    let fresh = Prefs::default();
+    p.browser_eye_left = fresh.browser_eye_left;
+    p.hide_origin = fresh.hide_origin;
+    p.origin_axes_across_view = fresh.origin_axes_across_view;
+    p.navigator_style = fresh.navigator_style;
+    p.default_units = fresh.default_units.clone();
+    p.show_discord_button = fresh.show_discord_button;
+    p.show_donate_button = fresh.show_donate_button;
+    p.purecad_defaults = PURECAD_DEFAULTS;
+}
 pub const OPENSCAD_NAV: &str = "openscad";
 pub const TOUCHPAD_NAV: &str = "touchpad";
 /// A mouse button that can drag the camera.
