@@ -1,23 +1,32 @@
-SolidCraft
-Copyright (c) 2026 SolidCraft contributors.
+PureCAD
+Copyright (c) 2026 PureCAD contributors.
 Licensed under the MIT License or the Apache License, Version 2.0, at your option
 (LICENSE-MIT, LICENSE-APACHE).
 
+Based on SolidCraft
+
+PureCAD is a modified version of SolidCraft (https://github.com/tangency-labs/solidcraft),
+Copyright (c) 2026 SolidCraft contributors, licensed under the MIT License or the Apache License,
+Version 2.0. PureCAD's changes are its own name, branding, colours, settings folders and app
+identity, its interface layout and defaults, and the icons listed below; the commit history records
+every change. PureCAD is not affiliated with or endorsed by the SolidCraft maintainers, and it
+uses none of their branding: SolidCraft's name appears only to credit the project PureCAD is
+based on.
+
 Branding and artwork
 
-SolidCraft's branding and artwork are not under MIT OR Apache-2.0: the SolidCraft name, logo, app
-icon and brand kit (assets/branding, assets/icons/app) and the interface icon artwork (the SVG
-masters in crates/look/icons/design/svg) are under the SolidCraft Brand Licence (LICENSE-BRAND).
-They may be used, changed and contributed to as part of SolidCraft; using them in anything else
-needs the maintainers' written permission. All code, including the UI kit, the theme and the
-look's code and built-in themes, is under MIT OR Apache-2.0. Third-party fonts keep their own
-licences.
+The PureCAD name, logo, app icon and link preview card (assets/branding, assets/icons/app) are
+under the PureCAD Brand Licence (LICENSE-BRAND-PURECAD). The interface icon masters in
+crates/look/icons/design/svg are under MIT OR Apache-2.0: 375 of them were published under those
+licences by SolidCraft before its brand licence took effect (commit 312454f899; section 5 of that
+licence keeps earlier versions under the licences they were published with), and the rest are
+original PureCAD drawings. ATTRIBUTION.md lists every file with its licence.
 
 Third-party material
 
 Software dependencies are listed in Cargo.lock; their licences are in THIRD-PARTY-LICENSES.txt
 (`cargo xtask licences`), which the programs also carry (Help > About > Licences,
-`solidcraft-cli licences`). The geometry kernel is solidcore, a Rust port of the SMLib and SM_API components of
+`purecad-cli licences`). The geometry kernel is solidcore, a Rust port of the SMLib and SM_API components of
 USD BRep (https://github.com/NVIDIA-Omniverse/usd-brep), licensed under the Apache License 2.0.
 solidcore is vendored in `solidcore/` together with its history; its own LICENSE, NOTICE and
 ATTRIBUTION.md are there. Copyright (c) 2026 The solidcore contributors; USD BRep is
@@ -37,7 +46,7 @@ Most bundled assets are drawn in code or contributed originally; third-party fon
 for sketch text, BIZ UDPGothic for web Japanese display) are licensed under SIL OFL 1.1. The
 per-file list is in ATTRIBUTION.md.
 
-SolidCraft is an independent project and is not affiliated with, sponsored by or endorsed by
+PureCAD, like SolidCraft, is an independent project and is not affiliated with, sponsored by or endorsed by
 Autodesk, Dassault Systèmes, PTC, Siemens, Blender or any other CAD vendor. Fusion, AutoCAD,
 Inventor, Alias and Tinkercad are trademarks of Autodesk, Inc.; SolidWorks is a trademark of
 Dassault Systèmes; Onshape and Creo are trademarks of PTC; Blender is a trademark of the Blender
