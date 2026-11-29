@@ -1940,11 +1940,6 @@ fn status_bar_units_open_the_units_menu_above_the_bar_and_change_units_in_one_un
     assert!(h.app.viewport.context_menu.is_none());
 }
 
-/// The URL the last frame asked the platform to open.
-fn opened_url(h: &mut Harness) -> Option<String> {
-    h.take_opened().pop()
-}
-
 /// #10260: an organization's policy shows "Managed by {name}" in the bar, Preferences and About;
 /// a computer without one shows none of it.
 #[test]
