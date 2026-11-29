@@ -30,7 +30,7 @@ pub fn tab_name(tab: &str) -> String {
     solidcraft_ui_text::tr_label(&cased).to_string()
 }
 
-pub const TABS: &[&str] = &["MODEL", "SURFACE", "ASSEMBLE", "INSERT", "INSPECT", "MANAGE", "VIEW"];
+pub const TABS: &[&str] = &["MODEL", "SURFACE", "MANAGE", "VIEW"];
 
 pub const DRAWING_TABS: &[&str] = &["DRAWING LAYOUT", "DRAWING ANNOTATE", "DRAWING PARTS", "DRAWING REVIEW"];
 
@@ -503,6 +503,84 @@ pub struct Section {
 /// MANAGE, their canonical home.
 const CONFIGURE: &[&str] = &["parameters.change", "config.table", "config.configure"];
 
+/// PureCAD: the groups every design tab ends with, as in Fusion. They hold what the ASSEMBLE,
+/// INSERT and INSPECT tabs held; those tabs are no longer in the row (their sections stay, so
+/// saved layouts and command destinations still resolve).
+const ASSEMBLE_GROUP: &[&str] = &[
+    "component.create",
+    "joint.create",
+    "joint.as_built",
+    "component.from_bodies",
+    "component.insert_design",
+    "joint.origin",
+    "joint.rigid_group",
+    "assembly.constraint.create",
+    "joint.limits",
+    "joint.gear",
+    "joint.rack_pinion",
+    "joint.screw",
+    "joint.cam",
+    "joint.reach",
+    "occurrence.move",
+    "occurrence.ground",
+    "component.capture_position",
+    "component.revert_position",
+    "joint.drive",
+    "joint.motion_link",
+    "motion.study",
+    "motion.trace",
+    "explode.create",
+    "contact.enable_sets",
+    "contact.check",
+    "contact.enable_all",
+    "contact.disable_all",
+    "contact.create",
+    "contact.edit",
+    "contact.list",
+    "parts.library",
+];
+const CONSTRUCT_GROUP: &[&str] = &["construct.plane", "construct.axis", "construct.point", "construct.plane.offset"];
+const INSPECT_GROUP: &[&str] = &[
+    "inspect.measure",
+    "inspect.section",
+    "inspect.interference",
+    "inspect.center_of_mass",
+    "component.properties",
+    "inspect.draft",
+    "inspect.accessibility",
+    "inspect.compare",
+    "inspect.zebra",
+    "inspect.curvature_map",
+    "inspect.curvature_comb",
+    "inspect.isocurve",
+    "inspect.minimum_radius",
+    "inspect.environment_map",
+    "inspect.continuity",
+    "timeline.play",
+    "timeline.dependents",
+    "document.inspect",
+];
+const INSERT_GROUP: &[&str] = &[
+    "component.insert_design",
+    "canvas.insert",
+    "file.insert_mesh",
+    "file.insert_step",
+    "pointcloud.insert",
+    "sketch.insert_dxf",
+    "sketch.insert_svg",
+    "sketch.insert_airfoil",
+    "canvas.decal",
+    "canvas.edit",
+    "parts.fastener",
+    "parts.insert",
+    "parts.resize",
+    "pulley.insert",
+    "file.save_mesh",
+    "file.send_to_slicer",
+    "component.update_links",
+    "component.break_link",
+];
+
 /// Commands that stay for agents, MCP and scripts but are not offered to people: the sketch solves
 /// itself after every edit, so a Solve button (and the search hit for it) only confuses; drawn 3D
 /// points are moved with the triad that appears when one is clicked, not a Move button. People
@@ -617,47 +695,13 @@ pub const SECTIONS: &[Section] = &[
             "solid.pattern.path",
         ],
     },
+    // PureCAD: every design tab ends with the same groups, as in Fusion: Assemble, Configure,
+    // Construct, Inspect, Insert and Select (`ASSEMBLE_GROUP` …). The pinned exit groups follow.
+    Section { tab: "MODEL", panel: "ASSEMBLE", promoted: 3, ids: ASSEMBLE_GROUP },
     Section { tab: "MODEL", panel: "CONFIGURE", promoted: 2, ids: CONFIGURE },
-    // Plane, Axis and Point work out the method from the picks; the methods follow in the menu.
-    Section {
-        tab: "MODEL",
-        panel: "CONSTRUCT",
-        promoted: 3,
-        ids: &["construct.plane", "construct.axis", "construct.point", "construct.plane.offset"],
-    },
-    // PureCAD: Inspect, Insert and Select follow Construct on MODEL, as a Fusion user expects. The
-    // INSPECT and INSERT tabs keep every command; these menus hold the ones used while modelling.
-    Section {
-        tab: "MODEL",
-        panel: "INSPECT",
-        promoted: 2,
-        ids: &[
-            "inspect.measure",
-            "inspect.section",
-            "inspect.interference",
-            "inspect.center_of_mass",
-            "component.properties",
-            "inspect.draft",
-            "inspect.zebra",
-            "inspect.curvature_map",
-        ],
-    },
-    Section {
-        tab: "MODEL",
-        panel: "INSERT",
-        promoted: 3,
-        ids: &[
-            "component.insert_design",
-            "canvas.insert",
-            "file.insert_mesh",
-            "file.insert_step",
-            "sketch.insert_dxf",
-            "sketch.insert_svg",
-            "canvas.decal",
-            "parts.fastener",
-            "pointcloud.insert",
-        ],
-    },
+    Section { tab: "MODEL", panel: "CONSTRUCT", promoted: 1, ids: CONSTRUCT_GROUP },
+    Section { tab: "MODEL", panel: "INSPECT", promoted: 2, ids: INSPECT_GROUP },
+    Section { tab: "MODEL", panel: "INSERT", promoted: 3, ids: INSERT_GROUP },
     Section { tab: "MODEL", panel: "SELECT", promoted: 0, ids: &[] },
     // Only while a component other than the design is active (`toolbar::panel_shown`), pinned at
     // the right as FINISH SKETCH is. The next group comes after it when both show.
@@ -690,6 +734,12 @@ pub const SECTIONS: &[Section] = &[
         promoted: 2,
         ids: &["mesh.reduce", "mesh.convert", "mesh.section_stack", "file.insert_mesh", "file.save_mesh"],
     },
+    Section { tab: "SURFACE", panel: "ASSEMBLE", promoted: 3, ids: ASSEMBLE_GROUP },
+    Section { tab: "SURFACE", panel: "CONFIGURE", promoted: 2, ids: CONFIGURE },
+    Section { tab: "SURFACE", panel: "CONSTRUCT", promoted: 1, ids: CONSTRUCT_GROUP },
+    Section { tab: "SURFACE", panel: "INSPECT", promoted: 2, ids: INSPECT_GROUP },
+    Section { tab: "SURFACE", panel: "INSERT", promoted: 3, ids: INSERT_GROUP },
+    Section { tab: "SURFACE", panel: "SELECT", promoted: 0, ids: &[] },
     Section {
         tab: "ASSEMBLE",
         panel: "COMPONENTS",
@@ -898,12 +948,22 @@ pub const SECTIONS: &[Section] = &[
     Section { tab: "SHEET METAL", panel: "FLAT", promoted: 3, ids: &["sheet.unfold", "sheet.refold", "sheet.flat_pattern"] },
     Section { tab: "SHEET METAL", panel: "OUTPUT", promoted: 2, ids: &["sheet.export_dxf", "sheet.export_bend_table"] },
     Section { tab: "SHEET METAL", panel: "RULES", promoted: 1, ids: &["sheet.manage_rules"] },
+    Section { tab: "SHEET METAL", panel: "ASSEMBLE", promoted: 3, ids: ASSEMBLE_GROUP },
     Section { tab: "SHEET METAL", panel: "CONFIGURE", promoted: 2, ids: CONFIGURE },
+    Section { tab: "SHEET METAL", panel: "CONSTRUCT", promoted: 1, ids: CONSTRUCT_GROUP },
+    Section { tab: "SHEET METAL", panel: "INSPECT", promoted: 2, ids: INSPECT_GROUP },
+    Section { tab: "SHEET METAL", panel: "INSERT", promoted: 3, ids: INSERT_GROUP },
+    Section { tab: "SHEET METAL", panel: "SELECT", promoted: 0, ids: &[] },
     // A frame starts from a sketch of its lines; its profile sizes are often parameters.
     Section { tab: "WELDMENTS", panel: "SKETCH", promoted: 1, ids: &["sketch.create"] },
     Section { tab: "WELDMENTS", panel: "CREATE", promoted: 4, ids: &["frame.member", "weld.create", "frame.end_cap", "frame.plate", "frame.gusset"] },
     Section { tab: "WELDMENTS", panel: "MODIFY", promoted: 1, ids: &["frame.rotate_member", "frame.trim"] },
+    Section { tab: "WELDMENTS", panel: "ASSEMBLE", promoted: 3, ids: ASSEMBLE_GROUP },
     Section { tab: "WELDMENTS", panel: "CONFIGURE", promoted: 2, ids: CONFIGURE },
+    Section { tab: "WELDMENTS", panel: "CONSTRUCT", promoted: 1, ids: CONSTRUCT_GROUP },
+    Section { tab: "WELDMENTS", panel: "INSPECT", promoted: 2, ids: INSPECT_GROUP },
+    Section { tab: "WELDMENTS", panel: "INSERT", promoted: 3, ids: INSERT_GROUP },
+    Section { tab: "WELDMENTS", panel: "SELECT", promoted: 0, ids: &[] },
 ];
 
 const LEGACY_SURFACE_CREATE: Section =
@@ -1161,8 +1221,11 @@ pub(crate) fn layout_for<'a>(tab: &str, panel: &str, specs: &[&'a CommandSpec], 
         SECTIONS.iter().find(|s| s.tab == tab && s.panel == panel)?
     };
     let mut out: Vec<_> = section.ids.iter().filter_map(|id| specs.iter().find(|c| c.id == *id).copied()).collect();
+    // PureCAD: a design tab's Assemble, Inspect and Insert group also lists any command whose home
+    // is on the ASSEMBLE, INSPECT or INSERT tab, which are no longer in the row.
+    let shared_home = matches!(section.panel, "ASSEMBLE" | "INSPECT" | "INSERT") && section.tab != section.panel;
     for c in specs.iter().filter(|c| {
-        destination(c) == Some((section.tab, section.panel))
+        (destination(c) == Some((section.tab, section.panel)) || (shared_home && destination(c).is_some_and(|(t, _)| t == section.panel)))
             && !(legacy_surface && tab == "SURFACE" && panel == "CREATE" && c.id == "surface.thicken")
     }) {
         if !out.iter().any(|o| o.id == c.id) {
@@ -1322,7 +1385,10 @@ pub fn visible_tabs(app: &crate::SolveApp) -> Vec<&'static str> {
     } else if focused_sketch(app).is_some() {
         tabs.push("SKETCH");
     }
-    tabs.extend(SPECIALTY_TABS.iter().map(|o| o.tab).filter(|tab| tab_turned_on(app, tab)));
+    // PureCAD: Sheet Metal and Weldments follow Surface (or Model), as in Fusion.
+    let at = ["SURFACE", "SKETCH", "MODEL"].iter().find_map(|t| tabs.iter().position(|x| x == t)).map_or(0, |i| i + 1);
+    let specialty: Vec<&'static str> = SPECIALTY_TABS.iter().map(|o| o.tab).filter(|tab| tab_turned_on(app, tab)).collect();
+    tabs.splice(at..at, specialty);
     tabs
 }
 
