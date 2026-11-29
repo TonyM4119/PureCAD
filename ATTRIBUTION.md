@@ -862,7 +862,7 @@ Original SolidCraft drawings, Open for owner review; no runtime assignments.
 | assets/fonts/craft-ui-kr/OFL.txt | Adobe / Google Inc. (Noto CJK); SolidCraft header | Accompanying OFL for CraftUI-KR.otf | SIL OFL 1.1 |
 | `assets/locales/pending/names-from-file.json` | SolidCraft contributors | Original label for the names-from-file preference | MIT OR Apache-2.0 |
 | `assets/locales/pending/snap-points.json` | SolidCraft contributors | Original snap point labels and messages | MIT OR Apache-2.0 |
-| crates/look/icons/design/svg/model/constrain.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
+| crates/look/icons/design/svg/model/constrain.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
 | assets/locales/pending/dxf-zero-point.json | SolidCraft contributors | Original DXF export zero-point dialog strings and translations | MIT OR Apache-2.0 |
 | crates/doc/src/frame_sizes.rs | SolidCraft contributors | Standard steel section dimensions and areas (facts from published standards: BS 4-1:1993 taper flange channels, BS 4-1:2005 parallel flange channels, BS EN 10056-1 equal angles, BS EN 10210-2 hot-finished SHS, RHS and CHS), typed from the openly published tables at https://www.roymech.org/Useful_Tables/Sections/chan_dim.html and https://www.roymech.org/Useful_Tables/Sections/chanA_dimprop.html (taper flange channels) and https://www.steelforlifebluebook.co.uk (the other families); no CAD product's library used | MIT OR Apache-2.0 |
 | assets/locales/pending/frame-standard-sizes.json | SolidCraft contributors | Original frame standard-size labels and translations | MIT OR Apache-2.0 |
@@ -870,11 +870,11 @@ Original SolidCraft drawings, Open for owner review; no runtime assignments.
 | crates/io/src/native_cad/fixtures/knob.FCStd | SolidCraft contributors | original test part (a revolved sketch, a groove and a chamfer in a placed body) saved by FreeCAD 26.3 from conda-forge run as an external program (`make_knob_fcstd.py` beside it); no third-party geometry | MIT OR Apache-2.0 |
 | crates/io/src/native_cad/fixtures/plate.FCStd | SolidCraft contributors | original test part (a padded sketch with holes, a mirrored slot, polar and linear patterns, a binder and fillets) saved from FreeCAD 26.3's window (offscreen) from conda-forge run as an external program (`make_plate_fcstd.py` beside it); no third-party geometry | MIT OR Apache-2.0 |
 | crates/io/src/native_cad/fixtures/shelled.FCStd | SolidCraft contributors | original test part (a padded rectangle, a pocketed circle on a datum plane, an unused sketch and a Thickness shell) saved by FreeCAD from conda-forge run as an external program (`make_shelled_fcstd.py` beside it); no third-party geometry | MIT OR Apache-2.0 |
-| crates/look/icons/design/svg/flat/panel_dock_bottom.svg | SolidCraft contributors | original flat panel menu icon master (64 grid) | SolidCraft Brand Licence (LICENSE-BRAND) |
-| crates/look/icons/design/svg/flat/panel_dock_left.svg | SolidCraft contributors | original flat panel menu icon master (64 grid) | SolidCraft Brand Licence (LICENSE-BRAND) |
-| crates/look/icons/design/svg/flat/panel_dock_right.svg | SolidCraft contributors | original flat panel menu icon master (64 grid) | SolidCraft Brand Licence (LICENSE-BRAND) |
-| crates/look/icons/design/svg/flat/panel_float.svg | SolidCraft contributors | original flat panel menu icon master (64 grid) | SolidCraft Brand Licence (LICENSE-BRAND) |
-| crates/look/icons/design/svg/flat/panel_popout.svg | SolidCraft contributors | original flat panel menu icon master (64 grid) | SolidCraft Brand Licence (LICENSE-BRAND) |
+| crates/look/icons/design/svg/flat/panel_dock_bottom.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
+| crates/look/icons/design/svg/flat/panel_dock_left.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
+| crates/look/icons/design/svg/flat/panel_dock_right.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
+| crates/look/icons/design/svg/flat/panel_float.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
+| crates/look/icons/design/svg/flat/panel_popout.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
 | `crates/craft-plugin-wasm/src/fixture.wat` | SolidCraft contributors | Original command-component test fixture adapted for an app-independent test host | MIT OR Apache-2.0 |
 | `crates/craft-plugin/wit/plugin.wit` | SolidCraft contributors; command-world proposal by SychPL | [PR #4980, revision 1054995](https://github.com/tangency-labs/solidcraft/pull/4980) (adapted command world; generic host additions by SolidCraft contributors) | MIT OR Apache-2.0 |
 | `crates/engine/src/plugin/fixture.wat` | SolidCraft contributors | Original command-component test fixture; encoded with wasm-tools | MIT OR Apache-2.0 |
@@ -890,12 +890,12 @@ Original SolidCraft drawings, Open for owner review; no runtime assignments.
 | tests/step-regressions/cylinder_rim_off_its_wall.step | SolidCraft contributors | written entity by entity from formulas (a cylinder whose upper rim lies 0.2 um outside its wall); import regression fixture | MIT OR Apache-2.0 |
 | assets/locales/pending/history-suppress-selected.json | SolidCraft contributors | Original History menu entries for suppressing several selected features | MIT OR Apache-2.0 |
 | crates/look/icons/design/svg/model/airfoil.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
-| crates/look/icons/design/svg/flat/panel_reset_height.svg | SolidCraft contributors | original flat panel menu icon master (64 grid) | SolidCraft Brand Licence (LICENSE-BRAND) |
+| crates/look/icons/design/svg/flat/panel_reset_height.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
 | `assets/locales/pending/pinned-constraints-in-grid.json` | SolidCraft contributors | Original label and note for the pinned-constraints-in-grid preference | MIT OR Apache-2.0 |
 | `assets/locales/pending/plugins-review-commands.json` | SolidCraft contributors | Original plugin removal command labels and translations | MIT OR Apache-2.0 |
 | `assets/locales/pending/plugins-review-ui.json` | SolidCraft contributors | Original plugin installation approval and manager messages and translations | MIT OR Apache-2.0 |
 | tests/step-regressions/thread_crest_band.step | SolidCraft contributors | written entity by entity from formulas (a cylinder face round a helical groove two turns long); import regression fixture | MIT OR Apache-2.0 |
-| crates/look/icons/design/svg/flat/briefcase.svg | SolidCraft contributors | original icon master (64 grid) | SolidCraft Brand Licence (LICENSE-BRAND) |
+| crates/look/icons/design/svg/flat/briefcase.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
 | crates/look/icons/design/svg/flat/refresh.svg | SolidCraft contributors | original monochrome reload icon master (64 grid) | MIT OR Apache-2.0 |
 | crates/look/icons/design/svg/flat/document_browser.svg | SolidCraft contributors | original icon master (64 grid) | MIT OR Apache-2.0 |
 | crates/look/icons/design/svg/model/insert_mesh.svg | SolidCraft contributors | original icon master (64 grid) | MIT OR Apache-2.0 |
@@ -904,7 +904,7 @@ Original SolidCraft drawings, Open for owner review; no runtime assignments.
 | crates/io/tests/fixtures/pcb/treasure_hunt_outline.gko | Kikomali (SolidCraft contributor) | Board outline layer of the contributor's own "Treasure hunt" printed circuit board, exported unchanged as Gerber; Gerber import test fixture | MIT OR Apache-2.0 |
 | solidcore/crates/solidcore-ops/tests/data/issue_17595_imported_corner.smb | HuggingAI4Engineering | a 3 mm cube cut by the kernel from the part of CADGenBench task 248 (https://huggingface.co/datasets/HuggingAI4Engineering/cadgenbench-data, revision f76f9655), written as a native body file; boolean regression fixture | ODC-By-1.0 |
 | solidcore/crates/solidcore-ops/tests/data/issue_17595_imported_edge_off_its_face.record.json | HuggingAI4Engineering | a second 3 mm cube cut by the kernel from the same part (CADGenBench task 248, revision f76f9655), as a body record with one edge at the tolerance the STEP import gave it; boolean regression fixture | ODC-By-1.0 |
-| crates/look/icons/design/svg/flat/find_kinds.svg | Nathan-Dane (SolidCraft contributor) | original icon master (64 grid), the Browser search's kind filter from the contributor's compact search design (#1634) | SolidCraft Brand Licence (LICENSE-BRAND) |
+| crates/look/icons/design/svg/flat/find_kinds.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
 | crates/look/icons/design/svg/model/drawing_auto_balloon.svg | SolidCraft contributors | original icon master (64 grid) | MIT OR Apache-2.0 |
 | crates/look/icons/design/svg/model/drawing_chamfer_note.svg | SolidCraft contributors | original icon master (64 grid) | MIT OR Apache-2.0 |
 | crates/look/icons/design/svg/model/drawing_dimension_chain.svg | SolidCraft contributors | original icon master (64 grid) | MIT OR Apache-2.0 |
@@ -979,7 +979,7 @@ Original SolidCraft drawings, Open for owner review; no runtime assignments.
 | tests/step-regressions/net_steps_back_within_tolerance.step | SolidCraft contributors | written entity by entity from formulas (a tetrahedron whose spline face's control net steps back 0.5 um); import regression fixture | MIT OR Apache-2.0 |
 | `assets/locales/pending/linked-file-folders.json` | SolidCraft contributors | Original linked-files-from-other-folders question and preference translations | MIT OR Apache-2.0 |
 | assets/locales/pending/plugin-design-events.json | SolidCraft contributors | Original plugin design-change messages and translations | MIT OR Apache-2.0 |
-| crates/look/icons/design/svg/model/rect_edge_center.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
+| crates/look/icons/design/svg/model/rect_edge_center.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
 | docs/design/drawing-ui/add-sheet.png | SolidCraft contributors | original UI mockup of the Drawing workspace, rendered from an HTML mockup that uses the original SolidCraft drawing icons; no third-party artwork, and not a screenshot of any other CAD product | MIT OR Apache-2.0 |
 | docs/design/drawing-ui/annotate.png | SolidCraft contributors | original UI mockup of the Drawing workspace, rendered from an HTML mockup that uses the original SolidCraft drawing icons; no third-party artwork, and not a screenshot of any other CAD product | MIT OR Apache-2.0 |
 | docs/design/drawing-ui/base-view-first.png | SolidCraft contributors | original UI mockup of the Drawing workspace, rendered from an HTML mockup that uses the original SolidCraft drawing icons; no third-party artwork, and not a screenshot of any other CAD product | MIT OR Apache-2.0 |
@@ -999,31 +999,29 @@ Original SolidCraft drawings, Open for owner review; no runtime assignments.
 | docs/design/drawing-ui/view-selected.png | SolidCraft contributors | original UI mockup of the Drawing workspace, rendered from an HTML mockup that uses the original SolidCraft drawing icons; no third-party artwork, and not a screenshot of any other CAD product | MIT OR Apache-2.0 |
 | docs/design/drawing-ui/views-by-part-type.png | SolidCraft contributors | original UI mockup of the Drawing workspace, rendered from an HTML mockup that uses the original SolidCraft drawing icons; no third-party artwork, and not a screenshot of any other CAD product | MIT OR Apache-2.0 |
 | `assets/locales/pending/note-alignment.json` | SolidCraft contributors | Original note alignment labels | MIT OR Apache-2.0 |
-| crates/look/icons/design/svg/flat/reload.svg | SolidCraft contributors | original icon master (64 grid) | SolidCraft Brand Licence (LICENSE-BRAND) |
-| crates/look/icons/design/svg/flat/reset.svg | SolidCraft contributors | original icon master (64 grid) | SolidCraft Brand Licence (LICENSE-BRAND) |
-| crates/look/icons/design/svg/flat/window_here.svg | SolidCraft contributors | single-colour application/navigation icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
-| crates/look/icons/design/svg/flat/window_other.svg | SolidCraft contributors | single-colour application/navigation icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
-| crates/look/icons/design/svg/small/window_here.svg | SolidCraft contributors | small-slot icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
-| crates/look/icons/design/svg/small/window_other.svg | SolidCraft contributors | small-slot icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
+| crates/look/icons/design/svg/flat/reload.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
+| crates/look/icons/design/svg/flat/reset.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
+| crates/look/icons/design/svg/flat/window_here.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
+| crates/look/icons/design/svg/flat/window_other.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
 | assets/locales/pending/basque-second-batch.json | Ehuntabi | Original Basque (euskara) translation of 145 more of SolidCraft's English command labels (sketch, solid, construct, surface, view, file, inspect, parameters and browser commands), written with Claude Code from the meaning of each English string; terms from the same glossary as the first batch (Euskaltzaindia, Elhuyar, Itzuli, Euskalterm); not yet reviewed by a Basque speaker with CAD vocabulary; no commercial CAD text used | MIT OR Apache-2.0 |
 | assets/locales/pt-PT.json | acebear17 | Original European Portuguese (Portugal) translation of SolidCraft's English catalog; no commercial CAD text used | MIT OR Apache-2.0 |
 | `assets/locales/pending/note-legacy-centre.json` | SolidCraft contributors | Original note alignment label | MIT OR Apache-2.0 |
 | assets/locales/pending/agent-chat-continue.json | SolidCraft contributors | Original agent chat interruption and task continuation strings and translations | MIT OR Apache-2.0 |
 | assets/locales/pending/appearance-library-favorites.json | SolidCraft contributors | Original Appearance library Favorites and auto-load labels and translations | MIT OR Apache-2.0 |
-| crates/look/icons/design/svg/model/constraint_angle.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
-| crates/look/icons/design/svg/model/constraint_concentric.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
-| crates/look/icons/design/svg/model/constraint_distance.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
-| crates/look/icons/design/svg/model/constraint_flush.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
-| crates/look/icons/design/svg/model/constraint_insert.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
-| crates/look/icons/design/svg/model/constraint_mate.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
-| crates/look/icons/design/svg/model/constraint_point_on_axis.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
-| crates/look/icons/design/svg/model/constraint_tangent.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
+| crates/look/icons/design/svg/model/constraint_angle.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
+| crates/look/icons/design/svg/model/constraint_concentric.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
+| crates/look/icons/design/svg/model/constraint_distance.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
+| crates/look/icons/design/svg/model/constraint_flush.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
+| crates/look/icons/design/svg/model/constraint_insert.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
+| crates/look/icons/design/svg/model/constraint_mate.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
+| crates/look/icons/design/svg/model/constraint_point_on_axis.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
+| crates/look/icons/design/svg/model/constraint_tangent.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
 | assets/locales/pending/assistant-context-full.json | SolidCraft contributors | Original Assistant context-window trimming strings and translations | MIT OR Apache-2.0 |
 | assets/locales/pending/assistant-current-stage.json | SolidCraft contributors | Original Assistant current-step strings and translations | MIT OR Apache-2.0 |
 | assets/locales/pending/axes-turn-around.json | SolidCraft contributors | original UI messages and translations | MIT OR Apache-2.0 |
 | crates/look/icons/design/svg/flat/turn_around.svg | SolidCraft contributors | original monochrome half-turn navigation icon (64 grid) | MIT OR Apache-2.0 |
-| crates/look/icons/design/svg/flat/link.svg | Nathan-Dane | chain badge for a component linked to another design file, drawn for #14236 and given in that PR's discussion; the master re-cuts that drawing to the icon rules (absolute path data, no transform) | SolidCraft Brand Licence (LICENSE-BRAND) |
-| crates/look/icons/design/svg/flat/link_broken.svg | Nathan-Dane | broken-chain badge for a component whose linked file is missing, drawn for #14236 and given in that PR's discussion; the master re-cuts that drawing to the icon rules (absolute path data, no transform) | SolidCraft Brand Licence (LICENSE-BRAND) |
+| crates/look/icons/design/svg/flat/link.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
+| crates/look/icons/design/svg/flat/link_broken.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
 | assets/locales/pending/browser-tree-panel.json | SolidCraft contributors | Original Browser tree panel strings and their translations; no commercial CAD text used | MIT OR Apache-2.0 |
 | assets/locales/pending/cadmpeg-step-iges-export.json | SolidCraft contributors | Original cadmpeg STEP/IGES export setting label and translations | MIT OR Apache-2.0 |
 | assets/locales/pending/czech-translation-completion-2.json | SolidCraft contributors | Original Czech translations of existing UI messages | MIT OR Apache-2.0 |
@@ -1065,8 +1063,8 @@ Original SolidCraft drawings, Open for owner review; no runtime assignments.
 | assets/locales/pending/measure-dual-units.json | SolidCraft contributors | Original dual measurement option translations | MIT OR Apache-2.0 |
 | crates/look/icons/design/svg/model/mesh_reduce.svg | SolidCraft contributors | original icon master (64 grid) | MIT OR Apache-2.0 |
 | assets/locales/pending/navigation-bar-unisolate.json | SolidCraft contributors | Original navigation bar Unisolate strings and their translations; no commercial CAD text used | MIT OR Apache-2.0 |
-| crates/look/icons/design/svg/flat/unisolate.svg | SolidCraft contributors | original icon master (64 grid) | SolidCraft Brand Licence (LICENSE-BRAND) |
-| crates/look/icons/design/svg/flat/isolate.svg | SolidCraft contributors | original icon master (64 grid) | SolidCraft Brand Licence (LICENSE-BRAND) |
+| crates/look/icons/design/svg/flat/unisolate.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
+| crates/look/icons/design/svg/flat/isolate.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
 | assets/locales/pending/new-body-default.json | SolidCraft contributors | Original New Body default preference strings and translations | MIT OR Apache-2.0 |
 | `assets/locales/pending/openai-responses.json` | SolidCraft contributors | Original OpenAI Responses settings messages and translations | MIT OR Apache-2.0 |
 | `assets/locales/pending/part-finish.json` | SolidCraft contributors | Original material and finish labels | MIT OR Apache-2.0 |
@@ -1083,10 +1081,10 @@ Original SolidCraft drawings, Open for owner review; no runtime assignments.
 | crates/look/icons/design/svg/model/shaft_spline.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
 | crates/look/icons/design/svg/model/press_in_hardware.svg | SolidCraft contributors | original icon master (64 grid) | MIT OR Apache-2.0 |
 | crates/look/icons/design/svg/model/sheet_tab.svg | SolidCraft contributors | original icon master (64 grid) | SolidCraft Brand Licence (LICENSE-BRAND) |
-| crates/look/icons/design/svg/model/c_horizontal.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
-| crates/look/icons/design/svg/model/c_pierce.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
-| crates/look/icons/design/svg/model/c_vertical.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
-| crates/look/icons/design/svg/model/merge_lines.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
+| crates/look/icons/design/svg/model/c_horizontal.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
+| crates/look/icons/design/svg/model/c_pierce.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
+| crates/look/icons/design/svg/model/c_vertical.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
+| crates/look/icons/design/svg/model/merge_lines.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
 | `assets/locales/pending/sketch-open-view.json` | SolidCraft contributors | Original Sketch Palette open-view labels, help text and translations | MIT OR Apache-2.0 |
 | assets/locales/pending/sketch-paste-in-place.json | SolidCraft contributors | Original Paste in Place string and its translations; no commercial CAD text used | MIT OR Apache-2.0 |
 | crates/look/icons/design/svg/model/sketch3d.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |

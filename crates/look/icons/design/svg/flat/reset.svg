@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Reset</title>
-  <path d="M19.3 44.7A18 18 0 1 0 19.3 19.3" fill="none" stroke="currentColor" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M24.7 22L15.7 22.8L16.5 13.8" fill="none" stroke="currentColor" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M15.5 22A19 19 0 1 1 13 36" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M12 8L10 26L27 22Z" fill="currentColor"/>
+  <path d="M32 27A5 5 0 1 1 32 37A5 5 0 1 1 32 27Z" fill="currentColor"/>
 </svg>

@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Unisolate</title>
-  <circle cx="19" cy="19" r="8" fill="currentColor" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
-  <circle cx="45" cy="19" r="8" fill="currentColor" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
-  <circle cx="19" cy="45" r="8" fill="currentColor" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
-  <circle cx="45" cy="45" r="8" fill="currentColor" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <title>Show all</title>
+  <path d="M12 10L26 10A2 2 0 0 1 28 12L28 26A2 2 0 0 1 26 28L12 28A2 2 0 0 1 10 26L10 12A2 2 0 0 1 12 10Z" fill="currentColor"/>
+  <path d="M38 10L52 10A2 2 0 0 1 54 12L54 26A2 2 0 0 1 52 28L38 28A2 2 0 0 1 36 26L36 12A2 2 0 0 1 38 10Z" fill="currentColor"/>
+  <path d="M12 36L26 36A2 2 0 0 1 28 38L28 52A2 2 0 0 1 26 54L12 54A2 2 0 0 1 10 52L10 38A2 2 0 0 1 12 36Z" fill="currentColor"/>
+  <path d="M38 36L52 36A2 2 0 0 1 54 38L54 52A2 2 0 0 1 52 54L38 54A2 2 0 0 1 36 52L36 38A2 2 0 0 1 38 36Z" fill="currentColor"/>
 </svg>
