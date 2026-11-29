@@ -1,4 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Timeline 1D</title>
-  <path d="M5 27.5 L14 27.5 L14 36.5 L5 36.5 Z M20 27.5 L29 27.5 L29 36.5 L20 36.5 Z M35 27.5 L44 27.5 L44 36.5 L35 36.5 Z M50 27.5 L59 27.5 L59 36.5 L50 36.5 Z" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+  <title>Timeline in one row</title>
+  <path d="M6 32L58 32" fill="none" stroke="#6f879c" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M8 27L16 27L16 37L8 37Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M21 27L29 27L29 37L21 37Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M34 27L42 27L42 37L34 37Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M47 27L55 27L55 37L47 37Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M44.5 20L44.5 44" fill="none" stroke="#236ead" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/>
 </svg>

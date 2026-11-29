@@ -1,9 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Dome</title>
-  <path d="M5.56 42L32 57L32 62L5.56 47Z" fill="#b8c3cf"/>
-  <path d="M58.44 42L32 57L32 62L58.44 47Z" fill="#8e9faf"/>
-  <path d="M5.56 42L32 27L58.44 42L32 57Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M32 22C22 22 14 31 14 42A18 10.2 0 0 0 32 52.2Z" fill="#328bd3"/>
-  <path d="M32 22C42 22 50 31 50 42A18 10.2 0 0 0 32 52.2Z" fill="#236ead"/>
-  <path d="M14 42C14 31 22 22 32 22C42 22 50 31 50 42A18 10.2 0 0 1 14 42Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M7.75 32L32 46L32 56L7.75 42Z" fill="#b8c3cf"/>
+  <path d="M56.25 32L32 46L32 56L56.25 42Z" fill="#8e9faf"/>
+  <path d="M32 18L56.25 32L32 46L7.75 32Z" fill="#e2e8ef"/>
+  <path d="M32 18L56.25 32L56.25 42L32 56L7.75 42L7.75 32Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M7.75 32L32 46L56.25 32" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 46L32 56" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M17.3 32 A14.7 13.96 0 0 1 46.7 32 A14.7 8.49 0 0 1 17.3 32 Z" fill="#b9ddf8" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M36.41 20.24 A10.29 10.29 0 0 1 44.49 28.33" fill="none" stroke="#236ead" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
 </svg>
