@@ -1,0 +1,30 @@
+PureCAD Brand Licence
+
+Copyright (c) 2026 TonyM4119 and the PureCAD contributors.
+
+PureCAD is a modified version of SolidCraft (https://github.com/tangency-labs/solidcraft). Its code,
+including the changes made for PureCAD, is under the MIT License or the Apache License 2.0
+(LICENSE-MIT, LICENSE-APACHE), as SolidCraft's is. This licence covers something different:
+PureCAD's own branding. Its SPDX identifier in this repository is LicenseRef-PureCAD-Brand.
+
+1. What this licence covers ("the PureCAD Brand Material")
+
+   The PureCAD name, the PureCAD app icon and logo (`assets/branding/logo/purecad-*`), the
+   files rendered or drawn from them, and any other file whose row in ATTRIBUTION.md names this
+   licence.
+
+2. What you may do without asking
+
+   a. Read, build, run and modify the PureCAD Brand Material as part of PureCAD, including your
+      own builds and forks used for development, testing, learning or contributing back.
+   b. Show PureCAD, with its name and icon, in reviews, tutorials, articles, videos and teaching,
+      and use the name to refer to PureCAD.
+
+3. What needs the copyright holder's written permission first
+
+   a. Distributing a fork or modified build of PureCAD to others under the PureCAD name or icon.
+   b. Using the PureCAD name, icon or logo to name, promote or endorse anything else.
+
+4. No warranty
+
+   The PureCAD Brand Material is provided "as is", without warranty of any kind.

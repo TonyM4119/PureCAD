@@ -142,12 +142,30 @@ fn merged_locales() -> Result<(), String> {
     }
     let out = std::path::Path::new(&std::env::var("OUT_DIR").map_err(|e| e.to_string())?).join("locales");
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
-    numbered_tables(&catalogs, &out)?;
+    // PureCAD: the tables the app reads say the product's name; the JSON keeps the upstream texts,
+    // by which the code's English labels are found (`Locale::label`).
+    let branded: std::collections::BTreeMap<String, Map<String, Value>> = catalogs
+        .iter()
+        .map(|(id, catalog)| {
+            let texts = catalog
+                .iter()
+                .map(|(key, value)| (key.clone(), value.as_str().map_or_else(|| value.clone(), |text| Value::String(brand_text(text)))))
+                .collect();
+            (id.clone(), texts)
+        })
+        .collect();
+    numbered_tables(&branded, &out)?;
     for (id, catalog) in catalogs {
         let text = serde_json::to_string(&catalog).map_err(|e| e.to_string())?;
         std::fs::write(out.join(format!("{id}.json")), text).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// PureCAD: a message with the upstream name ("SolidCraft") as the product's name
+/// (`solidcraft_ui_text::BRAND_NAME`). Lower-case `solidcraft` (program and file names) is kept.
+fn brand_text(text: &str) -> String {
+    text.replace(solidcraft_ui_text::UPSTREAM_NAME, solidcraft_ui_text::BRAND_NAME)
 }
 
 /// Serbian Cyrillic to Serbian Latin (gajica), letter for letter. Anything else (Latin brand

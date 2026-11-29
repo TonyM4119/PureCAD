@@ -1,51 +1,59 @@
-//! Original SolidCraft mark, shared by desktop, packaging and CLI: the borderless mark, five
-//! faces with transparent gaps between them, drawn from the macOS icon's
-//! `macos/source/SolidCraft.icon/Assets/03-solid-blue-cutout.svg`.
+//! The PureCAD app icon, shared by desktop, packaging and CLI: an isometric cube with its front
+//! corner chamfered (an orange facet), on a dark teal rounded tile. Drawn from
+//! `assets/branding/logo/purecad-icon.svg` (256 x 256 units).
 type P = (f32, f32);
 
-/// One face in that SVG's units: its outline, and its linear gradient from one point and
-/// colour to another.
-struct Face {
-    outline: &'static [P],
-    from: (P, [u8; 3]),
-    to: (P, [u8; 3]),
+/// One shape in the SVG's units: its outline, and its vertical gradient from the colour at its
+/// top to the colour at its bottom (the same colour twice for a flat fill).
+struct Shape {
+    outline: Vec<P>,
+    top: (f32, [u8; 3]),
+    bottom: (f32, [u8; 3]),
 }
 
-const FACES: [Face; 5] = [
-    // Inner side of the upper step.
-    Face {
-        outline: &[(547.883, 282.66), (709.797, 188.211), (709.797, 375.985)],
-        from: ((619.14, 179.734), [29, 99, 198]),
-        to: ((694.687, 396.761), [21, 73, 158]),
-    },
-    // Top of the lower step.
-    Face {
-        outline: &[(727.797, 593.626), (727.797, 407.136), (889.571, 500.381)],
-        from: ((619.14, 413.244), [69, 159, 255]),
-        to: ((790.839, 605.547), [35, 121, 231]),
-    },
-    // Right face, with the recess.
-    Face {
-        outline: &[(530.0, 521.17), (691.797, 427.912), (691.797, 655.928), (907.594, 531.545), (907.594, 740.159), (530.0, 957.8)],
-        from: ((632.876, 399.508), [27, 102, 207]),
-        to: ((783.971, 968.175), [18, 69, 150]),
-    },
-    // Left face, stepped.
-    Face {
-        outline: &[(116.406, 510.769), (116.406, 303.529), (494.0, 521.17), (494.0, 957.8), (314.203, 854.167), (314.203, 624.777)],
-        from: ((207.063, 303.357), [37, 141, 245]),
-        to: ((426.837, 968.175), [20, 97, 218]),
-    },
-    // Top of the extruded profile.
-    Face {
-        outline: &[(134.374, 272.334), (512.0, 53.364), (691.828, 157.015), (476.117, 282.846), (673.752, 396.761), (512.0, 489.993)],
-        from: ((385.63, 53.364), [81, 173, 255]),
-        to: ((522.989, 510.769), [43, 131, 241]),
-    },
-];
+/// The tile's outline: a rounded square from (8, 8) to (248, 248) with corners of radius 52.
+fn tile() -> Vec<P> {
+    let (lo, hi, r) = (8.0_f32, 248.0_f32, 52.0_f32);
+    let mut v = Vec::new();
+    // The corner centres, clockwise from the top right, each with the angle its arc starts at.
+    let corners = [(hi - r, lo + r, -90.0_f32), (hi - r, hi - r, 0.0), (lo + r, hi - r, 90.0), (lo + r, lo + r, 180.0)];
+    for (cx, cy, start) in corners {
+        for k in 0..=12 {
+            let a = (start + 90.0 * k as f32 / 12.0).to_radians();
+            v.push((cx + r * a.cos(), cy + r * a.sin()));
+        }
+    }
+    v
+}
 
-/// The mark's extent in SVG units: left, top, width, height.
-const BOUNDS: (f32, f32, f32, f32) = (116.406, 53.364, 791.188, 904.436);
+fn shapes() -> Vec<Shape> {
+    vec![
+        Shape { outline: tile(), top: (8.0, [31, 70, 80]), bottom: (248.0, [10, 27, 33]) },
+        // Top face, its front corner cut away by the facet.
+        Shape {
+            outline: vec![(128.0, 52.0), (200.7, 94.0), (155.6, 120.0), (100.4, 120.0), (55.3, 94.0)],
+            top: (52.0, [242, 253, 255]),
+            bottom: (120.0, [185, 236, 243]),
+        },
+        // Left face.
+        Shape {
+            outline: vec![(55.3, 94.0), (100.4, 120.0), (128.0, 167.9), (128.0, 220.0), (55.3, 178.0)],
+            top: (94.0, [60, 196, 209]),
+            bottom: (220.0, [60, 196, 209]),
+        },
+        // Right face.
+        Shape {
+            outline: vec![(155.6, 120.0), (200.7, 94.0), (200.7, 178.0), (128.0, 220.0), (128.0, 167.9)],
+            top: (94.0, [22, 135, 151]),
+            bottom: (220.0, [22, 135, 151]),
+        },
+        // The chamfer's facet.
+        Shape { outline: vec![(100.4, 120.0), (155.6, 120.0), (128.0, 167.9)], top: (120.0, [255, 176, 102]), bottom: (167.9, [255, 122, 46]) },
+    ]
+}
+
+/// The icon's extent in SVG units: left, top, width, height.
+const BOUNDS: (f32, f32, f32, f32) = (8.0, 8.0, 240.0, 240.0);
 
 /// This block is the icon image data
 pub fn rgba(size: usize) -> Result<Vec<u8>, String> {
@@ -57,14 +65,12 @@ pub fn rgba(size: usize) -> Result<Vec<u8>, String> {
     let n = size * ss;
     let mut buf = vec![[0u8; 4]; n * n];
     let (bx, by, bw, bh) = BOUNDS;
-    let s = n as f32 / bh; // SVG units -> samples: the mark fills the height
+    let s = n as f32 / bh; // SVG units -> samples: the icon fills the height
     let (ox, oy) = ((n as f32 - bw * s) / 2.0 - bx * s, -by * s); // and is centred sideways
-    // Fill each face's outline (even-odd spans per row, so concave outlines work) with its gradient.
-    for face in &FACES {
-        let v: Vec<P> = face.outline.iter().map(|p| (ox + p.0 * s, oy + p.1 * s)).collect();
-        let (((fx, fy), c0), ((tx, ty), c1)) = (face.from, face.to);
-        let (gx, gy) = (tx - fx, ty - fy);
-        let g2 = gx * gx + gy * gy;
+    // Fill each shape's outline (even-odd spans per row) with its gradient, later shapes on top.
+    for shape in shapes() {
+        let v: Vec<P> = shape.outline.iter().map(|p| (ox + p.0 * s, oy + p.1 * s)).collect();
+        let ((y0, c0), (y1, c1)) = (shape.top, shape.bottom);
         let (top, bottom) = v.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
         let mut xs = Vec::with_capacity(v.len());
         for y in ((top - 0.5).ceil() as i32).max(0)..=((bottom - 0.5).floor() as i32).min(n as i32 - 1) {
@@ -77,13 +83,14 @@ pub fn rgba(size: usize) -> Result<Vec<u8>, String> {
                 }
             }
             xs.sort_by(f32::total_cmp);
+            // The row's place along the gradient, in SVG units.
+            let py = (cy - oy) / s;
+            let t = if y1 > y0 { ((py - y0) / (y1 - y0)).clamp(0.0, 1.0) } else { 0.0 };
+            let mix = |k: usize| (f32::from(c0[k]) + (f32::from(c1[k]) - f32::from(c0[k])) * t).round() as u8;
+            let colour = [mix(0), mix(1), mix(2), 255];
             for &[from, to] in xs.as_chunks::<2>().0 {
                 for x in ((from - 0.5).ceil() as i32).max(0)..=((to - 0.5).floor() as i32).min(n as i32 - 1) {
-                    // The sample's place along the gradient, in SVG units.
-                    let (px, py) = ((x as f32 + 0.5 - ox) / s, (cy - oy) / s);
-                    let t = (((px - fx) * gx + (py - fy) * gy) / g2).clamp(0.0, 1.0);
-                    let mix = |k: usize| (f32::from(c0[k]) + (f32::from(c1[k]) - f32::from(c0[k])) * t).round() as u8;
-                    buf[y as usize * n + x as usize] = [mix(0), mix(1), mix(2), 255];
+                    buf[y as usize * n + x as usize] = colour;
                 }
             }
         }
@@ -118,30 +125,27 @@ pub fn rgba(size: usize) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn shared_mark_has_transparency_and_original_colors_at_window_and_package_sizes() {
+    fn icon_has_transparent_corners_and_its_colours_at_window_and_package_sizes() {
         for size in [16, 24, 32, 48, 64, 128, 256] {
             let pixels = super::rgba(size).expect("valid size");
             assert_eq!(pixels.len(), size * size * 4);
-            assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[3] == 0));
+            // The tile's rounded corners leave the image's corners see-through.
+            assert_eq!(pixels.as_chunks::<4>().0[0][3], 0);
+            // Teal faces: more blue than red.
             assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[3] == 255 && p[2] > p[0]));
         }
         assert!(super::rgba(0).is_err());
         assert!(super::rgba(2049).is_err());
     }
 
-    /// Borderless: no white edge lines, and the gaps between faces are see-through. At 256 px
-    /// the gap between the left and right faces (SVG x 494..530) is transparent on the row
-    /// through the middle of the mark, and no opaque pixel is white.
+    /// The facet at the cube's front corner is orange: more red than blue.
     #[test]
-    fn shared_mark_is_borderless() {
+    fn the_chamfer_facet_is_orange() {
         let size = 256;
         let pixels = super::rgba(size).expect("valid size");
-        let px = |x: usize, y: usize| pixels.as_chunks::<4>().0[y * size + x];
-        let s = size as f32 / 904.436;
-        let gap_x = ((size as f32 - 791.188 * s) / 2.0 + (512.0 - 116.406) * s) as usize;
-        let row = ((750.0 - 53.364) * s) as usize;
-        assert_eq!(px(gap_x, row)[3], 0, "the seam between the left and right faces is a gap");
-        assert!(px(gap_x - 8, row)[3] == 255 && px(gap_x + 8, row)[3] == 255, "faces on both sides of the gap");
-        assert!(pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 0 || p[0] < 200), "no white edges");
+        let s = size as f32 / 240.0;
+        let (x, y) = (((128.0 - 8.0) * s) as usize, ((135.0 - 8.0) * s) as usize);
+        let p = pixels.as_chunks::<4>().0[y * size + x];
+        assert!(p[3] == 255 && p[0] > p[2] + 80, "{p:?}");
     }
 }
