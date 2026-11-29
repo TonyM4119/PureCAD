@@ -1,6 +1,6 @@
 # Automated Build & Deployment Pipeline
 
-SolidCraft includes automated build and deployment scripts for Windows (`update-solidcraft.ps1`) and Linux (`update-solidcraft.sh`).
+SolidCraft includes automated build and deployment scripts for Windows (`update-purecad.ps1`) and Linux (`update-purecad.sh`).
 
 The scripts check the selected Git branch for updates, build native GUI and CLI executables, optionally build the WebAssembly target, and deploy successful binaries. Builds run in an isolated Git worktree so the user's original checkout, current branch, and uncommitted changes remain untouched.
 
@@ -74,7 +74,7 @@ Force cleanup removes generated contents within the selected Cargo profile direc
 
 ---
 
-## Linux Setup (`update-solidcraft.sh`)
+## Linux Setup (`update-purecad.sh`)
 
 ### Configuration
 
@@ -99,7 +99,7 @@ Native executable deployment does not require a separate installation directory.
 Run from the repository root:
 
 ```bash
-./scripts/update-solidcraft.sh
+./scripts/update-purecad.sh
 ```
 
 The script can also be run from another working directory.
@@ -124,31 +124,31 @@ The script can also be run from another working directory.
 Build only the CLI in the current branch's configured upstream using the default settings:
 
 ```bash
-./scripts/update-solidcraft.sh --BuildGui false --BuildCli true
+./scripts/update-purecad.sh --BuildGui false --BuildCli true
 ```
 
 Build the latest `main` branch using the release profile, skipping tests:
 
 ```bash
-./scripts/update-solidcraft.sh -s -r -b main
+./scripts/update-purecad.sh -s -r -b main
 ```
 
 Force a clean release rebuild:
 
 ```bash
-./scripts/update-solidcraft.sh -f -r
+./scripts/update-purecad.sh -f -r
 ```
 
 Build only the CLI:
 
 ```bash
-./scripts/update-solidcraft.sh --BuildGui false
+./scripts/update-purecad.sh --BuildGui false
 ```
 
 Enable the WebAssembly target:
 
 ```bash
-./scripts/update-solidcraft.sh -w
+./scripts/update-purecad.sh -w
 ```
 
 ### Web Deployment and Permissions
@@ -180,7 +180,7 @@ crontab -e
 For example, to check for updates hourly:
 
 ```cron
-0 * * * * /bin/bash "$HOME/solidcraft/scripts/update-solidcraft.sh" >/dev/null 2>&1
+0 * * * * /bin/bash "$HOME/solidcraft/scripts/update-purecad.sh" >/dev/null 2>&1
 ```
 
 The script checks for new commits and skips the build when the selected revision and configuration have already been built.
@@ -188,12 +188,12 @@ The script checks for new commits and skips the build when the selected revision
 If using a system-wide crontab, specify the executing user and load the Cargo environment:
 
 ```cron
-0 * * * * username /bin/bash -c 'source "$HOME/.cargo/env" && "$HOME/solidcraft/scripts/update-solidcraft.sh"' >/dev/null 2>&1
+0 * * * * username /bin/bash -c 'source "$HOME/.cargo/env" && "$HOME/solidcraft/scripts/update-purecad.sh"' >/dev/null 2>&1
 ```
 
 ---
 
-## Windows Setup (`update-solidcraft.ps1`)
+## Windows Setup (`update-purecad.ps1`)
 
 ### Configuration
 
@@ -214,7 +214,7 @@ Native GUI and CLI executables are deployed to the repository root.
 Run from PowerShell:
 
 ```powershell
-.\scripts\update-solidcraft.ps1
+.\scripts\update-purecad.ps1
 ```
 
 ### Parameters
@@ -236,31 +236,31 @@ Run from PowerShell:
 Build the current branch's configured upstream:
 
 ```powershell
-.\scripts\update-solidcraft.ps1
+.\scripts\update-purecad.ps1
 ```
 
 Build `main` using the release profile, skipping tests:
 
 ```powershell
-.\scripts\update-solidcraft.ps1 -Branch main -ReleaseMode -SkipTests
+.\scripts\update-purecad.ps1 -Branch main -ReleaseMode -SkipTests
 ```
 
 Force a clean release rebuild:
 
 ```powershell
-.\scripts\update-solidcraft.ps1 -ForceBuild -ReleaseMode
+.\scripts\update-purecad.ps1 -ForceBuild -ReleaseMode
 ```
 
 Build only the CLI:
 
 ```powershell
-.\scripts\update-solidcraft.ps1 -BuildGui $false
+.\scripts\update-purecad.ps1 -BuildGui $false
 ```
 
 Enable building the WebAssembly target:
 
 ```powershell
-.\scripts\update-solidcraft.ps1 -BuildWeb
+.\scripts\update-purecad.ps1 -BuildWeb
 ```
 
 ### Setting Up Windows Task Scheduler
@@ -275,7 +275,7 @@ To execute the build pipeline automatically:
    - **Program/script:** `powershell.exe`
    - **Add arguments:**
      ```text
-     -ExecutionPolicy Bypass -File "C:\solidcraft\scripts\update-solidcraft.ps1"
+     -ExecutionPolicy Bypass -File "C:\solidcraft\scripts\update-purecad.ps1"
      ```
    - **Start in:** `C:\solidcraft`
 
