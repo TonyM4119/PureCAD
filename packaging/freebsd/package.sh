@@ -47,7 +47,10 @@ rm -rf "$WORK"
 # FreeBSD's install(1) has no -D: create the directories first.
 mkdir -p "$STAGE/bin" "$STAGE/share/applications" "$STAGE/share/mime/packages" \
   "$STAGE/share/metainfo" "$STAGE/share/icons" "$STAGE/share/doc/purecad" "$STAGE/share/purecad"
-install -m 755 "$BIN/purecad" "$BIN/purecad-cli" "$STAGE/bin/"
+install -m 755 "$BIN/purecad" "$STAGE/bin/purecad"
+# One engine binary per package: purecad-cli is the launcher that starts bin/purecad as the
+# CLI (apps/solidcraft-cli/src/bundle_stub.rs). The real CLI ships in the CLI archive below.
+install -m 755 "$BIN/purecad-cli-bundle" "$STAGE/bin/purecad-cli"
 strip "$STAGE/bin/purecad" "$STAGE/bin/purecad-cli" 2>/dev/null || true
 # The crash symbol index: the app ships stripped, so its frame names live here
 # (docs/crash-reports.md). Written from the unstripped binary; strip does not move addresses.
@@ -59,9 +62,18 @@ install -m 644 "$LINUX/$APP_ID.workshop-links.desktop" "$STAGE/share/application
 install -m 644 "$LINUX/$APP_ID.mime.xml" "$STAGE/share/mime/packages/$APP_ID.xml"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@DATE@/$SOLIDCRAFT_BUILD_DATE/g" \
   "$LINUX/$APP_ID.metainfo.xml.in" >"$STAGE/share/metainfo/$APP_ID.metainfo.xml"
-make_icons "$STAGE/bin/purecad-cli" "$WORK/icons"
+make_icons "$BIN/purecad-cli" "$WORK/icons"
 cp -R "$WORK/icons/hicolor" "$STAGE/share/icons/"
 copy_docs "$STAGE/share/doc/purecad"
+
+# The real CLI alone, for headless use and the Python client (packaging/python/wheels.sh).
+CLI_DIR="$WORK/cli/purecad-cli-$VERSION-freebsd-$ARCH"
+mkdir -p "$CLI_DIR"
+install -m 755 "$BIN/purecad-cli" "$CLI_DIR/purecad-cli"
+strip "$CLI_DIR/purecad-cli" 2>/dev/null || true
+copy_docs "$CLI_DIR"
+tar -C "$WORK/cli" -czf "$DIST/purecad-cli-$VERSION-freebsd-$ARCH.tar.gz" "purecad-cli-$VERSION-freebsd-$ARCH"
+echo "wrote $DIST/purecad-cli-$VERSION-freebsd-$ARCH.tar.gz"
 
 for f in bin/purecad bin/purecad-cli share/purecad/PureCAD.sym.gz "share/applications/$APP_ID.desktop" "share/applications/$APP_ID.workshop-links.desktop" \
   "share/icons/hicolor/256x256/apps/$APP_ID.png" share/doc/purecad/LICENSE-MIT \
