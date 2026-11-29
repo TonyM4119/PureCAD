@@ -1,16 +1,16 @@
 [package]
-name = "solidcraft-cli"
-description = "SolidCraft headless CLI: run command scripts, measure, export, render snapshots, replay oracle recipes"
+name = "purecad-cli"
+description = "PureCAD headless CLI: run command scripts, measure, export, render snapshots, replay oracle recipes"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-default-run = "solidcraft-cli"
+default-run = "purecad-cli"
 
 [lints]
 workspace = true
 
 [[bin]]
-name = "solidcraft-cli"
+name = "purecad-cli"
 path = "src/main.rs"
 
 [features]

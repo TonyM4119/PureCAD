@@ -276,7 +276,7 @@ pub fn plan_text(call: &Value) -> Option<String> {
     Some(text)
 }
 
-/// The MCP server the agent starts to reach the design: `solidcraft-cli mcp --connect` bridged to
+/// The MCP server the agent starts to reach the design: `purecad-cli mcp --connect` bridged to
 /// this app's control port. The server finds the port's token in the token file the app wrote
 /// (docs/control-protocol.md), so the token never travels through the agent, and it keeps its
 /// folder limits (docs/mcp.md): only folders the user explicitly allowed in `allow_paths`, never
@@ -1045,8 +1045,8 @@ mod tests {
             "",
             "solidcraft",
             "SolidCraft",
-            "run solidcraft-cli; ls",
-            "solidcraft-cli --version",
+            "run purecad-cli; ls",
+            "purecad-cli --version",
             "Edit ~/.local/share/solidcraft/agent-chat/work/notes.txt",
             // A user's own MCP server (docs/mcp.md), which SolidCraft's gate doesn't see.
             "mcp__solidcraft__batch",
@@ -1190,17 +1190,17 @@ mod tests {
 
         let wsl = |p: &str| wsl_path(std::path::Path::new(p)).to_string_lossy().into_owned();
         assert_eq!(wsl(r"C:\Users\u\AppData\Local\SolidCraft\agent-chat\work"), "/mnt/c/Users/u/AppData/Local/SolidCraft/agent-chat/work");
-        assert_eq!(wsl(r"\\?\D:\Program Files\SolidCraft\solidcraft-cli.exe"), "/mnt/d/Program Files/SolidCraft/solidcraft-cli.exe");
+        assert_eq!(wsl(r"\\?\D:\Program Files\SolidCraft\purecad-cli.exe"), "/mnt/d/Program Files/SolidCraft/purecad-cli.exe");
         assert_eq!(wsl("E:/designs"), "/mnt/e/designs");
         assert_eq!(wsl("C:"), "/mnt/c/");
         assert_eq!(wsl("/home/u/designs"), "/home/u/designs");
         assert_eq!(wsl(r"\\server\share\x"), r"\\server\share\x");
 
         let b =
-            McpBridge { cli: r"C:\Program Files\SolidCraft\solidcraft-cli.exe".into(), port: 41234, allow_paths: vec![r"D:\Projects\CAD".into()] };
+            McpBridge { cli: r"C:\Program Files\SolidCraft\purecad-cli.exe".into(), port: 41234, allow_paths: vec![r"D:\Projects\CAD".into()] };
         let p = session_new_params(&wsl_path(std::path::Path::new(r"C:\Users\u\work")), Some(&b.in_wsl()), &json!({}), SYSTEM_NOTE, true);
         assert_eq!(p["cwd"], "/mnt/c/Users/u/work");
-        assert_eq!(p["mcpServers"][0]["command"], "/mnt/c/Program Files/SolidCraft/solidcraft-cli.exe");
+        assert_eq!(p["mcpServers"][0]["command"], "/mnt/c/Program Files/SolidCraft/purecad-cli.exe");
         assert_eq!(p["mcpServers"][0]["args"], json!(["mcp", "--connect", "127.0.0.1:41234", "--allow-path", r"D:\Projects\CAD"]));
     }
 

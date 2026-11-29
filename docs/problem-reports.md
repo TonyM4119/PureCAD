@@ -71,7 +71,7 @@ The attached `.sc` holds the design's whole history, so a failure replays on the
 
 ```sh
 echo '{"commands":[{"command":"solid.fillet","params":{...}}]}' > replay.json
-solidcraft-cli run replay.json --in design.sc
+purecad-cli run replay.json --in design.sc
 ```
 
 ## Network use

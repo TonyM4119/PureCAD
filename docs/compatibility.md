@@ -52,7 +52,7 @@ groups), `saving_an_opened_legacy_design_keeps_its_name` (engine),
 A design saved under the name SolveCraft, with the `.solvecraft` extension, is not associated
 with the app any more, but it opens like any other design: the loader looks at the file's
 contents (the ZIP signature of a container, else JSON), not at its extension, so opening it by
-path, dragging it in, or `doc.open` / MCP `open` / `solidcraft-cli eval` all work. The container
+path, dragging it in, or `doc.open` / MCP `open` / `purecad-cli eval` all work. The container
 format is the same as `.sc`. Tests: `legacy_extension_and_format_tag_still_open` (CLI,
 `run_results.rs`, a JSON and a container under `.solvecraft`) and
 `legacy_design_files_open_by_contents` (MCP `open`).
@@ -88,11 +88,11 @@ those (`adopt_legacy_settings`, `solidcraft_engine::recovery::default_dir`). Tes
 
 ## 4. CLI and MCP
 
-The CLI is `solidcraft-cli`; there is no forwarding binary under the old name. MCP
+The CLI is `purecad-cli`; there is no forwarding binary under the old name. MCP
 `serverInfo.name` is `solidcraft`, and clients set up with:
 
 ```sh
-claude mcp add solidcraft -- solidcraft-cli mcp
+claude mcp add solidcraft -- purecad-cli mcp
 ```
 
 Resources are listed as `solidcraft://design` and `solidcraft://commands`.
@@ -102,7 +102,7 @@ Resources are listed as `solidcraft://design` and `solidcraft://commands`.
 | Package | Decision | Why |
 |---|---|---|
 | Flatpak app ID / Linux desktop ID | changed in 0.42 from `ai.storyteller.solidcraft` to `io.github.tonym4119.purecad` | The project's own reverse-DNS domain. The `.desktop`, metainfo and MIME file names, the icon name, and the Wayland `app_id` / X11 class follow it. Existing installs are moved over; see [Linux app ID](#linux-app-id). |
-| macOS bundle ID | changed to `ai.storyteller.solidcraft`, then to `io.github.tonym4119.purecad`; the CLI's signing identifier is `io.github.tonym4119.purecad.cli` (was `ai.storyteller.solidcraft-cli`) | No updater depends on it; the app is drag-installed and replaces the old `SolidCraft.app`. Settings live in folders named after the product, not the bundle ID, so they stay. macOS ties privacy permissions (such as access to Documents or Downloads) to the bundle ID, so it asks for them once more after the update. |
+| macOS bundle ID | changed to `ai.storyteller.solidcraft`, then to `io.github.tonym4119.purecad`; the CLI's signing identifier is `io.github.tonym4119.purecad.cli` (was `ai.storyteller.purecad-cli`) | No updater depends on it; the app is drag-installed and replaces the old `SolidCraft.app`. Settings live in folders named after the product, not the bundle ID, so they stay. macOS ties privacy permissions (such as access to Documents or Downloads) to the bundle ID, so it asks for them once more after the update. |
 | MSI `UpgradeCode` | **kept** (also through the `io.tangencylabs` move; the Windows build sets no AppUserModelID and its ProgIDs `Solidcraft.Design` / `Solidcraft.Model` don't carry the app ID, so nothing there changes) | So the new MSI upgrades the old install in place. Product name is SolidCraft; the default folder becomes `Program Files\SolidCraft` (the major upgrade removes the old folder). A custom install folder isn't remembered across this one upgrade. |
 
 ## Linux app ID

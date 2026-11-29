@@ -16,7 +16,7 @@ more than URDF, so the model keeps what a URDF has to drop:
 - **Commands:** `file.export_mjcf {"path": "robot.xml"}`, or `file.export {"path": "robot.xml",
   "format": "mjcf"}`
 - **MCP:** the `export` tool with `format: "mjcf"`
-- **CLI:** `solidcraft-cli run script.json --out robot.mjcf`
+- **CLI:** `purecad-cli run script.json --out robot.mjcf`
 
 `.xml` is the usual name of an MJCF file, but a `.xml` path alone does not pick MJCF: it is any
 XML, and a file extension SolidCraft does not write goes to the exporter plugin that claims it.

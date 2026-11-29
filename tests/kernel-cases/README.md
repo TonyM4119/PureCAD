@@ -14,7 +14,7 @@ shrinks: `cargo xtask lists` fails on a case it does not list, and on a listed c
 ```sh
 cargo xtask kernel-cases                                    # every case
 cargo xtask kernel-cases --cli target/release/solidcraft-cli --out /tmp/run   # with a CLI already built
-cargo run -p solidcraft-cli -- kernel-cases tests/kernel-cases/booleans/<id>   # one case
+cargo run -p purecad-cli -- kernel-cases tests/kernel-cases/booleans/<id>   # one case
 ```
 
 The run's output folder (`--out`, default `target/kernel-cases`)

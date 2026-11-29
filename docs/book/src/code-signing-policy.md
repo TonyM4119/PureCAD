@@ -7,7 +7,7 @@ SolidCraft is built from the public source in
 and published by Tangency Labs.
 
 - **macOS:** the app is signed with Tangency Labs' Apple Developer ID and notarized by Apple.
-- **Windows:** the app (`solidcraft.exe`), the command-line tool (`solidcraft-cli.exe`) and the
+- **Windows:** the app (`solidcraft.exe`), the command-line tool (`purecad-cli.exe`) and the
   MSI installer are unsigned for now. They will be signed by Tangency Labs through Azure Artifact
   Signing once its validation is complete; this page will say so when it happens.
 - **Linux and the other packages:** unsigned. Each release lists the SHA-256 of every file in

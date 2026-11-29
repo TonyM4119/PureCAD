@@ -11,7 +11,7 @@ shows it.
 - **Commands:** `file.export_sdf {"path": "models/Panel"}`, or `file.export {"path":
   "models/Panel.sdf"}` (or `"format": "sdf"`)
 - **MCP:** the `export` tool with a `.sdf` path or `format: "sdf"`
-- **CLI:** `solidcraft-cli run script.json --out models/Panel.sdf`
+- **CLI:** `purecad-cli run script.json --out models/Panel.sdf`
 
 ## The folder
 

@@ -81,7 +81,7 @@ it and `SOLIDCRAFT_GPU_PROBE=always` runs it every launch.
   not in it.
 - **Check the crash reports.** If SolidCraft crashed while the design was open, the newest report
   in the `crashes` folder (see the table below) usually holds a `design.sc` with the
-  design as it was. `solidcraft-cli crashes` lists the reports.
+  design as it was. `purecad-cli crashes` lists the reports.
 - **Unsaved designs** are in the `recovery` folder, not next to the file.
 - **Report it.** GitHub doesn't accept `.sc` (or `.solidcraft`) attachments, so zip the file
   (`design.sc.zip`) and attach it to an issue, with the crash report if there is one.

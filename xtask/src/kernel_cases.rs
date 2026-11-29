@@ -148,7 +148,7 @@ fn run_case(o: &Options, case: &Path) -> Value {
         Some(bin) => Command::new(bin),
         None => {
             let mut c = cargo();
-            c.args(["run", "-q", "--release", "-p", "solidcraft-cli", "--"]);
+            c.args(["run", "-q", "--release", "-p", "purecad-cli", "--"]);
             c
         }
     };
@@ -216,7 +216,7 @@ pub(crate) fn run_all(o: &Options, list: &[PathBuf]) -> Vec<Value> {
     // spend their timeout compiling it.
     if o.cli.is_none() {
         let mut c = cargo();
-        c.args(["build", "-q", "--release", "-p", "solidcraft-cli"]);
+        c.args(["build", "-q", "--release", "-p", "purecad-cli"]);
         if let Err(e) = c.status().map_err(|e| e.to_string()).and_then(|s| if s.success() { Ok(()) } else { Err(s.to_string()) }) {
             eprintln!("kernel-cases: building solidcraft-cli failed ({e}); each case will say why");
         }
@@ -512,7 +512,7 @@ fn registry(o: &Options) -> Result<Vec<(String, bool)>, String> {
         Some(bin) => Command::new(bin),
         None => {
             let mut c = cargo();
-            c.args(["run", "-q", "--release", "-p", "solidcraft-cli", "--"]);
+            c.args(["run", "-q", "--release", "-p", "purecad-cli", "--"]);
             c
         }
     };

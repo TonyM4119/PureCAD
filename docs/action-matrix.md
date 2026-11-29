@@ -34,7 +34,7 @@ The test is [`apps/solidcraft-cli/tests/action_matrix.rs`](../apps/solidcraft-cl
   `ACTION_MATRIX_UNFOLD=1` also unfolds and refolds every sheet metal body after each action that
   passed, recorded as `<action>+unfold`. To recheck one design on its own:
   `ACTION_MATRIX_DESIGN=oracle/69-sm-tray ACTION_MATRIX_OUT=out.jsonl ACTION_MATRIX_ACTIONS=face.hole
-  cargo test --profile ci -p solidcraft-cli --test action_matrix action_matrix_worker -- --exact --ignored`
+  cargo test --profile ci -p purecad-cli --test action_matrix action_matrix_worker -- --exact --ignored`
   (from `apps/solidcraft-cli`).
 
 Each design runs in its own process, so an action that hangs (90 s without a result) or aborts is
@@ -49,14 +49,14 @@ lying almost level can swap between runs (#569). The ratchet therefore counts pa
 pieces (the name without its numbers) and samples whole families, so a swap is not a regression.
 
 Each open cause below has a small reproduction among the ignored tests at the end of
-`action_matrix.rs` (`cargo test --profile ci -p solidcraft-cli --test action_matrix -- --ignored`
+`action_matrix.rs` (`cargo test --profile ci -p purecad-cli --test action_matrix -- --ignored`
 lists which still fail; skip `action_matrix_` to leave out the matrix itself).
 
 ## The corpus
 
 - `corpus/*`: the old design files of [`apps/solidcraft-cli/tests/corpus`](../apps/solidcraft-cli/tests/corpus/).
 - `examples/*`, `regressions/*`: the scripts in [`examples/`](../examples/).
-- `oracle/*`: the 76 reference recipes, rebuilt (`solidcraft-cli recipe`).
+- `oracle/*`: the 76 reference recipes, rebuilt (`purecad-cli recipe`).
 - `demo/enclosure_steps`: the electronics enclosure built over MCP;
   `demo/pi-case`: the Raspberry Pi 4 case of the 0.6 README demo, built through the desktop UI
   and saved by `examples/demo/enclosure_ui_mcp.py --story pi-0.6 --save`;

@@ -1074,7 +1074,7 @@ jobs:
       # Every command label needs an English catalog entry (#8542). The label table is the CLI's
       # command registry, so this reads it from the CLI the test build made: the tests build the
       # whole workspace, and the CLI's integration tests (CARGO_BIN_EXE) build its binary.
-      # Building it on its own (`cargo build -p solidcraft-cli`) resolved other features and
+      # Building it on its own (`cargo build -p purecad-cli`) resolved other features and
       # compiled most of the workspace a second time (about 6.5 minutes).
       # On a cold disk a pull request tested only its packages (above): then, as before, the check
       # is skipped when no package that feeds the command table changed, and the CLI is built when
@@ -1094,7 +1094,7 @@ jobs:
             esac
             case " $PACKAGES " in
               *" solidcraft-cli "*) ;;
-              *) cargo build -p solidcraft-cli --profile ci --locked ;;
+              *) cargo build -p purecad-cli --profile ci --locked ;;
             esac
           fi
           cargo xtask i18n --check --cli "$cli"
@@ -1104,7 +1104,7 @@ jobs:
         if: needs.changes.outputs.warm != 'true' && needs.changes.outputs.python == 'true'
         run: |
           cli="${CARGO_TARGET_DIR:-target}/ci/solidcraft-cli"
-          [ -x "$cli" ] || cargo build -p solidcraft-cli --profile ci --locked
+          [ -x "$cli" ] || cargo build -p purecad-cli --profile ci --locked
           scripts/ci/python-client.sh "$cli"
       # The TypeScript client's bindings, type check and tests (Select checks' `typescript`),
       # against the same CLI: they build the examples into designs and reopen them.
@@ -1117,7 +1117,7 @@ jobs:
         if: needs.changes.outputs.warm != 'true' && needs.changes.outputs.typescript == 'true'
         run: |
           cli="${CARGO_TARGET_DIR:-target}/ci/solidcraft-cli"
-          [ -x "$cli" ] || cargo build -p solidcraft-cli --profile ci --locked
+          [ -x "$cli" ] || cargo build -p purecad-cli --profile ci --locked
           scripts/ci/typescript-client.sh "$cli"
       - name: Compiler cache statistics
         if: always()
@@ -1472,7 +1472,7 @@ jobs:
         if: steps.sccache.outcome == 'failure'
         run: echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"
       - name: Build the command line
-        run: cargo build -p solidcraft-cli --profile ci --locked
+        run: cargo build -p purecad-cli --profile ci --locked
       - name: Replay tests/oracle and compare with expected.json
         if: needs.changes.outputs.oracle == 'true'
         run: cargo xtask oracle --cli "${CARGO_TARGET_DIR:-target}/ci/solidcraft-cli"
@@ -1550,12 +1550,12 @@ jobs:
           key: windows-build
           save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' }}
       - name: Backend order and probing on Windows
-        run: cargo test -p solidcraft --profile ci --locked -- startup::tests gpu_probe::tests native_crash::tests native_frame::tests
+        run: cargo test -p purecad --profile ci --locked -- startup::tests gpu_probe::tests native_crash::tests native_frame::tests
       # On Windows a reset loses the reply sent before it, so only here does this test see one (#10967).
       - name: Control channel refusals on Windows
         run: cargo test -p solidcraft-control --profile ci --locked -- server::tests::a_connection_past_the_limit_reads_why
       - name: Build the app
-        run: cargo build -p solidcraft --profile ci --locked
+        run: cargo build -p purecad --profile ci --locked
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-app
@@ -1642,7 +1642,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' }}
       - name: Build the app and the web app without the feature
         run: |
-          cargo build -p solidcraft --no-default-features --profile ci --locked
+          cargo build -p purecad --no-default-features --profile ci --locked
           cargo check -p solidcraft-web --target wasm32-unknown-unknown --no-default-features --locked
       - name: The binary has no usage statistics endpoint
         run: |

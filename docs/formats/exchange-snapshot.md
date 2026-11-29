@@ -1,7 +1,7 @@
 # Exchange snapshot
 
 Schema 1 (2026-10). Crate `solidcraft-exchange` (`crates/exchange`), CLI
-`solidcraft-cli export-snapshot`.
+`purecad-cli export-snapshot`.
 
 Analysis tools (electromagnetics, structural, CFD) need a design's shape at given parameter
 values: its faces, edges and corners by name and kind, how it was built, and its materials. They
@@ -46,7 +46,7 @@ typed: `UnknownParameter`, `ParameterValue`, `Overrides`, `NoFeature`, `NoBody`,
 `Invalid`, `Limit`, `Read`, `NotSupported`.
 
 ```text
-solidcraft-cli export-snapshot part.sc --out part.json --param width=30 --param r="1.5 mm" \
+purecad-cli export-snapshot part.sc --out part.json --param width=30 --param r="1.5 mm" \
     [--tolerance 0.01 | --relative-tolerance 2e-4] [--body Body1]... [--suppress F4]... [--edits edits.json]
 ```
 

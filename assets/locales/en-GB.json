@@ -435,7 +435,7 @@
   "ui.layout_compact": "Compact",
   "ui.layout_floating": "Floating",
   "ui.material_review.claims": "Sources and licences are unverified claims. Missing values remain unknown.",
-  "ui.mcp_compact_note": "For agents connected through the MCP server (solidcraft-cli mcp): inspect_design summarises sketches and tool results are not pretty-printed, so they use fewer tokens. Applies to agent sessions started after the change; --compact or SOLIDCRAFT_MCP_COMPACT=1 also turn it on.",
+  "ui.mcp_compact_note": "For agents connected through the MCP server (purecad-cli mcp): inspect_design summarises sketches and tool results are not pretty-printed, so they use fewer tokens. Applies to agent sessions started after the change; --compact or SOLIDCRAFT_MCP_COMPACT=1 also turn it on.",
   "ui.mesh_import_origin_tip": "Centre the mesh on X and Y with its base on Z = 0. When off, the mesh keeps the coordinates stored in the file.",
   "ui.morph_base_surface": "Base surface",
   "ui.morph_flip_u": "Flip U",

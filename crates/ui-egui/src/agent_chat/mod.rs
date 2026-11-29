@@ -672,7 +672,7 @@ pub struct AgentChat {
     /// with a shared conversation informs the agent on its next turn (#16282).
     seen_design: Option<Box<(u64, String, Option<String>)>>,
     tools_available: Option<bool>,
-    /// The agent was started with SolidCraft's tools (solidcraft-cli and the control port were
+    /// The agent was started with SolidCraft's tools (purecad-cli and the control port were
     /// both there): if they are still unavailable, they failed to start, not to be found.
     tools_bridged: bool,
     /// The latest completed turn's notice; older notices remain in the transcript.
@@ -930,13 +930,13 @@ impl AgentChat {
     pub fn state(&self) -> State {
         self.state.unwrap_or(State::Off)
     }
-    /// The agent is ready but was started without SolidCraft's tools (no `solidcraft-cli` was
+    /// The agent is ready but was started without SolidCraft's tools (no `purecad-cli` was
     /// found, or no control port), so no reply can read or change the design (#12283).
     pub(crate) fn without_design(&self) -> bool {
         self.state() == State::Ready && self.tools_available == Some(false)
     }
     /// Why [`Self::without_design`], and what to do about it: the chat's endpoint did not start,
-    /// `solidcraft-cli` was not found (as the notice `connect` posts says), or it was found but
+    /// `purecad-cli` was not found (as the notice `connect` posts says), or it was found but
     /// its tools did not start (an endpoint agent whose MCP start failed; the error is in the chat).
     pub(crate) fn no_design_hint(&self) -> &'static str {
         if self.tools_port.is_none() {
@@ -1393,10 +1393,10 @@ pub(crate) fn assistant_tip(app: &SolveApp, mark: AssistantMark) -> String {
     }
 }
 
-/// `solidcraft-cli` next to this program, else on the search path.
+/// `purecad-cli` next to this program, else on the search path.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn find_cli() -> Option<std::path::PathBuf> {
-    let name = if cfg!(windows) { "solidcraft-cli.exe" } else { "solidcraft-cli" };
+    let name = if cfg!(windows) { "purecad-cli.exe" } else { "purecad-cli" };
     if let Some(p) = solidcraft_engine::geom::env::var("CLI").map(std::path::PathBuf::from).filter(|p| p.is_file()) {
         return Some(p);
     }
@@ -1404,7 +1404,7 @@ pub(crate) fn find_cli() -> Option<std::path::PathBuf> {
         .ok()
         .and_then(|e| e.parent().map(|d| d.join(name)))
         .filter(|p| p.is_file())
-        .or_else(|| discover::find_in("solidcraft-cli", &discover::search_dirs()))
+        .or_else(|| discover::find_in("purecad-cli", &discover::search_dirs()))
 }
 
 /// The agent's working folder: an empty folder of SolidCraft's own, so an agent's own file tools

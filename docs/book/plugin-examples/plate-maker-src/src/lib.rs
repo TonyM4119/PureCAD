@@ -15,7 +15,7 @@ impl Guest for Plugin {
                 let size = params["size"].as_f64().unwrap_or(40.0);
                 let thickness = params["thickness"].as_f64().unwrap_or(3.0);
                 let args = json!({"length": size, "width": size, "height": thickness});
-                // The same command, parameters and reply as `solidcraft-cli exec solid.box`.
+                // The same command, parameters and reply as `purecad-cli exec solid.box`.
                 commands::run("solid.box", &args.to_string())?;
                 Ok(json!({"plate": [size, size, thickness]}).to_string())
             }

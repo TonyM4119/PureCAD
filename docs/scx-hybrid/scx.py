@@ -3,7 +3,7 @@
 
 The model writes a short Python script using SolidCraft's own vocabulary (box, cylinder, sketch,
 extrude, hole, fillet, part...). Each call runs immediately in SolidCraft through the official
-`solidcraft-cli mcp` bridge. Every `run` ends with a compact numeric summary of what changed, so the
+`purecad-cli mcp` bridge. Every `run` ends with a compact numeric summary of what changed, so the
 check is automatic, and can add a small picture.
 
 Prototype for benchmarking only: the script runs with a restricted set of builtins in this process
@@ -12,14 +12,14 @@ with models and prompts you trust. A real integration would use a sandboxed inte
 
 usage:
   python scx.py [--port 7879] [--look-default]        connect to a running SolidCraft (solidcraft --control 7879)
-  python scx.py --headless [--in FILE] [--text-only]  start its own headless SolidCraft through solidcraft-cli
+  python scx.py --headless [--in FILE] [--text-only]  start its own headless SolidCraft through purecad-cli
     --text-only   for clients that cannot show images: no pictures, no `look` tool
-  SCX_CLI=path/to/solidcraft-cli   if solidcraft-cli is not on PATH
+  SCX_CLI=path/to/solidcraft-cli   if purecad-cli is not on PATH
 """
 import ast, json, math, subprocess, sys, traceback
 
 import os
-CLI = os.environ.get("SCX_CLI") or "solidcraft-cli"
+CLI = os.environ.get("SCX_CLI") or "purecad-cli"
 PORT = 7879
 HEADLESS = "--headless" in sys.argv
 START_FILE = next((sys.argv[i + 1] for i, a in enumerate(sys.argv) if a == "--in" and i + 1 < len(sys.argv)), None)

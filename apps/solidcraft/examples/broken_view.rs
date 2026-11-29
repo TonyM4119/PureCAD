@@ -1,4 +1,4 @@
-//! Native W36 interaction harness: cargo run --profile ci -p solidcraft --example broken_view
+//! Native W36 interaction harness: cargo run --profile ci -p purecad --example broken_view
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 

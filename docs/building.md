@@ -6,18 +6,18 @@ If Cargo reports that resolver `3` is invalid, it is too old to read the
 workspace manifest. When using rustup on Linux or macOS, check that
 `$HOME/.cargo/bin` comes before the system Cargo directory in `PATH`.
 
-For a headless build, run `cargo build --locked --release -p solidcraft-cli`
+For a headless build, run `cargo build --locked --release -p purecad-cli`
 from the repository root.
 
 ```sh
-cargo run --release -p solidcraft -- --sample          # desktop app with a sample part
-cargo run --release -p solidcraft-cli -- commands      # the command registry
-cargo run --release -p solidcraft-cli -- run examples/bracket.json --out bracket.step
-cargo run --release -p solidcraft-cli -- snapshot examples/bracket.json --out bracket.png
-cargo run --release -p solidcraft-cli -- snapshot part.sc --out preview.png --tool Pin --section z=12
-cargo run --release -p solidcraft-cli -- render examples/render-studio.json --out product.png
-cargo run --release -p solidcraft -- part.step          # open a STEP file as a new design
-cargo run --release -p solidcraft-cli -- eval part.step # measure an imported STEP file
+cargo run --release -p purecad -- --sample          # desktop app with a sample part
+cargo run --release -p purecad-cli -- commands      # the command registry
+cargo run --release -p purecad-cli -- run examples/bracket.json --out bracket.step
+cargo run --release -p purecad-cli -- snapshot examples/bracket.json --out bracket.png
+cargo run --release -p purecad-cli -- snapshot part.sc --out preview.png --tool Pin --section z=12
+cargo run --release -p purecad-cli -- render examples/render-studio.json --out product.png
+cargo run --release -p purecad -- part.step          # open a STEP file as a new design
+cargo run --release -p purecad-cli -- eval part.step # measure an imported STEP file
 cargo xtask ci                                          # before pushing: runs what your change needs
 ```
 
@@ -25,7 +25,7 @@ UI artwork changes follow the [icon specification](../crates/look/icons/STYLE_GU
 The [included review tool](../crates/look/icons/README.md) discovers new icons and keeps
 unaccepted artwork Open; run `cargo xtask icons` to check the collection.
 
-Windows builds: `cargo xwin build --release --target x86_64-pc-windows-msvc -p solidcraft`.
+Windows builds: `cargo xwin build --release --target x86_64-pc-windows-msvc -p purecad`.
 
 
 In the browser: `cd apps/solidcraft-web && trunk build --release --public-url ./` (WebGPU, or

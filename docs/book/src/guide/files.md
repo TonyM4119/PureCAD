@@ -429,7 +429,7 @@ desktop app you can raise both:
   both limits for that run only, over the preference, without saving anything. SIZE is a number
   with MB or GB (`2GB`, `1.5GB`, `1500MB`; 1 GB is 1024 MB), at most 16GB. A size below a default
   leaves that limit at its default. A size the app can't read stops it from starting, with the
-  reason. `solidcraft-cli` takes the same flag with any command.
+  reason. `purecad-cli` takes the same flag with any command.
 
 Before you raise them:
 
@@ -575,7 +575,7 @@ Scripts, the CLI and the control channel never get these questions. `doc.open` o
 and reports `open_elsewhere` in its result (`read_only: true` opens it read-only), and `file.save`
 over a file that changed on disk fails with an error until it is given `overwrite: true`.
 
-`solidcraft-cli run SCRIPT --save FILE` still saves when a fresh lock shows the design is open
+`purecad-cli run SCRIPT --save FILE` still saves when a fresh lock shows the design is open
 in another SolidCraft window. It prints a warning to standard error, even with `--quiet`.
 The other window keeps showing the design it opened. Its next save uses the changed-on-disk
 check described above.
@@ -592,7 +592,7 @@ that save on its own.
 
 A `.sc` design or a `.scdwg` drawing is a container (a ZIP file), which Git shows only as changed
 binary data. To see its changes as text in `git diff`, `git log -p` and `git show`, have Git run
-`solidcraft-cli textconv` on it. Add these lines to the repository's `.gitattributes` and commit
+`purecad-cli textconv` on it. Add these lines to the repository's `.gitattributes` and commit
 them.
 
 ```text
@@ -604,11 +604,11 @@ them.
 Then run this once on each computer.
 
 ```text
-git config --global diff.solidcraft.textconv "solidcraft-cli textconv"
+git config --global diff.solidcraft.textconv "purecad-cli textconv"
 ```
 
 Git never runs a program that a repository names, which is why the second step is needed on each
-computer. If `solidcraft-cli` is not on your `PATH`, put its full path in the quotes, with forward
+computer. If `purecad-cli` is not on your `PATH`, put its full path in the quotes, with forward
 slashes. A path with a space needs single quotes of its own inside the double quotes, for example
 `"'C:/Program Files/SolidCraft/solidcraft-cli.exe' textconv"`. `git diff --no-textconv` shows the
 raw change again. The Snap and Flatpak builds can't read the files Git hands to textconv, so use

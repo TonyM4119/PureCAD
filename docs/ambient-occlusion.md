@@ -123,7 +123,7 @@ Per-trial medians (ms), in chronological order:
 ## AO while the view moves (2026-10-26, #7165)
 
 Apple M4 Max, macOS 27, release build, MSAA 4x, ground shadow on, normal display quality,
-supersampling off. The design is `solidcraft-cli bench-agent --save` (1,280 bodies, 767,476
+supersampling off. The design is `purecad-cli bench-agent --save` (1,280 bodies, 767,476
 triangles), fitted to a 1600 x 960 point viewport. The camera was turned through `ui.camera`
 every 8 ms for 6 seconds while a Metal System Trace recorded the window. The figure is the
 median fragment time of the command buffers that drew the scene (over 1 ms of GPU work), one

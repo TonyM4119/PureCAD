@@ -344,16 +344,16 @@ Direct requests use a worker to keep the window responsive.
 
 ## Headless use
 
-`solidcraft-cli` (`run`, `exec`, `eval` and the other local commands) and `solidcraft-cli mcp --headless`
+`purecad-cli` (`run`, `exec`, `eval` and the other local commands) and `purecad-cli mcp --headless`
 use the same installed plugins as the desktop app. By default the approvals given in a run last for
 that run only. With `--keep-plugin-approvals` they use the same approvals as the desktop app: a
 plugin installed and approved in one such run, or in the desktop app, is used by a later one without
 installing it again:
 
 ```sh
-solidcraft-cli exec plugin.install '{"path":"importer.zip","dry_run":true}'      # review: permissions, limits, approval
-solidcraft-cli --keep-plugin-approvals exec plugin.install '{"path":"importer.zip","approval":"…","archive":"…","approve":{"memory_mib":2048,"input_folder":true}}'
-solidcraft-cli --keep-plugin-approvals run import.json                           # a later run: file.import uses those approvals
+purecad-cli exec plugin.install '{"path":"importer.zip","dry_run":true}'      # review: permissions, limits, approval
+purecad-cli --keep-plugin-approvals exec plugin.install '{"path":"importer.zip","approval":"…","archive":"…","approve":{"memory_mib":2048,"input_folder":true}}'
+purecad-cli --keep-plugin-approvals run import.json                           # a later run: file.import uses those approvals
 ```
 
 - **Where they are kept.** Installed plugins are in the per-user plugins folder (`plugins` in
@@ -373,11 +373,11 @@ solidcraft-cli --keep-plugin-approvals run import.json                          
 - **Listing and revoking.** `plugin.grants` lists every record with its `status`: `current`, `changed`
   (install and approve again), `not_installed` or `unreadable`. `plugin.revoke {id}` deletes a plugin's
   record and keeps the plugin installed; `plugin.remove {id}` deletes both. Both are commands, so the
-  same calls work from `solidcraft-cli exec`, a `run` script, MCP and the desktop app's control channel:
+  same calls work from `purecad-cli exec`, a `run` script, MCP and the desktop app's control channel:
 
   ```sh
-  solidcraft-cli --keep-plugin-approvals exec plugin.grants
-  solidcraft-cli --keep-plugin-approvals --plugins-dir ci/plugins exec plugin.revoke '{"id":"dutchman"}'
+  purecad-cli --keep-plugin-approvals exec plugin.grants
+  purecad-cli --keep-plugin-approvals --plugins-dir ci/plugins exec plugin.revoke '{"id":"dutchman"}'
   ```
 - **Several programs at once.** A record is written whole and renamed into place, so a program
   reading the store sees the old record or the new one. A running desktop app or MCP server takes in
@@ -947,7 +947,7 @@ A missing or hidden controller matches neither `eq` nor `in`. Controllers must b
 properties with scalar types (`string`, `boolean`, `number`, `integer` or `null`). Conditions
 cannot name nested paths. Missing properties, non-scalar controllers, values outside a
 controller's type, enum, `oneOf` or bounds, malformed conditions and dependency cycles are
-rejected when loading the plugin. `solidcraft-cli plugin check` reports these errors without
+rejected when loading the plugin. `purecad-cli plugin check` reports these errors without
 running Wasm. An invalid schema leaves the dialog's Run button off with the existing CLI/agent
 note. Conditions are bounded in depth and size.
 
@@ -1563,7 +1563,7 @@ refusal names it. The files a plugin reads or writes stay within its grants and 
 [Writing a plugin](book/src/dev/plugins.md) walks from an empty folder to a working command
 plugin and importer.
 
-- `plugin.check` (`solidcraft-cli plugin check <folder|plugin.zip>`) checks a package without
+- `plugin.check` (`purecad-cli plugin check <folder|plugin.zip>`) checks a package without
   running it, through the code Install and a call use: the installer's reader and limits, the
   manifest, the permissions (`net` is refused), the limits against the app's ceilings, and the
   component against its world (`command-plugin`, `importer-plugin`,
@@ -1571,7 +1571,7 @@ plugin and importer.
   with no WASI or network import. Each problem has a severity, the field, what is wrong and how to
   fix it. In a folder, `tests/` and hidden files are left out. It runs no plugin code, installs
   nothing and never opens a dialog.
-- `solidcraft-cli plugin test <folder|plugin.zip> [--json] [--out DIR] [--require-cases]` checks
+- `purecad-cli plugin test <folder|plugin.zip> [--json] [--out DIR] [--require-cases]` checks
   the package, installs it into a scratch plugins folder with the app's installer, and runs its
   test cases, `tests/*.json`, through `plugin.run`, `file.import` and `file.export` with the
   app's limits. An exporter writes into the scratch folder. A
@@ -1784,10 +1784,10 @@ message catalog (`plugin_error.*`) in the window's language; the command line an
 |---|---|
 | `unsupported` from the plugin | Sample does not support sketch.smp: the model has no solids |
 | `invalid-input` from the plugin | Sample could not open broken.smp: (its reason) |
-| More memory than plugins may use | Sample could not open big.smp: it asks for 2048 MiB of memory, and plugins may use 128 MiB. Install the plugin again and allow its memory request, or raise Max plugin memory (MiB) in Preferences › Plugins (in solidcraft-cli, max_memory_mib in the --plugin-limits file). |
-| More fuel than plugins may use | ... it asks for N fuel, and plugins may use M. Install the plugin again and allow its fuel request, or raise Max plugin fuel in Preferences › Plugins (in solidcraft-cli, max_fuel in the --plugin-limits file). |
-| More command host calls than plugins may use | ... it asks for N host calls, and plugins may use M. Raise Max plugin host calls in Preferences › Plugins (in solidcraft-cli, max_host_calls in the --plugin-limits file). |
-| More guest compute time than plugins may use | ... it asks for N ms of guest time, and plugins may use M ms. Raise Max plugin guest time (ms) in Preferences › Plugins (in solidcraft-cli, max_deadline_ms in the --plugin-limits file). |
+| More memory than plugins may use | Sample could not open big.smp: it asks for 2048 MiB of memory, and plugins may use 128 MiB. Install the plugin again and allow its memory request, or raise Max plugin memory (MiB) in Preferences › Plugins (in purecad-cli, max_memory_mib in the --plugin-limits file). |
+| More fuel than plugins may use | ... it asks for N fuel, and plugins may use M. Install the plugin again and allow its fuel request, or raise Max plugin fuel in Preferences › Plugins (in purecad-cli, max_fuel in the --plugin-limits file). |
+| More command host calls than plugins may use | ... it asks for N host calls, and plugins may use M. Raise Max plugin host calls in Preferences › Plugins (in purecad-cli, max_host_calls in the --plugin-limits file). |
+| More guest compute time than plugins may use | ... it asks for N ms of guest time, and plugins may use M ms. Raise Max plugin guest time (ms) in Preferences › Plugins (in purecad-cli, max_deadline_ms in the --plugin-limits file). |
 | It ran out of fuel, memory, host calls, stack or guest compute time | ... it used all N fuel it asks for and was stopped. Ask its author to raise its fuel limit. (memory in MiB, host calls as a count, stack in KiB, time in seconds) |
 | Its design is over 256 MiB | ... the design it made is larger than 256 MiB, the most a plugin can hand over. |
 | A trap | ... it stopped on an error inside the plugin (details). Report this to its author. |
@@ -1914,7 +1914,7 @@ reads and writes its files' bytes through the `storage` interface (`plugin.wit`)
 
 ## Precompile for repeated CLI imports
 
-Run `solidcraft-cli plugin precompile <plugin>` with an installed plugin's name or id
+Run `purecad-cli plugin precompile <plugin>` with an installed plugin's name or id
 before repeated CLI or headless calls. We compile its component with Cranelift into
 the per-user plugin cache and wait until the cache is written, without running plugin
 code. Later calls load that code. The command reports whether it wrote code or found

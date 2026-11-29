@@ -1,6 +1,6 @@
-//! `solidcraft-cli` on PATH for a macOS app bundle (a DMG install has no installer step): a
+//! `purecad-cli` on PATH for a macOS app bundle (a DMG install has no installer step): a
 //! symlink in `/opt/homebrew/bin` or `/usr/local/bin` to the CLI inside the bundle, made quietly at
-//! launch when one of them is writable, or from Help > Install solidcraft-cli command, which asks
+//! launch when one of them is writable, or from Help > Install purecad-cli command, which asks
 //! for an administrator password when it must. A file that is not our symlink is never replaced.
 
 use std::path::{Path, PathBuf};
@@ -56,19 +56,19 @@ fn slot(link: &Path) -> Slot {
 
 /// The CLI beside the running app, when the app runs from a bundle.
 fn bundled_cli() -> Option<PathBuf> {
-    let cli = std::env::current_exe().ok()?.parent()?.join("solidcraft-cli");
+    let cli = std::env::current_exe().ok()?.parent()?.join("purecad-cli");
     (cli.is_file() && ours(&cli)).then_some(cli)
 }
 
 fn on_path_elsewhere(path_var: &std::ffi::OsStr, dirs: &[&str]) -> bool {
-    std::env::split_paths(path_var).any(|d| !dirs.iter().any(|x| Path::new(x) == d) && d.join("solidcraft-cli").exists())
+    std::env::split_paths(path_var).any(|d| !dirs.iter().any(|x| Path::new(x) == d) && d.join("purecad-cli").exists())
 }
 
 /// Make the link in `dirs` (the first that takes it). Returns the link made or kept.
 #[cfg(unix)]
 fn link_in(dirs: &[&str], cli: &Path) -> Option<PathBuf> {
     for dir in dirs {
-        let link = Path::new(dir).join("solidcraft-cli");
+        let link = Path::new(dir).join("purecad-cli");
         match plan(&slot(&link), cli) {
             Plan::Keep => return Some(link),
             Plan::Skip => continue,
@@ -92,7 +92,7 @@ fn link_in(_dirs: &[&str], _cli: &Path) -> Option<PathBuf> {
 }
 
 /// At launch: best effort, silent. Does nothing off macOS, outside a bundle, or when
-/// `solidcraft-cli` is already on PATH from somewhere else.
+/// `purecad-cli` is already on PATH from somewhere else.
 pub fn install_on_launch() {
     if !cfg!(target_os = "macos") {
         return;
@@ -104,23 +104,23 @@ pub fn install_on_launch() {
     link_in(DIRS, &cli);
 }
 
-/// Help > Install solidcraft-cli command: the same, then with an administrator prompt into
+/// Help > Install purecad-cli command: the same, then with an administrator prompt into
 /// `/usr/local/bin` when no folder is writable. A message for the status line, and whether it failed.
 pub fn install_from_menu() -> (String, bool) {
     if !cfg!(target_os = "macos") {
-        return ("This is for the macOS app; the other packages put solidcraft-cli on PATH themselves.".into(), true);
+        return ("This is for the macOS app; the other packages put purecad-cli on PATH themselves.".into(), true);
     }
     let Some(cli) = bundled_cli() else {
-        return ("solidcraft-cli was not found inside this app.".into(), true);
+        return ("purecad-cli was not found inside this app.".into(), true);
     };
     if let Some(l) = link_in(DIRS, &cli) {
-        return (format!("solidcraft-cli is available as {}", l.display()), false);
+        return (format!("purecad-cli is available as {}", l.display()), false);
     }
     let Some(script) = admin_script(&cli) else {
         return ("The app's path has characters the installer cannot quote; move PureCAD to /Applications.".into(), true);
     };
     match std::process::Command::new("osascript").args(["-e", &script]).output() {
-        Ok(o) if o.status.success() => ("solidcraft-cli is available as /usr/local/bin/solidcraft-cli".into(), false),
+        Ok(o) if o.status.success() => ("purecad-cli is available as /usr/local/bin/solidcraft-cli".into(), false),
         Ok(o) => (format!("Not installed: {}", String::from_utf8_lossy(&o.stderr).trim()), true),
         Err(e) => (format!("Not installed: {e}"), true),
     }
@@ -135,7 +135,7 @@ pub fn admin_script(cli: &Path) -> Option<String> {
     }
     // `[ -e ] && ! [ -L ]`: never replace a file that is not a link.
     Some(format!(
-        "do shell script \"mkdir -p /usr/local/bin && if [ -e /usr/local/bin/solidcraft-cli ] && [ ! -L /usr/local/bin/solidcraft-cli ]; then echo 'a file named solidcraft-cli is already in /usr/local/bin' >&2; exit 1; fi && ln -sfn '{c}' /usr/local/bin/solidcraft-cli\" with administrator privileges"
+        "do shell script \"mkdir -p /usr/local/bin && if [ -e /usr/local/bin/solidcraft-cli ] && [ ! -L /usr/local/bin/solidcraft-cli ]; then echo 'a file named purecad-cli is already in /usr/local/bin' >&2; exit 1; fi && ln -sfn '{c}' /usr/local/bin/solidcraft-cli\" with administrator privileges"
     ))
 }
 
@@ -169,15 +169,15 @@ mod tests {
         let cli = Path::new(CLI);
         let dirs = [a.to_str().unwrap(), b.to_str().unwrap()];
         // A file of the user's blocks its folder; the next one gets the link.
-        std::fs::write(a.join("solidcraft-cli"), "mine").unwrap();
-        assert_eq!(link_in(&dirs, cli), Some(b.join("solidcraft-cli")));
-        assert_eq!(std::fs::read_to_string(a.join("solidcraft-cli")).unwrap(), "mine");
-        assert_eq!(std::fs::read_link(b.join("solidcraft-cli")).unwrap(), cli);
+        std::fs::write(a.join("purecad-cli"), "mine").unwrap();
+        assert_eq!(link_in(&dirs, cli), Some(b.join("purecad-cli")));
+        assert_eq!(std::fs::read_to_string(a.join("purecad-cli")).unwrap(), "mine");
+        assert_eq!(std::fs::read_link(b.join("purecad-cli")).unwrap(), cli);
         // A stale link of ours is refreshed.
-        std::fs::remove_file(b.join("solidcraft-cli")).unwrap();
-        std::os::unix::fs::symlink("/x/Old.app/Contents/MacOS/solidcraft-cli", b.join("solidcraft-cli")).unwrap();
-        assert_eq!(link_in(&dirs[1..], cli), Some(b.join("solidcraft-cli")));
-        assert_eq!(std::fs::read_link(b.join("solidcraft-cli")).unwrap(), cli);
+        std::fs::remove_file(b.join("purecad-cli")).unwrap();
+        std::os::unix::fs::symlink("/x/Old.app/Contents/MacOS/solidcraft-cli", b.join("purecad-cli")).unwrap();
+        assert_eq!(link_in(&dirs[1..], cli), Some(b.join("purecad-cli")));
+        assert_eq!(std::fs::read_link(b.join("purecad-cli")).unwrap(), cli);
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -185,7 +185,7 @@ mod tests {
     fn path_check_ignores_our_own_folders() {
         let d = std::env::temp_dir().join(format!("solidcraft-cli-path-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
-        std::fs::write(d.join("solidcraft-cli"), "").unwrap();
+        std::fs::write(d.join("purecad-cli"), "").unwrap();
         let path = std::env::join_paths([d.as_path()]).unwrap();
         assert!(on_path_elsewhere(&path, &["/opt/homebrew/bin"]));
         assert!(!on_path_elsewhere(&path, &[d.to_str().unwrap()]));

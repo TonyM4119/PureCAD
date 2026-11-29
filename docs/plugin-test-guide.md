@@ -100,7 +100,7 @@ relative to the directory from which you run the CLI:
 [{"command":"plugin.inspect","params":{"path":"plugins/example-box"}}]
 ```
 
-Run `bin\solidcraft-cli.exe run inspect.json --results --json-out inspection.json`.
+Run `bin\purecad-cli.exe run inspect.json --results --json-out inspection.json`.
 Copy the `approval` value from the first result into a separate `run.json`:
 
 ```json
@@ -115,7 +115,7 @@ Copy the `approval` value from the first result into a separate `run.json`:
 }]
 ```
 
-Then run `bin\solidcraft-cli.exe run run.json --results --save box.sc`.
+Then run `bin\purecad-cli.exe run run.json --results --save box.sc`.
 Changing even whitespace in the manifest requires inspecting and reviewing it again.
 A desktop control client must send `plugin.run` as a standalone `engine.execute`
 request; desktop batches and scripts refuse it before applying any earlier edits.
@@ -200,7 +200,7 @@ For a standalone CLI:
    command that should use these ceilings, for example:
 
    ```text
-   bin\solidcraft-cli.exe --plugin-limits plugin-limits.json run inspect-plugin.json --results
+   bin\purecad-cli.exe --plugin-limits plugin-limits.json run inspect-plugin.json --results
    ```
 
    Here `inspect-plugin.json` is the inspection script for the package you are reviewing,
@@ -224,7 +224,7 @@ those requests. Importers retain their 600000 ms default ceiling, or a raised
 Build the native GUI/CLI following [the build guide](building.md):
 
 ```sh
-cargo build --locked --profile ci -p solidcraft -p solidcraft-cli
+cargo build --locked --profile ci -p purecad -p purecad-cli
 ```
 
 Plugin examples and converters, including the `example-box` guest and its distribution

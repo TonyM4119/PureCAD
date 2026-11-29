@@ -246,7 +246,7 @@ mkdir -p "$TARGET_DIR/backup"
 
 if [[ "$BUILD_GUI" == true ]]; then
     echo "[STEP 4] Building native GUI binary ($PROFILE)..."
-    if cargo build ${CARGO_PROFILE_FLAG:-} --bin solidcraft ${JOBS_ARG:-}; then
+    if cargo build ${CARGO_PROFILE_FLAG:-} --bin purecad ${JOBS_ARG:-}; then
         SOURCE_GUI="$TARGET_DIR/solidcraft"
         if [[ -f "$SOURCE_GUI" ]]; then
             if ! deploy_binary "$SOURCE_GUI" "$REPO_ROOT/solidcraft" "GUI" "$TARGET_DIR/backup"; then
@@ -264,7 +264,7 @@ fi
 
 if [[ "$BUILD_CLI" == true ]]; then
     echo "[STEP 5] Building CLI binary ($PROFILE)..."
-    if cargo build ${CARGO_PROFILE_FLAG:-} --bin solidcraft-cli ${JOBS_ARG:-}; then
+    if cargo build ${CARGO_PROFILE_FLAG:-} --bin purecad-cli ${JOBS_ARG:-}; then
         SOURCE_CLI="$TARGET_DIR/solidcraft-cli"
         if [[ -f "$SOURCE_CLI" ]]; then
             if ! deploy_binary "$SOURCE_CLI" "$REPO_ROOT/solidcraft-cli" "CLI" "$TARGET_DIR/backup"; then

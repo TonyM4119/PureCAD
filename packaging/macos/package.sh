@@ -166,7 +166,7 @@ if [ -n "$BUILD_ONLY" ]; then
     *) echo "unknown --build-only target $BUILD_ONLY" >&2; exit 2 ;;
   esac
   echo "==> SolidCraft $VERSION for macOS ($BUILD_ONLY, build only)"
-  (cd "$ROOT" && cargo build --release --locked -p solidcraft -p solidcraft-cli -p solidcraft-quicklook --target "$BUILD_ONLY")
+  (cd "$ROOT" && cargo build --release --locked -p purecad -p purecad-cli -p solidcraft-quicklook --target "$BUILD_ONLY")
   write_symbols "$BUILD_ONLY"
   exit 0
 fi
@@ -175,7 +175,7 @@ echo "==> SolidCraft $VERSION for macOS ($ARCH)"
 if [ "$SKIP_BUILD" = 0 ]; then
   args=()
   for t in "${TARGETS[@]}"; do args+=(--target "$t"); done
-  (cd "$ROOT" && cargo build --release --locked -p solidcraft -p solidcraft-cli -p solidcraft-quicklook "${args[@]}")
+  (cd "$ROOT" && cargo build --release --locked -p purecad -p purecad-cli -p solidcraft-quicklook "${args[@]}")
   for t in "${TARGETS[@]}"; do write_symbols "$t"; done
 fi
 

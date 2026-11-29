@@ -295,7 +295,7 @@ No commands below were run by this worker. Manager's minimal focused checks:
 ```powershell
 cargo test --locked --profile ci -p solidcraft-ui-egui --lib blur_stock_ -- --nocapture
 cargo test --locked --profile ci -p solidcraft-ui-egui --lib blur_ -- --nocapture
-cargo build --locked --profile ci -p solidcraft
+cargo build --locked --profile ci -p purecad
 ```
 
 The five `blur_stock_` tests compare stock and app-owned hosts without a GPU:

@@ -9,7 +9,7 @@ Read [Writing a plugin](../../docs/book/src/dev/plugins.md) for the tested Rust 
 [Plugins](../../docs/plugins.md) for packaging and importers, and
 [the runtime reference](../../docs/plugin-runtime.md) for approval, permissions and limits.
 Use the current [WIT](../../crates/craft-plugin/wit/plugin.wit) and generated command schemas
-from `solidcraft-cli commands` or `engine.describe`. Keep plugin algorithms and packages outside
+from `purecad-cli commands` or `engine.describe`. Keep plugin algorithms and packages outside
 the SolidCraft host repository.
 
 ## Rust quickstart
@@ -66,8 +66,8 @@ One successful run is one undo step; any refusal discards the transaction, even 
 
 ## Check, test and package
 
-Run `solidcraft-cli plugin check <package>` before execution. Put synthetic JSON cases in
-the package's tests folder, then run `solidcraft-cli plugin test <package> --json --require-cases`.
+Run `purecad-cli plugin check <package>` before execution. Put synthetic JSON cases in
+the package's tests folder, then run `purecad-cli plugin test <package> --json --require-cases`.
 Assert model measurements and failures, including default-ceiling refusal and an approved
 raised ceiling for larger requests. An `over_ceiling` names host policy; `exhausted` names
 the manifest budget. Follow each error's named limit instead of raising unrelated budgets.

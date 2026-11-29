@@ -79,8 +79,8 @@ if (-not $SkipBuild -and $Phase -ne 'package') {
   [Environment]::SetEnvironmentVariable($flagVar, '-C target-feature=+crt-static')
   # Two invocations: cargo unifies features per invocation, and the app's eframe turns on wgpu's
   # GL backend, which would link opengl32.dll into the CLI too (see the import check below).
-  Invoke-Native "cargo build app ($Target)" { cargo build --release --locked -p solidcraft --target $Target }
-  Invoke-Native "cargo build CLI ($Target)" { cargo build --release --locked -p solidcraft-cli --target $Target }
+  Invoke-Native "cargo build app ($Target)" { cargo build --release --locked -p purecad --target $Target }
+  Invoke-Native "cargo build CLI ($Target)" { cargo build --release --locked -p purecad-cli --target $Target }
 }
 $Bin = Join-Path $TargetDir "$Target\release"
 $Stage = Join-Path $TargetDir "windows-package\$Arch"

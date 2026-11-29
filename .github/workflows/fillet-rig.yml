@@ -97,7 +97,7 @@ jobs:
         if: steps.sccache.outcome == 'failure'
         run: echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"
       - name: Build the CLI (release)
-        run: cargo build --release --locked -p solidcraft-cli
+        run: cargo build --release --locked -p purecad-cli
       - name: Run the fillet cases against the known-failing list
         run: >-
           cargo run -q --locked -p xtask -- kernel-cases --area fillets

@@ -40,7 +40,7 @@ full API, then measures both questions.
 
 | scx | This client |
 |---|---|
-| Speaks MCP to `solidcraft-cli mcp` and parses JSON out of MCP text blocks | Speaks MCP to `solidcraft-cli mcp --structured` and reads each reply as data from `structuredContent` |
+| Speaks MCP to `purecad-cli mcp` and parses JSON out of MCP text blocks | Speaks MCP to `purecad-cli mcp --structured` and reads each reply as data from `structuredContent` |
 | Runs the model's script with `exec` inside the MCP server, with restricted builtins (not a sandbox) | The agent runs Python in its own process, as it already runs any other code. Nothing ships a script runner, so there is no sandbox to get right |
 | Only `math` and `itertools` can be imported | Any library the agent's environment has |
 | ~25 hand-written words, `cmd()` for everything else | Generated, typed methods for every command and MCP tool; the vocabulary on top is the next step |
@@ -58,7 +58,7 @@ pip install solidcraft          # the client (pure Python, small)
 uvx solidcraft mcp              # the MCP server over stdio, nothing installed first
 ```
 
-The package's `solidcraft` command is `solidcraft-cli` with the same arguments, stdin, stdout and
+The package's `solidcraft` command is `purecad-cli` with the same arguments, stdin, stdout and
 exit code (`uvx solidcraft --version`, `uvx solidcraft run replay.json --in part.sc`); with no
 arguments it prints the CLI's help. An MCP client takes it as command `uvx`, args
 `["solidcraft", "mcp"]`.
@@ -67,9 +67,9 @@ The package carries no binary. The client (the `solidcraft` command and `sc.sess
 in this order:
 
 1. `SOLIDCRAFT_CLI`, when it is set;
-2. the `solidcraft-cli` it downloaded earlier for its own version;
-3. a `solidcraft-cli` on `PATH` (an installed SolidCraft), when it is the same minor version or newer;
-4. otherwise it downloads its own version's `solidcraft-cli` once: this platform's CLI archive from
+2. the `purecad-cli` it downloaded earlier for its own version;
+3. a `purecad-cli` on `PATH` (an installed SolidCraft), when it is the same minor version or newer;
+4. otherwise it downloads its own version's `purecad-cli` once: this platform's CLI archive from
    the GitHub release `v<version>` (about 100 MB; about 200 MB for the universal macOS one), checked
    against that release's `SHA256SUMS.txt` before anything runs (a mismatch is refused and
    deleted). It prints one line to stderr while it does, and keeps the binary in the user cache:
@@ -81,14 +81,14 @@ Windows x64, x86 and arm64, and FreeBSD x86_64. `SOLIDCRAFT_NO_DOWNLOAD=1` turns
 with nothing else found, the command says what to do instead. `SOLIDCRAFT_DOWNLOAD_URL` names
 another folder holding the release's files (a mirror, or `file://`).
 
-**Offline or behind a proxy:** set `SOLIDCRAFT_CLI` to an installed `solidcraft-cli`, or download the
+**Offline or behind a proxy:** set `SOLIDCRAFT_CLI` to an installed `purecad-cli`, or download the
 archive (`solidcraft-cli-<version>-<platform>.tar.gz` or `.zip`, with `SHA256SUMS.txt` beside it to
 have it checked) and run `solidcraft install-cli --from <file>`: it puts the CLI in the cache, so
 later runs need no network.
 
 `solidcraft install-cli [--from FILE] [--force]` also copies the CLI to a user bin folder
 (`~/.local/bin`, or `$XDG_BIN_HOME`; `%LOCALAPPDATA%\Programs\solidcraft` on Windows) so shells and
-MCP clients find `solidcraft-cli` by name. It never edits `PATH`; it prints how to add the folder
+MCP clients find `purecad-cli` by name. It never edits `PATH`; it prints how to add the folder
 when it is not on it, and it replaces a different file there only with `--force`.
 
 ### The API
@@ -139,7 +139,7 @@ python/
   src/solidcraft/
     __init__.py      sc.session(), headless(), connect(), find(), Session, errors
     __main__.py      solidcraft-session serve | stop | status
-    _mcp.py          a minimal MCP client over stdio to `solidcraft-cli mcp --structured`
+    _mcp.py          a minimal MCP client over stdio to `purecad-cli mcp --structured`
     _daemon.py       the session daemon: one MCP server shared by scripts over loopback, with a token
     _session.py      Session: tools, cmd, call(), changes(), mark(), the version warning
     _encode.py       array-likes to JSON; NaN and infinities refused
@@ -151,11 +151,11 @@ python/
 
 ### Transport
 
-The client is an MCP client of `solidcraft-cli mcp`, the same server agents use, over stdio. There
+The client is an MCP client of `purecad-cli mcp`, the same server agents use, over stdio. There
 is no second server to keep in step with MCP: every tool, current or added later, reaches Python the
 moment it reaches agents.
 
-`solidcraft-cli mcp --structured` makes every tool result carry its reply as data, in MCP's
+`purecad-cli mcp --structured` makes every tool result carry its reply as data, in MCP's
 `structuredContent`: `{"result": the reply's JSON, "notes": [the notice and selection blocks]}`
 ([mcp.md](mcp.md#structured-results)). The server builds it in one place, from the text every tool
 already returns, so a new tool needs no change there. Chat clients leave it off, so what they show
@@ -169,11 +169,11 @@ and stops.
 ### Generating the bindings
 
 ```
-solidcraft-cli commands --schemas  ┐
-solidcraft-cli mcp (tools/list)    ┴─>  cargo xtask python  ->  python/src/solidcraft/_generated/
+purecad-cli commands --schemas  ┐
+purecad-cli mcp (tools/list)    ┴─>  cargo xtask python  ->  python/src/solidcraft/_generated/
 ```
 
-1. **Two listings, both from the build.** `solidcraft-cli commands --schemas` prints every registry
+1. **Two listings, both from the build.** `purecad-cli commands --schemas` prints every registry
    entry with its input and output JSON Schemas; the same build always prints the same bytes.
    `tools/list` from a headless MCP server gives every tool with its input schema.
 2. **A Rust generator** in `xtask/src/python.rs` (like `xtask/src/features.rs`, which builds
@@ -212,7 +212,7 @@ At 0.51.0 this gives 898 commands and 27 tools.
 
 ### Packaging: one wheel and the CLI archives on every release
 
-The release workflow already builds `solidcraft-cli` for every platform and signs it on macOS and
+The release workflow already builds `purecad-cli` for every platform and signs it on macOS and
 Windows. Its `python` job ([releasing.md](releasing.md#python-packages)) makes:
 
 - **One `py3-none-any` wheel**, with no binary: the package with its generated bindings, the
@@ -220,7 +220,7 @@ Windows. Its `python` job ([releasing.md](releasing.md#python-packages)) makes:
   `solidcraft-session` entry points, and the licences, written by `cargo xtask python wheel`. The
   packaging scripts gain no Python dependency. There is no sdist, since building one would mean
   building the whole workspace.
-- **The CLI archives the client downloads**: each platform's released `solidcraft-cli` alone, taken
+- **The CLI archives the client downloads**: each platform's released `purecad-cli` alone, taken
   from its package rather than rebuilt (the same, signed bytes), with the licence files:
   `solidcraft-cli-<version>-linux-<arch>.tar.gz`, `-freebsd-x86_64.tar.gz`,
   `-windows-<arch>.zip`. macOS has its notarized `solidcraft-cli-<version>-macos-universal.zip`
@@ -247,14 +247,14 @@ measured ship with the API. The bench's `scx_vocab.py` shows that it runs unchan
 
 ### conda and pixi
 
-A rattler-build recipe with two outputs: `solidcraft-cli`, the binary for each platform, and
+A rattler-build recipe with two outputs: `purecad-cli`, the binary for each platform, and
 `solidcraft`, `noarch: python`. They would go on a project channel first, then to a conda-forge
 feedstock that builds from the source tag. `pixi add solidcraft` would then work from either.
 
 ### Recording, and the agent skill
 
 - `Session(record="part.json")` would write every command it sends as a command script that
-  `solidcraft-cli run` replays with no Python, so a model's session becomes a regression test.
+  `purecad-cli run` replays with no Python, so a model's session becomes a regression test.
 - A bundled skill, `skills/solidcraft-python/SKILL.md`, would carry `prompts/e.md`'s text: how to
   attach to a session, find commands, read the change report and pick edges and faces. It would stay
   under 2,048 characters, the client limit scx v13 ran into.
@@ -488,7 +488,7 @@ On Sonnet 5.5 (3 runs per setup, $9.07 in all):
 - CI runs the Python tests on an approved pull request or a merge group whose diff touches
   `python/`, `xtask/src/python.rs`, `packaging/python/`, `crates/mcp/` or
   `crates/engine/src/schema/`, and on no other. `scripts/ci/python-client.sh` runs
-  `cargo xtask python` and `pytest` against the `ci`-profile `solidcraft-cli` that Native Linux
+  `cargo xtask python` and `pytest` against the `ci`-profile `purecad-cli` that Native Linux
   tests already builds on its warm disk (about 15 seconds), or, for a change to `python/` alone,
   the one Reference tests builds. pytest is installed from `python/tests/requirements.txt` (exact
   versions, with hashes). The release's `python` job runs them again against the Linux x86_64 wheel.
@@ -508,7 +508,7 @@ whether the project hosts and publishes the client.
    every model), and the owner's review agrees. Port it into the package as `solidcraft.build`.
 3. **Distribution:** turn on `pypi.yml` by registering its trusted publishers on PyPI and TestPyPI
    and setting `PYTHON_PUBLISH` ([releasing.md](releasing.md#python-packages)), and later choose a
-   conda channel. `solidcraft` and `solidcraft-cli` were free on both PyPI and conda-forge on
+   conda channel. `solidcraft` and `purecad-cli` were free on both PyPI and conda-forge on
    2026-11-25.
 4. **CI:** a Python job, as above.
 
