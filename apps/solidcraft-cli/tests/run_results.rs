@@ -340,7 +340,7 @@ fn unknown_pending_concepts_preserve_the_open_design_and_output_files() {
             // It opens, and the reply says what it is.
             let reply = session.execute("doc.open", &json!({"path": source})).unwrap();
             let notice = reply["newer_file"]["notice"].as_str().unwrap().to_string();
-            assert!(notice.contains("experimental-card") && notice.starts_with("Saved by a newer SolidCraft"), "{notice}");
+            assert!(notice.contains("experimental-card") && notice.starts_with("Saved by a newer PureCAD"), "{notice}");
             assert_eq!(reply["warnings"][0], notice.as_str());
             assert_eq!(session.doc.name, "Experimental");
 
@@ -353,7 +353,7 @@ fn unknown_pending_concepts_preserve_the_open_design_and_output_files() {
                 let output = cli().args(["run", "--in"]).arg(&source).arg("--save").arg(&destination).output().unwrap();
                 let error = String::from_utf8_lossy(&output.stderr);
                 assert_eq!(output.status.code(), Some(0), "{error}");
-                assert!(error.contains("warning: Saved by a newer SolidCraft") && error.contains("experimental-card"), "{error}");
+                assert!(error.contains("warning: Saved by a newer PureCAD") && error.contains("experimental-card"), "{error}");
                 // Saved, it still says it has the change, and opens the same way.
                 let saved = io::read_design(&std::fs::read(&destination).unwrap()).unwrap();
                 assert!(saved.format_pending.iter().any(|name| name == "experimental-card"));
@@ -387,11 +387,11 @@ fn the_cli_opens_a_newer_design_and_saving_keeps_what_it_cant_read() {
     let output = cli().args(["eval"]).arg(&source).output().unwrap();
     let error = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(0), "{error}");
-    assert!(error.contains("warning: Saved by a newer SolidCraft") && error.contains("Lattice1"), "{error}");
+    assert!(error.contains("warning: Saved by a newer PureCAD") && error.contains("Lattice1"), "{error}");
     let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(reply["body_count"], 1);
     assert!(reply["newer_file"]["not_understood"][0].as_str().unwrap().contains("gyroid_lattice"), "{reply}");
-    assert!(reply["warnings"][0].as_str().unwrap().starts_with("Saved by a newer SolidCraft"), "{reply}");
+    assert!(reply["warnings"][0].as_str().unwrap().starts_with("Saved by a newer PureCAD"), "{reply}");
 
     for extension in ["json", "sc"] {
         let destination = dir.0.join(format!("saved.{extension}"));

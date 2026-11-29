@@ -259,13 +259,13 @@ impl AppState {
 }
 
 pub fn parse_manifest(text: &[u8], folder: &str) -> Result<Manifest> {
-    let manifest = craft_plugin::parse_manifest_for_version(text, folder, "SolidCraft", env!("CARGO_PKG_VERSION"))?;
+    let manifest = craft_plugin::parse_manifest_for_version(text, folder, solidcraft_ui_text::BRAND_NAME, env!("CARGO_PKG_VERSION"))?;
     validate_manifest(manifest)
 }
 
 /// Parse a manifest with its package's layout files, through the caller's file scope.
 pub fn parse_package_manifest(text: &[u8], folder: &str, dir: &Path) -> Result<Manifest> {
-    let manifest = craft_plugin::parse_manifest_with_layouts(text, folder, "SolidCraft", env!("CARGO_PKG_VERSION"), |file| {
+    let manifest = craft_plugin::parse_manifest_with_layouts(text, folder, solidcraft_ui_text::BRAND_NAME, env!("CARGO_PKG_VERSION"), |file| {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let check = |at: &Path| -> craft_plugin::Result<()> {

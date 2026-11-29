@@ -121,7 +121,7 @@ pub fn from_files(files: Vec<safe_zip::File>, archive: String) -> Result<Unpacke
         .ok()
         .and_then(|v| v.get("id").and_then(serde_json::Value::as_str).map(str::to_string))
         .unwrap_or_default();
-    let manifest = craft_plugin::parse_manifest_with_layouts(text, &id, "SolidCraft", env!("CARGO_PKG_VERSION"), |file| {
+    let manifest = craft_plugin::parse_manifest_with_layouts(text, &id, solidcraft_ui_text::BRAND_NAME, env!("CARGO_PKG_VERSION"), |file| {
         files.iter().find(|f| f.path == file).map(|f| f.bytes.clone()).ok_or_else(|| super::layout_file_error(file, "file not found in the package"))
     })
     .map_err(crate::EngineError::from)

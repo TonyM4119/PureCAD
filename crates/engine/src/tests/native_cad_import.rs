@@ -355,7 +355,7 @@ fn either_reader_names_the_program_and_its_up_axis() {
     run(&mut source, "solid.box", json!({"length": 10, "width": 40, "height": 5}));
     run(&mut source, "file.export", json!({"path": step.to_string_lossy()}));
     let text = std::fs::read_to_string(&step).unwrap();
-    let (named, described) = ("'SolidCraft','SolidCraft'", "FILE_DESCRIPTION((");
+    let (named, described) = ("'PureCAD','PureCAD'", "FILE_DESCRIPTION((");
     assert!(text.contains(named) && text.contains(described), "{text}");
     let iges = String::from_utf8(two_boxes_iges()).unwrap();
     let native = "10HSolidCraft,19H";

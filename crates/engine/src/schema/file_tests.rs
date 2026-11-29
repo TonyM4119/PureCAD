@@ -231,9 +231,9 @@ fn replies_match_the_output_schema() {
             reads_up_to: 50,
             unknown_changes: vec!["gyroid_lattice".into()],
             not_understood: vec!["feature 3".into()],
-            notice: "Saved by a newer SolidCraft".into(),
+            notice: "Saved by a newer PureCAD".into(),
         }),
-        warnings: Some(vec!["Saved by a newer SolidCraft".into(), "Not read: feature 3. Saving keeps it.".into()]),
+        warnings: Some(vec!["Saved by a newer PureCAD".into(), "Not read: feature 3. Saving keeps it.".into()]),
         param_warnings: Vec::new(),
         signature: None,
     };

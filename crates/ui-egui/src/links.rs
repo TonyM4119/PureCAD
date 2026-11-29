@@ -86,7 +86,7 @@ mod tests {
         crate::i18n::install();
         let ctx = egui::Context::default();
         let urls: Vec<_> = LINKS.iter().map(|l| l.url).collect();
-        assert_eq!(urls, ["https://ko-fi.com/bherbruck", "https://discord.gg/FtU4NQNVDH"]);
+        assert!(urls.is_empty(), "PureCAD has no community links: {urls:?}");
         for link in LINKS {
             ctx.begin_pass(egui::RawInput::default());
             assert!(run(&ctx, link.id), "{}", link.id);

@@ -713,7 +713,7 @@ fn a_control_import_passes_up_and_names_on() {
     src.execute("file.export", &json!({"path": path})).unwrap();
     // Another program's file: SolidCraft's own exports are not offered (#5150).
     let text = std::fs::read_to_string(&path).unwrap();
-    std::fs::write(&path, text.replace("'SolidCraft','SolidCraft'", "'SolidCraft','Example CAD'")).unwrap();
+    std::fs::write(&path, text.replace("'PureCAD','PureCAD'", "'SolidCraft','Example CAD'")).unwrap();
 
     // The reply, the part's height and whether the offer is up, for an import by this window.
     let import = |params: serde_json::Value| {
@@ -763,7 +763,7 @@ fn stand_up_memory_applies_after_an_off_thread_open() {
     let mut src = Session::default();
     src.execute("solid.box", &json!({"length": 10, "width": 40, "height": 5})).unwrap();
     src.execute("file.export", &json!({"path": path})).unwrap();
-    let text = std::fs::read_to_string(&path).unwrap().replace("'SolidCraft','SolidCraft'", "'SolidCraft','Example CAD'");
+    let text = std::fs::read_to_string(&path).unwrap().replace("'PureCAD','PureCAD'", "'SolidCraft','Example CAD'");
     std::fs::write(&path, text).unwrap();
     let mut w = Win::new();
     w.app.preferences.stand_up_unknown = crate::prefs::StandUpUnknown::Ask;
@@ -1166,7 +1166,7 @@ fn a_newer_design_opens_with_a_notice_and_no_dialog() {
     app.open_path(&path.to_string_lossy());
 
     let (text, _, error) = app.status.clone().unwrap();
-    assert_eq!(text, format!("Saved by a newer SolidCraft (format {newer}, this version reads up to {reads}). If something's missing, update."));
+    assert_eq!(text, format!("Saved by a newer PureCAD (format {newer}, this version reads up to {reads}). If something's missing, update."));
     assert!(!error);
     assert!(app.dialog.is_none());
     assert!(app.messages.iter().any(|m| m.text.contains("Lattice1") && m.text.contains("Saving keeps it")));
@@ -1212,7 +1212,7 @@ fn newer_drawing_notices_put_the_name_in_the_translated_sentence() {
         assert!(!error && text.starts_with("Die Zeichnung „Plate {format}“") && text.contains(&expected), "{text}");
         assert!(app.messages.iter().any(|message| {
             !message.error
-                && message.text.starts_with("SolidCraft konnte")
+                && message.text.starts_with("PureCAD konnte")
                 && message.text.contains("future_ink_type")
                 && message.text.contains("in der Zeichnung „Plate {format}“")
         }));
@@ -1553,7 +1553,7 @@ fn the_stand_up_offer_waits_beside_the_window_for_the_bodies_meshed_on_open() {
     src.execute("solid.box", &json!({"length": 10, "width": 5, "height": 40})).unwrap();
     src.execute("file.export", &json!({"path": path})).unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
-    std::fs::write(&path, text.replace("'SolidCraft','SolidCraft'", "'SolidCraft','Example CAD'")).unwrap();
+    std::fs::write(&path, text.replace("'PureCAD','PureCAD'", "'SolidCraft','Example CAD'")).unwrap();
     let opened = |w: &mut Win| {
         let result = w.app.session.execute("file.insert_step", &json!({"path": path})).unwrap();
         crate::open_meshing::start(&mut w.app, None);
@@ -1592,7 +1592,7 @@ fn a_waiting_stand_up_offer_follows_the_preferences_when_it_is_made() {
     src.execute("solid.box", &json!({"length": 10, "width": 5, "height": 40})).unwrap();
     src.execute("file.export", &json!({"path": path})).unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
-    std::fs::write(&path, text.replace("'SolidCraft','SolidCraft'", "'SolidCraft','Example CAD'")).unwrap();
+    std::fs::write(&path, text.replace("'PureCAD','PureCAD'", "'SolidCraft','Example CAD'")).unwrap();
     let opened = |w: &mut Win| {
         let result = w.app.session.execute("file.insert_step", &json!({"path": path})).unwrap();
         crate::open_meshing::start(&mut w.app, None);
@@ -1630,7 +1630,7 @@ fn settle_waits_for_the_stand_up_estimate_after_the_bodies_are_meshed() {
     src.execute("solid.box", &json!({"length": 10, "width": 5, "height": 40})).unwrap();
     src.execute("file.export", &json!({"path": path})).unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
-    std::fs::write(&path, text.replace("'SolidCraft','SolidCraft'", "'SolidCraft','Example CAD'")).unwrap();
+    std::fs::write(&path, text.replace("'PureCAD','PureCAD'", "'SolidCraft','Example CAD'")).unwrap();
     let mut h = crate::scenario::Harness::new();
     // This test is about the estimate, not the import-options window it would ask first.
     h.app.preferences.ask_import_options = false;

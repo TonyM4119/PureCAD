@@ -54,7 +54,7 @@ fn textconv_prints_a_json_design_as_saved_and_a_container_as_text() {
     let output = textconv(&[&dir.file("plate.sc", &container)]);
     assert!(output.status.success() && output.stderr.is_empty(), "{}", says(&output));
     let text = String::from_utf8(output.stdout).unwrap();
-    assert!(text.starts_with("# SolidCraft container {") && text.contains("\n# document.json\n{\n"), "{text}");
+    assert!(text.starts_with("# PureCAD container {") && text.contains("\n# document.json\n{\n"), "{text}");
 }
 
 /// A file textconv can read but not show prints one line with its size and SHA-256 and exits 0, so

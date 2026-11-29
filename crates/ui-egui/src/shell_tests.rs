@@ -1945,43 +1945,6 @@ fn opened_url(h: &mut Harness) -> Option<String> {
     h.take_opened().pop()
 }
 
-#[test]
-fn title_bar_pills_open_their_pages_and_the_x_turns_off_only_that_pill() {
-    let mut h = Harness::new();
-    h.call("ui.resize", json!({"width":1280,"height":720}));
-    h.app.home.open = false;
-    h.settle();
-    let report = rect_of("titlebar:report").unwrap();
-    let (donate, discord) = (rect_of("titlebar:kofi").unwrap(), rect_of("titlebar:discord").unwrap());
-    assert!(donate.right() < discord.left() && discord.right() < report.left(), "{donate:?} {discord:?} {report:?}");
-    assert!(h.app.preferences.show_donate_button && h.app.preferences.show_discord_button, "both on by default");
-    let bar_shown = |h: &Harness, id: &str| h.app.toolbar_custom.app_bar.items.iter().find(|p| p.id == id).unwrap().shown;
-    for (handle, url) in [("titlebar:kofi", "https://ko-fi.com/bherbruck"), ("titlebar:discord", "https://discord.gg/FtU4NQNVDH")] {
-        h.step(&json!({"click":{"handle":handle}})).unwrap();
-        assert_eq!(opened_url(&mut h).as_deref(), Some(url), "{handle}");
-    }
-    h.frames(3);
-    assert_eq!(opened_url(&mut h), None, "nothing opens by itself");
-    h.step(&json!({"click":{"handle":"titlebar:kofi:hide"}})).unwrap();
-    h.settle();
-    assert_eq!(opened_url(&mut h), None, "the x only hides");
-    // Bar dismissal now hides only its saved placement, leaving legacy preferences unchanged.
-    assert!(!bar_shown(&h, "donate") && bar_shown(&h, "discord"));
-    assert!(h.app.preferences.show_donate_button && h.app.preferences.show_discord_button);
-    assert!(rect_of("titlebar:kofi").is_none() && rect_of("titlebar:discord").is_some() && rect_of("titlebar:report").is_some());
-    h.step(&json!({"click":{"handle":"titlebar:discord:hide"}})).unwrap();
-    h.settle();
-    assert!(!bar_shown(&h, "discord") && rect_of("titlebar:discord").is_none());
-    assert!(h.app.preferences.show_donate_button && h.app.preferences.show_discord_button);
-    h.call("ui.prefs", json!({"show_donate_button": true, "show_discord_button": true}));
-    h.settle();
-    assert!(rect_of("titlebar:kofi").is_none() && rect_of("titlebar:discord").is_none(), "legacy visibility cannot undo personal bar hiding");
-    let reset = h.call("engine.execute", json!({"command":"ui.appBarReset","params":{}}));
-    assert_eq!(reset["ok"], true, "{reset}");
-    h.settle();
-    assert!(rect_of("titlebar:kofi").is_some() && rect_of("titlebar:discord").is_some());
-}
-
 /// #10260: an organization's policy shows "Managed by {name}" in the bar, Preferences and About;
 /// a computer without one shows none of it.
 #[test]
@@ -2003,11 +1966,7 @@ fn an_organizations_policy_says_managed_by_in_the_bar_preferences_and_about() {
     h.settle();
     let badge = rect_of("titlebar:managed").expect("the bar says it is managed");
     let report = rect_of("titlebar:report").unwrap();
-    let (donate, discord) = (rect_of("titlebar:kofi").unwrap(), rect_of("titlebar:discord").unwrap());
-    // Transients have ordinary End-stack slots; their old position before the links is no longer fixed.
-    for other in [report, donate, discord] {
-        assert!(!badge.intersects(other), "{badge:?} overlaps another bar item {other:?}");
-    }
+    assert!(!badge.intersects(report), "{badge:?} overlaps Report a bug {report:?}");
     assert!(h.widget("Managed by ACME").is_some(), "a wide bar names the organization");
     assert!(!h.app.prefs_window.shell.open);
     h.step(&json!({"click":{"handle":"titlebar:managed"}})).unwrap();
@@ -2042,36 +2001,29 @@ fn an_organizations_policy_says_managed_by_in_the_bar_preferences_and_about() {
     }
 }
 
+/// PureCAD has no Ko-fi or Discord links: no title bar pill, Help menu row, About button or start
+/// page link, whatever the old preferences say.
 #[test]
-fn the_links_stay_in_help_about_and_home_when_the_pills_are_off() {
+fn there_are_no_community_links_anywhere() {
     let mut h = Harness::new();
     h.call("ui.resize", json!({"width":1280,"height":720}));
-    h.call("ui.prefs", json!({"show_donate_button": false, "show_discord_button": false}));
+    h.call("ui.prefs", json!({"show_donate_button": true, "show_discord_button": true}));
     h.app.home.open = false;
     h.settle();
     assert!(rect_of("titlebar:kofi").is_none() && rect_of("titlebar:discord").is_none());
-    for (label, url) in [("Support SolidCraft on Ko-fi…", "https://ko-fi.com/bherbruck"), ("Join the Discord…", "https://discord.gg/FtU4NQNVDH")]
-    {
-        h.app.help.menu = true;
-        h.frames(2);
-        let [x, y] = h.widget(label).unwrap_or_else(|| panic!("the Help menu lists {label}"));
-        h.call("ui.click", json!({"x": x, "y": y}));
-        assert_eq!(opened_url(&mut h).as_deref(), Some(url), "{label}");
-        assert!(!h.app.help.menu, "the menu closes");
+    h.app.help.menu = true;
+    h.frames(2);
+    for label in ["Support SolidCraft on Ko-fi…", "Support PureCAD on Ko-fi…", "Join the Discord…"] {
+        assert!(h.widget(label).is_none(), "the Help menu lists {label}");
     }
+    h.app.help.menu = false;
     h.app.help.about = true;
     h.frames(3);
-    for (handle, url) in [("about:kofi", "https://ko-fi.com/bherbruck"), ("about:discord", "https://discord.gg/FtU4NQNVDH")] {
-        h.step(&json!({"click":{"handle":handle}})).unwrap();
-        assert_eq!(opened_url(&mut h).as_deref(), Some(url), "{handle}");
-    }
+    assert!(rect_of("about:kofi").is_none() && rect_of("about:discord").is_none());
     h.app.help.about = false;
     h.app.home.open = true;
     h.frames(3);
-    for (handle, url) in [("home:kofi", "https://ko-fi.com/bherbruck"), ("home:discord", "https://discord.gg/FtU4NQNVDH")] {
-        h.step(&json!({"click":{"handle":handle}})).unwrap();
-        assert_eq!(opened_url(&mut h).as_deref(), Some(url), "{handle}");
-    }
+    assert!(rect_of("home:kofi").is_none() && rect_of("home:discord").is_none());
 }
 
 #[test]

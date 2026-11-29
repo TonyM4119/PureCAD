@@ -412,7 +412,7 @@ mod tests {
         assert_eq!(properties.as_object().map(Map::len), Some(keys.len() + 2), "{properties}");
         assert_eq!((&properties["material"], &properties["finish"]), (&Value::Null, &Value::Null));
         let refused = s.execute("document.metadata.set", &json!({"key": "colour", "value": "red"})).unwrap_err().to_string();
-        assert!(refused.contains("`colour` is not a design property: SolidCraft's are project, part_number,"), "{refused}");
+        assert!(refused.contains("`colour` is not a design property: PureCAD's are project, part_number,"), "{refused}");
     }
 
     #[test]

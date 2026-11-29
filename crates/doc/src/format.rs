@@ -1920,9 +1920,9 @@ mod tests {
         // The number reads as Rust reads a `u32`, a leading `+` included, as in a design's tag.
         assert_eq!(DRAWING.version_of("solidcraft-drawing/+1"), Some(1));
         let error = DRAWING.take_version(&mut serde_json::json!({"format": format_string(FORMAT)})).unwrap_err().to_string();
-        assert_eq!(error, format!("not a SolidCraft drawing (format `solidcraft/{FORMAT}`)"));
+        assert_eq!(error, format!("not a PureCAD drawing (format `solidcraft/{FORMAT}`)"));
         let error = read(&serde_json::json!({"format": DRAWING.format_string(1)}).to_string()).unwrap_err().to_string();
-        assert_eq!(error, "not a SolidCraft design (format `solidcraft-drawing/1`)");
+        assert_eq!(error, "not a PureCAD design (format `solidcraft-drawing/1`)");
     }
 
     /// Every refusal names its family: a design's read exactly as they did before drawings had one
@@ -1971,7 +1971,7 @@ mod tests {
         let file = json!({"format": format_string(next), "format_pending": ["c-later"]});
         assert_eq!(says(&design, file), Some(Newer { format: next, reads_up_to: next, unknown_changes: vec!["c-later".into()] }));
         assert!(matches!(DESIGN.take_version(&mut json!({})), Ok((1, None))));
-        assert_eq!(refusal(&DRAWING, json!({})), "not a SolidCraft drawing (no format)");
+        assert_eq!(refusal(&DRAWING, json!({})), "not a PureCAD drawing (no format)");
     }
 
     /// One drawing change pending, as a drawing's first change will be: the build writes format 2
@@ -2003,7 +2003,7 @@ mod tests {
         assert_eq!(drawing.newer(3, None).unwrap(), Newer { format: 3, reads_up_to: 2, unknown_changes: vec![] });
         assert_eq!(open(json!({"format": "solidcraft-drawing/3"})).unwrap(), Vec::<String>::new());
         // An upgrade called without `take_version` still says format 0 isn't one.
-        assert_eq!(drawing.upgrade(&mut json!({}), 0, None).unwrap_err().to_string(), "not a SolidCraft drawing (format 0)");
+        assert_eq!(drawing.upgrade(&mut json!({}), 0, None).unwrap_err().to_string(), "not a PureCAD drawing (format 0)");
     }
 
     /// `format_pending` is read and checked: a damaged list is refused, a list of changes this

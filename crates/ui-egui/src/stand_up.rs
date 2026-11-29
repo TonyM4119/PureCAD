@@ -237,8 +237,8 @@ pub fn offer(app: &mut SolveApp, path: &str, before: &[String], result: Option<&
         return;
     }
     let text = |k: &str| result.and_then(|r| r.get(k)).and_then(serde_json::Value::as_str);
-    // SolidCraft's own STEP exports already use Z up.
-    if text("system") == Some("SolidCraft") || text("exporter_up") == Some("z") {
+    // PureCAD's own STEP exports (and SolidCraft's) already use Z up.
+    if matches!(text("system"), Some(solidcraft_ui_text::BRAND_NAME | solidcraft_ui_text::UPSTREAM_NAME)) || text("exporter_up") == Some("z") {
         return;
     }
     let bodies: Vec<String> =

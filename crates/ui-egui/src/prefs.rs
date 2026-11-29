@@ -13980,7 +13980,7 @@ mod tests {
         // Another originating system is offered (asked in the dialog, without looking at how the
         // flat box rests).
         let text = std::fs::read_to_string(&path).unwrap();
-        std::fs::write(&path, text.replace("'SolidCraft','SolidCraft'", "'SolidCraft','Example CAD'")).unwrap();
+        std::fs::write(&path, text.replace("'PureCAD','PureCAD'", "'SolidCraft','Example CAD'")).unwrap();
         app.preferences.stand_up_unknown = StandUpUnknown::Ask;
         app.open_path(&path);
         let offered = app.stand_up.clone().unwrap_or_default();
@@ -14015,7 +14015,7 @@ mod tests {
         let mut src = SolveApp::new(solidcraft_engine::Session::default(), Default::default());
         src.run("solid.box", json!({"length": 10, "width": 40, "height": 5})).unwrap();
         src.run("file.export", json!({"path": path})).unwrap();
-        let text = std::fs::read_to_string(&path).unwrap().replace("'SolidCraft','SolidCraft'", "'SolidCraft','Example CAD'");
+        let text = std::fs::read_to_string(&path).unwrap().replace("'PureCAD','PureCAD'", "'SolidCraft','Example CAD'");
         std::fs::write(&path, &text).unwrap();
         let mut app = SolveApp::new(solidcraft_engine::Session::default(), Default::default());
         app.preferences.stand_up_unknown = StandUpUnknown::Ask;

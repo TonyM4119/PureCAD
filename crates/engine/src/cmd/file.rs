@@ -595,13 +595,18 @@ fn with_memory_warning(mut reply: Value, warning: Option<String>) -> Value {
 }
 
 /// Which way is up in a STEP or IGES file, from the program its header names: `("y", name)` for
-/// an exporter whose files have Y up, `("z", name)` for SolidCraft's own (its STEP and IGES exports both name it), else `None`. Only
+/// an exporter whose files have Y up, `("z", name)` for PureCAD's own (its STEP and IGES exports both name it; files from
+/// SolidCraft, which PureCAD is based on, count too), else `None`. Only
 /// SolidWorks is listed as Y up: its STEP and IGES writers are well known to keep that program's
 /// Y-up front view, and its name is in FILE_NAME (originating system, preprocessor version) and
 /// often FILE_DESCRIPTION. Programs we aren't sure of stay unknown, so the file is only offered.
 fn exporter_up(import: &solidcraft_kernel::StepImport) -> Option<(&'static str, &'static str)> {
-    if import.system.trim().starts_with("SolidCraft") {
-        return Some(("z", "SolidCraft"));
+    let system = import.system.trim();
+    if system.starts_with(solidcraft_ui_text::BRAND_NAME) {
+        return Some(("z", solidcraft_ui_text::BRAND_NAME));
+    }
+    if system.starts_with(solidcraft_ui_text::UPSTREAM_NAME) {
+        return Some(("z", solidcraft_ui_text::UPSTREAM_NAME));
     }
     let named = [&import.system, &import.preprocessor, &import.description].iter().any(|h| h.to_ascii_lowercase().contains("solidworks"));
     named.then_some(("y", "SolidWorks"))
@@ -2703,7 +2708,7 @@ fn write_bytes(
             }
         } else {
             let save =
-                solidcraft_io::ProvenanceSave { source: None, chain: &chain, author: None, tool: Some("SolidCraft"), note: None, created: None };
+                solidcraft_io::ProvenanceSave { source: None, chain: &chain, author: None, tool: Some(solidcraft_ui_text::BRAND_NAME), note: None, created: None };
             s.design_container_signed(Some(path), compression, preview, cache, &save).map_err(|e| EngineError::Other(format!("{path}: {e}")))?
         }
     } else {
@@ -2812,7 +2817,7 @@ fn write_signed_container(
         source: Some(solidcraft_io::SignatureSource::OpenPgp(&signer)),
         chain,
         author: None,
-        tool: Some("SolidCraft"),
+        tool: Some(solidcraft_ui_text::BRAND_NAME),
         note: None,
         created: Some(solidcraft_io::design_lock::now_secs()),
     };
@@ -5746,7 +5751,7 @@ mod tests {
             assert_eq!(
                 first,
                 format!(
-                    "Saved by a newer SolidCraft (format {}, this version reads up to {}). If something's missing, update.",
+                    "Saved by a newer PureCAD (format {}, this version reads up to {}). If something's missing, update.",
                     solidcraft_doc::format::FORMAT + 1,
                     solidcraft_doc::format::FORMAT
                 )

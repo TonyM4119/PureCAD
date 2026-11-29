@@ -3834,7 +3834,7 @@ mod tests {
         assert_eq!(bodies[1]["input"][3], call);
         assert_eq!(
             bodies[1]["input"][4],
-            json!({"type": "function_call_output", "call_id": "call_1", "output": "no SolidCraft tools in this session"})
+            json!({"type": "function_call_output", "call_id": "call_1", "output": "no PureCAD tools in this session"})
         );
         let events: Vec<_> = rx.try_iter().collect();
         assert!(events.iter().any(|event| matches!(event, Event::Text { text, .. } if text == "Done")));
