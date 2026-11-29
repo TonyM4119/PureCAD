@@ -157,9 +157,13 @@ function Get-Installed([int] $Context) {
   $found = @()
   foreach ($product in @(Invoke-Com $Installer 'ProductsEx' 'GetProperty' @('', '', $Context))) {
     if ($null -eq $product) { continue }
-    if ((Invoke-Com $product 'InstallProperty' 'GetProperty' @('ProductName')) -eq 'PureCAD') {
-      $found += Invoke-Com $product 'InstallProperty' 'GetProperty' @('VersionString')
-    }
+    # A product being installed or upgraded right now can refuse to give its properties: it is
+    # not installed yet, so it is left out, and the caller's wait asks again.
+    try {
+      if ((Invoke-Com $product 'InstallProperty' 'GetProperty' @('ProductName')) -eq 'PureCAD') {
+        $found += Invoke-Com $product 'InstallProperty' 'GetProperty' @('VersionString')
+      }
+    } catch { continue }
   }
   return ,$found
 }
