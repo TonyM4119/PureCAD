@@ -105,7 +105,10 @@ jobs:
           foreach ($f in git ls-tree --name-only FETCH_HEAD assets/platforms/windows/) {
             git show "FETCH_HEAD:$f" | Set-Content (Join-Path target/msi-scopes/main (Split-Path -Leaf $f))
           }
-          ./packaging/windows/check-msi-scopes.ps1 -Out target/msi-scopes -BaselineWxs target/msi-scopes/main/purecad.wxs -FromRelease -Ui
+          # The upgrade over the latest release runs once PureCAD has published a Windows release.
+          $released = try { (Invoke-WebRequest -Method Head -UseBasicParsing "https://github.com/TonyM4119/PureCAD/releases/latest/download/purecad-windows-x64.msi").StatusCode -eq 200 } catch { $false }
+          if (-not $released) { Write-Output 'No published PureCAD release yet: the upgrade from it is skipped.' }
+          ./packaging/windows/check-msi-scopes.ps1 -Out target/msi-scopes -BaselineWxs target/msi-scopes/main/purecad.wxs -FromRelease:$released -Ui
       - name: Upload logs and wizard screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
