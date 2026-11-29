@@ -1,6 +1,6 @@
 //! Original, code-drawn navigation cube. Flat faces share invisible picking regions.
-use super::*;
 use super::navigator_controls::{arrows, control, home, navigate};
+use super::*;
 use crate::icons::navigation::{Facet, paint_cube};
 use solidcraft_engine::geom::Ring;
 

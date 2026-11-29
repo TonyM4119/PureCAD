@@ -18,10 +18,7 @@ fn app(cc: &eframe::CreationContext<'_>) -> App {
 fn main() -> eframe::Result {
     ui_kit_gallery::install_tables();
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("PureCAD UI kit")
-            .with_inner_size([1280.0, 800.0])
-            .with_min_inner_size([640.0, 400.0]),
+        viewport: egui::ViewportBuilder::default().with_title("PureCAD UI kit").with_inner_size([1280.0, 800.0]).with_min_inner_size([640.0, 400.0]),
         ..Default::default()
     };
     eframe::run_native("PureCAD UI kit", options, Box::new(|cc| Ok(Box::new(app(cc)))))

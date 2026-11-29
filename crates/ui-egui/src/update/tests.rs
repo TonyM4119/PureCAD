@@ -200,7 +200,9 @@ fn release() -> Release {
     ];
     let assets: Vec<Value> = names
         .iter()
-        .map(|n| json!({"name": n, "size": 10, "browser_download_url": format!("https://github.com/tonym4119/purecad/releases/download/v0.10.0/{n}")}))
+        .map(
+            |n| json!({"name": n, "size": 10, "browser_download_url": format!("https://github.com/tonym4119/purecad/releases/download/v0.10.0/{n}")}),
+        )
         .collect();
     let body = json!({
         "tag_name": "v0.10.0", "name": "PureCAD v0.10.0", "body": "**What's new**\n\n- Surface tools.",
@@ -244,10 +246,7 @@ fn each_installation_gets_its_own_file() {
         Some("sudo snap install --dangerous ./purecad-linux-x86_64.snap")
     );
     assert_eq!(InstallKind::Flatpak(APP_ID.into()).update_command(None).as_deref(), Some("flatpak update io.github.tonym4119.purecad"));
-    assert_eq!(
-        InstallKind::Deb.update_command(Some("purecad-linux-x86_64.deb")).as_deref(),
-        Some("sudo apt install ./purecad-linux-x86_64.deb")
-    );
+    assert_eq!(InstallKind::Deb.update_command(Some("purecad-linux-x86_64.deb")).as_deref(), Some("sudo apt install ./purecad-linux-x86_64.deb"));
     assert_eq!(InstallKind::WindowsMsi.update_command(None), None);
 }
 
@@ -1305,7 +1304,9 @@ fn install_selection_refreshes_the_button_and_progress_before_completion() {
             return Ok(json!({"tag_name":"v999.1.0", "assets":[
                 {"name": name, "browser_download_url":format!("https://github.com/TonyM4119/PureCAD/releases/download/v999.1.0/{name}")},
                 {"name": install::SUMS, "browser_download_url":"https://github.com/TonyM4119/PureCAD/releases/download/v999.1.0/SHA256SUMS.txt"}
-            ]}).to_string().into_bytes());
+            ]})
+            .to_string()
+            .into_bytes());
         }
         Ok(format!("{}  {name}\n", "a".repeat(64)).into_bytes())
     }));
@@ -1351,7 +1352,9 @@ fn cancel_download_leaves_downloading_immediately() {
             return Ok(json!({"tag_name":"v999.1.0", "assets":[
                 {"name": name, "browser_download_url":format!("https://github.com/TonyM4119/PureCAD/releases/download/v999.1.0/{name}")},
                 {"name": install::SUMS, "browser_download_url":"https://github.com/TonyM4119/PureCAD/releases/download/v999.1.0/SHA256SUMS.txt"}
-            ]}).to_string().into_bytes());
+            ]})
+            .to_string()
+            .into_bytes());
         }
         // Stall checksum GET until the test ends so Cancel has to work before the body download.
         let _ = gate_rx.lock().unwrap().recv();

@@ -4583,10 +4583,7 @@ mod tests {
         assert_eq!(bodies[0]["input"][1]["content"][1], json!({"type": "input_image", "image_url": "data:image/png;base64,AA==", "detail": "auto"}));
         assert_eq!(bodies[1]["input"][2], reasoning);
         assert_eq!(bodies[1]["input"][3], call);
-        assert_eq!(
-            bodies[1]["input"][4],
-            json!({"type": "function_call_output", "call_id": "call_1", "output": "no PureCAD tools in this session"})
-        );
+        assert_eq!(bodies[1]["input"][4], json!({"type": "function_call_output", "call_id": "call_1", "output": "no PureCAD tools in this session"}));
         let events: Vec<_> = rx.try_iter().collect();
         assert!(events.iter().any(|event| matches!(event, Event::Text { text, .. } if text == "Done")));
         assert!(matches!(events.last(), Some(Event::TurnEnded { reason }) if reason.is_empty()));

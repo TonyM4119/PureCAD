@@ -226,12 +226,8 @@ fn about(app: &mut SolveApp, ctx: &egui::Context) {
                 ui_kit::Text::Note("description"),
             );
             // PureCAD: the credit to the project it is based on, with a link to it.
-            ui_kit::text(
-                ui,
-                &tr!("about.based_on", upstream = solidcraft_ui_text::UPSTREAM_NAME),
-                ui_kit::Text::Note("based_on"),
-            );
-            let upstream = ui_kit::button(ui, &tr!("about.based_on_link", upstream = solidcraft_ui_text::UPSTREAM_NAME), ui_kit::Button::Normal)
+            ui_kit::text(ui, &tr!("about.based_on", upstream = solidcraft_ui_text::UPSTREAM_NAME), ui_kit::Text::Note("based_on"));
+            let upstream = ui_kit::button(ui, tr!("about.based_on_link", upstream = solidcraft_ui_text::UPSTREAM_NAME), ui_kit::Button::Normal)
                 .backing_on_hover_text(UPSTREAM_URL);
             crate::scenario::publish_target("about:upstream", upstream.rect);
             if upstream.clicked() {

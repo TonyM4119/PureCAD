@@ -2810,8 +2810,10 @@ fn insert_design(s: &mut Session, p: &Value) -> Result<Value> {
 /// is read as a design.
 pub(super) fn insert_importer(s: &Session, p: &Value, given: &str) -> Result<Option<crate::plugin::Importer>> {
     let format = str_(p, "format");
-    let design =
-        Path::new(given).extension().and_then(|x| x.to_str()).is_some_and(|x| ["pcad", "sc", "solidcraft", "json"].iter().any(|d| x.eq_ignore_ascii_case(d)));
+    let design = Path::new(given)
+        .extension()
+        .and_then(|x| x.to_str())
+        .is_some_and(|x| ["pcad", "sc", "solidcraft", "json"].iter().any(|d| x.eq_ignore_ascii_case(d)));
     if format.is_none() && design {
         return Ok(None);
     }

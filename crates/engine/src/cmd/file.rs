@@ -2722,8 +2722,14 @@ fn write_bytes(
                 _ => return Err(bad("file.save", "format must be container or json")),
             }
         } else {
-            let save =
-                solidcraft_io::ProvenanceSave { source: None, chain: &chain, author: None, tool: Some(solidcraft_ui_text::BRAND_NAME), note: None, created: None };
+            let save = solidcraft_io::ProvenanceSave {
+                source: None,
+                chain: &chain,
+                author: None,
+                tool: Some(solidcraft_ui_text::BRAND_NAME),
+                note: None,
+                created: None,
+            };
             s.design_container_signed(Some(path), compression, preview, cache, &save).map_err(|e| EngineError::Other(format!("{path}: {e}")))?
         }
     } else {

@@ -901,8 +901,7 @@ pub(crate) fn page_in_dir(app: &mut SolveApp, ui: &mut egui::Ui, dir: Option<&Pa
             // global host resource limits, which are rarely useful without a plugin (#18764).
             let intro = crate::ui_kit::text(ui, tr!("prefs.plugins_get_started"), crate::ui_kit::Text::Hint("plugins_get_started"));
             crate::scenario::publish_rect("prefs:plugins:get_started", intro.rect);
-            let guide =
-                ui.hyperlink_to(RichText::new(tr!("prefs.plugins_guide")), "https://github.com/TonyM4119/PureCAD/blob/main/docs/plugins.md");
+            let guide = ui.hyperlink_to(RichText::new(tr!("prefs.plugins_guide")), "https://github.com/TonyM4119/PureCAD/blob/main/docs/plugins.md");
             crate::scenario::publish_target("prefs:plugins:guide", guide.rect);
             ui.add_space(8.0);
         }
