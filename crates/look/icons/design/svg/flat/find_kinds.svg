@@ -1,4 +1,4 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Find Kinds</title>
-  <path d="M11 13L53 13L37 32L37 48L27 53L27 32Z" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <title>Search kinds</title>
+  <path d="M8 12L56 12L38 32L38 50L26 56L26 32Z" fill="currentColor"/>
 </svg>

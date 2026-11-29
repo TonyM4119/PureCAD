@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Corner: sharp mitre</title>
-  <path d="M7 57L7 7L57 7L57 21L21 21L21 57Z" fill="currentColor"/>
+  <title>Mitre corner</title>
+  <path d="M10 50L10 14L50 14" fill="none" stroke="currentColor" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M14 46L46 14" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/>
 </svg>

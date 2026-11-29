@@ -1,6 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Weld face: blended toes</title>
-  <path d="M6 51L58 51" fill="none" stroke="currentColor" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M18 51L18 31L40 51Z" fill="none" stroke="currentColor" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M12 19Q12 13 20 13L40 13Q48 13 48 19" fill="none" stroke="currentColor" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <title>Blended face</title>
+  <path d="M10 14L10 50L46 50" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M10 16C12 22 14 26 18 30C24 36 30 44 44 50L10 50Z" fill="currentColor"/>
 </svg>

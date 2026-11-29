@@ -1,10 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>3D sketch</title>
-  <path d="M6 43L32 28L58 43L32 58Z" fill="none" stroke="#6f879c" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="0.1 5.9"/>
-  <path d="M15 43L32.3 53L32.3 19L49.6 9" fill="none" stroke="#ffffff" stroke-width="8.4" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M15 43L32.3 53L32.3 19L49.6 9" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
-  <circle cx="15" cy="43" r="5.8" fill="#ffffff"/>
-  <circle cx="15" cy="43" r="3.4" fill="#236ead"/>
-  <circle cx="49.6" cy="9" r="5.8" fill="#ffffff"/>
-  <circle cx="49.6" cy="9" r="3.4" fill="#236ead"/>
+  <path d="M14 48L14 30" fill="none" stroke="#6f879c" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M14 48L30 56" fill="none" stroke="#6f879c" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M14 48L4 54" fill="none" stroke="#6f879c" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M20 40 C24 18 38 46 44 28 C48 16 54 14 58 10" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="20" cy="40" r="3.6" fill="currentColor"/>
+  <circle cx="58" cy="10" r="3.6" fill="currentColor"/>
 </svg>

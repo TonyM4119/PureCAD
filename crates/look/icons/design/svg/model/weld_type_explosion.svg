@@ -1,8 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Weld type: explosion (look to be decided)</title>
-  <path d="M6 34L58 34L58 50L6 50Z" fill="#b8c3cf"/>
-  <path d="M6 34L58 34L58 50L6 50Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M6 20L58 20L58 34L6 34Z" fill="#b8c3cf"/>
-  <path d="M6 20L58 20L58 34L6 34Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M6 34Q14 28 22 34Q30 40 38 34Q46 28 54 34" fill="none" stroke="#236ead" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5 4"/>
+  <title>Explosion weld</title>
+  <path d="M4 40L60 40L60 50L4 50Z" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4 34L60 26L60 32L4 40Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M18 5L19.68 11.93L25.78 8.22L22.07 14.32L29 16L22.07 17.68L25.78 23.78L19.68 20.07L18 27L16.32 20.07L10.22 23.78L13.93 17.68L7 16L13.93 14.32L10.22 8.22L16.32 11.93Z" fill="#b9ddf8" stroke="#236ead" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
 </svg>

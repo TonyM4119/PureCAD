@@ -1,8 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Extent: chain gaps</title>
-  <path d="M6 32L58 32" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M9 11L23 11L23 25L9 25Z" fill="currentColor" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M41 11L55 11L55 25L41 25Z" fill="currentColor" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M9 39L23 39L23 53L9 53Z" fill="currentColor" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M41 39L55 39L55 53L41 53Z" fill="currentColor" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <title>Chain</title>
+  <path d="M6 26L18 26L18 38L6 38Z" fill="currentColor"/>
+  <path d="M26 26L38 26L38 38L26 38Z" fill="currentColor"/>
+  <path d="M46 26L58 26L58 38L46 38Z" fill="currentColor"/>
 </svg>

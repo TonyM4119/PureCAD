@@ -1,23 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Distance constraint</title>
-  <path d="M8.62 35.38L32 48.88L32 55.62L8.62 42.12Z" fill="#b8c3cf"/>
-  <path d="M55.38 35.38L32 48.88L32 55.62L55.38 42.12Z" fill="#8e9faf"/>
-  <path d="M32 21.88L55.38 35.38L32 48.88L8.62 35.38Z" fill="#e2e8ef"/>
-  <path d="M32 21.88L55.38 35.38L55.38 42.12L32 55.62L8.62 42.12L8.62 35.38Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M8.62 35.38L32 48.88L55.38 35.38" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M32 48.88L32 55.62" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M20.31 15.12L32 21.88L32 33.12L20.31 26.38Z" fill="#b8c3cf"/>
-  <path d="M43.69 15.12L32 21.88L32 33.12L43.69 26.38Z" fill="#8e9faf"/>
-  <path d="M32 8.38L43.69 15.12L32 21.88L20.31 15.12Z" fill="#e2e8ef"/>
-  <path d="M32 8.38L43.69 15.12L43.69 26.38L32 33.12L20.31 26.38L20.31 15.12Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M20.31 15.12L32 21.88L43.69 15.12" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M32 21.88L32 33.12" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M12.62 37.62L12.62 30.12" fill="none" stroke="#ffffff" stroke-width="6.45" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M12.62 25.12L16.12 31.12L9.12 31.12Z" fill="#ffffff" stroke="#ffffff" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M12.62 37.62L12.62 30.12" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M12.62 25.12L16.12 31.12L9.12 31.12Z" fill="#236ead"/>
-  <path d="M12.62 37.62L12.62 45.12" fill="none" stroke="#ffffff" stroke-width="6.45" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M12.62 50.12L9.12 44.12L16.12 44.12Z" fill="#ffffff" stroke="#ffffff" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M12.62 37.62L12.62 45.12" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M12.62 50.12L9.12 44.12L16.12 44.12Z" fill="#236ead"/>
+  <title>Distance</title>
+  <path d="M9.92 20.45L20.22 26.4L20.22 40L9.92 34.05Z" fill="#b8c3cf"/>
+  <path d="M32 19.6L20.22 26.4L20.22 40L32 33.2Z" fill="#8e9faf"/>
+  <path d="M21.69 13.65L32 19.6L20.22 26.4L9.92 20.45Z" fill="#e2e8ef"/>
+  <path d="M21.69 13.65L32 19.6L32 33.2L20.22 40L9.92 34.05L9.92 20.45Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M9.92 20.45L20.22 26.4L32 19.6" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M20.22 26.4L20.22 40" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 33.2L42.31 39.15L42.31 52.75L32 46.8Z" fill="#b8c3cf"/>
+  <path d="M54.08 32.35L42.31 39.15L42.31 52.75L54.08 45.95Z" fill="#8e9faf"/>
+  <path d="M43.78 26.4L54.08 32.35L42.31 39.15L32 33.2Z" fill="#e2e8ef"/>
+  <path d="M43.78 26.4L54.08 32.35L54.08 45.95L42.31 52.75L32 46.8L32 33.2Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 33.2L42.31 39.15L54.08 32.35" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M42.31 39.15L42.31 52.75" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M21.69 22.15L30.53 27.25" fill="none" stroke="#236ead" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M20.69 22.15L27.69 17.65L26.69 25.15Z" fill="#236ead"/>
+  <path d="M31.53 27.25L24.53 31.75L25.53 24.25Z" fill="#236ead"/>
 </svg>

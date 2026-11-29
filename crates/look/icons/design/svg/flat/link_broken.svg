@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Link broken</title>
-  <path d="M 15.03 30.12 L 13.15 32 A 13.33 13.33 -45 0 0 32.01 50.86 L 33.89 48.98 M 30.12 15.03 L 32 13.15 A 13.33 13.33 -45 0 1 50.86 32.01 L 48.98 33.89" fill="none" stroke="currentColor" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+  <title>Broken link</title>
+  <path d="M22 30L16 36A8.5 8.5 0 0 0 28 48L34 42" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M42 34L48 28A8.5 8.5 0 0 0 36 16L30 22" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M22 12L24 18M12 22L18 24M42 52L40 46M52 42L46 40" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
 </svg>

@@ -1,4 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Reset height</title>
-  <path d="M15 12L49 12M15 52L49 52M32 20L32 44M24 28L32 20L40 28M24 36L32 44L40 36" fill="none" stroke="currentColor" stroke-width="4.25" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M12 12L52 12A4 4 0 0 1 56 16L56 48A4 4 0 0 1 52 52L12 52A4 4 0 0 1 8 48L8 16A4 4 0 0 1 12 12Z" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 20L32 44" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M24 24L32 16L40 24Z" fill="currentColor"/>
+  <path d="M24 40L32 48L40 40Z" fill="currentColor"/>
 </svg>

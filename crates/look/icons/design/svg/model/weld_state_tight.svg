@@ -1,9 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Tight spot</title>
-  <path d="M6 10L58 10L58 24L6 24Z" fill="#b8c3cf"/>
-  <path d="M6 10L58 10L58 24L6 24Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M6 40L58 40L58 54L6 54Z" fill="#b8c3cf"/>
-  <path d="M6 40L58 40L58 54L6 54Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M14 24L50 24L38 32L50 40L14 40L26 32Z" fill="#328bd3"/>
-  <path d="M14 24L50 24L38 32L50 40L14 40L26 32Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <title>Tight weld</title>
+  <path d="M6 42L58 42L58 52L6 52Z" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M26 8L36 8L36 42L26 42Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M36 42L36 34L44 42Z" fill="#328bd3" stroke="#34465b" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M56 22L46 32" fill="none" stroke="#236ead" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M44 34L45 26L52 33Z" fill="#236ead"/>
 </svg>

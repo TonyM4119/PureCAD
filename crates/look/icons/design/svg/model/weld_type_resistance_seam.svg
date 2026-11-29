@@ -1,9 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Weld type: resistance seam</title>
-  <path d="M6 22L46 22L46 32L6 32Z" fill="#b8c3cf"/>
-  <path d="M6 22L46 22L46 32L6 32Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M18 32L58 32L58 42L18 42Z" fill="#b8c3cf"/>
-  <path d="M18 32L58 32L58 42L18 42Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M14 32A18 7 0 1 0 50 32A18 7 0 1 0 14 32Z" fill="#328bd3"/>
-  <path d="M14 32A18 7 0 1 0 50 32A18 7 0 1 0 14 32Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <title>Resistance seam weld</title>
+  <path d="M4 36L44 36L44 46L4 46Z" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M20 26L60 26L60 36L20 36Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M9 14A9 9 0 1 0 27 14A9 9 0 1 0 9 14Z" fill="#8e9faf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M12 56A6 6 0 1 0 24 56A6 6 0 1 0 12 56Z" fill="#8e9faf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M28 36A4 2.6 0 1 0 36 36A4 2.6 0 1 0 28 36Z" fill="#328bd3" stroke="#34465b" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M38 36A4 2.6 0 1 0 46 36A4 2.6 0 1 0 38 36Z" fill="#328bd3" stroke="#34465b" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M48 36A4 2.6 0 1 0 56 36A4 2.6 0 1 0 48 36Z" fill="#328bd3" stroke="#34465b" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
 </svg>

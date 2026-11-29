@@ -1,7 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Isolate</title>
-  <circle cx="19" cy="19" r="8" fill="currentColor" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
-  <circle cx="45" cy="19" r="8" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
-  <circle cx="19" cy="45" r="8" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
-  <circle cx="45" cy="45" r="8" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M10 22L10 10L22 10M42 10L54 10L54 22M54 42L54 54L42 54M22 54L10 54L10 42" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="0.1 7"/>
+  <path d="M24 20L40 20A4 4 0 0 1 44 24L44 40A4 4 0 0 1 40 44L24 44A4 4 0 0 1 20 40L20 24A4 4 0 0 1 24 20Z" fill="currentColor"/>
 </svg>

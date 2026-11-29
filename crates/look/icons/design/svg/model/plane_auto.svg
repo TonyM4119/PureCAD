@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Plane from picks</title>
-  <path d="M32 18L56 32L32 46L8 32Z" fill="#b9ddf8" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="0.1 5"/>
+  <title>Automatic plane</title>
+  <path d="M8 40L30 26L56 26L34 40Z" fill="#b9ddf8" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M46 5L48.1 9.9L53 12L48.1 14.1L46 19L43.9 14.1L39 12L43.9 9.9Z" fill="#236ead"/>
+  <path d="M20 10L21.2 12.8L24 14L21.2 15.2L20 18L18.8 15.2L16 14L18.8 12.8Z" fill="#236ead"/>
 </svg>

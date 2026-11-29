@@ -1,9 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Weld type: projection</title>
-  <path d="M6 20L42 20L42 32L36 32L32 38L28 32L6 32Z" fill="#b8c3cf"/>
-  <path d="M6 20L42 20L42 32L36 32L32 38L28 32L6 32Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M22 32L58 32L58 44L22 44Z" fill="#b8c3cf"/>
-  <path d="M22 32L58 32L58 44L22 44Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M25 36A7 9 0 1 0 39 36A7 9 0 1 0 25 36Z" fill="#328bd3"/>
-  <path d="M25 36A7 9 0 1 0 39 36A7 9 0 1 0 25 36Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <title>Projection weld</title>
+  <path d="M4 40L60 40L60 50L4 50Z" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4 22L60 22L60 32L4 32Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M10 40C10 34 22 34 22 40Z" fill="#328bd3" stroke="#34465b" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M26 40C26 34 38 34 38 40Z" fill="#328bd3" stroke="#34465b" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M42 40C42 34 54 34 54 40Z" fill="#328bd3" stroke="#34465b" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
 </svg>

@@ -1,8 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Weld type: ultrasonic (look to be decided)</title>
-  <path d="M6 22L46 22L46 32L6 32Z" fill="#b8c3cf"/>
-  <path d="M6 22L46 22L46 32L6 32Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M18 32L58 32L58 42L18 42Z" fill="#b8c3cf"/>
-  <path d="M18 32L58 32L58 42L18 42Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M22 32A10 7 0 1 0 42 32A10 7 0 1 0 22 32Z" fill="none" stroke="#236ead" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5 4"/>
+  <title>Ultrasonic weld</title>
+  <path d="M4 36L44 36L44 46L4 46Z" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M20 26L60 26L60 36L20 36Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M16 8C20 4 24 12 28 8C32 4 36 12 40 8C44 4 48 12 52 8" fill="none" stroke="#236ead" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M16 16C20 12 24 20 28 16C32 12 36 20 40 16C44 12 48 20 52 16" fill="none" stroke="#236ead" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 </svg>
