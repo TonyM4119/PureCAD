@@ -8,7 +8,7 @@ copy. What stays is what an existing design or install still needs:
   the file's contents (section 2).
 - The `.solidcraft` extension (saved before designs moved to `.sc`) is still a design extension
   (section 1).
-- The app-ID move in the packages (`ai.storyteller.solidcraft` to `io.tangencylabs.solidcraft`,
+- The app-ID move in the packages (`ai.storyteller.solidcraft` to `io.github.tonym4119.purecad`,
   [Linux app ID](#linux-app-id)).
 
 `git grep -i solvecraft` should list only: the content tags in section 2, the tests that pin that
@@ -29,8 +29,8 @@ uses those, never its own string.
 | Drag-drop, recent files, `doc.open`, MCP `open`, CLI `eval`/`run`, Insert/Link/Relink design | go through the same format detection in `solidcraft_io` (`is_design_container_path` for links) |
 | Browser file picker | `apps/solidcraft-web/src/disk.rs` (`open_options`, `opens_design`) |
 | Windows | `assets/platforms/windows/solidcraft.wxs`: `.sc` is the design ProgId's extension; `.solidcraft` points at the same ProgId and is in `SupportedTypes` |
-| macOS | `assets/platforms/macos/Info.plist.in`: `sc` and `solidcraft` in the design document type and its `io.tangencylabs.solidcraft.design` UTI |
-| Linux / FreeBSD / Flatpak / Snap | `assets/platforms/linux/io.tangencylabs.solidcraft.mime.xml`: `*.sc` and `*.solidcraft` globs under `application/x-solidcraft`; the `.desktop` file names that type |
+| macOS | `assets/platforms/macos/Info.plist.in`: `sc` and `solidcraft` in the design document type and its `io.github.tonym4119.purecad.design` UTI |
+| Linux / FreeBSD / Flatpak / Snap | `assets/platforms/linux/io.github.tonym4119.purecad.mime.xml`: `*.sc` and `*.solidcraft` globs under `application/x-solidcraft`; the `.desktop` file names that type |
 
 Opening a `.solidcraft` file and pressing **Save** writes that same file: nothing is renamed behind
 the user's back. **Save As** (and every new design, autosave, crash report and component
@@ -101,23 +101,23 @@ Resources are listed as `solidcraft://design` and `solidcraft://commands`.
 
 | Package | Decision | Why |
 |---|---|---|
-| Flatpak app ID / Linux desktop ID | changed in 0.42 from `ai.storyteller.solidcraft` to `io.tangencylabs.solidcraft` | The project's own reverse-DNS domain. The `.desktop`, metainfo and MIME file names, the icon name, and the Wayland `app_id` / X11 class follow it. Existing installs are moved over; see [Linux app ID](#linux-app-id). |
-| macOS bundle ID | changed to `ai.storyteller.solidcraft`, then to `io.tangencylabs.solidcraft`; the CLI's signing identifier is `io.tangencylabs.solidcraft.cli` (was `ai.storyteller.solidcraft-cli`) | No updater depends on it; the app is drag-installed and replaces the old `SolidCraft.app`. Settings live in folders named after the product, not the bundle ID, so they stay. macOS ties privacy permissions (such as access to Documents or Downloads) to the bundle ID, so it asks for them once more after the update. |
+| Flatpak app ID / Linux desktop ID | changed in 0.42 from `ai.storyteller.solidcraft` to `io.github.tonym4119.purecad` | The project's own reverse-DNS domain. The `.desktop`, metainfo and MIME file names, the icon name, and the Wayland `app_id` / X11 class follow it. Existing installs are moved over; see [Linux app ID](#linux-app-id). |
+| macOS bundle ID | changed to `ai.storyteller.solidcraft`, then to `io.github.tonym4119.purecad`; the CLI's signing identifier is `io.github.tonym4119.purecad.cli` (was `ai.storyteller.solidcraft-cli`) | No updater depends on it; the app is drag-installed and replaces the old `SolidCraft.app`. Settings live in folders named after the product, not the bundle ID, so they stay. macOS ties privacy permissions (such as access to Documents or Downloads) to the bundle ID, so it asks for them once more after the update. |
 | MSI `UpgradeCode` | **kept** (also through the `io.tangencylabs` move; the Windows build sets no AppUserModelID and its ProgIDs `Solidcraft.Design` / `Solidcraft.Model` don't carry the app ID, so nothing there changes) | So the new MSI upgrades the old install in place. Product name is SolidCraft; the default folder becomes `Program Files\SolidCraft` (the major upgrade removes the old folder). A custom install folder isn't remembered across this one upgrade. |
 
 ## Linux app ID
 
-Releases before the move to Tangency Labs used `ai.storyteller.solidcraft`; releases since use `io.tangencylabs.solidcraft` everywhere (Flatpak,
+Releases before the move to Tangency Labs used `ai.storyteller.solidcraft`; releases since use `io.github.tonym4119.purecad` everywhere (Flatpak,
 deb, rpm, AppImage, Snap, FreeBSD, Nix, and the macOS bundle). The settings and autosave folders
 (`solidcraft` / `SolidCraft`) are named after the product, not the app ID, so outside the Flatpak
 sandbox they don't move. The shims cover the earlier ID:
 
 | Shim | Where | What it does |
 |---|---|---|
-| End-of-life rebase in the Flatpak repository | `packaging/flatpak-site.sh` | Each release's Pages deploy keeps the old `app/ai.storyteller.solidcraft/<arch>/stable` ref (mirrored from the previous deploy) and marks each with `flatpak build-commit-from --end-of-life-rebase=<old id>=io.tangencylabs.solidcraft` (once the repository has the new ref). `flatpak update` then says the old app is end-of-life and offers to replace it with the new one; accepting installs `io.tangencylabs.solidcraft`, uninstalls the old app, and Flatpak moves `~/.var/app/<old id>` to the new id's folder (leaving a symlink at the old path) on the first launch, so settings and autosaves come along unchanged. |
-| AppStream `<replaces>` / `<provides>` | `assets/platforms/linux/io.tangencylabs.solidcraft.metainfo.xml.in` | Software centres treat the new id as the successor of `ai.storyteller.solidcraft` and of its `.desktop` ids. |
-| `X-Flatpak-RenamedFrom` | `assets/platforms/linux/io.tangencylabs.solidcraft.desktop` (both old `.desktop` ids) | Desktops that honour it (GNOME Shell) keep favourites and pinned launchers pointing at the renamed entry. |
-| Read-only access to the old Flatpak data folders | `--filesystem=~/.var/app/ai.storyteller.solidcraft:ro` in `packaging/linux/flatpak/io.tangencylabs.solidcraft.bundle.yml`; `solidcraft_io::legacy_flatpak_paths` (`PREVIOUS_APP_IDS`, newest first), used by `adopt_legacy_settings` and `recovery::default_dir` | When the new app was installed next to an old one (for example from a `.flatpak` bundle, which has no update feed) instead of through the rebase, its first launch copies settings and autosaves from the newest old app's folder that exists, as in section 3. The old folders are not changed. |
+| End-of-life rebase in the Flatpak repository | `packaging/flatpak-site.sh` | Each release's Pages deploy keeps the old `app/ai.storyteller.solidcraft/<arch>/stable` ref (mirrored from the previous deploy) and marks each with `flatpak build-commit-from --end-of-life-rebase=<old id>=io.github.tonym4119.purecad` (once the repository has the new ref). `flatpak update` then says the old app is end-of-life and offers to replace it with the new one; accepting installs `io.github.tonym4119.purecad`, uninstalls the old app, and Flatpak moves `~/.var/app/<old id>` to the new id's folder (leaving a symlink at the old path) on the first launch, so settings and autosaves come along unchanged. |
+| AppStream `<replaces>` / `<provides>` | `assets/platforms/linux/io.github.tonym4119.purecad.metainfo.xml.in` | Software centres treat the new id as the successor of `ai.storyteller.solidcraft` and of its `.desktop` ids. |
+| `X-Flatpak-RenamedFrom` | `assets/platforms/linux/io.github.tonym4119.purecad.desktop` (both old `.desktop` ids) | Desktops that honour it (GNOME Shell) keep favourites and pinned launchers pointing at the renamed entry. |
+| Read-only access to the old Flatpak data folders | `--filesystem=~/.var/app/ai.storyteller.solidcraft:ro` in `packaging/linux/flatpak/io.github.tonym4119.purecad.bundle.yml`; `solidcraft_io::legacy_flatpak_paths` (`PREVIOUS_APP_IDS`, newest first), used by `adopt_legacy_settings` and `recovery::default_dir` | When the new app was installed next to an old one (for example from a `.flatpak` bundle, which has no update feed) instead of through the rebase, its first launch copies settings and autosaves from the newest old app's folder that exists, as in section 3. The old folders are not changed. |
 | Old AppImage menu entries | `packaging/linux/AppRun` | An AppImage's first run removes the `ai.storyteller.solidcraft.desktop` entry and icons that an earlier AppImage installed in `~/.local/share` (only entries it wrote itself), so the menu doesn't show the app twice. Test: `packaging/tests/apprun_test.py`. |
 
 deb and rpm need no shim: the package (`solidcraft`) is unchanged, and an upgrade removes the old
@@ -131,7 +131,7 @@ launch it once (settings and autosaves are copied), then
 `flatpak uninstall --user ai.storyteller.solidcraft`.
 
 **Removal:** keep the end-of-life refs in the Flatpak repository for at least six months after
-the release that moved to `io.tangencylabs.solidcraft` and at least two minor releases; removing
+the release that moved to `io.github.tonym4119.purecad` and at least two minor releases; removing
 them strands any install that hasn't run `flatpak update` since. The read-only filesystem grants
 and `legacy_flatpak_paths` can go at the same time. `<replaces>`, `<provides>` and `X-Flatpak-RenamedFrom` are harmless and can stay.
 Tests: `flatpak_twins_map_our_sandbox_data_to_the_old_app_ids`,

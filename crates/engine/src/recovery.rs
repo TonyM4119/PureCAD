@@ -57,11 +57,11 @@ pub fn default_dir() -> Option<PathBuf> {
 pub fn data_dir() -> Option<PathBuf> {
     let env = |k: &str| std::env::var_os(k).filter(|d| !d.is_empty()).map(PathBuf::from);
     if cfg!(windows) {
-        Some(env("LOCALAPPDATA")?.join("SolidCraft"))
+        Some(env("LOCALAPPDATA")?.join(crate::io::DATA_FOLDER))
     } else if cfg!(target_os = "macos") {
-        Some(env("HOME")?.join("Library/Application Support/SolidCraft"))
+        Some(env("HOME")?.join("Library/Application Support").join(crate::io::DATA_FOLDER))
     } else {
-        Some(env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share")))?.join("solidcraft"))
+        Some(env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share")))?.join(crate::io::DATA_FOLDER_LOWER))
     }
 }
 
@@ -72,18 +72,18 @@ pub fn data_dir() -> Option<PathBuf> {
 pub fn cache_dir() -> Option<PathBuf> {
     let env = |k: &str| std::env::var_os(k).filter(|d| !d.is_empty()).map(PathBuf::from);
     if cfg!(windows) {
-        Some(env("LOCALAPPDATA")?.join("SolidCraft"))
+        Some(env("LOCALAPPDATA")?.join(crate::io::DATA_FOLDER))
     } else if cfg!(target_os = "macos") {
-        Some(env("HOME")?.join("Library/Caches/SolidCraft"))
+        Some(env("HOME")?.join("Library/Caches").join(crate::io::DATA_FOLDER))
     } else {
-        Some(env("XDG_CACHE_HOME").or_else(|| env("HOME").map(|h| h.join(".cache")))?.join("solidcraft"))
+        Some(env("XDG_CACHE_HOME").or_else(|| env("HOME").map(|h| h.join(".cache")))?.join(crate::io::DATA_FOLDER_LOWER))
     }
 }
 
 /// The recovery folder under the per-user data `root`. Windows and macOS name the app's folder
 /// in title case, other systems in lower case.
 fn dir_under(root: &Path, title_case: bool) -> PathBuf {
-    root.join(if title_case { "SolidCraft" } else { "solidcraft" }).join("recovery")
+    root.join(if title_case { crate::io::DATA_FOLDER } else { crate::io::DATA_FOLDER_LOWER }).join("recovery")
 }
 
 /// What an entry's `<id>.json` holds.

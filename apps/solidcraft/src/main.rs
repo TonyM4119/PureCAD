@@ -1278,7 +1278,9 @@ fn services(cc: &eframe::CreationContext<'_>, folder: &DialogFolder) -> Services
         browser_files: None,
         agent_http: Some(std::sync::Arc::new(agent_http)),
         secrets: Some(std::sync::Arc::new(Keychain("SolidCraft agent chat"))),
-        tickets_http: Some(std::sync::Arc::new(tickets_http)),
+        // PureCAD: no in-app reports to SolidCraft's ticket server; Report a Problem opens
+        // PureCAD's GitHub issue form instead.
+        tickets_http: None,
         #[cfg(feature = "usage-stats")]
         usage_http: Some(std::sync::Arc::new(usage_http)),
         ticket_secrets: Some(std::sync::Arc::new(Keychain("SolidCraft tickets"))),
@@ -1417,6 +1419,8 @@ impl Keychain {
 /// HTTP to the ticket server for problem reports (docs/problem-reports.md): on a worker thread, HTTPS
 /// only (a local test server aside), no redirects (the token must not follow one), at most 16 MB
 /// back. The answer comes on `done`.
+// PureCAD: unused while reports go to PureCAD's GitHub issues instead of the ticket server.
+#[allow(dead_code)]
 fn tickets_http(r: solidcraft_ui_egui::agent_chat::backend::HttpRequest, done: std::sync::mpsc::Sender<solidcraft_ui_egui::tickets::Reply>) {
     let spawned = std::thread::Builder::new().name("tickets-http".into()).spawn(move || {
         // HTTPS, or plain HTTP to this computer (a test server): the host compared exactly.
@@ -1505,7 +1509,7 @@ impl solidcraft_ui_egui::agent_chat::backend::Secrets for Keychain {
 /// The per-user settings folder: eframe's storage (`app.ron`) and the anti-aliasing preference.
 fn settings_dir() -> Result<Option<std::path::PathBuf>, String> {
     let selected = std::env::var_os("SOLIDCRAFT_SETTINGS_DIR");
-    startup::settings_directory(selected.as_deref(), eframe::storage_dir("SolidCraft"))
+    startup::settings_directory(selected.as_deref(), eframe::storage_dir(solidcraft_engine::io::DATA_FOLDER))
 }
 
 /// The anti-aliasing preference, kept next to eframe's storage (it is needed before the

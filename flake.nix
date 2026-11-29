@@ -143,16 +143,16 @@
 
           postInstall = ''
             ${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
-              install -Dm644 assets/platforms/linux/io.tangencylabs.solidcraft.desktop \
-                $out/share/applications/io.tangencylabs.solidcraft.desktop
-              install -Dm644 assets/platforms/linux/io.tangencylabs.solidcraft.workshop-links.desktop \
-                $out/share/applications/io.tangencylabs.solidcraft.workshop-links.desktop
-              install -Dm644 assets/platforms/linux/io.tangencylabs.solidcraft.mime.xml \
-                $out/share/mime/packages/io.tangencylabs.solidcraft.xml
+              install -Dm644 assets/platforms/linux/io.github.tonym4119.purecad.desktop \
+                $out/share/applications/io.github.tonym4119.purecad.desktop
+              install -Dm644 assets/platforms/linux/io.github.tonym4119.purecad.workshop-links.desktop \
+                $out/share/applications/io.github.tonym4119.purecad.workshop-links.desktop
+              install -Dm644 assets/platforms/linux/io.github.tonym4119.purecad.mime.xml \
+                $out/share/mime/packages/io.github.tonym4119.purecad.xml
               for size in 16 24 32 48 64 128 256 512; do
-                icon=$out/share/icons/hicolor/''${size}x''${size}/apps/io.tangencylabs.solidcraft.png
+                icon=$out/share/icons/hicolor/''${size}x''${size}/apps/io.github.tonym4119.purecad.png
                 mkdir -p "$(dirname "$icon")"
-                cp assets/icons/app/linux/exports/hicolor/''${size}x''${size}/apps/io.tangencylabs.solidcraft.png "$icon" >/dev/null
+                cp assets/icons/app/linux/exports/hicolor/''${size}x''${size}/apps/io.github.tonym4119.purecad.png "$icon" >/dev/null
               done
             ''}
           '';

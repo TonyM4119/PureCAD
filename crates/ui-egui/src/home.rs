@@ -232,7 +232,7 @@ thread_local! {
 fn pictures_dir() -> Option<std::path::PathBuf> {
     // Tests never touch the user's real folder.
     #[cfg(test)]
-    let own = TEST_PICTURES.with(|d| d.borrow().clone()).unwrap_or_else(|| std::env::temp_dir().join("SolidCraft").join("thumbnails"));
+    let own = TEST_PICTURES.with(|d| d.borrow().clone()).unwrap_or_else(|| std::env::temp_dir().join(solidcraft_engine::io::DATA_FOLDER).join("thumbnails"));
     #[cfg(test)]
     let dir = Some(own);
     #[cfg(not(test))]

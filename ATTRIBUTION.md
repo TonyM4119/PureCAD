@@ -146,14 +146,14 @@ Editable drawing code, native projects and shipped exports are collected under `
 | assets/fonts/craft-ui-tc/OFL.txt | Adobe / Google Inc. (Noto CJK); SolidCraft header | Accompanying OFL for CraftUI-TC.otf | SIL OFL 1.1 |
 | crates/look/fonts/ibm-plex-mono/OFL.txt | IBM Corp. | Unmodified accompanying font licence | SIL OFL 1.1 |
 | crates/look/fonts/ibm-plex-sans/OFL.txt | IBM Corp. | Unmodified accompanying font licence | SIL OFL 1.1 |
-| assets/icons/app/linux/exports/hicolor/128x128/apps/io.tangencylabs.solidcraft.png | PureCAD contributors | Rendered from assets/branding/logo/purecad-icon.svg (purecad-icon-small.svg at 48 px and under) | PureCAD Brand Licence (LICENSE-BRAND-PURECAD) |
-| assets/icons/app/linux/exports/hicolor/16x16/apps/io.tangencylabs.solidcraft.png | PureCAD contributors | Rendered from assets/branding/logo/purecad-icon.svg (purecad-icon-small.svg at 48 px and under) | PureCAD Brand Licence (LICENSE-BRAND-PURECAD) |
-| assets/icons/app/linux/exports/hicolor/24x24/apps/io.tangencylabs.solidcraft.png | PureCAD contributors | Rendered from assets/branding/logo/purecad-icon.svg (purecad-icon-small.svg at 48 px and under) | PureCAD Brand Licence (LICENSE-BRAND-PURECAD) |
-| assets/icons/app/linux/exports/hicolor/256x256/apps/io.tangencylabs.solidcraft.png | PureCAD contributors | Rendered from assets/branding/logo/purecad-icon.svg (purecad-icon-small.svg at 48 px and under) | PureCAD Brand Licence (LICENSE-BRAND-PURECAD) |
-| assets/icons/app/linux/exports/hicolor/32x32/apps/io.tangencylabs.solidcraft.png | PureCAD contributors | Rendered from assets/branding/logo/purecad-icon.svg (purecad-icon-small.svg at 48 px and under) | PureCAD Brand Licence (LICENSE-BRAND-PURECAD) |
-| assets/icons/app/linux/exports/hicolor/48x48/apps/io.tangencylabs.solidcraft.png | PureCAD contributors | Rendered from assets/branding/logo/purecad-icon.svg (purecad-icon-small.svg at 48 px and under) | PureCAD Brand Licence (LICENSE-BRAND-PURECAD) |
-| assets/icons/app/linux/exports/hicolor/512x512/apps/io.tangencylabs.solidcraft.png | PureCAD contributors | Rendered from assets/branding/logo/purecad-icon.svg (purecad-icon-small.svg at 48 px and under) | PureCAD Brand Licence (LICENSE-BRAND-PURECAD) |
-| assets/icons/app/linux/exports/hicolor/64x64/apps/io.tangencylabs.solidcraft.png | PureCAD contributors | Rendered from assets/branding/logo/purecad-icon.svg (purecad-icon-small.svg at 48 px and under) | PureCAD Brand Licence (LICENSE-BRAND-PURECAD) |
+| assets/icons/app/linux/exports/hicolor/128x128/apps/io.github.tonym4119.purecad.png | PureCAD contributors | Rendered from assets/branding/logo/purecad-icon.svg (purecad-icon-small.svg at 48 px and under) | PureCAD Brand Licence (LICENSE-BRAND-PURECAD) |
+| assets/icons/app/linux/exports/hicolor/16x16/apps/io.github.tonym4119.purecad.png | PureCAD contributors | Rendered from assets/branding/logo/purecad-icon.svg (purecad-icon-small.svg at 48 px and under) | PureCAD Brand Licence (LICENSE-BRAND-PURECAD) |
+| assets/icons/app/linux/exports/hicolor/24x24/apps/io.github.tonym4119.purecad.png | PureCAD contributors | Rendered from assets/branding/logo/purecad-icon.svg (purecad-icon-small.svg at 48 px and under) | PureCAD Brand Licence (LICENSE-BRAND-PURECAD) |
+| assets/icons/app/linux/exports/hicolor/256x256/apps/io.github.tonym4119.purecad.png | PureCAD contributors | Rendered from assets/branding/logo/purecad-icon.svg (purecad-icon-small.svg at 48 px and under) | PureCAD Brand Licence (LICENSE-BRAND-PURECAD) |
+| assets/icons/app/linux/exports/hicolor/32x32/apps/io.github.tonym4119.purecad.png | PureCAD contributors | Rendered from assets/branding/logo/purecad-icon.svg (purecad-icon-small.svg at 48 px and under) | PureCAD Brand Licence (LICENSE-BRAND-PURECAD) |
+| assets/icons/app/linux/exports/hicolor/48x48/apps/io.github.tonym4119.purecad.png | PureCAD contributors | Rendered from assets/branding/logo/purecad-icon.svg (purecad-icon-small.svg at 48 px and under) | PureCAD Brand Licence (LICENSE-BRAND-PURECAD) |
+| assets/icons/app/linux/exports/hicolor/512x512/apps/io.github.tonym4119.purecad.png | PureCAD contributors | Rendered from assets/branding/logo/purecad-icon.svg (purecad-icon-small.svg at 48 px and under) | PureCAD Brand Licence (LICENSE-BRAND-PURECAD) |
+| assets/icons/app/linux/exports/hicolor/64x64/apps/io.github.tonym4119.purecad.png | PureCAD contributors | Rendered from assets/branding/logo/purecad-icon.svg (purecad-icon-small.svg at 48 px and under) | PureCAD Brand Licence (LICENSE-BRAND-PURECAD) |
 | assets/icons/app/shared/source/app_icon.rs | PureCAD contributors | Original PureCAD drawing code: the app icon (a chamfered cube on a teal tile), from assets/branding/logo/purecad-icon.svg | PureCAD Brand Licence (LICENSE-BRAND-PURECAD) |
 | assets/icons/app/shared/source/windows_ico.rs | SolidCraft contributors | Original SolidCraft resource data or drawing code, collected without redesign | SolidCraft Brand Licence (LICENSE-BRAND) |
 | assets/icons/app/windows/exports/solidcraft-executable.ico | PureCAD contributors | Rendered from assets/branding/logo/purecad-icon.svg (purecad-icon-small.svg at 48 px and under) | PureCAD Brand Licence (LICENSE-BRAND-PURECAD) |
@@ -190,9 +190,9 @@ Editable drawing code, native projects and shipped exports are collected under `
 | assets/locales/zh.json | SolidCraft contributors | Original SolidCraft resource data or drawing code, collected without redesign | MIT OR Apache-2.0 |
 | assets/locales/zh-TW.json | SolidCraft contributors | Original Traditional Chinese (Taiwan) translation of SolidCraft's English catalog; no commercial CAD text used | MIT OR Apache-2.0 |
 | assets/materials/library.rs | SolidCraft contributors | Original SolidCraft resource data or drawing code, collected without redesign | MIT OR Apache-2.0 |
-| assets/platforms/linux/io.tangencylabs.solidcraft.desktop | PhotoCraft / SolidCraft contributors | PhotoCraft packaging templates (https://github.com/storytold/photocraft), adapted for SolidCraft | Apache-2.0 |
-| assets/platforms/linux/io.tangencylabs.solidcraft.metainfo.xml.in | PhotoCraft / SolidCraft contributors | PhotoCraft packaging templates (https://github.com/storytold/photocraft), adapted for SolidCraft | Apache-2.0 |
-| assets/platforms/linux/io.tangencylabs.solidcraft.mime.xml | PhotoCraft / SolidCraft contributors | PhotoCraft packaging templates (https://github.com/storytold/photocraft), adapted for SolidCraft | Apache-2.0 |
+| assets/platforms/linux/io.github.tonym4119.purecad.desktop | PhotoCraft / SolidCraft contributors | PhotoCraft packaging templates (https://github.com/storytold/photocraft), adapted for SolidCraft | Apache-2.0 |
+| assets/platforms/linux/io.github.tonym4119.purecad.metainfo.xml.in | PhotoCraft / SolidCraft contributors | PhotoCraft packaging templates (https://github.com/storytold/photocraft), adapted for SolidCraft | Apache-2.0 |
+| assets/platforms/linux/io.github.tonym4119.purecad.mime.xml | PhotoCraft / SolidCraft contributors | PhotoCraft packaging templates (https://github.com/storytold/photocraft), adapted for SolidCraft | Apache-2.0 |
 | assets/platforms/macos/dmg/background.tiff | SolidCraft contributors | original disk image window background (blueprint sheet: grid, double border, circles, centre lines, leader arrow, title block) drawn by assets/platforms/macos/dmg/make_background.py in IBM Plex Sans/Mono; 1x and 2x representations | MIT OR Apache-2.0 |
 | assets/platforms/macos/dmg/make_background.py | SolidCraft contributors | authoring script that draws the disk image background (Pillow); not part of any build | MIT OR Apache-2.0 |
 | assets/platforms/macos/dmg/layout.json | SolidCraft contributors | disk image window size, icon size and icon positions shared by the background script and settings.py | MIT OR Apache-2.0 |
@@ -1256,7 +1256,7 @@ Original SolidCraft drawings, Open for owner review; no runtime assignments.
 | crates/look/icons/design/svg/model/weld_type_stake.svg | Nathan-Dane | original icon master (64 grid) | SolidCraft Brand and Interface Licence (LICENSE-BRAND) |
 | crates/look/icons/design/svg/model/weld_type_stud.svg | Nathan-Dane | original icon master (64 grid) | SolidCraft Brand and Interface Licence (LICENSE-BRAND) |
 | crates/look/icons/design/svg/model/weld_type_ultrasonic.svg | Nathan-Dane | original icon master (64 grid) | SolidCraft Brand and Interface Licence (LICENSE-BRAND) |
-| assets/platforms/linux/io.tangencylabs.solidcraft.workshop-links.desktop | SolidCraft contributors | Written for SolidCraft | Apache-2.0 |
+| assets/platforms/linux/io.github.tonym4119.purecad.workshop-links.desktop | SolidCraft contributors | Written for SolidCraft | Apache-2.0 |
 
 ## Code adapted from sibling projects
 

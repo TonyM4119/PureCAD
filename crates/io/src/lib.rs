@@ -216,6 +216,8 @@ pub use gerber_set::is_zip_path;
 pub use gerber_set::read_gerber_set;
 pub use gerber_set::zip_entries;
 pub use legacy_dir::APP_ID;
+pub use legacy_dir::DATA_FOLDER;
+pub use legacy_dir::DATA_FOLDER_LOWER;
 pub use legacy_dir::PREVIOUS_APP_IDS;
 pub use legacy_dir::adopt_legacy_dir;
 pub use legacy_dir::legacy_flatpak_paths;

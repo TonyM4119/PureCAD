@@ -13,7 +13,7 @@
   <key>CFBundleExecutable</key>
   <string>solidcraft-thumbnail-extension</string>
   <key>CFBundleIdentifier</key>
-  <string>io.tangencylabs.solidcraft.thumbnail</string>
+  <string>io.github.tonym4119.purecad.thumbnail</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundlePackageType</key>
@@ -35,7 +35,7 @@
     <key>NSExtensionAttributes</key>
     <dict>
       <key>QLSupportedContentTypes</key>
-      <array><string>io.tangencylabs.solidcraft.design</string></array>
+      <array><string>io.github.tonym4119.purecad.design</string></array>
       <!-- Finder icons only from this size up: below it the generic design icon reads better. -->
       <key>QLThumbnailMinimumDimension</key>
       <integer>32</integer>

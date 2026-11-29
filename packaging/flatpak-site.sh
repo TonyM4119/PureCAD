@@ -6,7 +6,7 @@ trap 'echo "flatpak-site.sh: line $LINENO: \"$BASH_COMMAND\" failed (exit $?)" >
 
 site="${1:?site directory required}"
 tag="${RELEASE_TAG:-}"
-app_id=io.tangencylabs.solidcraft
+app_id=io.github.tonym4119.purecad
 # Compatibility shim (docs/compatibility.md): earlier releases used these app ids (newest first:
 # 0.8 until the move to Tangency Labs, then releases before 0.8). Their refs stay in the
 # repository, marked end-of-life with a rebase to $app_id once a release under $app_id has been

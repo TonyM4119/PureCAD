@@ -10,7 +10,7 @@
 # Earlier releases used the id ai.storyteller.solidcraft (0.8 until the move to Tangency Labs).
 # The Flatpak repository marks it end-of-life with a rebase to this one, so `flatpak update` moves existing installs over (packaging/flatpak-site.sh,
 # docs/compatibility.md).
-id: io.tangencylabs.solidcraft
+id: io.github.tonym4119.purecad
 runtime: org.freedesktop.Platform
 runtime-version: '26.08'
 sdk: org.freedesktop.Sdk
@@ -42,12 +42,12 @@ modules:
     build-commands:
       - install -Dm755 bin/solidcraft /app/bin/solidcraft
       - install -Dm755 bin/solidcraft-cli /app/bin/solidcraft-cli
-      - install -Dm644 share/applications/io.tangencylabs.solidcraft.desktop /app/share/applications/io.tangencylabs.solidcraft.desktop
+      - install -Dm644 share/applications/io.github.tonym4119.purecad.desktop /app/share/applications/io.github.tonym4119.purecad.desktop
       # solidcraft:// links (hidden entry; Flatpak exports it with the app id prefix it already has).
-      - install -Dm644 share/applications/io.tangencylabs.solidcraft.workshop-links.desktop /app/share/applications/io.tangencylabs.solidcraft.workshop-links.desktop
-      - install -Dm644 share/mime/packages/io.tangencylabs.solidcraft.xml /app/share/mime/packages/io.tangencylabs.solidcraft.xml
+      - install -Dm644 share/applications/io.github.tonym4119.purecad.workshop-links.desktop /app/share/applications/io.github.tonym4119.purecad.workshop-links.desktop
+      - install -Dm644 share/mime/packages/io.github.tonym4119.purecad.xml /app/share/mime/packages/io.github.tonym4119.purecad.xml
       # Already has the release's version and date substituted by package.sh.
-      - install -Dm644 share/metainfo/io.tangencylabs.solidcraft.metainfo.xml /app/share/metainfo/io.tangencylabs.solidcraft.metainfo.xml
+      - install -Dm644 share/metainfo/io.github.tonym4119.purecad.metainfo.xml /app/share/metainfo/io.github.tonym4119.purecad.metainfo.xml
       - mkdir -p /app/share/icons /app/share/doc && cp -R share/icons/hicolor /app/share/icons/ && cp -R share/doc/solidcraft /app/share/doc/
     sources:
       - type: dir

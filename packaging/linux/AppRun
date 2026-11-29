@@ -3,7 +3,7 @@
 # Adapted from PhotoCraft's AppRun (storytold/photocraft, Apache-2.0; see ATTRIBUTION.md).
 #
 # On Wayland the compositor resolves a window's dock icon by taking the window's
-# app_id (io.tangencylabs.solidcraft) and looking up an installed .desktop file.
+# app_id (io.github.tonym4119.purecad) and looking up an installed .desktop file.
 # An AppImage installs nothing, so every AppImage run would otherwise show the
 # generic "Wayland" icon. Best-effort desktop integration: on first run
 # (and whenever the AppImage's path changes) install the .desktop entry and the
@@ -28,9 +28,9 @@
 set -u
 
 APPDIR="$(dirname "$(readlink -f "$0")")"
-DESK_ID=io.tangencylabs.solidcraft
+DESK_ID=io.github.tonym4119.purecad
 # The hidden entry that handles solidcraft:// links (Workshop links, docs/workshop-links.md).
-HANDLER_ID=io.tangencylabs.solidcraft.workshop-links
+HANDLER_ID=io.github.tonym4119.purecad.workshop-links
 CLI_MARKER="# solidcraft-cli wrapper written by the SolidCraft AppImage"
 # Marks a .desktop entry this script wrote. An entry without it is the user's
 # (hand-edited, or written by an older release) and is never overwritten (#9679).

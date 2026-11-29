@@ -101,11 +101,11 @@ reg add HKLM\Software\Policies\SolidCraft /v AiPermissions /t REG_SZ /d ask /f
 ## macOS
 
 SolidCraft 0.46 and later read the same value names as managed preferences of the domain
-`io.tangencylabs.solidcraft`, which a configuration profile installs: numbers as `integer`, the
+`io.github.tonym4119.purecad`, which a configuration profile installs: numbers as `integer`, the
 name as `string`. `packaging/macos/policies/solidcraft.mobileconfig` in the source is a sample
 profile; remove the keys you don't set and give it your own identifiers before you deploy it with
 your MDM (or install it by opening it). A profile for the computer (`/Library/Managed
-Preferences/io.tangencylabs.solidcraft.plist`) wins over one for the user, value by value.
+Preferences/io.github.tonym4119.purecad.plist`) wins over one for the user, value by value.
 Values under a `Recommended` dictionary are reserved, as on Windows.
 
 ## Linux and FreeBSD
