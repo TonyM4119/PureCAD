@@ -40,6 +40,8 @@ const PICK_STOCK: usize = 2;
 
 #[derive(Clone, Debug)]
 pub struct SetupForm {
+    /// The tab shown: 0 Setup, 1 Stock, 2 Post Process (as Fusion lays the dialog out).
+    pub tab: usize,
     pub name: String,
     /// An index into `solidcraft_cam::dialects()`.
     pub dialect: usize,
@@ -201,9 +203,13 @@ const HEIGHT_FROM: &[(&str, HeightFrom)] = &[
     ("Retract height", HeightFrom::Retract),
 ];
 
-/// A length in the design's units, for a field.
+/// A length for a field: a plain number in the design's units, to six places with the trailing
+/// zeros dropped, so a value read back is the value saved (a 6 mm tool is 0.23622 in, not 0.24).
 fn shown(app: &SolveApp, mm: f64) -> String {
-    crate::prefs::show_mm(app, mm, 3)
+    let k = crate::prefs::unit_scale(&app.session.doc.units).0;
+    let text = format!("{:.6}", mm * k);
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text == "-0" { "0".into() } else { text.to_string() }
 }
 
 fn mm(app: &SolveApp, text: &str) -> Option<f64> {
@@ -261,11 +267,13 @@ pub fn shown_picks(c: &Cam, count: usize) -> Vec<std::ops::Range<usize>> {
     match c {
         Cam::Setup(f) => {
             let mut out = Vec::new();
-            out.push(PICK_MODEL..PICK_MODEL + 1);
-            if f.origin_on == 2 {
-                out.push(PICK_ORIGIN..PICK_ORIGIN + 1);
+            if f.tab == 0 {
+                out.push(PICK_MODEL..PICK_MODEL + 1);
+                if f.origin_on == 2 {
+                    out.push(PICK_ORIGIN..PICK_ORIGIN + 1);
+                }
             }
-            if STOCK_MODES.get(f.stock_mode).map(|m| m.1) == Some(StockMode::FromSolid) {
+            if f.tab == 1 && STOCK_MODES.get(f.stock_mode).map(|m| m.1) == Some(StockMode::FromSolid) {
                 out.push(PICK_STOCK..PICK_STOCK + 1);
             }
             out.retain(|r| r.end <= count);
@@ -287,6 +295,7 @@ fn setup_form(app: &SolveApp, setup: Option<&CamSetup>) -> SetupForm {
     let point = StockPoint::ALL.iter().position(|p| *p == s.origin).unwrap_or(0);
     let size = s.stock.size.unwrap_or([0.0; 3]);
     SetupForm {
+        tab: 0,
         name: s.name.clone(),
         dialect: dialects.iter().position(|d| d.id() == s.dialect).unwrap_or(0),
         orient_z: AxisDir::ALL.iter().position(|a| *a == s.orientation.z).unwrap_or(4),
@@ -420,6 +429,19 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, c: &mut Cam, inputs: &[SelInp
     }
 }
 
+/// The setup dialog's tabs (Setup, Stock, Post Process), above its picks and rows.
+pub fn tab_strip(app: &SolveApp, ui: &mut egui::Ui, c: &mut Cam) {
+    let Cam::Setup(f) = c else { return };
+    let labels = [app.tr_label("Setup"), app.tr_label("Stock"), app.tr_label("Post Process")];
+    let config = crate::ui_kit::Segments {
+        page_switch: true,
+        icons: &["cam_setup", "cam_stock_materials", "cam_post"],
+        targets: &["cam_tab_setup", "cam_tab_stock", "cam_tab_post"],
+        ..Default::default()
+    };
+    crate::ui_kit::segmented(ui, &mut f.tab, &labels, config);
+}
+
 fn axis_labels() -> Vec<&'static str> {
     vec!["+X", "-X", "+Y", "-Y", "+Z", "-Z"]
 }
@@ -430,67 +452,83 @@ fn setup_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut SetupForm, inputs: 
     let names: Vec<String> = dialects.iter().map(|d| d.label().to_string()).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let tr = |app: &SolveApp, list: &[&str]| -> Vec<String> { list.iter().map(|l| app.tr_label(l).to_string()).collect() };
-    crate::ui_kit::section(ui, "cam_setup_machine", "Setup", true, |ui| {
-        enter |= text_row(ui, "Name", &mut f.name, "").1;
-        choice_row(ui, "Machine", "cam_dialect", &mut f.dialect, &names);
-    });
-    crate::ui_kit::section(ui, "cam_setup_wcs", "Work Coordinate System (WCS)", true, |ui| {
-        let axes = axis_labels();
-        choice_row(ui, "Z Axis (tool side)", "cam_orient_z", &mut f.orient_z, &axes);
-        choice_row(ui, "X Axis", "cam_orient_x", &mut f.orient_x, &axes);
-        // X can't run along Z: take the first axis square to it.
-        if let (Some(z), Some(x)) = (AxisDir::ALL.get(f.orient_z), AxisDir::ALL.get(f.orient_x))
-            && z.parallel(*x)
-        {
-            f.orient_x = AxisDir::ALL.iter().position(|a| !a.parallel(*z)).unwrap_or(0);
-        }
-        let on = tr(app, ORIGIN_ON);
-        let on: Vec<&str> = on.iter().map(String::as_str).collect();
-        choice_row(ui, "Origin", "cam_origin_on", &mut f.origin_on, &on);
-        if f.origin_on < 2 {
-            let levels = [app.tr_label("Top"), app.tr_label("Bottom")];
-            choice_row(ui, "Box Face", "cam_origin_level", &mut f.origin_level, &levels);
-            let points = tr(app, BOX_POINTS);
-            let points: Vec<&str> = points.iter().map(String::as_str).collect();
-            choice_row(ui, "Box Point", "cam_origin_point", &mut f.origin_point, &points);
-        }
-    });
-    crate::ui_kit::section(ui, "cam_setup_stock", "Stock", true, |ui| {
-        let modes: Vec<String> = STOCK_MODES.iter().map(|m| app.tr_label(m.0).to_string()).collect();
-        let modes: Vec<&str> = modes.iter().map(String::as_str).collect();
-        choice_row(ui, "Mode", "cam_stock_mode", &mut f.stock_mode, &modes);
-        match STOCK_MODES.get(f.stock_mode).map_or(StockMode::RelativeBox, |m| m.1) {
-            StockMode::RelativeBox => {
-                enter |= expr_row(ui, "Stock Side Offset", &mut f.stock_side);
-                enter |= expr_row(ui, "Stock Top Offset", &mut f.stock_top);
-                enter |= expr_row(ui, "Stock Bottom Offset", &mut f.stock_bottom);
-            }
-            StockMode::FixedBox => {
-                enter |= expr_row(ui, "Width (X)", &mut f.stock_size[0]);
-                enter |= expr_row(ui, "Depth (Y)", &mut f.stock_size[1]);
-                enter |= expr_row(ui, "Height (Z)", &mut f.stock_size[2]);
-                enter |= expr_row(ui, "Stock Top Offset", &mut f.stock_top);
-            }
-            mode @ (StockMode::Cylinder | StockMode::Tube) => {
-                enter |= expr_row(ui, "Diameter (empty: fit the model)", &mut f.stock_diameter);
-                if mode == StockMode::Tube {
-                    enter |= expr_row(ui, "Inner Diameter", &mut f.stock_inner);
+    match f.tab {
+        0 => {
+            crate::ui_kit::section(ui, "cam_setup_machine", "Machine", true, |ui| {
+                choice_row(ui, "Machine", "cam_dialect", &mut f.dialect, &names);
+            });
+            crate::ui_kit::section(ui, "cam_setup_setup", "Setup", true, |ui| {
+                enter |= text_row(ui, "Name", &mut f.name, "").1;
+                let mut milling = 0;
+                choice_row(ui, "Operation Type", "cam_operation_type", &mut milling, &[app.tr_label("Milling")]);
+            });
+            crate::ui_kit::section(ui, "cam_setup_wcs", "Work Coordinate System (WCS)", true, |ui| {
+                let axes = axis_labels();
+                choice_row(ui, "Z Axis (tool side)", "cam_orient_z", &mut f.orient_z, &axes);
+                choice_row(ui, "X Axis", "cam_orient_x", &mut f.orient_x, &axes);
+                // X can't run along Z: take the first axis square to it.
+                if let (Some(z), Some(x)) = (AxisDir::ALL.get(f.orient_z), AxisDir::ALL.get(f.orient_x))
+                    && z.parallel(*x)
+                {
+                    f.orient_x = AxisDir::ALL.iter().position(|a| !a.parallel(*z)).unwrap_or(0);
                 }
-                enter |= expr_row(ui, "Length (empty: fit the model)", &mut f.stock_height);
-                enter |= expr_row(ui, "Stock Side Offset", &mut f.stock_side);
-                enter |= expr_row(ui, "Stock Top Offset", &mut f.stock_top);
-                enter |= expr_row(ui, "Stock Bottom Offset", &mut f.stock_bottom);
-            }
-            StockMode::FromSolid => {}
+                let on = tr(app, ORIGIN_ON);
+                let on: Vec<&str> = on.iter().map(String::as_str).collect();
+                choice_row(ui, "Origin", "cam_origin_on", &mut f.origin_on, &on);
+                if f.origin_on < 2 {
+                    let levels = [app.tr_label("Top"), app.tr_label("Bottom")];
+                    choice_row(ui, "Box Face", "cam_origin_level", &mut f.origin_level, &levels);
+                    let points = tr(app, BOX_POINTS);
+                    let points: Vec<&str> = points.iter().map(String::as_str).collect();
+                    choice_row(ui, "Box Point", "cam_origin_point", &mut f.origin_point, &points);
+                }
+            });
         }
-        stock_preview(app, ui, f, inputs, extra);
-    });
-    crate::ui_kit::section(ui, "cam_setup_post", "Post Process", true, |ui| {
-        enter |= text_row(ui, "Program Name/Number", &mut f.program, "").1;
-        enter |= text_row(ui, "Program Comment", &mut f.comment, "").1;
-        enter |= text_row(ui, "WCS Offset", &mut f.work_offset, "0").1;
-        choice_row(ui, "Program Units", "cam_units", &mut f.units, &[app.tr_label("Millimetres"), app.tr_label("Inches")]);
-    });
+        1 => {
+            crate::ui_kit::section(ui, "cam_setup_stock", "Stock", true, |ui| {
+                let modes: Vec<String> = STOCK_MODES.iter().map(|m| app.tr_label(m.0).to_string()).collect();
+                let modes: Vec<&str> = modes.iter().map(String::as_str).collect();
+                choice_row(ui, "Mode", "cam_stock_mode", &mut f.stock_mode, &modes);
+                match STOCK_MODES.get(f.stock_mode).map_or(StockMode::RelativeBox, |m| m.1) {
+                    StockMode::RelativeBox => {
+                        enter |= expr_row(ui, "Stock Side Offset", &mut f.stock_side);
+                        enter |= expr_row(ui, "Stock Top Offset", &mut f.stock_top);
+                        enter |= expr_row(ui, "Stock Bottom Offset", &mut f.stock_bottom);
+                    }
+                    StockMode::FixedBox => {
+                        enter |= expr_row(ui, "Width (X)", &mut f.stock_size[0]);
+                        enter |= expr_row(ui, "Depth (Y)", &mut f.stock_size[1]);
+                        enter |= expr_row(ui, "Height (Z)", &mut f.stock_size[2]);
+                        enter |= expr_row(ui, "Stock Top Offset", &mut f.stock_top);
+                    }
+                    mode @ (StockMode::Cylinder | StockMode::Tube) => {
+                        enter |= expr_row(ui, "Diameter (empty: fit the model)", &mut f.stock_diameter);
+                        if mode == StockMode::Tube {
+                            enter |= expr_row(ui, "Inner Diameter", &mut f.stock_inner);
+                        }
+                        enter |= expr_row(ui, "Length (empty: fit the model)", &mut f.stock_height);
+                        enter |= expr_row(ui, "Stock Side Offset", &mut f.stock_side);
+                        enter |= expr_row(ui, "Stock Top Offset", &mut f.stock_top);
+                        enter |= expr_row(ui, "Stock Bottom Offset", &mut f.stock_bottom);
+                    }
+                    StockMode::FromSolid => {}
+                }
+            });
+        }
+        _ => {
+            crate::ui_kit::section(ui, "cam_setup_program", "Program", true, |ui| {
+                enter |= text_row(ui, "Program Name/Number", &mut f.program, "").1;
+                enter |= text_row(ui, "Program Comment", &mut f.comment, "").1;
+                choice_row(ui, "Program Units", "cam_units", &mut f.units, &[app.tr_label("Millimetres"), app.tr_label("Inches")]);
+            });
+            crate::ui_kit::section(ui, "cam_setup_machine_wcs", "Machine WCS", true, |ui| {
+                enter |= text_row(ui, "WCS Offset", &mut f.work_offset, "0").1;
+            });
+        }
+    }
+    // Worked out on every tab, so the view shows the stock whichever tab is open; its sizes are
+    // listed on the Stock tab.
+    stock_preview(app, ui, f, inputs, extra);
     enter
 }
 
@@ -515,12 +553,16 @@ fn stock_preview(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut SetupForm, input
     }
     let Some((_, result)) = &f.preview else { return };
     match result {
-        Ok(v) => {
+        Ok(v) if f.tab == 1 => {
             let size: [f64; 3] = serde_json::from_value(v["stock"]["size"].clone()).unwrap_or_default();
-            let text = format!("{} × {} × {}", shown(app, size[0]), shown(app, size[1]), shown(app, size[2]));
-            let label = crate::tr!(app, "manufacture.stock_size", size = &text);
-            crate::ui_kit::text(ui, &label, crate::ui_kit::Text::Hint("cam_stock_size"));
+            crate::ui_kit::section(ui, "cam_stock_dimensions", "Stock Dimensions", true, |ui| {
+                for (label, value) in ["Stock Width (X)", "Stock Depth (Y)", "Stock Height (Z)"].into_iter().zip(size) {
+                    let text = crate::prefs::show_mm(app, value, 1);
+                    crate::ui_kit::row(ui, app.tr_label(label), |ui| ui.label(text));
+                }
+            });
         }
+        Ok(_) => {}
         Err(e) => {
             crate::ui_kit::text(ui, e, crate::ui_kit::Text::Error("cam_stock_size"));
         }
@@ -745,9 +787,14 @@ fn setup_args(app: &SolveApp, f: &SetupForm, inputs: &[SelInput], extra: &Map<St
         StockMode::FromSolid => "from_solid",
     };
     args.insert("stock_mode".into(), json!(mode_id));
-    length_arg(app, &mut args, "stock_side", "Stock Side Offset", &f.stock_side)?;
-    length_arg(app, &mut args, "stock_top", "Stock Top Offset", &f.stock_top)?;
-    length_arg(app, &mut args, "stock_bottom", "Stock Bottom Offset", &f.stock_bottom)?;
+    // Only the fields the mode shows: a hidden field never stops OK.
+    if mode != StockMode::FromSolid {
+        length_arg(app, &mut args, "stock_top", "Stock Top Offset", &f.stock_top)?;
+    }
+    if matches!(mode, StockMode::RelativeBox | StockMode::Cylinder | StockMode::Tube) {
+        length_arg(app, &mut args, "stock_side", "Stock Side Offset", &f.stock_side)?;
+        length_arg(app, &mut args, "stock_bottom", "Stock Bottom Offset", &f.stock_bottom)?;
+    }
     match mode {
         StockMode::FixedBox => {
             let labels = ["Width (X)", "Depth (Y)", "Height (Z)"];

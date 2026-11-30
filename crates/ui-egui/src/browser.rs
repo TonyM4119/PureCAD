@@ -1927,8 +1927,9 @@ fn manufacture_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions,
     {
         crate::context_menu::toggle_for(app, rect, rect.left_bottom(), Target::Units);
     }
+    // Named Views sit at the CAM root (as in Fusion), so the model under Models leaves them out;
+    // the Origin stays with the model. Drawing either twice reuses their rows' ids.
     named_view_rows(app, rows, 1, acts);
-    origin_rows(app, rows, 1, acts);
     let key = "manufacture:models";
     let open = is_open(app, key, false);
     let models = tr!(app, "manufacture.browser.models").to_string();
@@ -2291,7 +2292,9 @@ fn component_rows_inner(
     let d = depth + 1;
     if id == 0 && !crate::render_workspace::active(app) && !searching {
         doc_settings(app, rows, d);
-        named_view_rows(app, rows, d, acts);
+        if !crate::manufacture_workspace::active(app) {
+            named_view_rows(app, rows, d, acts);
+        }
         origin_rows(app, rows, d, acts);
         canvas_rows(app, rows, d, acts);
         point_clouds::rows(app, rows, d, acts);

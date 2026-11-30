@@ -71,7 +71,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .read_only()
         .params(
             "setup?: id (start from it; none: a new setup's defaults); and any of cam.setup.new's parameters, not saved → stock: {mode, \
-             size: [x, y, z] (work mm), min, max (world mm), outline: [[[x,y,z]]] (world)}, model: {size}, origin: [x,y,z] (world), axes: \
+             size: [x, y, z] (work mm), min, max (world mm), outline, faces: [[[x,y,z]]] (world lines and shaded faces)}, model: {size}, origin: [x,y,z] (world), axes: \
              [x, y, z] (world directions of the work axes)",
         ),
     CommandSpec::new("cam.tools", "Tool Library", crate::checked!("cam.tools", tools_list))
@@ -359,7 +359,14 @@ fn setup_preview(s: &mut Session, p: &Value) -> Result<Value> {
     let size = |b: &([f64; 3], [f64; 3])| -> [f64; 3] { std::array::from_fn(|k| b.1[k] - b.0[k]) };
     let (min, max) = frame.world_stock_box();
     Ok(json!({
-        "stock": { "mode": setup.stock.mode, "size": size(&frame.stock), "min": min, "max": max, "outline": frame.stock_outline() },
+        "stock": {
+            "mode": setup.stock.mode,
+            "size": size(&frame.stock),
+            "min": min,
+            "max": max,
+            "outline": frame.stock_outline(),
+            "faces": frame.stock_faces(),
+        },
         "model": { "size": size(&frame.model) },
         "origin": frame.origin,
         "axes": frame.axes,
@@ -968,6 +975,45 @@ impl Frame {
             }
         }
         out
+    }
+}
+
+impl Frame {
+    /// The stock's faces to shade (model mm), each a convex polygon: a box's six sides, or a
+    /// cylinder's ends and the strips round it (a tube: the strips only, outside and in).
+    pub fn stock_faces(&self) -> Vec<Vec<[f64; 3]>> {
+        let (lo, hi) = self.stock;
+        let w = |x: f64, y: f64, z: f64| self.to_world([x, y, z]);
+        match self.round {
+            None => vec![
+                vec![w(lo[0], lo[1], lo[2]), w(hi[0], lo[1], lo[2]), w(hi[0], hi[1], lo[2]), w(lo[0], hi[1], lo[2])],
+                vec![w(lo[0], lo[1], hi[2]), w(hi[0], lo[1], hi[2]), w(hi[0], hi[1], hi[2]), w(lo[0], hi[1], hi[2])],
+                vec![w(lo[0], lo[1], lo[2]), w(hi[0], lo[1], lo[2]), w(hi[0], lo[1], hi[2]), w(lo[0], lo[1], hi[2])],
+                vec![w(lo[0], hi[1], lo[2]), w(hi[0], hi[1], lo[2]), w(hi[0], hi[1], hi[2]), w(lo[0], hi[1], hi[2])],
+                vec![w(lo[0], lo[1], lo[2]), w(lo[0], hi[1], lo[2]), w(lo[0], hi[1], hi[2]), w(lo[0], lo[1], hi[2])],
+                vec![w(hi[0], lo[1], lo[2]), w(hi[0], hi[1], lo[2]), w(hi[0], hi[1], hi[2]), w(hi[0], lo[1], hi[2])],
+            ],
+            Some((r, inner, c)) => {
+                const N: usize = 48;
+                let at = |r: f64, k: usize| {
+                    let a = std::f64::consts::TAU * k as f64 / N as f64;
+                    (c[0] + r * a.cos(), c[1] + r * a.sin())
+                };
+                let mut faces = Vec::new();
+                for radius in std::iter::once(r).chain(inner) {
+                    for k in 0..N {
+                        let (a, b) = (at(radius, k), at(radius, k + 1));
+                        faces.push(vec![w(a.0, a.1, lo[2]), w(b.0, b.1, lo[2]), w(b.0, b.1, hi[2]), w(a.0, a.1, hi[2])]);
+                    }
+                }
+                if inner.is_none() {
+                    for z in [lo[2], hi[2]] {
+                        faces.push((0..N).map(|k| at(r, k)).map(|(x, y)| w(x, y, z)).collect());
+                    }
+                }
+                faces
+            }
+        }
     }
 }
 

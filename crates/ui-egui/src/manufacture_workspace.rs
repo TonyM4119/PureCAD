@@ -50,6 +50,8 @@ pub struct State {
 /// A stock outline and work axes from a `cam.generate` or `cam.setup.preview` reply.
 pub struct Placed {
     pub outline: Vec<Vec<[f64; 3]>>,
+    /// Faces to shade (a preview's; none after Generate, so the toolpaths stay clear).
+    pub faces: Vec<Vec<[f64; 3]>>,
     pub origin: [f64; 3],
     pub axes: [[f64; 3]; 3],
 }
@@ -58,6 +60,7 @@ impl Placed {
     fn from_reply(reply: &serde_json::Value) -> Option<Placed> {
         Some(Placed {
             outline: serde_json::from_value(reply["stock"]["outline"].clone()).ok()?,
+            faces: serde_json::from_value(reply["stock"]["faces"].clone()).unwrap_or_default(),
             origin: serde_json::from_value(reply["origin"].clone()).ok()?,
             axes: serde_json::from_value(reply["axes"].clone()).ok()?,
         })
@@ -203,6 +206,14 @@ pub fn edit(app: &mut SolveApp, p: &serde_json::Value) {
 /// The stock's outline, and the work axes at the origin (X, Y and Z in the axis colours).
 fn paint_placed(placed: &Placed, painter: &egui::Painter, proj: &crate::viewport::Proj, fade: impl Fn(egui::Color32) -> egui::Color32) {
     let t = solidcraft_theme::Tokens::get();
+    // The stock shaded see-through round the model, as Fusion shows it while a setup is edited.
+    let fill = fade(t.warning).gamma_multiply(0.12);
+    for face in &placed.faces {
+        let points: Vec<egui::Pos2> = face.iter().filter_map(|p| proj.to_screen_xyz(*p)).collect();
+        if points.len() == face.len() && points.len() > 2 {
+            painter.add(egui::Shape::convex_polygon(points, fill, egui::Stroke::NONE));
+        }
+    }
     let stock = egui::Stroke::new(1.0, fade(t.text_dim));
     for line in &placed.outline {
         let points: Vec<egui::Pos2> = line.iter().filter_map(|p| proj.to_screen_xyz(*p)).collect();

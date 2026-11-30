@@ -558,8 +558,11 @@ pub(super) fn rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog, ui: 
         // The cell's profile shows with the Sketch shape only.
         let shown = crate::dialogs_cell_grid::shown_picks(c);
         input_rows_range(d, ui, &app.session, app.preferences.origin_plane_names, shown);
-    } else if let Kind::Cam(c) = &d.kind {
-        // A setup's origin point and stock body show only when its choices use them.
+    } else if let Kind::Cam(c) = &mut d.kind {
+        // The setup's tabs, then its picks: the origin point and stock body only when the tab
+        // and its choices use them.
+        crate::dialogs_manufacture::tab_strip(app, ui, c);
+        let c = &*c;
         for rows in crate::dialogs_manufacture::shown_picks(c, d.inputs.len()) {
             input_rows_range(d, ui, &app.session, app.preferences.origin_plane_names, rows);
         }
