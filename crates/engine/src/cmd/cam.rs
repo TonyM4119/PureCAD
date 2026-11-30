@@ -9,8 +9,8 @@
 use serde_json::{Value, json};
 use solidcraft_cam as cam;
 use solidcraft_doc::cam::{
-    AxisDir, CamOperation, CamOperationKind, CamPoint, CamProfiles, CamSetup, CamTabs, CamTool, CamToolShape, ContourSide, Height, HeightFrom,
-    OriginOn, StockMode, StockPoint,
+    AxisDir, CamEntry, CamLead, CamOperation, CamOperationKind, CamPoint, CamProfiles, CamSetup, CamTabs, CamTool, CamToolShape, ContourSide,
+    CutDirection, Height, HeightFrom, OriginOn, StockMode, StockPoint,
 };
 use solidcraft_doc::{ProfileSel, SolvedSketch};
 use solidcraft_geom::{Seg2ArcFit, Seg2Geom};
@@ -624,7 +624,17 @@ fn operation_new(s: &mut Session, p: &Value, cmd: &str, kind: Kind) -> Result<Va
     let id = s.doc_mut().allocate_id()?;
     let count = setup.operations.iter().filter(|o| std::mem::discriminant(&o.kind) == std::mem::discriminant(&op_kind)).count() + 1;
     let name = format!("{}{count}", default_name(&op_kind));
-    let mut op = CamOperation { id, name, tool, step_down: None, stock_to_leave: 0.0, suppressed: false, heights: Default::default(), kind: op_kind };
+    let mut op = CamOperation {
+        id,
+        name,
+        tool,
+        step_down: None,
+        stock_to_leave: 0.0,
+        suppressed: false,
+        heights: Default::default(),
+        linking: Default::default(),
+        kind: op_kind,
+    };
     apply_operation(s, cmd, &mut op, &r)?;
     if let Some(slot) = s.doc_mut().cam.setup_mut(setup_id) {
         slot.operations.push(op);
@@ -717,6 +727,7 @@ fn apply_operation(s: &Session, cmd: &str, op: &mut CamOperation, r: &OperationP
     if let Some(shape) = &r.tool_shape {
         op.tool.shape = tool_shape(cmd, shape)?;
     }
+    apply_linking(cmd, op, r)?;
     if let Some(name) = &r.tool_name {
         if name.chars().count() > 120 {
             return Err(bad(cmd, "`tool_name` must be at most 120 characters"));
@@ -823,6 +834,57 @@ fn apply_operation(s: &Session, cmd: &str, op: &mut CamOperation, r: &OperationP
         };
         *slot = peck;
     }
+    Ok(())
+}
+
+/// Direction, entry and lead-in.
+fn apply_linking(cmd: &str, op: &mut CamOperation, r: &OperationParams) -> Result<()> {
+    let l = &mut op.linking;
+    if let Some(d) = &r.direction {
+        l.direction = match d.as_str() {
+            "climb" => CutDirection::Climb,
+            "conventional" => CutDirection::Conventional,
+            _ => return Err(bad(cmd, "`direction` must be climb or conventional")),
+        };
+    }
+    let angle = |a: Option<f64>, old: f64| -> Result<f64> {
+        let a = a.unwrap_or(old);
+        if a.is_finite() && a > 0.0 && a < 90.0 { Ok(a) } else { Err(bad(cmd, "`ramp_angle` must be more than 0 and less than 90 degrees")) }
+    };
+    let (old_angle, old_radius) = match l.entry {
+        CamEntry::Ramp { angle } => (angle, op.tool.diameter / 4.0),
+        CamEntry::Helix { radius, angle } => (angle, radius),
+        CamEntry::Plunge => (2.0, op.tool.diameter / 4.0),
+    };
+    let kind = r.entry.as_deref().map(str::to_string).or_else(|| {
+        (r.ramp_angle.is_some() || r.helix_radius.is_some()).then(|| match l.entry {
+            CamEntry::Helix { .. } => "helix".to_string(),
+            _ => "ramp".to_string(),
+        })
+    });
+    if let Some(kind) = kind {
+        l.entry = match kind.as_str() {
+            "plunge" => CamEntry::Plunge,
+            "ramp" => CamEntry::Ramp { angle: angle(r.ramp_angle, old_angle)? },
+            "helix" => CamEntry::Helix {
+                radius: length(cmd, "helix_radius", r.helix_radius.unwrap_or(old_radius), 0.01, 1000.0)?,
+                angle: angle(r.ramp_angle, old_angle)?,
+            },
+            _ => return Err(bad(cmd, "`entry` must be plunge, ramp or helix")),
+        };
+    }
+    let lead_on = r.lead_in.unwrap_or(l.lead.is_some() || r.lead_radius.is_some() || r.lead_length.is_some());
+    l.lead = if lead_on {
+        let old = l.lead.unwrap_or(CamLead { radius: op.tool.diameter / 2.0, length: 0.0 });
+        let radius = length(cmd, "lead_radius", r.lead_radius.unwrap_or(old.radius), 0.01, 1000.0)?;
+        let len = r.lead_length.unwrap_or(old.length);
+        if !(len.is_finite() && (0.0..=1000.0).contains(&len)) {
+            return Err(bad(cmd, "`lead_length` must be 0 to 1000 mm"));
+        }
+        Some(CamLead { radius, length: len })
+    } else {
+        None
+    };
     Ok(())
 }
 
@@ -1283,6 +1345,15 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
     let tool = op.tool.as_cam();
     let cutting = op.tool.cutting();
     let (heights, top, bottom) = resolve_heights(s, cmd, setup, frame, op)?;
+    let direction = match op.linking.direction {
+        CutDirection::Climb => cam::ops::Direction::Climb,
+        CutDirection::Conventional => cam::ops::Direction::Conventional,
+    };
+    let entry = match op.linking.entry {
+        CamEntry::Plunge => cam::ops::Entry::Plunge,
+        CamEntry::Ramp { angle } => cam::ops::Entry::Ramp { angle },
+        CamEntry::Helix { radius, angle } => cam::ops::Entry::Helix { radius, angle },
+    };
     let depths = || -> Result<cam::ops::Depths> {
         let total = top - bottom;
         let pass = op.step_down.unwrap_or(total).min(tool.flute_length);
@@ -1299,7 +1370,7 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
                 heights,
                 stepover: *stepover,
                 cutting,
-                direction: cam::ops::Direction::default(),
+                direction,
                 adaptive: None,
             };
             cam::ops::face(&face, &tool).map_err(fail)
@@ -1313,14 +1384,14 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
                     ContourSide::Inside => cam::ops::Side::Inside,
                     ContourSide::On => cam::ops::Side::On,
                 },
-                direction: cam::ops::Direction::default(),
+                direction,
                 depths: depths()?,
                 heights,
                 stock_to_leave: op.stock_to_leave,
                 cutting,
-                entry: cam::ops::Entry::default(),
+                entry,
                 tabs: tabs.map(|t| cam::ops::Tabs { layout: cam::ops::TabLayout::Count { count: t.count }, width: t.width, height: t.height }),
-                lead: None,
+                lead: op.linking.lead.map(|l| cam::ops::Lead { radius: l.radius, length: l.length }),
             };
             cam::ops::contour(&contour, &tool).map_err(fail)
         }
@@ -1331,12 +1402,12 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
                 let pocket = cam::ops::PocketOp {
                     region,
                     stepover: *stepover,
-                    direction: cam::ops::Direction::default(),
+                    direction,
                     depths: depths()?,
                     heights,
                     stock_to_leave: op.stock_to_leave,
                     cutting,
-                    entry: cam::ops::Entry::default(),
+                    entry,
                     adaptive: None,
                 };
                 let path = if adaptive {

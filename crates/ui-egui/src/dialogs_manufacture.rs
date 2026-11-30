@@ -5,7 +5,8 @@
 use serde_json::{Map, Value, json};
 use solidcraft_engine::Sel;
 use solidcraft_engine::doc::cam::{
-    AxisDir, CamOperation, CamOperationKind, CamSetup, CamTool, CamToolShape, ContourSide, Height, HeightFrom, OriginOn, StockMode, StockPoint,
+    AxisDir, CamEntry, CamLead, CamOperation, CamOperationKind, CamSetup, CamTool, CamToolShape, ContourSide, CutDirection, Height, HeightFrom,
+    OriginOn, StockMode, StockPoint,
 };
 
 use crate::{
@@ -137,6 +138,9 @@ pub struct HeightField {
 #[derive(Clone, Debug)]
 pub struct OperationForm {
     pub op: Op,
+    /// The tab shown, an index into [`OpTab::of`] (Fusion's Tool, Geometry, Heights, Passes and
+    /// Linking).
+    pub tab: usize,
     pub name: String,
     /// 0: the tool as typed; n: the library's tool n - 1, copied into the fields when picked.
     pub library: usize,
@@ -154,6 +158,59 @@ pub struct OperationForm {
     pub retract: HeightField,
     pub top: HeightField,
     pub bottom: HeightField,
+    /// 0 climb, 1 conventional.
+    pub direction: usize,
+    /// 0 plunge, 1 ramp, 2 helix.
+    pub entry: usize,
+    pub ramp_angle: String,
+    pub helix_radius: String,
+    pub lead_in: bool,
+    pub lead_radius: String,
+    pub lead_length: String,
+}
+
+/// An operation dialog's tabs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpTab {
+    Tool,
+    Geometry,
+    Heights,
+    Passes,
+    Linking,
+}
+
+impl OpTab {
+    /// The tabs an operation shows: a face cuts the whole stock, so it has no Geometry tab.
+    pub fn of(op: Op) -> &'static [OpTab] {
+        match op {
+            Op::Face => &[OpTab::Tool, OpTab::Heights, OpTab::Passes, OpTab::Linking],
+            _ => &[OpTab::Tool, OpTab::Geometry, OpTab::Heights, OpTab::Passes, OpTab::Linking],
+        }
+    }
+    fn label(self) -> &'static str {
+        match self {
+            OpTab::Tool => "Tool",
+            OpTab::Geometry => "ui.cam.geometry",
+            OpTab::Heights => "Heights",
+            OpTab::Passes => "Passes",
+            OpTab::Linking => "Linking",
+        }
+    }
+    fn icon(self) -> &'static str {
+        match self {
+            OpTab::Tool => "cam_tool_library",
+            OpTab::Geometry => "cam_2d_contour",
+            OpTab::Heights => "cam_setup",
+            OpTab::Passes => "cam_2d_pocket",
+            OpTab::Linking => "cam_leads_links",
+        }
+    }
+}
+
+impl OperationForm {
+    fn shown(&self) -> OpTab {
+        OpTab::of(self.op).get(self.tab).copied().unwrap_or(OpTab::Tool)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -210,6 +267,13 @@ fn shown(app: &SolveApp, mm: f64) -> String {
     let text = format!("{:.6}", mm * k);
     let text = text.trim_end_matches('0').trim_end_matches('.');
     if text == "-0" { "0".into() } else { text.to_string() }
+}
+
+/// A feed for a field: to two places (40 in/min, not 39.370079).
+fn shown_feed(app: &SolveApp, mm: f64) -> String {
+    let k = crate::prefs::unit_scale(&app.session.doc.units).0;
+    let text = format!("{:.2}", mm * k);
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 fn mm(app: &SolveApp, text: &str) -> Option<f64> {
@@ -279,7 +343,8 @@ pub fn shown_picks(c: &Cam, count: usize) -> Vec<std::ops::Range<usize>> {
             out.retain(|r| r.end <= count);
             out
         }
-        Cam::Operation(_) => std::iter::once(0..count).collect(),
+        Cam::Operation(f) if f.shown() == OpTab::Geometry => std::iter::once(0..count).collect(),
+        Cam::Operation(_) => Vec::new(),
         Cam::Library(_) => Vec::new(),
     }
 }
@@ -332,8 +397,8 @@ fn tool_fields(app: &SolveApp, tool: &CamTool) -> ToolFields {
         flute_length: shown(app, tool.flute_length),
         flutes: tool.flutes.to_string(),
         rpm: format!("{}", tool.spindle_rpm),
-        feed: shown(app, tool.feed),
-        plunge_feed: shown(app, tool.plunge_feed),
+        feed: shown_feed(app, tool.feed),
+        plunge_feed: shown_feed(app, tool.plunge_feed),
     }
 }
 
@@ -373,8 +438,23 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         // A new operation numbers its tool as the engine would.
         fields.number.clear();
     }
+    let linking = existing.map(|o| o.linking).unwrap_or_default();
+    let (entry, ramp_angle, helix_radius) = match linking.entry {
+        CamEntry::Plunge => (0, 2.0, tool.diameter / 4.0),
+        CamEntry::Ramp { angle } => (1, angle, tool.diameter / 4.0),
+        CamEntry::Helix { radius, angle } => (2, angle, radius),
+    };
+    let lead = linking.lead.unwrap_or(CamLead { radius: tool.diameter / 2.0, length: 0.0 });
     OperationForm {
         op,
+        tab: 0,
+        direction: usize::from(linking.direction == CutDirection::Conventional),
+        entry,
+        ramp_angle: format!("{ramp_angle}"),
+        helix_radius: shown(app, helix_radius),
+        lead_in: linking.lead.is_some(),
+        lead_radius: shown(app, lead.radius),
+        lead_length: shown(app, lead.length),
         name: existing.map(|o| o.name.clone()).unwrap_or_default(),
         library,
         tool: fields,
@@ -431,6 +511,15 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, c: &mut Cam, inputs: &[SelInp
 
 /// The setup dialog's tabs (Setup, Stock, Post Process), above its picks and rows.
 pub fn tab_strip(app: &SolveApp, ui: &mut egui::Ui, c: &mut Cam) {
+    if let Cam::Operation(f) = c {
+        let tabs = OpTab::of(f.op);
+        let labels: Vec<&str> =
+            tabs.iter().map(|t| if t.label().starts_with("ui.") { app.tr_by_id(t.label()) } else { app.tr_label(t.label()) }).collect();
+        let icons: Vec<&str> = tabs.iter().map(|t| t.icon()).collect();
+        let config = crate::ui_kit::Segments { page_switch: true, icons: &icons, ..Default::default() };
+        crate::ui_kit::segmented(ui, &mut f.tab, &labels, config);
+        return;
+    }
     let Cam::Setup(f) = c else { return };
     let labels = [app.tr_label("Setup"), app.tr_label("Stock"), app.tr_label("Post Process")];
     let config = crate::ui_kit::Segments {
@@ -602,49 +691,88 @@ fn height_row(app: &SolveApp, ui: &mut egui::Ui, label: &str, id: &str, h: &mut 
 
 fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm) -> bool {
     let mut enter = false;
-    crate::ui_kit::section(ui, "cam_op_tool", "Tool", true, |ui| {
-        let choices = library_choices(app, "Custom tool");
-        let choices: Vec<&str> = choices.iter().map(String::as_str).collect();
-        let was = f.library;
-        choice_row(ui, "From Library", "cam_op_library", &mut f.library, &choices);
-        if f.library != was
-            && let Some(t) = f.library.checked_sub(1).and_then(|i| app.session.doc.cam.tools.get(i))
-        {
-            f.tool = tool_fields(app, t);
+    match f.shown() {
+        OpTab::Tool => {
+            crate::ui_kit::section(ui, "cam_op_tool", "Tool", true, |ui| {
+                let choices = library_choices(app, "Custom tool");
+                let choices: Vec<&str> = choices.iter().map(String::as_str).collect();
+                let was = f.library;
+                choice_row(ui, "From Library", "cam_op_library", &mut f.library, &choices);
+                if f.library != was
+                    && let Some(t) = f.library.checked_sub(1).and_then(|i| app.session.doc.cam.tools.get(i))
+                {
+                    f.tool = tool_fields(app, t);
+                }
+                tool_rows(app, ui, &mut f.tool, &mut enter, true);
+            });
+            enter |= text_row(ui, "Name", &mut f.name, "").1;
         }
-        tool_rows(app, ui, &mut f.tool, &mut enter, true);
-    });
-    crate::ui_kit::section(ui, "cam_op_heights", "Heights", true, |ui| {
-        height_row(app, ui, "Clearance Height", "cam_h_clearance", &mut f.clearance, "Setup clearance", true, &mut enter);
-        height_row(app, ui, "Retract Height", "cam_h_retract", &mut f.retract, "Setup retract", false, &mut enter);
-        height_row(app, ui, "Top Height", "cam_h_top", &mut f.top, "Stock top", false, &mut enter);
-        let first = if f.op == Op::Face { "Depth (empty: the model's top)" } else { "Depth under the stock top" };
-        height_row(app, ui, "Bottom Height", "cam_h_bottom", &mut f.bottom, first, false, &mut enter);
-        if f.bottom.from == 0 {
-            enter |= expr_row(ui, "Depth", &mut f.depth);
+        OpTab::Geometry => {
+            // The picks are drawn above (see `shown_picks`).
+            if f.op == Op::Contour {
+                crate::ui_kit::section(ui, "cam_op_tabs", "Tabs", true, |ui| {
+                    enter |= text_row(ui, "Tabs", &mut f.tabs, "0").1;
+                });
+            }
         }
-    });
-    crate::ui_kit::section(ui, "cam_op_passes", "Passes", true, |ui| {
-        if f.op == Op::Contour {
-            choice_row(ui, "Side", "cam_side", &mut f.side, &[app.tr_label("Outside"), app.tr_label("Inside"), app.tr_label("On")]);
+        OpTab::Heights => {
+            crate::ui_kit::section(ui, "cam_op_heights", "Heights", true, |ui| {
+                height_row(app, ui, "Clearance Height", "cam_h_clearance", &mut f.clearance, "Setup clearance", true, &mut enter);
+                height_row(app, ui, "Retract Height", "cam_h_retract", &mut f.retract, "Setup retract", false, &mut enter);
+                height_row(app, ui, "Top Height", "cam_h_top", &mut f.top, "Stock top", false, &mut enter);
+                let first = if f.op == Op::Face { "Depth (empty: the model's top)" } else { "Depth under the stock top" };
+                height_row(app, ui, "Bottom Height", "cam_h_bottom", &mut f.bottom, first, false, &mut enter);
+                if f.bottom.from == 0 {
+                    enter |= expr_row(ui, "Depth", &mut f.depth);
+                }
+            });
         }
-        if f.op != Op::Drill {
-            enter |= expr_row(ui, "Maximum Step Down", &mut f.step_down);
+        OpTab::Passes => {
+            crate::ui_kit::section(ui, "cam_op_passes", "Passes", true, |ui| {
+                if f.op == Op::Contour {
+                    choice_row(ui, "Side", "cam_side", &mut f.side, &[app.tr_label("Outside"), app.tr_label("Inside"), app.tr_label("On")]);
+                }
+                if f.op != Op::Drill {
+                    choice_row(ui, "Direction", "cam_direction", &mut f.direction, &[app.tr_label("Climb"), app.tr_label("Conventional")]);
+                    enter |= expr_row(ui, "Maximum Step Down", &mut f.step_down);
+                }
+                if matches!(f.op, Op::Face | Op::Pocket | Op::Adaptive) {
+                    enter |= expr_row(ui, "Stepover", &mut f.stepover);
+                }
+                if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive) {
+                    enter |= expr_row(ui, "Stock to Leave", &mut f.stock_to_leave);
+                }
+                if f.op == Op::Drill {
+                    choice_row(ui, "Cycle", "cam_cycle", &mut f.peck, &[app.tr_label("Drilling"), app.tr_label("Peck drilling")]);
+                }
+            });
         }
-        if matches!(f.op, Op::Face | Op::Pocket | Op::Adaptive) {
-            enter |= expr_row(ui, "Stepover", &mut f.stepover);
+        OpTab::Linking => {
+            if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive) {
+                crate::ui_kit::section(ui, "cam_op_entry", "Entry", true, |ui| {
+                    choice_row(ui, "Entry", "cam_entry", &mut f.entry, &[app.tr_label("Plunge"), app.tr_label("Ramp"), app.tr_label("Helix")]);
+                    if f.entry > 0 {
+                        enter |= text_row(ui, "Ramp Angle (degrees)", &mut f.ramp_angle, "2").1;
+                    }
+                    if f.entry == 2 {
+                        enter |= expr_row(ui, "Helix Radius", &mut f.helix_radius);
+                    }
+                });
+            }
+            if f.op == Op::Contour {
+                crate::ui_kit::section(ui, "cam_op_leads", "Leads & Transitions", true, |ui| {
+                    crate::ui_kit::row(ui, app.tr_label("Lead-In (Entry)"), |ui| ui.checkbox(&mut f.lead_in, ""));
+                    if f.lead_in {
+                        enter |= expr_row(ui, "Lead-In Radius", &mut f.lead_radius);
+                        enter |= expr_row(ui, "Linear Lead-In Distance", &mut f.lead_length);
+                    }
+                });
+            }
+            if matches!(f.op, Op::Face | Op::Drill) {
+                crate::ui_kit::text(ui, app.tr_label("This operation plunges straight in."), crate::ui_kit::Text::Hint("cam_op_linking_note"));
+            }
         }
-        if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive) {
-            enter |= expr_row(ui, "Stock to Leave", &mut f.stock_to_leave);
-        }
-        if f.op == Op::Contour {
-            enter |= text_row(ui, "Tabs", &mut f.tabs, "0").1;
-        }
-        if f.op == Op::Drill {
-            choice_row(ui, "Cycle", "cam_cycle", &mut f.peck, &[app.tr_label("Drilling"), app.tr_label("Peck drilling")]);
-        }
-    });
-    enter |= text_row(ui, "Name", &mut f.name, "").1;
+    }
     enter
 }
 
@@ -891,6 +1019,24 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
     }
     if f.op == Op::Drill {
         args.insert("peck".into(), json!(f.peck == 1));
+    } else {
+        args.insert("direction".into(), json!(if f.direction == 1 { "conventional" } else { "climb" }));
+    }
+    if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive) {
+        args.insert("entry".into(), json!(["plunge", "ramp", "helix"].get(f.entry).copied().unwrap_or("plunge")));
+        if f.entry > 0 {
+            number_arg::<f64>(app, &mut args, "ramp_angle", "Ramp Angle (degrees)", &f.ramp_angle)?;
+        }
+        if f.entry == 2 {
+            length_arg(app, &mut args, "helix_radius", "Helix Radius", &f.helix_radius)?;
+        }
+    }
+    if f.op == Op::Contour {
+        args.insert("lead_in".into(), json!(f.lead_in));
+        if f.lead_in {
+            length_arg(app, &mut args, "lead_radius", "Lead-In Radius", &f.lead_radius)?;
+            length_arg(app, &mut args, "lead_length", "Linear Lead-In Distance", &f.lead_length)?;
+        }
     }
     // The picked profiles: one sketch's, by index.
     if f.op != Op::Face {

@@ -727,6 +727,62 @@ impl CamHeights {
     }
 }
 
+/// Which way the tool goes round the material.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CutDirection {
+    /// The material on the right of the travel (the usual choice).
+    #[default]
+    Climb,
+    Conventional,
+}
+
+/// How the tool goes down into the material.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum CamEntry {
+    /// Straight down at the plunge feed.
+    #[default]
+    Plunge,
+    /// Down along the cut at `angle` degrees.
+    Ramp { angle: f64 },
+    /// Down round a helix of `radius` (mm) at `angle` degrees.
+    Helix { radius: f64, angle: f64 },
+}
+
+/// A contour's lead-in and lead-out: an arc of `radius` (mm), with a straight `length` before it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CamLead {
+    pub radius: f64,
+    #[serde(default)]
+    pub length: f64,
+}
+
+/// How an operation links its cuts (Fusion's Linking tab).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CamLinking {
+    #[serde(default, skip_serializing_if = "is_climb")]
+    pub direction: CutDirection,
+    #[serde(default, skip_serializing_if = "is_plunge")]
+    pub entry: CamEntry,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead: Option<CamLead>,
+}
+
+fn is_climb(d: &CutDirection) -> bool {
+    *d == CutDirection::Climb
+}
+
+fn is_plunge(e: &CamEntry) -> bool {
+    *e == CamEntry::Plunge
+}
+
+impl CamLinking {
+    pub fn is_empty(&self) -> bool {
+        *self == CamLinking::default()
+    }
+}
+
 /// One operation of a setup.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CamOperation {
@@ -743,6 +799,8 @@ pub struct CamOperation {
     pub suppressed: bool,
     #[serde(default, skip_serializing_if = "CamHeights::is_empty")]
     pub heights: CamHeights,
+    #[serde(default, skip_serializing_if = "CamLinking::is_empty")]
+    pub linking: CamLinking,
     #[serde(flatten)]
     pub kind: CamOperationKind,
 }
@@ -766,6 +824,11 @@ mod tests {
             stock_to_leave: 0.0,
             suppressed: false,
             heights: CamHeights::default(),
+            linking: CamLinking {
+                direction: CutDirection::Conventional,
+                entry: CamEntry::Ramp { angle: 2.0 },
+                lead: Some(CamLead { radius: 2.0, length: 1.0 }),
+            },
             kind: CamOperationKind::Pocket { geometry: CamProfiles { sketch: 2, profiles: ProfileSel::All }, depth: 5.0, stepover: None },
         });
         let plan = CamPlan { setups: vec![setup], tools: CamTool::starter_set() };

@@ -251,3 +251,25 @@ fn heights_set_where_an_operation_starts_and_stops() {
     assert_eq!(run(&mut s, "cam.generate", json!({}))["operations"][0]["ok"], false);
     assert!(s.execute("cam.operation.edit", &json!({"operation": op, "top_height": {"from": "retract"}})).is_err());
 }
+
+#[test]
+fn linking_sets_direction_entry_and_lead_and_the_dialogs_exact_regions_flag_is_accepted() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({}));
+    let op = run(
+        &mut s,
+        "cam.2d.contour",
+        json!({"sketch": sketch, "profiles": [rect_profile(&s, sketch)], "depth": 3, "exact_regions": true,
+               "direction": "conventional", "entry": "ramp", "ramp_angle": 3, "lead_in": true, "lead_radius": 2}),
+    )["operation"]
+        .as_u64()
+        .unwrap();
+    let l = s.doc.cam.setups[0].operations.iter().find(|o| o.id == op).unwrap().linking;
+    assert_eq!(l.direction, solidcraft_doc::cam::CutDirection::Conventional);
+    assert_eq!(l.entry, solidcraft_doc::cam::CamEntry::Ramp { angle: 3.0 });
+    assert_eq!(l.lead.map(|l| l.radius), Some(2.0));
+    assert_eq!(run(&mut s, "cam.generate", json!({}))["operations"][0]["ok"], true);
+    run(&mut s, "cam.operation.edit", json!({"operation": op, "lead_in": false, "entry": "plunge"}));
+    assert!(s.doc.cam.setups[0].operations[0].linking.lead.is_none());
+    assert!(s.execute("cam.operation.edit", &json!({"operation": op, "ramp_angle": 95})).is_err());
+}

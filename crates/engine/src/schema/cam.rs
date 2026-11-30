@@ -172,6 +172,30 @@ pub struct OperationParams {
     pub top_height: Option<HeightParams>,
     #[serde(default)]
     pub bottom_height: Option<HeightParams>,
+    /// climb (default) or conventional.
+    #[serde(default)]
+    pub direction: Option<String>,
+    /// How the tool goes into the material: plunge (default), ramp (`ramp_angle`) or helix
+    /// (`helix_radius`, `ramp_angle`).
+    #[serde(default)]
+    pub entry: Option<String>,
+    /// Degrees from the horizontal (default 2).
+    #[serde(default)]
+    pub ramp_angle: Option<f64>,
+    /// The helix's radius (mm; default a quarter of the tool's diameter).
+    #[serde(default)]
+    pub helix_radius: Option<f64>,
+    /// A contour's lead-in and lead-out arc, with `lead_radius` (mm) and a straight `lead_length`
+    /// before it.
+    #[serde(default)]
+    pub lead_in: Option<bool>,
+    #[serde(default)]
+    pub lead_radius: Option<f64>,
+    #[serde(default)]
+    pub lead_length: Option<f64>,
+    /// Sent by the dialogs with profile picks; the picks are the sketch's profiles either way.
+    #[serde(default)]
+    pub exact_regions: Option<bool>,
 }
 
 /// A height: what it is measured from, and how far above it (mm; negative: below).
