@@ -220,7 +220,8 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut LibraryForm) -> bool 
                     }
                 }
                 ui.add_space(t.space_8);
-                text_row(ui, "New Library", &mut f.new_library, "");
+                // A plain field: the left column is too narrow for a labelled row.
+                ui.add(egui::TextEdit::singleline(&mut f.new_library).hint_text(app.tr_label("New Library")).desired_width(f32::INFINITY));
                 let name = f.new_library.trim().to_string();
                 if crate::ui_kit::button(ui, app.tr_label("Create Library"), crate::ui_kit::Button::Enabled(!name.is_empty())).clicked()
                     && act(app, f, "cam.library.new", json!({ "library": name }), "Library created")
@@ -315,30 +316,36 @@ fn tools_pane(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut LibraryForm) -> boo
     // The table.
     let t = solidcraft_theme::Tokens::get();
     egui::ScrollArea::vertical().id_salt("cam_lib_table").max_height(t.form_card_width * 0.9).show(ui, |ui| {
-        egui::Grid::new("cam_lib_grid").striped(true).num_columns(6).spacing(egui::vec2(t.space_12, t.space_4)).show(ui, |ui| {
-            for head in ["#", "Name", "Type", "Diameter", "Flute Length", "Overall Length"] {
-                ui.strong(app.tr_label(head));
-            }
-            ui.end_row();
-            if tools.is_empty() {
-                ui.label(app.tr_label("No tools yet: add one with New Tool."));
-                ui.end_row();
-            }
-            for tool in &tools {
-                let picked = f.selected == Some(tool.number);
-                let mut clicked = ui.selectable_label(picked, tool.number.to_string()).clicked();
-                clicked |= ui.selectable_label(picked, tool.label()).clicked();
-                ui.label(app.tr_label(tool.shape.label()));
-                ui.label(crate::prefs::show_mm(app, tool.diameter, 1));
-                ui.label(crate::prefs::show_mm(app, tool.flute_length, 1));
-                ui.label(tool.extra.overall_length.map(|v| crate::prefs::show_mm(app, v, 1)).unwrap_or_default());
-                ui.end_row();
-                if clicked {
-                    f.selected = Some(tool.number);
-                    f.edit = Some((Some(tool.number), tool_fields(app, tool)));
+        // Every column wide enough for its values; the name column for a whole name.
+        let name_width = tools.iter().map(|tool| ui_kit_width(ui, &tool.label())).fold(t.form_label_width, f32::max).min(t.form_card_width * 1.2);
+        egui::Grid::new("cam_lib_grid").striped(true).num_columns(6).min_col_width(t.space_24 * 2.0).spacing(egui::vec2(t.space_12, t.space_4)).show(
+            ui,
+            |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                for head in ["#", "Name", "Type", "Diameter", "Flute Length", "Overall Length"] {
+                    ui.strong(app.tr_label(head));
                 }
-            }
-        });
+                ui.end_row();
+                if tools.is_empty() {
+                    ui.label(app.tr_label("No tools yet: add one with New Tool."));
+                    ui.end_row();
+                }
+                for tool in &tools {
+                    let picked = f.selected == Some(tool.number);
+                    let mut clicked = ui.selectable_label(picked, tool.number.to_string()).clicked();
+                    clicked |= ui.add_sized([name_width, ui.spacing().interact_size.y], egui::Button::selectable(picked, tool.label())).clicked();
+                    ui.label(app.tr_label(tool.shape.label()));
+                    ui.label(crate::prefs::show_mm(app, tool.diameter, 1));
+                    ui.label(crate::prefs::show_mm(app, tool.flute_length, 1));
+                    ui.label(tool.extra.overall_length.map(|v| crate::prefs::show_mm(app, v, 1)).unwrap_or_default());
+                    ui.end_row();
+                    if clicked {
+                        f.selected = Some(tool.number);
+                        f.edit = Some((Some(tool.number), tool_fields(app, tool)));
+                    }
+                }
+            },
+        );
     });
     // The tool's details.
     let Some((replace, mut fields)) = f.edit.take() else { return enter };
@@ -367,6 +374,11 @@ fn tools_pane(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut LibraryForm) -> boo
     }
     f.edit = Some((replace, fields));
     false
+}
+
+/// The width `text` takes in the body font.
+fn ui_kit_width(ui: &egui::Ui, text: &str) -> f32 {
+    ui.painter().layout_no_wrap(text.to_string(), egui::TextStyle::Body.resolve(ui.style()), egui::Color32::PLACEHOLDER).size().x + 16.0
 }
 
 fn editor(app: &SolveApp, ui: &mut egui::Ui, tab: usize, f: &mut ToolFields) -> bool {

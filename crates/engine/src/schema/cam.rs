@@ -162,7 +162,7 @@ pub struct OperationParams {
     #[serde(default)]
     pub tool_name: Option<String>,
     /// The heights (Fusion's Heights tab); each `{from, offset}` with `from` one of stock_top,
-    /// stock_bottom, model_top, model_bottom, sketch, origin (and retract for the clearance), or
+    /// stock_bottom, model_top, model_bottom, sketch, origin (retract for the clearance, top_height for the feed), or
     /// default to go back to what the setup and the depth say.
     #[serde(default)]
     pub clearance_height: Option<HeightParams>,
@@ -170,6 +170,9 @@ pub struct OperationParams {
     pub retract_height: Option<HeightParams>,
     #[serde(default)]
     pub top_height: Option<HeightParams>,
+    /// Where rapids down stop and the plunge feed starts (from may also be top_height).
+    #[serde(default)]
+    pub feed_height: Option<HeightParams>,
     #[serde(default)]
     pub bottom_height: Option<HeightParams>,
     /// climb (default) or conventional.

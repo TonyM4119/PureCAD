@@ -3,7 +3,8 @@
 //! (`bull_nose`, `v_bit`) with `corner_radius`, `tip_angle` and `tip_diameter`; `shaft_diameter`,
 //! `overall_length`, `length_below_holder` and `shoulder_length`; `ramp_feed`, `ramp_angle` and
 //! `stepover`; and `length_offset` and `diameter_offset`. An operation can keep its linking
-//! (`linking`: climb or conventional `direction`, a ramp or helix `entry`, a contour's `lead`).
+//! (`linking`: climb or conventional `direction`, a ramp or helix `entry`, a contour's `lead`),
+//! and a feed height (`heights.feed`, measured from the top or retract height too).
 //!
 //! Every one is optional and left out when unset, so older designs read as before. The last
 //! release opens a design that has them with a warning about the newer format and keeps what it

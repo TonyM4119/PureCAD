@@ -113,10 +113,10 @@ impl Op {
     }
 }
 
-/// A height's fields: what it is from (0: the default) and the offset.
-#[derive(Clone, Debug, Default)]
+/// A height's fields: what it is measured from, and how far above it (as typed).
+#[derive(Clone, Debug)]
 pub struct HeightField {
-    pub from: usize,
+    pub from: HeightFrom,
     pub offset: String,
 }
 
@@ -141,6 +141,7 @@ pub struct OperationForm {
     pub peck: usize,
     pub clearance: HeightField,
     pub retract: HeightField,
+    pub feed: HeightField,
     pub top: HeightField,
     pub bottom: HeightField,
     /// 0 climb, 1 conventional.
@@ -221,17 +222,35 @@ const BOX_POINTS: &[&str] = &[
 
 const ORIGIN_ON: &[&str] = &["Stock box point", "Model box point", "Selected point"];
 
-/// What a height can be measured from, after the default; the clearance alone also offers the
-/// retract height (the last).
-const HEIGHT_FROM: &[(&str, HeightFrom)] = &[
-    ("Stock top", HeightFrom::StockTop),
-    ("Stock bottom", HeightFrom::StockBottom),
-    ("Model top", HeightFrom::ModelTop),
-    ("Model bottom", HeightFrom::ModelBottom),
-    ("Sketch plane", HeightFrom::Sketch),
-    ("Origin (Z0)", HeightFrom::Origin),
-    ("Retract height", HeightFrom::Retract),
-];
+/// What each height can be measured from, as Fusion's Heights tab lists them.
+fn height_label(from: HeightFrom) -> &'static str {
+    match from {
+        HeightFrom::StockTop => "Stock top",
+        HeightFrom::StockBottom => "Stock bottom",
+        HeightFrom::ModelTop => "Model top",
+        HeightFrom::ModelBottom => "Model bottom",
+        HeightFrom::Sketch => "Selected contour(s)",
+        HeightFrom::Origin => "Origin (Z0)",
+        HeightFrom::Retract => "Retract height",
+        HeightFrom::TopHeight => "Top height",
+    }
+}
+
+/// The choices of one height: the clearance may follow the retract height, the feed height the
+/// top or retract height; a face cuts no contour to measure from.
+fn height_choices(which: &str, op: Op) -> Vec<HeightFrom> {
+    use HeightFrom as H;
+    let mut v = match which {
+        "clearance" => vec![H::Retract],
+        "feed" => vec![H::TopHeight, H::Retract],
+        _ => Vec::new(),
+    };
+    v.extend([H::StockTop, H::StockBottom, H::ModelTop, H::ModelBottom, H::Sketch, H::Origin]);
+    if op == Op::Face {
+        v.retain(|h| *h != H::Sketch);
+    }
+    v
+}
 
 fn mm(app: &SolveApp, text: &str) -> Option<f64> {
     crate::prefs::parse_length_mm(text, crate::prefs::unit_scale(&app.session.doc.units).0)
@@ -345,11 +364,9 @@ fn setup_form(app: &SolveApp, setup: Option<&CamSetup>) -> SetupForm {
     }
 }
 
-fn height_field(app: &SolveApp, h: Option<Height>) -> HeightField {
-    match h {
-        None => HeightField { from: 0, offset: shown(app, 0.0) },
-        Some(h) => HeightField { from: HEIGHT_FROM.iter().position(|f| f.1 == h.from).map_or(0, |i| i + 1), offset: shown(app, h.offset) },
-    }
+fn height_field(app: &SolveApp, h: Option<Height>, default: Height) -> HeightField {
+    let h = h.unwrap_or(default);
+    HeightField { from: h.from, offset: shown(app, h.offset) }
 }
 
 fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> OperationForm {
@@ -375,6 +392,22 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         None => (if op == Op::Face { None } else { Some(if op == Op::Drill { 5.0 } else { 3.0 }) }, None, 0, 0, false),
     };
     let heights = existing.map(|o| o.heights).unwrap_or_default();
+    // What a height the operation leaves out comes to, said as Fusion says it; a new operation
+    // starts with Fusion's usual heights (feed 5 mm over the top, the bottom on the contour).
+    let setup = existing.and_then(|o| app.session.doc.cam.setups.iter().find(|s| s.operations.iter().any(|x| x.id == o.id))).or(app
+        .session
+        .doc
+        .cam
+        .setups
+        .last());
+    let (clearance_mm, retract_mm) = setup.map_or((10.0, 5.0), |s| (s.clearance, s.retract));
+    let h = |from: HeightFrom, offset: f64| Height { from, offset };
+    let bottom_default = match (existing, op, depth) {
+        (None, Op::Contour | Op::Pocket | Op::Adaptive, _) => h(HeightFrom::Sketch, 0.0),
+        (_, Op::Face, None) => h(HeightFrom::ModelTop, 0.0),
+        (_, _, d) => h(HeightFrom::StockTop, -d.unwrap_or(3.0)),
+    };
+    let feed_default = if existing.is_some() { h(HeightFrom::Retract, 0.0) } else { h(HeightFrom::TopHeight, 5.0) };
     let library = existing.and_then(|o| app.session.doc.cam.tools.iter().position(|t| *t == o.tool)).map_or(0, |i| i + 1);
     let mut fields = tool_fields(app, tool);
     if existing.is_none() {
@@ -408,10 +441,11 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         side,
         tabs: tabs.to_string(),
         peck: usize::from(peck),
-        clearance: height_field(app, heights.clearance),
-        retract: height_field(app, heights.retract),
-        top: height_field(app, heights.top),
-        bottom: height_field(app, heights.bottom),
+        clearance: height_field(app, heights.clearance, h(HeightFrom::Retract, clearance_mm - retract_mm)),
+        retract: height_field(app, heights.retract, h(HeightFrom::StockTop, retract_mm)),
+        feed: height_field(app, heights.feed, feed_default),
+        top: height_field(app, heights.top, h(HeightFrom::StockTop, 0.0)),
+        bottom: height_field(app, heights.bottom, bottom_default),
     }
 }
 
@@ -610,18 +644,20 @@ fn library_choices(app: &SolveApp, first: &str) -> Vec<String> {
     std::iter::once(app.tr_label(first).to_string()).chain(app.session.doc.cam.tools.iter().map(|t| format!("T{} {}", t.number, t.label()))).collect()
 }
 
-fn height_row(app: &SolveApp, ui: &mut egui::Ui, label: &str, id: &str, h: &mut HeightField, first: &str, retract: bool, enter: &mut bool) {
-    let froms: Vec<String> = std::iter::once(app.tr_label(first).to_string())
-        .chain(HEIGHT_FROM.iter().filter(|f| retract || f.1 != HeightFrom::Retract).map(|f| app.tr_label(f.0).to_string()))
-        .collect();
-    let froms: Vec<&str> = froms.iter().map(String::as_str).collect();
-    // Each height has an Offset row: its own id scope keeps the four apart.
-    ui.push_id(id, |ui| {
-        choice_row(ui, label, id, &mut h.from, &froms);
-        if h.from > 0 {
+/// One height as Fusion lays it out: its own section with From and Offset.
+fn height_row(app: &SolveApp, ui: &mut egui::Ui, label: &str, which: &str, op: Op, h: &mut HeightField, enter: &mut bool) {
+    let choices = height_choices(which, op);
+    let labels: Vec<&str> = choices.iter().map(|c| app.tr_label(height_label(*c))).collect();
+    let mut index = choices.iter().position(|c| *c == h.from).unwrap_or(0);
+    let id = format!("cam_h_{which}");
+    // Each height has From and Offset rows: its own id scope keeps the five apart.
+    ui.push_id(&id, |ui| {
+        crate::ui_kit::section(ui, &id, label, true, |ui| {
+            choice_row(ui, "From", &format!("{id}_from"), &mut index, &labels);
             *enter |= expr_row(ui, "Offset", &mut h.offset);
-        }
+        });
     });
+    h.from = choices.get(index).copied().unwrap_or(h.from);
 }
 
 fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm) -> bool {
@@ -651,16 +687,12 @@ fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm) 
             }
         }
         OpTab::Heights => {
-            crate::ui_kit::section(ui, "cam_op_heights", "Heights", true, |ui| {
-                height_row(app, ui, "Clearance Height", "cam_h_clearance", &mut f.clearance, "Setup clearance", true, &mut enter);
-                height_row(app, ui, "Retract Height", "cam_h_retract", &mut f.retract, "Setup retract", false, &mut enter);
-                height_row(app, ui, "Top Height", "cam_h_top", &mut f.top, "Stock top", false, &mut enter);
-                let first = if f.op == Op::Face { "Depth (empty: the model's top)" } else { "Depth under the stock top" };
-                height_row(app, ui, "Bottom Height", "cam_h_bottom", &mut f.bottom, first, false, &mut enter);
-                if f.bottom.from == 0 {
-                    enter |= expr_row(ui, "Depth", &mut f.depth);
-                }
-            });
+            let op = f.op;
+            height_row(app, ui, "Clearance Height", "clearance", op, &mut f.clearance, &mut enter);
+            height_row(app, ui, "Retract Height", "retract", op, &mut f.retract, &mut enter);
+            height_row(app, ui, "Feed Height", "feed", op, &mut f.feed, &mut enter);
+            height_row(app, ui, "Top Height", "top", op, &mut f.top, &mut enter);
+            height_row(app, ui, "Bottom Height", "bottom", op, &mut f.bottom, &mut enter);
         }
         OpTab::Passes => {
             crate::ui_kit::section(ui, "cam_op_passes", "Passes", true, |ui| {
@@ -872,25 +904,17 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
     length_arg(app, &mut args, "feed", "Cutting Feed (per minute)", &f.tool.feed)?;
     length_arg(app, &mut args, "plunge_feed", "Plunge Feed (per minute)", &f.tool.plunge_feed)?;
     length_arg(app, &mut args, "depth", "Depth", &f.depth)?;
-    for (key, label, h, retract) in [
-        ("clearance_height", "Clearance Height", &f.clearance, true),
-        ("retract_height", "Retract Height", &f.retract, false),
-        ("top_height", "Top Height", &f.top, false),
-        ("bottom_height", "Bottom Height", &f.bottom, false),
+    // Every height is sent as shown, so what the dialog says is what is cut.
+    for (key, label, h) in [
+        ("clearance_height", "Clearance Height", &f.clearance),
+        ("retract_height", "Retract Height", &f.retract),
+        ("feed_height", "Feed Height", &f.feed),
+        ("top_height", "Top Height", &f.top),
+        ("bottom_height", "Bottom Height", &f.bottom),
     ] {
-        let froms: Vec<HeightFrom> = HEIGHT_FROM.iter().filter(|x| retract || x.1 != HeightFrom::Retract).map(|x| x.1).collect();
-        let value = match h.from.checked_sub(1).and_then(|i| froms.get(i)) {
-            None => json!({ "from": "default" }),
-            Some(from) => {
-                let offset = if h.offset.trim().is_empty() {
-                    0.0
-                } else {
-                    mm(app, &h.offset).ok_or_else(|| format!("{}: {}", app.tr_label(label), h.offset))?
-                };
-                json!({ "from": from.id(), "offset": offset })
-            }
-        };
-        args.insert(key.into(), value);
+        let offset =
+            if h.offset.trim().is_empty() { 0.0 } else { mm(app, &h.offset).ok_or_else(|| format!("{}: {}", app.tr_label(label), h.offset))? };
+        args.insert(key.into(), json!({ "from": h.from.id(), "offset": offset }));
     }
     if f.op != Op::Drill {
         length_arg(app, &mut args, "step_down", "Maximum Step Down", &f.step_down)?;

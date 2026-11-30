@@ -752,6 +752,8 @@ pub enum HeightFrom {
     Origin,
     /// Clearance only: the retract height.
     Retract,
+    /// Feed only: the top height.
+    TopHeight,
 }
 
 impl HeightFrom {
@@ -763,6 +765,7 @@ impl HeightFrom {
         HeightFrom::Sketch,
         HeightFrom::Origin,
         HeightFrom::Retract,
+        HeightFrom::TopHeight,
     ];
 
     pub fn id(self) -> &'static str {
@@ -774,6 +777,7 @@ impl HeightFrom {
             HeightFrom::Sketch => "sketch",
             HeightFrom::Origin => "origin",
             HeightFrom::Retract => "retract",
+            HeightFrom::TopHeight => "top_height",
         }
     }
 
@@ -798,9 +802,13 @@ pub struct CamHeights {
     /// Rapids between features, clear of the stock and the clamps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clearance: Option<Height>,
-    /// Rapids come down to here, then the tool feeds in.
+    /// Between cuts the tool lifts to here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retract: Option<Height>,
+    /// Rapids down stop here; the tool feeds in from here at the plunge feed (none: from the
+    /// retract height).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feed: Option<Height>,
     /// Where the material starts: the first pass is under it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub top: Option<Height>,

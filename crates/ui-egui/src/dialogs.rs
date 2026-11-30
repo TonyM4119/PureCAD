@@ -5438,6 +5438,9 @@ pub(crate) fn sync_feature_edit(app: &mut SolveApp) {
 /// Where the Configurations card's dragged width and body height are kept.
 const CONFIGURATIONS_SIZE: crate::card_resize::CardSize =
     crate::card_resize::CardSize { width: "sc_configurations_width", height: "sc_configurations_height", handle: "config" };
+/// Where PureCAD's Tool Library card keeps the size it was dragged to.
+const TOOL_LIBRARY_SIZE: crate::card_resize::CardSize =
+    crate::card_resize::CardSize { width: "sc_tool_library_width", height: "sc_tool_library_height", handle: "tool_library" };
 
 /// The width a dialog's card asks for: the managers' wider form, a study's table, Frame Member's
 /// corner rows, or a card.
@@ -5631,6 +5634,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
             | Kind::Motion(crate::dialogs_motion::Mo::Configurations { .. })
             | Kind::Plastic(crate::dialogs_plastic::Pl::Rules { .. })
             | Kind::Sheet(crate::dialogs_sheet::Sm::Rules { .. })
+            | Kind::Cam(crate::dialogs_manufacture::Cam::Library(_))
     );
     let fixed_width = manager && !chart_rule;
     let grow_key = egui::Id::unique(("sc_dialog_label_grow", raw_title));
@@ -5639,8 +5643,15 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
         .actions(ok_label, close_label);
     let max_width = (docked.x - drag_bounds.left()).max(crate::frame::DIALOG_MIN_W);
     // The configuration table's card is resized by its edges, like the Parameters card (T-693).
-    let sized = matches!(d.kind, Kind::Motion(crate::dialogs_motion::Mo::Configurations { .. })).then_some(CONFIGURATIONS_SIZE);
-    let panel = panel.body_height(sized.as_ref().and_then(|size| size.height(ctx)));
+    // PureCAD's Tool Library too, starting at a height of its own rather than the view's.
+    let tool_library = matches!(d.kind, Kind::Cam(crate::dialogs_manufacture::Cam::Library(_)));
+    let sized = if tool_library {
+        Some(TOOL_LIBRARY_SIZE)
+    } else {
+        matches!(d.kind, Kind::Motion(crate::dialogs_motion::Mo::Configurations { .. })).then_some(CONFIGURATIONS_SIZE)
+    };
+    let default_height = tool_library.then(|| (t.form_card_width * 1.5).min(vp.height() * 0.7));
+    let panel = panel.body_height(sized.as_ref().and_then(|size| size.height(ctx)).or(default_height));
     let panel = if fixed_width {
         panel.width(sized.as_ref().and_then(|size| size.width(ctx)).unwrap_or_else(|| card_width(&d)).min(max_width))
     } else {

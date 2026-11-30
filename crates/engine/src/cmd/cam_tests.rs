@@ -315,3 +315,27 @@ fn libraries_on_this_computer_keep_whole_tools_and_trade_them_with_the_design() 
     );
     let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("purecad-test-tool-libraries-{}", std::process::id())));
 }
+
+#[test]
+fn the_feed_height_is_where_rapids_down_stop() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({"stock_top": 1}));
+    run(
+        &mut s,
+        "cam.2d.contour",
+        json!({"sketch": sketch, "profiles": [rect_profile(&s, sketch)], "depth": 3,
+               "clearance_height": {"from": "retract", "offset": 5}, "retract_height": {"from": "stock_top", "offset": 20}, "feed_height": {"from": "top_height", "offset": 2}}),
+    );
+    let generated = run(&mut s, "cam.generate", json!({}));
+    let op = &generated["operations"][0];
+    let points: Vec<[f64; 3]> = serde_json::from_value(op["points"].clone()).unwrap();
+    let rapid: Vec<bool> = serde_json::from_value(op["rapid"].clone()).unwrap();
+    // Work Z0 is the stock's top: the tool rapids down to 2 (the feed height), not 20, and feeds
+    // from there.
+    let last_rapid_down = points.iter().zip(&rapid).filter(|(_, r)| **r).map(|(p, _)| p[2]).fold(f64::INFINITY, f64::min);
+    assert!((last_rapid_down - 2.0).abs() < 1e-6, "{last_rapid_down}");
+    assert!(points.iter().any(|p| (p[2] - 25.0).abs() < 1e-6), "it starts and ends at the clearance height");
+    assert!(
+        s.execute("cam.operation.edit", &json!({"operation": s.doc.cam.setups[0].operations[0].id, "top_height": {"from": "top_height"}})).is_err()
+    );
+}

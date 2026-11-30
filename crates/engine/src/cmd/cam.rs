@@ -1020,17 +1020,19 @@ fn apply_operation(s: &Session, cmd: &str, op: &mut CamOperation, r: &OperationP
         (&r.clearance_height, &mut op.heights.clearance, "clearance_height"),
         (&r.retract_height, &mut op.heights.retract, "retract_height"),
         (&r.top_height, &mut op.heights.top, "top_height"),
+        (&r.feed_height, &mut op.heights.feed, "feed_height"),
         (&r.bottom_height, &mut op.heights.bottom, "bottom_height"),
     ] {
         if let Some(h) = value {
             *slot = height(cmd, what, h)?;
         }
     }
-    if op.heights.retract.is_some_and(|h| h.from == HeightFrom::Retract)
-        || op.heights.top.is_some_and(|h| h.from == HeightFrom::Retract)
-        || op.heights.bottom.is_some_and(|h| h.from == HeightFrom::Retract)
-    {
-        return Err(bad(cmd, "only the clearance height can be measured from the retract height"));
+    let h = &op.heights;
+    if [h.retract, h.top, h.bottom].iter().flatten().any(|h| h.from == HeightFrom::Retract) {
+        return Err(bad(cmd, "only the clearance and feed heights can be measured from the retract height"));
+    }
+    if [h.clearance, h.retract, h.top, h.bottom].iter().flatten().any(|h| h.from == HeightFrom::TopHeight) {
+        return Err(bad(cmd, "only the feed height can be measured from the top height"));
     }
     if let Some(name) = &r.name {
         let name = name.trim();
@@ -1561,7 +1563,14 @@ fn circle_centres(s: &Session, cmd: &str, frame: &Frame, sketch: u64) -> Result<
 /// An operation's heights in work Z: (clearance and retract, top, bottom). Each one the
 /// operation leaves out is the setup's (clearance and retract over the stock's top), the stock's
 /// top, or the depth under it (a face: down to the model's top).
-pub(crate) fn resolve_heights(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, op: &CamOperation) -> Result<(cam::ops::Heights, f64, f64)> {
+/// The feed height (the last) is where rapids down stop: the retract height when it is left out.
+pub(crate) fn resolve_heights(
+    s: &Session,
+    cmd: &str,
+    setup: &CamSetup,
+    frame: &Frame,
+    op: &CamOperation,
+) -> Result<(cam::ops::Heights, f64, f64, f64)> {
     let stock_top = frame.stock_top();
     let sketch = match &op.kind {
         CamOperationKind::Contour { geometry, .. } | CamOperationKind::Pocket { geometry, .. } | CamOperationKind::Adaptive { geometry, .. } => {
@@ -1570,7 +1579,8 @@ pub(crate) fn resolve_heights(s: &Session, cmd: &str, setup: &CamSetup, frame: &
         CamOperationKind::Drill { sketch, .. } => Some(*sketch),
         CamOperationKind::Face { .. } => None,
     };
-    let base = |from: HeightFrom, retract: f64| -> Result<f64> {
+    // `retract` and `top`: the heights a clearance or feed height may be measured from.
+    let base = |from: HeightFrom, retract: f64, top: f64| -> Result<f64> {
         Ok(match from {
             HeightFrom::StockTop => stock_top,
             HeightFrom::StockBottom => frame.stock.0[2],
@@ -1578,21 +1588,23 @@ pub(crate) fn resolve_heights(s: &Session, cmd: &str, setup: &CamSetup, frame: &
             HeightFrom::ModelBottom => frame.model.0[2],
             HeightFrom::Origin => 0.0,
             HeightFrom::Retract => retract,
+            HeightFrom::TopHeight => top,
             HeightFrom::Sketch => {
                 let id = sketch.ok_or_else(|| bad(cmd, format!("{}: a face cuts no sketch to measure a height from", op.name)))?;
                 sketch_z(s, cmd, frame, id)?
             }
         })
     };
-    let at = |h: Option<Height>, default: f64, retract: f64| -> Result<f64> {
+    let at = |h: Option<Height>, default: f64, retract: f64, top: f64| -> Result<f64> {
         match h {
             None => Ok(default),
-            Some(h) => Ok(base(h.from, retract)? + h.offset),
+            Some(h) => Ok(base(h.from, retract, top)? + h.offset),
         }
     };
-    let top = at(op.heights.top, stock_top, 0.0)?;
-    let retract = at(op.heights.retract, stock_top + setup.retract, 0.0)?;
-    let clearance = at(op.heights.clearance, stock_top + setup.clearance, retract)?;
+    let top = at(op.heights.top, stock_top, 0.0, stock_top)?;
+    let retract = at(op.heights.retract, stock_top + setup.retract, 0.0, top)?;
+    let clearance = at(op.heights.clearance, stock_top + setup.clearance, retract, top)?;
+    let feed = at(op.heights.feed, retract, retract, top)?;
     let by_depth = match &op.kind {
         CamOperationKind::Face { depth, .. } => depth.map_or(frame.model.1[2], |d| stock_top - d),
         CamOperationKind::Contour { depth, .. }
@@ -1600,7 +1612,7 @@ pub(crate) fn resolve_heights(s: &Session, cmd: &str, setup: &CamSetup, frame: &
         | CamOperationKind::Adaptive { depth, .. }
         | CamOperationKind::Drill { depth, .. } => stock_top - depth,
     };
-    let bottom = at(op.heights.bottom, by_depth, retract)?;
+    let bottom = at(op.heights.bottom, by_depth, retract, top)?;
     if bottom >= top - 1e-9 {
         return Err(bad(cmd, format!("{}: the bottom height is not under the top height, so there is nothing to cut", op.name)));
     }
@@ -1610,7 +1622,10 @@ pub(crate) fn resolve_heights(s: &Session, cmd: &str, setup: &CamSetup, frame: &
     if clearance < retract - 1e-9 {
         return Err(bad(cmd, format!("{}: the clearance height is under the retract height", op.name)));
     }
-    Ok((cam::ops::Heights { clearance, retract }, top, bottom))
+    if feed > retract + 1e-9 || feed < top - 1e-9 {
+        return Err(bad(cmd, format!("{}: the feed height must be between the top and retract heights", op.name)));
+    }
+    Ok((cam::ops::Heights { clearance, retract }, top, bottom, feed))
 }
 
 /// The plane of `sketch` in work Z.
@@ -1622,11 +1637,33 @@ fn sketch_z(s: &Session, cmd: &str, frame: &Frame, sketch: u64) -> Result<f64> {
     Ok(frame.to_work([o.x, o.y, o.z])[2])
 }
 
+/// `path` with each straight-down rapid that stops at the retract height `retract` taken on to
+/// the feed height `feed` when the next move feeds down from there: Fusion's feed height. A
+/// rapid that also moves sideways, or one the tool lifts on, stays.
+fn down_to_feed(mut path: cam::Toolpath, retract: f64, feed: f64) -> cam::Toolpath {
+    if feed >= retract - 1e-9 {
+        return path;
+    }
+    let mut prev: Option<cam::toolpath::P3> = None;
+    for i in 0..path.moves.len() {
+        let here = path.moves[i].to();
+        let down_rapid = matches!(path.moves[i], cam::Move::Rapid { .. })
+            && prev.is_some_and(|p| (p[0] - here[0]).abs() < 1e-9 && (p[1] - here[1]).abs() < 1e-9 && p[2] > here[2])
+            && (here[2] - retract).abs() < 1e-6;
+        let feeds_down = path.moves.get(i + 1).is_some_and(|m| !matches!(m, cam::Move::Rapid { .. }) && m.to()[2] < here[2] - 1e-9);
+        if down_rapid && feeds_down {
+            path.moves[i] = cam::Move::Rapid { to: [here[0], here[1], feed] };
+        }
+        prev = Some(path.moves[i].to());
+    }
+    path
+}
+
 /// One operation's toolpath, or why it could not be made.
 pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, op: &CamOperation) -> Result<cam::Toolpath> {
     let tool = op.tool.as_cam();
     let cutting = op.tool.cutting();
-    let (heights, top, bottom) = resolve_heights(s, cmd, setup, frame, op)?;
+    let (heights, top, bottom, feed) = resolve_heights(s, cmd, setup, frame, op)?;
     let direction = match op.linking.direction {
         CutDirection::Climb => cam::ops::Direction::Climb,
         CutDirection::Conventional => cam::ops::Direction::Conventional,
@@ -1642,7 +1679,7 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
         Ok(cam::ops::Depths { top, bottom, step_down: pass })
     };
     let fail = |e: cam::CamError| bad(cmd, format!("{}: {e}", op.name));
-    match &op.kind {
+    let path = match &op.kind {
         CamOperationKind::Face { stepover, .. } => {
             let (min, max) = frame.stock;
             let face = cam::ops::FaceOp {
@@ -1715,7 +1752,10 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
             };
             cam::ops::drill(&drill, &tool).map_err(fail)
         }
-    }
+    };
+    // Rapids down end at the feed height: the tool comes down fast to it and feeds in from there
+    // (a drill's cycle keeps its own retract plane).
+    if matches!(op.kind, CamOperationKind::Drill { .. }) { path } else { path.map(|p| down_to_feed(p, heights.retract, feed)) }
 }
 
 /// A rapid rate for times, where the machine doesn't say (mm/min).
