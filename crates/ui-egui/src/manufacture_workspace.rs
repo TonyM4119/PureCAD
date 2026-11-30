@@ -45,6 +45,17 @@ pub struct State {
     /// The setup dialog's stock and origin as `cam.setup.preview` last gave them, drawn while
     /// the dialog is open.
     pub preview: Option<serde_json::Value>,
+    /// Setups and operations whose toolpaths the browser's eyes hide (by id), as Fusion's.
+    pub hidden: std::collections::BTreeSet<u64>,
+}
+
+/// Whether the toolpath of operation `op` in setup `setup` is shown: it still exists, and
+/// neither it nor its setup is hidden.
+pub fn toolpath_shown(app: &SolveApp, setup: u64, op: u64) -> bool {
+    let h = &app.manufacture.hidden;
+    !h.contains(&setup)
+        && !h.contains(&op)
+        && app.session.doc.cam.setup(setup).is_some_and(|s| s.operations.iter().any(|o| o.id == op && !o.suppressed))
 }
 
 /// A stock outline and work axes from a `cam.generate` or `cam.setup.preview` reply.
@@ -326,8 +337,15 @@ pub fn paint_toolpaths(app: &SolveApp, painter: &egui::Painter, proj: &crate::vi
     let at = |p: [f64; 3]| proj.to_screen_xyz(p);
     let cut = egui::Stroke::new(1.5, fade(t.accent));
     let rapid = egui::Stroke::new(1.0, fade(t.warning));
-    paint_placed(&g.placed, painter, proj, fade);
-    for op in &g.operations {
+    // A deleted setup's toolpaths go with it.
+    if app.session.doc.cam.setup(g.setup).is_none() {
+        return;
+    }
+    if !app.manufacture.hidden.contains(&g.setup) {
+        paint_placed(&g.placed, painter, proj, fade);
+    }
+    // A deleted, suppressed or hidden operation's toolpath is not drawn.
+    for op in g.operations.iter().filter(|op| toolpath_shown(app, g.setup, op.id)) {
         let mut last: Option<egui::Pos2> = None;
         for &(p, is_rapid) in &op.points {
             let here = at(p);

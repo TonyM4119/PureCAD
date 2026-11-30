@@ -1979,6 +1979,7 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
             Row {
                 depth: 2,
                 fold: (!ops.is_empty()).then_some(open),
+                eye: Some(!app.manufacture.hidden.contains(&id)),
                 icon: "cam_setup",
                 label: &name,
                 name: true,
@@ -1988,6 +1989,10 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
         );
         if r.fold {
             toggle(app, &key, true);
+        }
+        // The eye shows or hides the setup's stock and toolpaths, as Fusion's.
+        if r.eye && !app.manufacture.hidden.remove(&id) {
+            app.manufacture.hidden.insert(id);
         }
         if r.double {
             crate::manufacture_workspace::edit(app, &json!({ "setup": id }));
@@ -2003,8 +2008,20 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
             let r = node_row(
                 rows,
                 Spec { key: &key, ..Default::default() },
-                Row { depth: 3, icon: "cam_2d_contour", label: &label, name: true, dim: suppressed, tip: failed.as_deref(), ..Default::default() },
+                Row {
+                    depth: 3,
+                    eye: Some(!app.manufacture.hidden.contains(&op)),
+                    icon: "cam_2d_contour",
+                    label: &label,
+                    name: true,
+                    dim: suppressed,
+                    tip: failed.as_deref(),
+                    ..Default::default()
+                },
             );
+            if r.eye && !app.manufacture.hidden.remove(&op) {
+                app.manufacture.hidden.insert(op);
+            }
             if r.double {
                 crate::manufacture_workspace::edit(app, &json!({ "operation": op }));
             } else if let Some(p) = r.secondary {
