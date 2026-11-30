@@ -10,8 +10,10 @@ use serde_json::{Value, json};
 use solidcraft_cam as cam;
 use solidcraft_doc::cam::{
     AxisDir, CamEntry, CamLead, CamLeadOut, CamOperation, CamOperationKind, CamPasses, CamPoint, CamProfiles, CamRadialPasses, CamSetup, CamTabs,
-    CamTool, CamToolShape, Compensation, ContourSide, CutDirection, Height, HeightFrom, OriginOn, StockMode, StockPoint,
+    CamTool, CamToolShape, Compensation, ContourSide, CutDirection, Height, HeightFrom, OriginOn, StockMode, StockOffsetMode, StockPoint,
+    StockPosition, WcsMode,
 };
+use solidcraft_doc::construct::GeoRef;
 use solidcraft_doc::{ProfileSel, SolvedSketch};
 use solidcraft_geom::{Seg2ArcFit, Seg2Geom};
 
@@ -230,7 +232,7 @@ fn setup_new(s: &mut Session, p: &Value) -> Result<Value> {
     let id = s.doc_mut().allocate_id()?;
     let name = request.name.clone().unwrap_or_else(|| format!("Setup{}", s.doc.cam.setups.len() + 1));
     let mut setup = CamSetup::new(id, name);
-    apply_setup(CMD, &mut setup, &request)?;
+    apply_setup(s, CMD, &mut setup, &request)?;
     s.doc_mut().cam.setups.push(setup);
     Ok(json!({ "setup": id }))
 }
@@ -240,7 +242,7 @@ fn setup_edit(s: &mut Session, p: &Value) -> Result<Value> {
     let request: SetupParams = crate::schema::read(CMD, p)?;
     let id = request.setup.ok_or_else(|| bad(CMD, "`setup` is required"))?;
     let mut setup = s.doc.cam.setup(id).cloned().ok_or_else(|| bad(CMD, format!("no setup {id}")))?;
-    apply_setup(CMD, &mut setup, &request)?;
+    apply_setup(s, CMD, &mut setup, &request)?;
     if let Some(slot) = s.doc_mut().cam.setup_mut(id) {
         *slot = setup;
     }
@@ -255,7 +257,7 @@ fn setup_delete(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({ "deleted": id }))
 }
 
-fn apply_setup(cmd: &str, setup: &mut CamSetup, r: &SetupParams) -> Result<()> {
+fn apply_setup(s: &Session, cmd: &str, setup: &mut CamSetup, r: &SetupParams) -> Result<()> {
     if let Some(name) = &r.name {
         let name = name.trim();
         if name.is_empty() || name.chars().count() > 120 {
@@ -286,7 +288,8 @@ fn apply_setup(cmd: &str, setup: &mut CamSetup, r: &SetupParams) -> Result<()> {
             "stock" => OriginOn::Stock,
             "model" => OriginOn::Model,
             "point" => OriginOn::Point,
-            _ => return Err(bad(cmd, "`origin_on` must be stock, model or point")),
+            "model_origin" => OriginOn::ModelOrigin,
+            _ => return Err(bad(cmd, "`origin_on` must be stock, model, point or model_origin")),
         };
     }
     if let Some(p) = r.origin_point {
@@ -308,7 +311,20 @@ fn apply_setup(cmd: &str, setup: &mut CamSetup, r: &SetupParams) -> Result<()> {
     if setup.orientation.axes().is_none() {
         return Err(bad(cmd, "`orientation_x` must not be along `orientation_z`"));
     }
-    apply_stock(cmd, setup, r)?;
+    apply_wcs(s, cmd, setup, r)?;
+    apply_stock(s, cmd, setup, r)?;
+    if let Some(fixtures) = &r.fixtures {
+        if fixtures.len() > 10_000 {
+            return Err(bad(cmd, "too many fixtures"));
+        }
+        setup.fixtures = fixtures.clone();
+    }
+    if let Some(v) = r.fixture_radial {
+        setup.fixture_radial = length(cmd, "fixture_radial", v, 0.0, 1000.0)?;
+    }
+    if let Some(v) = r.fixture_axial {
+        setup.fixture_axial = length(cmd, "fixture_axial", v, 0.0, 1000.0)?;
+    }
     if let Some(dialect) = &r.dialect {
         if cam::dialect(dialect).is_none() {
             return Err(bad(cmd, format!("`dialect` must be one of {}", dialect_ids().join(", "))));
@@ -334,6 +350,15 @@ fn apply_setup(cmd: &str, setup: &mut CamSetup, r: &SetupParams) -> Result<()> {
         }
         setup.program.work_offset = offset.max(1);
     }
+    if let Some(n) = r.work_offsets {
+        setup.program.work_offsets = n.max(1);
+    }
+    if let Some(v) = r.by_operation {
+        setup.program.by_operation = v;
+    }
+    if u16::from(setup.program.work_offset) + u16::from(setup.program.work_offsets) > 7 {
+        return Err(bad(cmd, "`work_offsets` runs past G59: at most 7 - `work_offset` offsets"));
+    }
     if let Some(inches) = r.inches {
         setup.post.units = if inches { cam::Units::Inches } else { cam::Units::Millimetres };
     }
@@ -349,17 +374,95 @@ fn apply_setup(cmd: &str, setup: &mut CamSetup, r: &SetupParams) -> Result<()> {
     Ok(())
 }
 
-fn apply_stock(cmd: &str, setup: &mut CamSetup, r: &SetupParams) -> Result<()> {
+/// A pick for an axis (`{face|edge: [x, y, z]}`, `{axis: name}` or as saved); `{}`: none.
+fn axis_pick(s: &Session, cmd: &str, what: &str, v: &Value) -> Result<Option<GeoRef>> {
+    if v.as_object().is_some_and(serde_json::Map::is_empty) {
+        return Ok(None);
+    }
+    let st = s.world_state()?;
+    let g = super::construct::geo_in(s, Some(v), cmd, what, &st)?;
+    pick_direction(s, cmd, what, &g)?;
+    Ok(Some(g))
+}
+
+fn apply_wcs(s: &Session, cmd: &str, setup: &mut CamSetup, r: &SetupParams) -> Result<()> {
+    if let Some(mode) = &r.wcs_mode {
+        let mode = WcsMode::from_id(mode).ok_or_else(|| bad(cmd, "`wcs_mode` must be model, z_x, z_y, x_y or coordinate_system"))?;
+        setup.wcs.get_or_insert_with(Default::default).mode = mode;
+    }
+    let touches = r.wcs_first.is_some() || r.wcs_second.is_some() || r.wcs_flip_first.is_some() || r.wcs_flip_second.is_some();
+    if touches || r.wcs_placement.is_some() {
+        let wcs = setup.wcs.get_or_insert_with(Default::default);
+        if let Some(v) = &r.wcs_first {
+            wcs.first = axis_pick(s, cmd, "wcs_first", v)?;
+        }
+        if let Some(v) = &r.wcs_second {
+            wcs.second = axis_pick(s, cmd, "wcs_second", v)?;
+        }
+        if let Some(v) = r.wcs_flip_first {
+            wcs.flip_first = v;
+        }
+        if let Some(v) = r.wcs_flip_second {
+            wcs.flip_second = v;
+        }
+        if let Some(path) = &r.wcs_placement {
+            if path.len() > 64 {
+                return Err(bad(cmd, "`wcs_placement` is too deep"));
+            }
+            wcs.placement = path.clone();
+        }
+    }
+    // The model's axes keep nothing picked.
+    if setup.wcs.as_ref().is_some_and(|w| w.mode == WcsMode::Model) {
+        setup.wcs = None;
+    }
+    work_axes(s, cmd, setup).map(|_| ())
+}
+
+fn apply_stock(s: &Session, cmd: &str, setup: &mut CamSetup, r: &SetupParams) -> Result<()> {
     let stock = &mut setup.stock;
     if let Some(mode) = &r.stock_mode {
-        stock.mode = match mode.as_str() {
-            "relative_box" => StockMode::RelativeBox,
-            "fixed_box" => StockMode::FixedBox,
-            "cylinder" => StockMode::Cylinder,
-            "tube" => StockMode::Tube,
-            "from_solid" => StockMode::FromSolid,
-            _ => return Err(bad(cmd, "`stock_mode` must be relative_box, fixed_box, cylinder, tube or from_solid")),
+        stock.mode = StockMode::from_id(mode).ok_or_else(|| {
+            let ids: Vec<&str> = StockMode::ALL.iter().map(|m| m.id()).collect();
+            bad(cmd, format!("`stock_mode` must be one of {}", ids.join(", ")))
+        })?;
+    }
+    if let Some(mode) = &r.stock_offset_mode {
+        stock.offset_mode = match mode.as_str() {
+            "sides_and_top_bottom" => StockOffsetMode::SidesAndTopBottom,
+            "top_bottom" => StockOffsetMode::TopBottom,
+            "none" => StockOffsetMode::None,
+            _ => return Err(bad(cmd, "`stock_offset_mode` must be sides_and_top_bottom, top_bottom or none")),
         };
+    }
+    if let Some(v) = r.stock_round_up {
+        stock.round_up = length(cmd, "stock_round_up", v, 0.0, 10_000.0)?;
+    }
+    if let Some(at) = &r.stock_position {
+        let offsets = r.stock_position_offset.unwrap_or_default();
+        let mut out = [StockPosition::Centre; 3];
+        for k in 0..3 {
+            let o = length(cmd, "stock_position_offset", offsets[k], -100_000.0, 100_000.0)?;
+            out[k] = match at[k].as_str() {
+                "centre" | "center" => StockPosition::Centre,
+                "low" => StockPosition::Low(o),
+                "high" => StockPosition::High(o),
+                _ => return Err(bad(cmd, "`stock_position` must be centre, low or high for each axis")),
+            };
+        }
+        stock.position = Some(out);
+    }
+    if let Some(v) = r.stock_ground {
+        stock.ground = v;
+    }
+    if let Some(v) = &r.stock_axis {
+        stock.axis = axis_pick(s, cmd, "stock_axis", v)?;
+    }
+    if let Some(m) = &r.stock_material {
+        if m.chars().count() > 120 {
+            return Err(bad(cmd, "`stock_material` must be at most 120 characters"));
+        }
+        stock.material = m.trim().to_string();
     }
     if let Some(size) = r.stock_size {
         let mut out = [0.0; 3];
@@ -387,8 +490,8 @@ fn apply_stock(cmd: &str, setup: &mut CamSetup, r: &SetupParams) -> Result<()> {
     }
     match stock.mode {
         StockMode::FixedBox if stock.size.is_none() => Err(bad(cmd, "a fixed box needs `stock_size`: [x, y, z]")),
-        StockMode::FromSolid if stock.body.is_empty() => Err(bad(cmd, "stock from a solid needs `stock_body`")),
-        StockMode::Tube if stock.inner_diameter.is_none() => Err(bad(cmd, "a tube needs `stock_inner_diameter`")),
+        m if m.from_body() && stock.body.is_empty() => Err(bad(cmd, "stock from a solid needs `stock_body`")),
+        m if m.is_tube() && stock.inner_diameter.is_none() => Err(bad(cmd, "a tube needs `stock_inner_diameter`")),
         StockMode::Tube if matches!((stock.inner_diameter, stock.diameter), (Some(i), Some(o)) if i >= o) => {
             Err(bad(cmd, "a tube's hole must be smaller than its outside"))
         }
@@ -403,20 +506,27 @@ fn setup_preview(s: &mut Session, p: &Value) -> Result<Value> {
         Some(id) => s.doc.cam.setup(id).cloned().ok_or_else(|| bad(CMD, format!("no setup {id}")))?,
         None => CamSetup::new(0, "Setup".into()),
     };
-    apply_setup(CMD, &mut setup, &request)?;
+    apply_setup(s, CMD, &mut setup, &request)?;
     let frame = frame(s, CMD, &setup)?;
     let size = |b: &([f64; 3], [f64; 3])| -> [f64; 3] { std::array::from_fn(|k| b.1[k] - b.0[k]) };
     let (min, max) = frame.world_stock_box();
+    // A round stock's (and the model's) diameter across its axis and length along it.
+    let axis = frame.round.map_or(2, |r| r.axis);
+    let (i, j) = Round::across(axis);
+    let (mlo, mhi) = frame.model;
+    let round =
+        frame.round.map(|r| json!({ "diameter": 2.0 * r.r, "inner": r.inner.map(|v| 2.0 * v), "length": frame.stock.1[axis] - frame.stock.0[axis] }));
     Ok(json!({
         "stock": {
             "mode": setup.stock.mode,
+            "round": round,
             "size": size(&frame.stock),
             "min": min,
             "max": max,
             "outline": frame.stock_outline(),
             "faces": frame.stock_faces(),
         },
-        "model": { "size": size(&frame.model) },
+        "model": { "size": size(&frame.model), "diameter": (mhi[i] - mlo[i]).hypot(mhi[j] - mlo[j]), "length": mhi[axis] - mlo[axis] },
         "origin": frame.origin,
         "axes": frame.axes,
     }))
@@ -1339,9 +1449,41 @@ pub(crate) struct Frame {
     pub stock: ([f64; 3], [f64; 3]),
     /// The model's box (work mm).
     pub model: ([f64; 3], [f64; 3]),
-    /// A cylinder or tube: its outside radius, its hole's radius and its axis's place (work X
-    /// and Y).
-    pub round: Option<(f64, Option<f64>, [f64; 2])>,
+    /// A cylinder or tube.
+    pub round: Option<Round>,
+    /// The fixtures' boxes (work mm), by body name.
+    pub fixtures: Vec<(String, ([f64; 3], [f64; 3]))>,
+}
+
+/// A round stock: its outside radius, its hole's radius, the work axis it runs along (0 X, 1 Y,
+/// 2 Z) and where its axis is across the other two ([`Round::across`]).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Round {
+    pub r: f64,
+    pub inner: Option<f64>,
+    pub axis: usize,
+    pub centre: [f64; 2],
+}
+
+impl Round {
+    /// The work axes across the bar, in the order [`Round::centre`] gives them.
+    pub fn across(axis: usize) -> (usize, usize) {
+        match axis {
+            0 => (1, 2),
+            1 => (2, 0),
+            _ => (0, 1),
+        }
+    }
+
+    /// A work point at `a` across the bar (an angle) and `along` it, `r` from its axis.
+    fn at(&self, r: f64, a: f64, along: f64) -> [f64; 3] {
+        let (i, j) = Round::across(self.axis);
+        let mut p = [0.0; 3];
+        p[i] = self.centre[0] + r * a.cos();
+        p[j] = self.centre[1] + r * a.sin();
+        p[self.axis] = along;
+        p
+    }
 }
 
 impl Frame {
@@ -1395,24 +1537,20 @@ impl Frame {
                     out.push(vec![self.to_world([p[0], p[1], lo[2]]), self.to_world([p[0], p[1], hi[2]])]);
                 }
             }
-            Some((r, inner, c)) => {
-                let circle = |r: f64, z: f64| -> Vec<[f64; 3]> {
-                    (0..=48)
-                        .map(|k| {
-                            let a = std::f64::consts::TAU * k as f64 / 48.0;
-                            self.to_world([c[0] + r * a.cos(), c[1] + r * a.sin(), z])
-                        })
-                        .collect()
+            Some(round) => {
+                let (lo, hi) = (lo[round.axis], hi[round.axis]);
+                let circle = |r: f64, along: f64| -> Vec<[f64; 3]> {
+                    (0..=48).map(|k| self.to_world(round.at(r, std::f64::consts::TAU * k as f64 / 48.0, along))).collect()
                 };
-                for z in [lo[2], hi[2]] {
-                    out.push(circle(r, z));
-                    if let Some(ri) = inner {
-                        out.push(circle(ri, z));
+                for along in [lo, hi] {
+                    out.push(circle(round.r, along));
+                    if let Some(ri) = round.inner {
+                        out.push(circle(ri, along));
                     }
                 }
-                for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
-                    let (x, y) = (c[0] + r * dx, c[1] + r * dy);
-                    out.push(vec![self.to_world([x, y, lo[2]]), self.to_world([x, y, hi[2]])]);
+                for k in 0..4 {
+                    let a = std::f64::consts::FRAC_PI_2 * f64::from(k);
+                    out.push(vec![self.to_world(round.at(round.r, a, lo)), self.to_world(round.at(round.r, a, hi))]);
                 }
             }
         }
@@ -1435,22 +1573,19 @@ impl Frame {
                 vec![w(lo[0], lo[1], lo[2]), w(lo[0], hi[1], lo[2]), w(lo[0], hi[1], hi[2]), w(lo[0], lo[1], hi[2])],
                 vec![w(hi[0], lo[1], lo[2]), w(hi[0], hi[1], lo[2]), w(hi[0], hi[1], hi[2]), w(hi[0], lo[1], hi[2])],
             ],
-            Some((r, inner, c)) => {
+            Some(round) => {
                 const N: usize = 48;
-                let at = |r: f64, k: usize| {
-                    let a = std::f64::consts::TAU * k as f64 / N as f64;
-                    (c[0] + r * a.cos(), c[1] + r * a.sin())
-                };
+                let (lo, hi) = (lo[round.axis], hi[round.axis]);
+                let at = |r: f64, k: usize, along: f64| self.to_world(round.at(r, std::f64::consts::TAU * k as f64 / N as f64, along));
                 let mut faces = Vec::new();
-                for radius in std::iter::once(r).chain(inner) {
+                for radius in std::iter::once(round.r).chain(round.inner) {
                     for k in 0..N {
-                        let (a, b) = (at(radius, k), at(radius, k + 1));
-                        faces.push(vec![w(a.0, a.1, lo[2]), w(b.0, b.1, lo[2]), w(b.0, b.1, hi[2]), w(a.0, a.1, hi[2])]);
+                        faces.push(vec![at(radius, k, lo), at(radius, k + 1, lo), at(radius, k + 1, hi), at(radius, k, hi)]);
                     }
                 }
-                if inner.is_none() {
-                    for z in [lo[2], hi[2]] {
-                        faces.push((0..N).map(|k| at(r, k)).map(|(x, y)| w(x, y, z)).collect());
+                if round.inner.is_none() {
+                    for along in [lo, hi] {
+                        faces.push((0..N).map(|k| at(round.r, k, along)).collect());
                     }
                 }
                 faces
@@ -1475,20 +1610,31 @@ fn turned_box(axes: &[[f64; 3]; 3], min: [f64; 3], max: [f64; 3]) -> ([f64; 3], 
 }
 
 pub(crate) fn frame(s: &Session, cmd: &str, setup: &CamSetup) -> Result<Frame> {
-    let axes = setup.orientation.axes().ok_or_else(|| bad(cmd, "the setup's work X axis is along its Z axis"))?;
+    frame_at(s, cmd, setup, 0)
+}
+
+fn frame_at(s: &Session, cmd: &str, setup: &CamSetup, depth: usize) -> Result<Frame> {
+    if depth > MAX_SETUPS {
+        return Err(bad(cmd, "the setups' stock comes from each other in a loop"));
+    }
+    let (axes, fixed_origin) = work_axes(s, cmd, setup)?;
     let st = s.world_state()?;
-    let stock_body = if setup.stock.mode == StockMode::FromSolid { setup.stock.body.as_str() } else { "" };
+    let stock_body = if setup.stock.mode.from_body() { setup.stock.body.as_str() } else { "" };
     let mut model: Option<([f64; 3], [f64; 3])> = None;
     let mut stock_solid: Option<([f64; 3], [f64; 3])> = None;
+    let mut fixtures = Vec::new();
+    let square = axes.iter().all(|a| a.iter().all(|v| v.abs() < 1e-12 || (v.abs() - 1.0).abs() < 1e-12));
     for body in &st.bodies {
         let is_stock = !stock_body.is_empty() && body.name == stock_body;
-        let in_model = !is_stock && if setup.bodies.is_empty() { s.body_visible(&body.name) } else { setup.bodies.contains(&body.name) };
-        if !in_model && !is_stock {
+        let is_fixture = setup.fixtures.contains(&body.name);
+        let in_model =
+            !is_stock && !is_fixture && if setup.bodies.is_empty() { s.body_visible(&body.name) } else { setup.bodies.contains(&body.name) };
+        if !in_model && !is_stock && !is_fixture {
             continue;
         }
-        let Ok(b) = body.body.exact_bounds() else { continue };
-        let tb = turned_box(&axes, [b.min.x, b.min.y, b.min.z], [b.max.x, b.max.y, b.max.z]);
-        if tb.0.iter().chain(&tb.1).any(|v| !v.is_finite()) {
+        let Some(tb) = work_box(&body.body, &axes, square) else { continue };
+        if is_fixture {
+            fixtures.push((body.name.to_string(), tb));
             continue;
         }
         let slot = if is_stock { &mut stock_solid } else { &mut model };
@@ -1499,45 +1645,249 @@ pub(crate) fn frame(s: &Session, cmd: &str, setup: &CamSetup) -> Result<Frame> {
     }
     let (mlo, mhi) = model.ok_or_else(|| bad(cmd, "the setup has no body to machine: show a body, or pick the setup's model bodies"))?;
     let sp = &setup.stock;
-    let centre = [(mlo[0] + mhi[0]) / 2.0, (mlo[1] + mhi[1]) / 2.0];
-    let top = mhi[2] + sp.top;
+    let up = |v: f64| if sp.round_up > 0.0 { (v / sp.round_up - 1e-9).ceil() * sp.round_up } else { v };
     let mut round = None;
     let (slo, shi) = match sp.mode {
-        StockMode::RelativeBox => ([mlo[0] - sp.side, mlo[1] - sp.side, mlo[2] - sp.bottom], [mhi[0] + sp.side, mhi[1] + sp.side, top]),
-        StockMode::FixedBox => {
-            let size = sp.size.ok_or_else(|| bad(cmd, "the fixed box has no size"))?;
-            ([centre[0] - size[0] / 2.0, centre[1] - size[1] / 2.0, top - size[2]], [centre[0] + size[0] / 2.0, centre[1] + size[1] / 2.0, top])
+        StockMode::RelativeBox => {
+            let (side, top, bottom) = match sp.offset_mode {
+                StockOffsetMode::SidesAndTopBottom => (sp.side, sp.top, sp.bottom),
+                StockOffsetMode::TopBottom => (0.0, sp.top, sp.bottom),
+                StockOffsetMode::None => (0.0, 0.0, 0.0),
+            };
+            let mut lo = [mlo[0] - side, mlo[1] - side, mlo[2] - bottom];
+            let mut hi = [mhi[0] + side, mhi[1] + side, mhi[2] + top];
+            // Rounding up grows X and Y evenly round the model, Z on the top.
+            for k in 0..3 {
+                let extra = up(hi[k] - lo[k]) - (hi[k] - lo[k]);
+                if k == 2 {
+                    hi[k] += extra;
+                } else {
+                    lo[k] -= extra / 2.0;
+                    hi[k] += extra / 2.0;
+                }
+            }
+            (lo, hi)
         }
-        StockMode::Cylinder | StockMode::Tube => {
-            let fitted = (mhi[0] - mlo[0]).hypot(mhi[1] - mlo[1]) / 2.0 + sp.side;
-            let r = sp.diameter.map_or(fitted, |d| d / 2.0);
-            let h = sp.height.unwrap_or(mhi[2] - mlo[2] + sp.top + sp.bottom);
-            let inner = if sp.mode == StockMode::Tube { sp.inner_diameter.map(|d| d / 2.0) } else { None };
+        StockMode::FixedBox => {
+            let size = sp.size.ok_or_else(|| bad(cmd, "the fixed box has no size"))?.map(up);
+            let position = positions(sp);
+            let mut lo = [0.0; 3];
+            let mut hi = [0.0; 3];
+            for k in 0..3 {
+                (lo[k], hi[k]) = place(mlo[k], mhi[k], size[k], position[k]);
+            }
+            if sp.ground {
+                // The design's origin is work 0 before the origin is placed.
+                (lo[2], hi[2]) = (0.0, size[2]);
+            }
+            (lo, hi)
+        }
+        mode if mode.is_round() => {
+            let axis = match &sp.axis {
+                Some(g) => {
+                    let d = pick_direction(s, cmd, "stock_axis", g)?;
+                    (0..3).find(|&k| dot(d, axes[k]).abs() > 0.999_999).ok_or_else(|| bad(cmd, "the stock's axis must run along work X, Y or Z"))?
+                }
+                None => 2,
+            };
+            let (i, j) = Round::across(axis);
+            let centre = [(mlo[i] + mhi[i]) / 2.0, (mlo[j] + mhi[j]) / 2.0];
+            let fitted = (mhi[i] - mlo[i]).hypot(mhi[j] - mlo[j]) / 2.0;
+            let model_length = mhi[axis] - mlo[axis];
+            let relative = matches!(mode, StockMode::RelativeCylinder | StockMode::RelativeTube);
+            let r = match (relative, sp.diameter) {
+                (false, Some(d)) => up(d) / 2.0,
+                _ => up(2.0 * (fitted + sp.side)) / 2.0,
+            };
+            let (lo, hi) = match (relative, sp.height) {
+                // Along its axis, wherever that runs: the position's Z.
+                (false, Some(h)) => place(mlo[axis], mhi[axis], up(h), positions(sp)[2]),
+                _ => {
+                    let length = model_length + sp.top + sp.bottom;
+                    (mlo[axis] - sp.bottom, mlo[axis] - sp.bottom + up(length))
+                }
+            };
+            let inner = if mode.is_tube() { sp.inner_diameter.map(|d| d / 2.0) } else { None };
             if inner.is_some_and(|ri| ri >= r) {
                 return Err(bad(cmd, "the tube's hole is not smaller than its outside"));
             }
-            round = Some((r, inner, centre));
-            ([centre[0] - r, centre[1] - r, top - h], [centre[0] + r, centre[1] + r, top])
+            round = Some(Round { r, inner, axis, centre });
+            let mut slo = [0.0; 3];
+            let mut shi = [0.0; 3];
+            (slo[i], shi[i]) = (centre[0] - r, centre[0] + r);
+            (slo[j], shi[j]) = (centre[1] - r, centre[1] + r);
+            (slo[axis], shi[axis]) = (lo, hi);
+            (slo, shi)
         }
-        StockMode::FromSolid => stock_solid.ok_or_else(|| bad(cmd, format!("the stock body {} is not in the model", sp.body)))?,
+        StockMode::FromPrecedingSetup => {
+            let setups = &s.doc.cam.setups;
+            let before = match setups.iter().position(|x| x.id == setup.id) {
+                Some(i) => i.checked_sub(1).and_then(|i| setups.get(i)),
+                None => setups.last(),
+            };
+            let before = before.ok_or_else(|| bad(cmd, "there is no setup before this one to take the stock from"))?;
+            let prev = frame_at(s, cmd, before, depth + 1)?;
+            let (plo, phi) = prev.stock;
+            let mut lo = [f64::INFINITY; 3];
+            let mut hi = [f64::NEG_INFINITY; 3];
+            for c in 0..8 {
+                let w = prev.to_world([
+                    if c & 1 == 0 { plo[0] } else { phi[0] },
+                    if c & 2 == 0 { plo[1] } else { phi[1] },
+                    if c & 4 == 0 { plo[2] } else { phi[2] },
+                ]);
+                for k in 0..3 {
+                    lo[k] = lo[k].min(dot(w, axes[k]));
+                    hi[k] = hi[k].max(dot(w, axes[k]));
+                }
+            }
+            (lo, hi)
+        }
+        _ => stock_solid.ok_or_else(|| bad(cmd, format!("the stock body {} is not in the model", sp.body)))?,
     };
-    let origin_w = match setup.origin_on {
-        OriginOn::Stock => setup.origin.on(slo, shi),
-        OriginOn::Model => setup.origin.on(mlo, mhi),
-        OriginOn::Point => {
+    let origin_w = match (fixed_origin, setup.origin_on) {
+        (Some(o), _) => [dot(o, axes[0]), dot(o, axes[1]), dot(o, axes[2])],
+        (None, OriginOn::Stock) => setup.origin.on(slo, shi),
+        (None, OriginOn::Model) => setup.origin.on(mlo, mhi),
+        (None, OriginOn::ModelOrigin) => [0.0; 3],
+        (None, OriginOn::Point) => {
             let p = setup.origin_point.as_ref().ok_or_else(|| bad(cmd, "the setup's origin point is not picked"))?.point;
             [dot(p, axes[0]), dot(p, axes[1]), dot(p, axes[2])]
         }
     };
     let shift = |p: [f64; 3]| -> [f64; 3] { std::array::from_fn(|k| p[k] - origin_w[k]) };
     let origin = std::array::from_fn(|k| origin_w[0] * axes[0][k] + origin_w[1] * axes[1][k] + origin_w[2] * axes[2][k]);
+    let round = round.map(|r: Round| {
+        let (i, j) = Round::across(r.axis);
+        Round { centre: [r.centre[0] - origin_w[i], r.centre[1] - origin_w[j]], ..r }
+    });
     Ok(Frame {
         axes,
         origin,
         stock: (shift(slo), shift(shi)),
         model: (shift(mlo), shift(mhi)),
-        round: round.map(|(r, ri, c)| (r, ri, [c[0] - origin_w[0], c[1] - origin_w[1]])),
+        round,
+        fixtures: fixtures.into_iter().map(|(n, (lo, hi))| (n, (shift(lo), shift(hi)))).collect(),
     })
+}
+
+/// A body's exact box in the work axes (work mm, the origin not placed yet). Work axes along the
+/// model's take the model box as it is; turned ones turn the body first.
+fn work_box(body: &solidcraft_kernel::Body, axes: &[[f64; 3]; 3], square: bool) -> Option<([f64; 3], [f64; 3])> {
+    let tb = if square {
+        let b = body.exact_bounds().ok()?;
+        turned_box(axes, [b.min.x, b.min.y, b.min.z], [b.max.x, b.max.y, b.max.z])
+    } else {
+        // Into work axes: work coordinate k is the model point's dot with axis k.
+        let m = [
+            [axes[0][0], axes[1][0], axes[2][0], 0.0],
+            [axes[0][1], axes[1][1], axes[2][1], 0.0],
+            [axes[0][2], axes[1][2], axes[2][2], 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ];
+        let b = solidcraft_kernel::transform_matrix(body, m).ok()?.exact_bounds().ok()?;
+        ([b.min.x, b.min.y, b.min.z], [b.max.x, b.max.y, b.max.z])
+    };
+    tb.0.iter().chain(&tb.1).all(|v| v.is_finite()).then_some(tb)
+}
+
+/// Where the model sits in a fixed stock along each work axis; older designs: centred in X and
+/// Y, the top offset under the stock's top.
+fn positions(sp: &solidcraft_doc::cam::Stock) -> [StockPosition; 3] {
+    sp.position.unwrap_or([StockPosition::Centre, StockPosition::Centre, StockPosition::High(sp.top)])
+}
+
+/// A fixed stock `size` long round the model's `lo`..`hi` along one axis.
+fn place(lo: f64, hi: f64, size: f64, at: StockPosition) -> (f64, f64) {
+    match at {
+        StockPosition::Centre => {
+            let c = (lo + hi) / 2.0;
+            (c - size / 2.0, c + size / 2.0)
+        }
+        StockPosition::Low(o) => (lo - o, lo - o + size),
+        StockPosition::High(o) => (hi + o - size, hi + o),
+    }
+}
+
+/// The direction a pick gives: a flat face's outward normal, a round face's or a circle's axis,
+/// a straight edge's line, a world or construction axis.
+fn pick_direction(s: &Session, cmd: &str, what: &str, g: &GeoRef) -> Result<[f64; 3]> {
+    let st = s.world_state()?;
+    let v = |d: [f64; 3]| -> Result<[f64; 3]> {
+        let n = dot(d, d).sqrt();
+        if n.is_finite() && n > 1e-12 { Ok(d.map(|c| c / n)) } else { Err(bad(cmd, format!("`{what}`: the pick has no direction"))) }
+    };
+    if let GeoRef::World { axis } = g {
+        return match axis.to_ascii_uppercase().as_str() {
+            "X" => Ok([1.0, 0.0, 0.0]),
+            "Y" => Ok([0.0, 1.0, 0.0]),
+            "Z" => Ok([0.0, 0.0, 1.0]),
+            _ => Err(bad(cmd, format!("`{what}`: no axis {axis}"))),
+        };
+    }
+    if let GeoRef::Face { at, name } = g
+        && let Ok(Some((_, n, _))) = solidcraft_doc::construct::coil_end_face(&st, *at, name)
+    {
+        return v([n.x, n.y, n.z]);
+    }
+    let (_, d) = solidcraft_doc::construct::model_axis_in(Some(&s.doc), &st, g, 0).map_err(|e| bad(cmd, format!("`{what}`: {e}")))?;
+    v([d.x, d.y, d.z])
+}
+
+/// The setup's work X, Y and Z axes (model directions), and the origin a coordinate system
+/// places.
+fn work_axes(s: &Session, cmd: &str, setup: &CamSetup) -> Result<([[f64; 3]; 3], Option<[f64; 3]>)> {
+    let Some(wcs) = setup.wcs.as_ref().filter(|w| w.mode != WcsMode::Model) else {
+        return setup.orientation.axes().map(|a| (a, None)).ok_or_else(|| bad(cmd, "the setup's work X axis is along its Z axis"));
+    };
+    let unit = |d: [f64; 3]| -> Option<[f64; 3]> {
+        let n = dot(d, d).sqrt();
+        (n.is_finite() && n > 1e-9).then(|| d.map(|c| c / n))
+    };
+    let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    // `b` made square to the unit `a`.
+    let square_to = |a: [f64; 3], b: [f64; 3]| -> Option<[f64; 3]> {
+        let k = dot(a, b);
+        unit([b[0] - k * a[0], b[1] - k * a[1], b[2] - k * a[2]])
+    };
+    let model = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    if wcs.mode == WcsMode::CoordinateSystem {
+        let m = if wcs.placement.is_empty() {
+            solidcraft_doc::IDENTITY
+        } else {
+            s.placed_document()
+                .path_placement(&wcs.placement)
+                .map(|(_, m)| m)
+                .ok_or_else(|| bad(cmd, "the setup's coordinate system component is no longer in the design"))?
+        };
+        let bad_frame = || bad(cmd, "the coordinate system's axes are not usable");
+        let z = unit([m[2][0], m[2][1], m[2][2]]).ok_or_else(bad_frame)?;
+        let x = square_to(z, [m[0][0], m[0][1], m[0][2]]).ok_or_else(bad_frame)?;
+        return Ok(([x, cross(z, x), z], Some([m[3][0], m[3][1], m[3][2]])));
+    }
+    let Some((a, b)) = wcs.mode.picked_axes() else { return Ok((model, None)) };
+    let flip = |d: [f64; 3], on: bool| if on { d.map(|c| -c) } else { d };
+    let first = flip(
+        match &wcs.first {
+            Some(g) => pick_direction(s, cmd, "wcs_first", g)?,
+            None => model[a],
+        },
+        wcs.flip_first,
+    );
+    let second = match &wcs.second {
+        Some(g) => pick_direction(s, cmd, "wcs_second", g)?,
+        // Not picked yet: the model's axis, or the next one when that runs along the first.
+        None if dot(model[b], first).abs() < 0.999 => model[b],
+        None => model[(b + 1) % 3],
+    };
+    let second =
+        square_to(first, flip(second, wcs.flip_second)).ok_or_else(|| bad(cmd, "the setup's second axis runs along its first: pick another"))?;
+    let axes = match (a, b) {
+        (2, 0) => [second, cross(first, second), first],
+        (2, _) => [cross(second, first), second, first],
+        _ => [first, second, cross(first, second)],
+    };
+    Ok((axes, None))
 }
 
 /// The regions of `geometry`, in the setup's work coordinates (X and Y).
@@ -1959,9 +2309,12 @@ fn generate(s: &mut Session, p: &Value) -> Result<Value> {
             Ok(path) => {
                 let points: Vec<[f64; 3]> = path.moves.iter().map(cam::Move::to).collect();
                 let rapid: Vec<bool> = path.moves.iter().map(|m| matches!(m, cam::Move::Rapid { .. })).collect();
+                let warning =
+                    fixture_hit(&setup, &frame, op, &points).map(|name| format!("{} comes within the clearance of fixture {name}", op.name));
                 json!({
                     "id": op.id, "name": op.name, "ok": true, "moves": path.moves.len(),
                     "cut_length": path.cut_length(), "time": path.duration(RAPID), "points": points, "rapid": rapid,
+                    "warning": warning,
                 })
             }
             Err(e) => {
@@ -1978,6 +2331,43 @@ fn generate(s: &mut Session, p: &Value) -> Result<Value> {
         "axes": frame.axes,
         "operations": ops,
     }))
+}
+
+/// The first fixture the tool comes within the setup's clearances of: round its sides by the
+/// radial clearance (and the tool's radius), and anywhere below its top plus the axial clearance
+/// (the tool's shank is over its tip). Moves are the straight lines between the toolpath's
+/// points (work mm), checked whole against each fixture's box.
+fn fixture_hit<'a>(setup: &CamSetup, frame: &'a Frame, op: &CamOperation, points: &[[f64; 3]]) -> Option<&'a str> {
+    let grow = setup.fixture_radial + op.tool.diameter / 2.0;
+    frame.fixtures.iter().find_map(|(name, (lo, hi))| {
+        let lo = [lo[0] - grow, lo[1] - grow, f64::NEG_INFINITY];
+        let hi = [hi[0] + grow, hi[1] + grow, hi[2] + setup.fixture_axial];
+        points.windows(2).any(|w| segment_meets_box(w[0], w[1], lo, hi)).then_some(name.as_str())
+    })
+}
+
+/// Whether the segment `a`-`b` passes through the box `lo`..`hi` (slab test).
+fn segment_meets_box(a: [f64; 3], b: [f64; 3], lo: [f64; 3], hi: [f64; 3]) -> bool {
+    let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
+    for k in 0..3 {
+        let d = b[k] - a[k];
+        if d.abs() < 1e-12 {
+            if a[k] < lo[k] || a[k] > hi[k] {
+                return false;
+            }
+            continue;
+        }
+        let (mut u, mut v) = ((lo[k] - a[k]) / d, (hi[k] - a[k]) / d);
+        if u > v {
+            std::mem::swap(&mut u, &mut v);
+        }
+        t0 = t0.max(u);
+        t1 = t1.min(v);
+        if t0 > t1 {
+            return false;
+        }
+    }
+    true
 }
 
 fn machining_time(s: &mut Session, p: &Value) -> Result<Value> {
@@ -2021,7 +2411,21 @@ fn post(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let name =
         if setup.program.comment.is_empty() { setup.program.number.clone() } else { format!("{} {}", setup.program.number, setup.program.comment) };
-    let program = cam::Program { name, work_offset: setup.program.work_offset.max(1), safe_z: frame.stock_top() + setup.clearance, operations };
+    // Several work offsets: the operations again in each, by operation or by offset.
+    let first = setup.program.work_offset.max(1);
+    let count = setup.program.work_offsets.max(1);
+    let (operations, op_offsets) = if count == 1 {
+        (operations, Vec::new())
+    } else {
+        let offsets = first..first.saturating_add(count);
+        let pairs: Vec<(u8, &cam::ProgramOp)> = if setup.program.by_operation {
+            operations.iter().flat_map(|op| offsets.clone().map(move |n| (n, op))).collect()
+        } else {
+            offsets.flat_map(|n| operations.iter().map(move |op| (n, op))).collect()
+        };
+        (pairs.iter().map(|(_, op)| (*op).clone()).collect(), pairs.iter().map(|(n, _)| *n).collect())
+    };
+    let program = cam::Program { name, work_offset: first, safe_z: frame.stock_top() + setup.clearance, operations, op_offsets };
     let gcode = cam::post(&program, dialect.as_ref(), &setup.post, None).map_err(|e| bad(CMD, e.to_string()))?;
     let mut reply = json!({ "gcode": gcode, "lines": gcode.lines().count(), "dialect": dialect_id });
     if let Some(path) = r.path {

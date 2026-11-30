@@ -158,12 +158,15 @@ pub fn generate(app: &mut SolveApp, setup: Option<u64>) {
             app.manufacture.generated = Generated::from_reply(app, &reply);
             let (ok, failed): (Vec<_>, Vec<_>) = app.manufacture.generated.iter().flat_map(|g| &g.operations).partition(|o| o.error.is_none());
             let seconds: f64 = ok.iter().map(|o| o.seconds).sum();
-            match failed.first() {
-                Some(op) => {
+            // A toolpath that comes near a fixture is generated, and said.
+            let warning = reply["operations"].as_array().and_then(|ops| ops.iter().find_map(|o| o["warning"].as_str().map(str::to_string)));
+            match (failed.first(), warning) {
+                (Some(op), _) => {
                     let why = op.error.clone().unwrap_or_default();
                     app.set_status(why, true);
                 }
-                None => app.set_status(tr!(app, "manufacture.generated", count = &ok.len().to_string(), time = &clock(seconds)), false),
+                (None, Some(warning)) => app.set_status(warning, true),
+                (None, None) => app.set_status(tr!(app, "manufacture.generated", count = &ok.len().to_string(), time = &clock(seconds)), false),
             }
         }
         Err(why) => app.set_status(why, true),

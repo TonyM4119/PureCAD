@@ -715,6 +715,19 @@ fn millenniumos_probes_the_work_zero_when_asked_and_the_others_refuse() {
 }
 
 #[test]
+fn each_operation_can_run_in_its_own_work_offset() {
+    let mut p = program();
+    p.op_offsets = vec![1, 3];
+    let g = post(&p, &Grbl, &PostSettings::default(), None).unwrap();
+    let (first, second) = g.split_once("\nG56\n").expect("the second operation changes to G56");
+    assert!(first.contains("\nG54\n") && first.contains("Contour 1") && second.contains("Drill"), "{g}");
+    let techno = post(&p, &TechnoHds, &PostSettings::default(), None).unwrap();
+    assert!(techno.contains("(UAO,1)") && techno.contains("(UAO,3)"), "{techno}");
+    p.op_offsets = vec![1];
+    assert!(post(&p, &Grbl, &PostSettings::default(), None).is_err());
+}
+
+#[test]
 fn settings_without_the_new_fields_still_read() {
     let s: PostSettings = serde_json::from_str("{\"units\":\"inches\"}").unwrap();
     assert!(!s.canned_cycles && !s.probe_work_zero && s.units == Units::Inches);

@@ -6,14 +6,15 @@ use serde_json::{Map, Value, json};
 use solidcraft_engine::Sel;
 use solidcraft_engine::doc::cam::{
     AxisDir, CamEntry, CamLead, CamLeadOut, CamOperation, CamOperationKind, CamSetup, CamTool, CamToolShape, Compensation, ContourSide, CutDirection,
-    Height, HeightFrom, OriginOn, StockMode, StockPoint,
+    Height, HeightFrom, Orientation, OriginOn, StockMode, StockOffsetMode, StockPoint, StockPosition, WcsMode,
 };
+use solidcraft_engine::doc::construct::GeoRef;
 
 use crate::dialogs_tool_library::{ToolFields, shown, shown_feed, tool_fields};
 use crate::{
     SolveApp,
     dialogs::{Dialog, Kind},
-    selection::{BODIES, ORIGIN, PROFILES, SelInput, VERTICES},
+    selection::{AXIS_PICKS, BODIES, OCCURRENCES, ORIGIN, PROFILES, SelInput, VERTICES},
     ui_kit::{choice_row, expr_row, text_row},
 };
 
@@ -35,10 +36,26 @@ impl Cam {
     }
 }
 
-/// The setup dialog's picks: the model's bodies, the origin point, the stock body.
+/// The setup dialog's picks: the model's bodies, the origin point, the stock body, the axes of
+/// each picked orientation (two each: Z and X, Z and Y, X and Y), a coordinate system, a round
+/// stock's axis and the fixtures.
 const PICK_MODEL: usize = 0;
 const PICK_ORIGIN: usize = 1;
 const PICK_STOCK: usize = 2;
+const PICK_WCS: usize = 3;
+const PICK_CSYS: usize = 9;
+const PICK_STOCK_AXIS: usize = 10;
+const PICK_FIXTURES: usize = 11;
+
+/// The first of an orientation's two axis picks.
+fn wcs_picks(mode: WcsMode) -> Option<usize> {
+    match mode {
+        WcsMode::ZX => Some(PICK_WCS),
+        WcsMode::ZY => Some(PICK_WCS + 2),
+        WcsMode::XY => Some(PICK_WCS + 4),
+        WcsMode::Model | WcsMode::CoordinateSystem => None,
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct SetupForm {
@@ -47,31 +64,67 @@ pub struct SetupForm {
     pub name: String,
     /// An index into `solidcraft_cam::dialects()`.
     pub dialect: usize,
-    /// Indices into [`AxisDir::ALL`]: work Z and X.
-    pub orient_z: usize,
-    pub orient_x: usize,
-    /// 0 the stock box, 1 the model box, 2 a picked point.
+    /// An index into [`WcsMode::ALL`].
+    pub wcs_mode: usize,
+    pub flip_first: bool,
+    pub flip_second: bool,
+    /// The model's axes sent with Model orientation (an older design's turned axes show as Z and
+    /// X picks instead).
+    pub orientation: Orientation,
+    /// An index into [`ORIGIN_ON`].
     pub origin_on: usize,
     /// 0 the box's top, 1 its bottom.
     pub origin_level: usize,
     /// An index into [`BOX_POINTS`].
     pub origin_point: usize,
-    /// An index into [`STOCK_MODES`].
+    pub fixture_radial: String,
+    pub fixture_axial: String,
+    /// An index into [`StockMode::ALL`].
     pub stock_mode: usize,
+    /// An index into [`OFFSET_MODES`].
+    pub offset_mode: usize,
     pub stock_side: String,
     pub stock_top: String,
     pub stock_bottom: String,
     pub stock_size: [String; 3],
+    /// Where the model sits in a fixed stock along X, Y and Z: 0 centre, 1 the low side, 2 the
+    /// high side, with the offset from that side.
+    pub position: [usize; 3],
+    pub position_offset: [String; 3],
+    pub ground: bool,
+    pub round_up: String,
+    pub select_axis: bool,
     pub stock_diameter: String,
     pub stock_inner: String,
     pub stock_height: String,
+    /// An index into `materials` (0: none).
+    pub material: usize,
+    pub materials: Vec<String>,
     pub program: String,
     pub comment: String,
     pub work_offset: String,
+    pub multiple_offsets: bool,
+    pub work_offsets: String,
+    /// 0 by operation, 1 by work offset.
+    pub offset_order: usize,
     /// 0 millimetres, 1 inches.
     pub units: usize,
     /// The stock's size as last worked out, for the parameters it was worked out from.
     pub preview: Option<(String, Result<Value, String>)>,
+    /// The model's sizes as last worked out: what a fixed stock's empty sizes start from.
+    pub model: Option<Value>,
+}
+
+impl SetupForm {
+    fn wcs(&self) -> WcsMode {
+        WcsMode::ALL.get(self.wcs_mode).copied().unwrap_or_default()
+    }
+    fn mode(&self) -> StockMode {
+        StockMode::ALL.get(self.stock_mode).copied().unwrap_or_default()
+    }
+    fn origin(&self) -> OriginOn {
+        ORIGIN_ON.get(self.origin_on).map_or(OriginOn::Stock, |o| o.1)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -220,13 +273,40 @@ impl OperationForm {
     }
 }
 
-const STOCK_MODES: &[(&str, StockMode)] = &[
-    ("Relative size box", StockMode::RelativeBox),
-    ("Fixed size box", StockMode::FixedBox),
-    ("Fixed size cylinder", StockMode::Cylinder),
-    ("Fixed size tube", StockMode::Tube),
-    ("From solid", StockMode::FromSolid),
+/// The stock modes' names, in [`StockMode::ALL`]'s order.
+fn stock_mode_label(m: StockMode) -> &'static str {
+    match m {
+        StockMode::FixedBox => "Fixed size box",
+        StockMode::RelativeBox => "Relative size box",
+        StockMode::Cylinder => "Fixed size cylinder",
+        StockMode::RelativeCylinder => "Relative size cylinder",
+        StockMode::Tube => "Fixed size tube",
+        StockMode::RelativeTube => "Relative size tube",
+        StockMode::FromSolid => "From solid",
+        StockMode::FromBoundingSolid => "From bounding solid",
+        StockMode::FromPrecedingSetup => "From preceding setup",
+    }
+}
+
+fn wcs_label(m: WcsMode) -> &'static str {
+    match m {
+        WcsMode::Model => "Model orientation",
+        WcsMode::ZX => "Z axis/plane & X axis",
+        WcsMode::ZY => "Z axis/plane & Y axis",
+        WcsMode::XY => "X & Y axes",
+        WcsMode::CoordinateSystem => "Coordinate system",
+    }
+}
+
+const OFFSET_MODES: &[(&str, StockOffsetMode)] = &[
+    ("Add stock to sides and top-bottom", StockOffsetMode::SidesAndTopBottom),
+    ("Add stock to top-bottom only", StockOffsetMode::TopBottom),
+    ("No additional stock", StockOffsetMode::None),
 ];
+
+/// Common stock materials; a design's own stays on the list too.
+const MATERIALS: &[&str] =
+    &["Hardwood", "Softwood", "Plywood", "MDF", "Aluminium", "Brass", "Mild steel", "Stainless steel", "Acrylic", "HDPE", "Foam"];
 
 /// Where on a box's top or bottom, from front left to back right.
 const BOX_POINTS: &[&str] = &[
@@ -241,7 +321,12 @@ const BOX_POINTS: &[&str] = &[
     "Back right corner",
 ];
 
-const ORIGIN_ON: &[&str] = &["Stock box point", "Model box point", "Selected point"];
+const ORIGIN_ON: &[(&str, OriginOn)] = &[
+    ("Model origin", OriginOn::ModelOrigin),
+    ("Selected point", OriginOn::Point),
+    ("Model box point", OriginOn::Model),
+    ("Stock box point", OriginOn::Stock),
+];
 
 /// What each height can be measured from, as Fusion's Heights tab lists them.
 fn height_label(from: HeightFrom) -> &'static str {
@@ -307,35 +392,104 @@ fn vertex(body: &str, p: [f64; 3]) -> Option<Sel> {
     serde_json::from_value(json!({ "type": "vertex", "body": body, "point": p })).ok()
 }
 
+/// A saved axis pick as the pick it stands for.
+fn axis_sel(app: &SolveApp, g: &GeoRef) -> Option<Sel> {
+    match g {
+        GeoRef::World { axis } => Some(Sel::Axis { name: axis.to_ascii_uppercase() }),
+        GeoRef::Axis { name } => Some(Sel::Axis { name: name.to_string() }),
+        _ => crate::dialogs::model_axis_sel(&app.session, g),
+    }
+}
+
+/// An older design's model axes as a Z and X axis pick: the world axis each runs along, and
+/// whether it runs the other way.
+fn legacy_axis(a: AxisDir) -> (Sel, bool) {
+    let (name, flip) = match a {
+        AxisDir::PlusX => ("X", false),
+        AxisDir::MinusX => ("X", true),
+        AxisDir::PlusY => ("Y", false),
+        AxisDir::MinusY => ("Y", true),
+        AxisDir::PlusZ => ("Z", false),
+        AxisDir::MinusZ => ("Z", true),
+    };
+    (Sel::Axis { name: name.into() }, flip)
+}
+
 fn setup_inputs(app: &SolveApp, setup: Option<&CamSetup>) -> Vec<SelInput> {
     let mut model = SelInput::new("ui.cam.model", BODIES, true);
     let mut origin = SelInput::new("ui.cam.origin_point", VERTICES | ORIGIN, false);
     let mut stock = SelInput::new("ui.cam.stock_body", BODIES, false);
+    let mut axes: Vec<SelInput> = ["ui.cam.z_axis", "ui.cam.x_axis", "ui.cam.z_axis", "ui.cam.y_axis", "ui.cam.x_axis", "ui.cam.y_axis"]
+        .into_iter()
+        .map(|label| SelInput::new(label, AXIS_PICKS, false))
+        .collect();
+    let mut csys = SelInput::new("ui.cam.coordinate_system", OCCURRENCES | ORIGIN, false);
+    let mut stock_axis = SelInput::new("ui.cam.stock_axis", AXIS_PICKS, false);
+    let mut fixtures = SelInput::new("ui.cam.fixture", BODIES, true);
     if let Some(s) = setup {
         model.items = s.bodies.iter().map(|name| Sel::Body { name: name.clone() }).collect();
         origin.items = s.origin_point.as_ref().and_then(|p| vertex(&p.body, p.point)).into_iter().collect();
         if !s.stock.body.is_empty() {
             stock.items = vec![Sel::Body { name: s.stock.body.clone() }];
         }
+        match &s.wcs {
+            Some(w) => {
+                if let Some(first) = wcs_picks(w.mode) {
+                    for (k, g) in [&w.first, &w.second].into_iter().enumerate() {
+                        if let (Some(input), Some(sel)) = (axes.get_mut(first - PICK_WCS + k), g.as_ref().and_then(|g| axis_sel(app, g))) {
+                            input.items = vec![sel];
+                        }
+                    }
+                }
+                if w.mode == WcsMode::CoordinateSystem {
+                    csys.items = vec![if w.placement.is_empty() {
+                        Sel::Vertex { body: String::new(), point: Default::default() }
+                    } else {
+                        Sel::Occurrence { path: w.placement.clone() }
+                    }];
+                }
+            }
+            None if !s.orientation.is_default() => {
+                axes[0].items = vec![legacy_axis(s.orientation.z).0];
+                axes[1].items = vec![legacy_axis(s.orientation.x).0];
+            }
+            None => {}
+        }
+        stock_axis.items = s.stock.axis.as_ref().and_then(|g| axis_sel(app, g)).into_iter().collect();
+        fixtures.items = s.fixtures.iter().map(|name| Sel::Body { name: name.clone() }).collect();
     }
-    let _ = app;
-    vec![model, origin, stock]
+    let mut out = vec![model, origin, stock];
+    out.append(&mut axes);
+    out.extend([csys, stock_axis, fixtures]);
+    out
 }
 
-/// The pick fields shown: the setup's model always, its origin point and stock body only when
-/// they are used; an operation's geometry.
+/// The pick fields shown: on the Setup tab the orientation's axis picks or coordinate system,
+/// the origin point when used, the model and the fixtures; on the Stock tab the stock body or a
+/// round stock's axis when used; an operation's geometry.
 pub fn shown_picks(c: &Cam, count: usize) -> Vec<std::ops::Range<usize>> {
     match c {
         Cam::Setup(f) => {
             let mut out = Vec::new();
             if f.tab == 0 {
-                out.push(PICK_MODEL..PICK_MODEL + 1);
-                if f.origin_on == 2 {
+                if let Some(first) = wcs_picks(f.wcs()) {
+                    out.push(first..first + 2);
+                }
+                if f.wcs() == WcsMode::CoordinateSystem {
+                    out.push(PICK_CSYS..PICK_CSYS + 1);
+                } else if f.origin() == OriginOn::Point {
                     out.push(PICK_ORIGIN..PICK_ORIGIN + 1);
                 }
+                out.push(PICK_MODEL..PICK_MODEL + 1);
+                out.push(PICK_FIXTURES..PICK_FIXTURES + 1);
             }
-            if f.tab == 1 && STOCK_MODES.get(f.stock_mode).map(|m| m.1) == Some(StockMode::FromSolid) {
-                out.push(PICK_STOCK..PICK_STOCK + 1);
+            if f.tab == 1 {
+                if f.mode().from_body() {
+                    out.push(PICK_STOCK..PICK_STOCK + 1);
+                }
+                if f.mode().is_round() && f.select_axis {
+                    out.push(PICK_STOCK_AXIS..PICK_STOCK_AXIS + 1);
+                }
             }
             out.retain(|r| r.end <= count);
             out
@@ -356,32 +510,68 @@ fn setup_form(app: &SolveApp, setup: Option<&CamSetup>) -> SetupForm {
     let dialects = solidcraft_engine::cam::dialects();
     let point = StockPoint::ALL.iter().position(|p| *p == s.origin).unwrap_or(0);
     let size = s.stock.size.unwrap_or([0.0; 3]);
+    // An older design's turned model axes show as Z and X picks on the world axes.
+    let (wcs_mode, flip_first, flip_second) = match &s.wcs {
+        Some(w) => (w.mode, w.flip_first, w.flip_second),
+        None if !s.orientation.is_default() => (WcsMode::ZX, legacy_axis(s.orientation.z).1, legacy_axis(s.orientation.x).1),
+        None => (WcsMode::Model, false, false),
+    };
+    // A cylinder or tube fitted round the model is a relative one.
+    let mode = match s.stock.mode {
+        StockMode::Cylinder if s.stock.diameter.is_none() => StockMode::RelativeCylinder,
+        StockMode::Tube if s.stock.diameter.is_none() => StockMode::RelativeTube,
+        m => m,
+    };
+    let position = s.stock.position.unwrap_or([StockPosition::Centre, StockPosition::Centre, StockPosition::High(s.stock.top)]);
+    let mut materials: Vec<String> = std::iter::once(String::new()).chain(MATERIALS.iter().map(|m| m.to_string())).collect();
+    if !materials.contains(&s.stock.material) {
+        materials.push(s.stock.material.clone());
+    }
     SetupForm {
         tab: 0,
         name: s.name.clone(),
         dialect: dialects.iter().position(|d| d.id() == s.dialect).unwrap_or(0),
-        orient_z: AxisDir::ALL.iter().position(|a| *a == s.orientation.z).unwrap_or(4),
-        orient_x: AxisDir::ALL.iter().position(|a| *a == s.orientation.x).unwrap_or(0),
-        origin_on: match s.origin_on {
-            OriginOn::Stock => 0,
-            OriginOn::Model => 1,
-            OriginOn::Point => 2,
-        },
+        wcs_mode: WcsMode::ALL.iter().position(|m| *m == wcs_mode).unwrap_or(0),
+        flip_first,
+        flip_second,
+        orientation: Orientation::default(),
+        origin_on: ORIGIN_ON.iter().position(|o| o.1 == s.origin_on).unwrap_or(3),
         origin_level: point / 9,
         origin_point: point % 9,
-        stock_mode: STOCK_MODES.iter().position(|m| m.1 == s.stock.mode).unwrap_or(0),
+        fixture_radial: shown(app, s.fixture_radial),
+        fixture_axial: shown(app, s.fixture_axial),
+        stock_mode: StockMode::ALL.iter().position(|m| *m == mode).unwrap_or(1),
+        offset_mode: OFFSET_MODES.iter().position(|m| m.1 == s.stock.offset_mode).unwrap_or(0),
         stock_side: shown(app, s.stock.side),
         stock_top: shown(app, s.stock.top),
         stock_bottom: shown(app, s.stock.bottom),
         stock_size: if s.stock.size.is_some() { size.map(|v| shown(app, v)) } else { Default::default() },
+        position: position.map(|p| match p {
+            StockPosition::Centre => 0,
+            StockPosition::Low(_) => 1,
+            StockPosition::High(_) => 2,
+        }),
+        position_offset: position.map(|p| match p {
+            StockPosition::Centre => shown(app, 0.0),
+            StockPosition::Low(o) | StockPosition::High(o) => shown(app, o),
+        }),
+        ground: s.stock.ground,
+        round_up: shown(app, s.stock.round_up),
+        select_axis: s.stock.axis.is_some(),
         stock_diameter: optional(app, s.stock.diameter),
         stock_inner: optional(app, s.stock.inner_diameter),
         stock_height: optional(app, s.stock.height),
+        material: materials.iter().position(|m| *m == s.stock.material).unwrap_or(0),
+        materials,
         program: s.program.number.clone(),
         comment: s.program.comment.clone(),
         work_offset: s.program.work_offset.saturating_sub(1).to_string(),
+        multiple_offsets: s.program.work_offsets > 1,
+        work_offsets: s.program.work_offsets.max(2).to_string(),
+        offset_order: usize::from(!s.program.by_operation),
         units: usize::from(s.post.units == solidcraft_engine::cam::Units::Inches || (setup.is_none() && app.session.doc.units == "in")),
         preview: None,
+        model: None,
     }
 }
 
@@ -548,16 +738,15 @@ pub fn tab_strip(app: &SolveApp, ui: &mut egui::Ui, c: &mut Cam) {
     }
 }
 
-fn axis_labels() -> Vec<&'static str> {
-    vec!["+X", "-X", "+Y", "-Y", "+Z", "-Z"]
-}
-
 fn setup_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut SetupForm, inputs: &[SelInput], extra: &Map<String, Value>) -> bool {
     let mut enter = false;
     let dialects = solidcraft_engine::cam::dialects();
     let names: Vec<String> = dialects.iter().map(|d| d.label().to_string()).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let tr = |app: &SolveApp, list: &[&str]| -> Vec<String> { list.iter().map(|l| app.tr_label(l).to_string()).collect() };
+    let check = |app: &SolveApp, ui: &mut egui::Ui, label: &str, on: &mut bool| {
+        crate::ui_kit::row(ui, app.tr_label(label), |ui| ui.checkbox(on, ""));
+    };
     match f.tab {
         0 => {
             crate::ui_kit::section(ui, "cam_setup_machine", "Machine", true, |ui| {
@@ -569,57 +758,133 @@ fn setup_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut SetupForm, inputs: 
                 choice_row(ui, "Operation Type", "cam_operation_type", &mut milling, &[app.tr_label("Milling")]);
             });
             crate::ui_kit::section(ui, "cam_setup_wcs", "Work Coordinate System (WCS)", true, |ui| {
-                let axes = axis_labels();
-                choice_row(ui, "Z Axis (tool side)", "cam_orient_z", &mut f.orient_z, &axes);
-                choice_row(ui, "X Axis", "cam_orient_x", &mut f.orient_x, &axes);
-                // X can't run along Z: take the first axis square to it.
-                if let (Some(z), Some(x)) = (AxisDir::ALL.get(f.orient_z), AxisDir::ALL.get(f.orient_x))
-                    && z.parallel(*x)
-                {
-                    f.orient_x = AxisDir::ALL.iter().position(|a| !a.parallel(*z)).unwrap_or(0);
+                let modes: Vec<String> = WcsMode::ALL.iter().map(|m| app.tr_label(wcs_label(*m)).to_string()).collect();
+                let modes: Vec<&str> = modes.iter().map(String::as_str).collect();
+                choice_row(ui, "Orientation", "cam_wcs_mode", &mut f.wcs_mode, &modes);
+                let flips = match f.wcs() {
+                    WcsMode::ZX => Some(("Flip Z Axis", "Flip X Axis")),
+                    WcsMode::ZY => Some(("Flip Z Axis", "Flip Y Axis")),
+                    WcsMode::XY => Some(("Flip X Axis", "Flip Y Axis")),
+                    WcsMode::Model | WcsMode::CoordinateSystem => None,
+                };
+                if let Some((first, second)) = flips {
+                    check(app, ui, first, &mut f.flip_first);
+                    check(app, ui, second, &mut f.flip_second);
                 }
-                let on = tr(app, ORIGIN_ON);
-                let on: Vec<&str> = on.iter().map(String::as_str).collect();
-                choice_row(ui, "Origin", "cam_origin_on", &mut f.origin_on, &on);
-                if f.origin_on < 2 {
-                    let levels = [app.tr_label("Top"), app.tr_label("Bottom")];
-                    choice_row(ui, "Box Face", "cam_origin_level", &mut f.origin_level, &levels);
-                    let points = tr(app, BOX_POINTS);
-                    let points: Vec<&str> = points.iter().map(String::as_str).collect();
-                    choice_row(ui, "Box Point", "cam_origin_point", &mut f.origin_point, &points);
+                // A coordinate system places the origin too.
+                if f.wcs() != WcsMode::CoordinateSystem {
+                    let on: Vec<String> = ORIGIN_ON.iter().map(|o| app.tr_label(o.0).to_string()).collect();
+                    let on: Vec<&str> = on.iter().map(String::as_str).collect();
+                    choice_row(ui, "Origin", "cam_origin_on", &mut f.origin_on, &on);
+                    if matches!(f.origin(), OriginOn::Stock | OriginOn::Model) {
+                        let levels = [app.tr_label("Top"), app.tr_label("Bottom")];
+                        choice_row(ui, "Box Face", "cam_origin_level", &mut f.origin_level, &levels);
+                        let points = tr(app, BOX_POINTS);
+                        let points: Vec<&str> = points.iter().map(String::as_str).collect();
+                        choice_row(ui, "Box Point", "cam_origin_point", &mut f.origin_point, &points);
+                    }
                 }
+            });
+            crate::ui_kit::section(ui, "cam_setup_fixture", "Fixture", true, |ui| {
+                enter |= expr_row(ui, "Radial Clearance", &mut f.fixture_radial);
+                enter |= expr_row(ui, "Axial Clearance", &mut f.fixture_axial);
             });
         }
         1 => {
             crate::ui_kit::section(ui, "cam_setup_stock", "Stock", true, |ui| {
-                let modes: Vec<String> = STOCK_MODES.iter().map(|m| app.tr_label(m.0).to_string()).collect();
+                let modes: Vec<String> = StockMode::ALL.iter().map(|m| app.tr_label(stock_mode_label(*m)).to_string()).collect();
                 let modes: Vec<&str> = modes.iter().map(String::as_str).collect();
                 choice_row(ui, "Mode", "cam_stock_mode", &mut f.stock_mode, &modes);
-                match STOCK_MODES.get(f.stock_mode).map_or(StockMode::RelativeBox, |m| m.1) {
+                let mode = f.mode();
+                // A fixed stock's empty sizes start at the model's, as last worked out.
+                if let Some(model) = f.model.clone() {
+                    let at = |v: &Value| v.as_f64().filter(|v| *v > 0.0).map(|v| shown(app, v));
+                    if mode == StockMode::FixedBox && f.stock_size.iter().all(|t| t.trim().is_empty()) {
+                        for k in 0..3 {
+                            f.stock_size[k] = at(&model["size"][k]).unwrap_or_default();
+                        }
+                    }
+                    if matches!(mode, StockMode::Cylinder | StockMode::Tube) {
+                        if f.stock_diameter.trim().is_empty() {
+                            f.stock_diameter = at(&model["diameter"]).unwrap_or_default();
+                        }
+                        if f.stock_height.trim().is_empty() {
+                            f.stock_height = at(&model["length"]).unwrap_or_default();
+                        }
+                    }
+                }
+                let position_row = |app: &SolveApp, ui: &mut egui::Ui, k: usize, at: &mut usize, offset: &mut String, enter: &mut bool| {
+                    let (low, high) = match k {
+                        0 => ("Offset from left side", "Offset from right side"),
+                        1 => ("Offset from front side", "Offset from back side"),
+                        _ => ("Offset from bottom", "Offset from top"),
+                    };
+                    let choices = [app.tr_label("Centre"), app.tr_label(low), app.tr_label(high)];
+                    ui.push_id(("cam_stock_position", k), |ui| {
+                        choice_row(ui, "Model Position", "cam_stock_position", at, &choices);
+                        if *at > 0 {
+                            *enter |= expr_row(ui, "Offset", offset);
+                        }
+                    });
+                };
+                match mode {
                     StockMode::RelativeBox => {
-                        enter |= expr_row(ui, "Stock Side Offset", &mut f.stock_side);
-                        enter |= expr_row(ui, "Stock Top Offset", &mut f.stock_top);
-                        enter |= expr_row(ui, "Stock Bottom Offset", &mut f.stock_bottom);
+                        let offsets = tr(app, &OFFSET_MODES.iter().map(|m| m.0).collect::<Vec<_>>());
+                        let offsets: Vec<&str> = offsets.iter().map(String::as_str).collect();
+                        choice_row(ui, "Stock Offset Mode", "cam_stock_offset_mode", &mut f.offset_mode, &offsets);
+                        let offset_mode = OFFSET_MODES.get(f.offset_mode).map_or(StockOffsetMode::SidesAndTopBottom, |m| m.1);
+                        if offset_mode == StockOffsetMode::SidesAndTopBottom {
+                            enter |= expr_row(ui, "Stock Side Offset", &mut f.stock_side);
+                        }
+                        if offset_mode != StockOffsetMode::None {
+                            enter |= expr_row(ui, "Stock Top Offset", &mut f.stock_top);
+                            enter |= expr_row(ui, "Stock Bottom Offset", &mut f.stock_bottom);
+                        }
+                        enter |= expr_row(ui, "Round Up to Nearest", &mut f.round_up);
                     }
                     StockMode::FixedBox => {
-                        enter |= expr_row(ui, "Width (X)", &mut f.stock_size[0]);
-                        enter |= expr_row(ui, "Depth (Y)", &mut f.stock_size[1]);
-                        enter |= expr_row(ui, "Height (Z)", &mut f.stock_size[2]);
-                        enter |= expr_row(ui, "Stock Top Offset", &mut f.stock_top);
-                    }
-                    mode @ (StockMode::Cylinder | StockMode::Tube) => {
-                        enter |= expr_row(ui, "Diameter (empty: fit the model)", &mut f.stock_diameter);
-                        if mode == StockMode::Tube {
-                            enter |= expr_row(ui, "Inner Diameter", &mut f.stock_inner);
+                        check(app, ui, "Ground Stock at Model Origin", &mut f.ground);
+                        for (k, label) in ["Width (X)", "Depth (Y)", "Height (Z)"].into_iter().enumerate() {
+                            enter |= expr_row(ui, label, &mut f.stock_size[k]);
+                            // A grounded box sits on the origin: its Z is not placed on the model.
+                            if k < 2 || !f.ground {
+                                position_row(app, ui, k, &mut f.position[k], &mut f.position_offset[k], &mut enter);
+                            }
                         }
-                        enter |= expr_row(ui, "Length (empty: fit the model)", &mut f.stock_height);
-                        enter |= expr_row(ui, "Stock Side Offset", &mut f.stock_side);
-                        enter |= expr_row(ui, "Stock Top Offset", &mut f.stock_top);
-                        enter |= expr_row(ui, "Stock Bottom Offset", &mut f.stock_bottom);
+                        enter |= expr_row(ui, "Round Up to Nearest", &mut f.round_up);
                     }
-                    StockMode::FromSolid => {}
+                    StockMode::Cylinder | StockMode::Tube => {
+                        check(app, ui, "Select Axis", &mut f.select_axis);
+                        enter |= expr_row(ui, "Stock Diameter", &mut f.stock_diameter);
+                        if mode == StockMode::Tube {
+                            enter |= expr_row(ui, "Stock Inner Diameter", &mut f.stock_inner);
+                        }
+                        enter |= expr_row(ui, "Length", &mut f.stock_height);
+                        position_row(app, ui, 2, &mut f.position[2], &mut f.position_offset[2], &mut enter);
+                        enter |= expr_row(ui, "Round Up to Nearest", &mut f.round_up);
+                    }
+                    StockMode::RelativeCylinder | StockMode::RelativeTube => {
+                        check(app, ui, "Select Axis", &mut f.select_axis);
+                        enter |= expr_row(ui, "Radial Stock Offset", &mut f.stock_side);
+                        enter |= expr_row(ui, "Frontside Stock Offset", &mut f.stock_top);
+                        enter |= expr_row(ui, "Backside Stock Offset", &mut f.stock_bottom);
+                        if mode == StockMode::RelativeTube {
+                            enter |= expr_row(ui, "Stock Inner Diameter", &mut f.stock_inner);
+                        }
+                        enter |= expr_row(ui, "Round Up to Nearest", &mut f.round_up);
+                    }
+                    StockMode::FromSolid | StockMode::FromBoundingSolid | StockMode::FromPrecedingSetup => {}
                 }
             });
+            if f.mode() != StockMode::FromPrecedingSetup {
+                crate::ui_kit::section(ui, "cam_stock_material", "Stock Material", true, |ui| {
+                    let none = app.tr_label("(none)").to_string();
+                    let names: Vec<String> =
+                        f.materials.iter().map(|m| if m.is_empty() { none.clone() } else { app.tr_label(m).to_string() }).collect();
+                    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                    choice_row(ui, "Stock Material", "cam_stock_material", &mut f.material, &names);
+                });
+            }
         }
         _ => {
             crate::ui_kit::section(ui, "cam_setup_program", "Program", true, |ui| {
@@ -629,6 +894,12 @@ fn setup_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut SetupForm, inputs: 
             });
             crate::ui_kit::section(ui, "cam_setup_machine_wcs", "Machine WCS", true, |ui| {
                 enter |= text_row(ui, "WCS Offset", &mut f.work_offset, "0").1;
+                check(app, ui, "Multiple WCS Offsets", &mut f.multiple_offsets);
+                if f.multiple_offsets {
+                    enter |= text_row(ui, "Number of WCS Offsets", &mut f.work_offsets, "2").1;
+                    let order = [app.tr_label("By operation"), app.tr_label("By WCS offset")];
+                    choice_row(ui, "Order", "cam_offset_order", &mut f.offset_order, &order);
+                }
             });
         }
     }
@@ -658,15 +929,42 @@ fn stock_preview(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut SetupForm, input
         f.preview = Some((key, result));
     }
     let Some((_, result)) = &f.preview else { return };
+    if let Ok(v) = result {
+        f.model = Some(v["model"].clone());
+    }
     match result {
         Ok(v) if f.tab == 1 => {
-            let size: [f64; 3] = serde_json::from_value(v["stock"]["size"].clone()).unwrap_or_default();
-            crate::ui_kit::section(ui, "cam_stock_dimensions", "Stock Dimensions", true, |ui| {
-                for (label, value) in ["Stock Width (X)", "Stock Depth (Y)", "Stock Height (Z)"].into_iter().zip(size) {
-                    let text = crate::prefs::show_mm(app, value, 1);
-                    crate::ui_kit::row(ui, app.tr_label(label), |ui| ui.label(text));
+            // A fixed stock lists the model's sizes (the stock's are typed); the others the stock's.
+            let mode = f.mode();
+            let fixed = matches!(mode, StockMode::FixedBox | StockMode::Cylinder | StockMode::Tube);
+            let of = if fixed { &v["model"] } else { &v["stock"] };
+            let rows: Vec<(&str, f64)> = match (mode.is_round(), fixed) {
+                (true, true) => {
+                    vec![("Model Diameter", of["diameter"].as_f64().unwrap_or(0.0)), ("Model Length", of["length"].as_f64().unwrap_or(0.0))]
                 }
-            });
+                (true, false) => vec![
+                    ("Stock Diameter", of["round"]["diameter"].as_f64().unwrap_or(0.0)),
+                    ("Stock Length", of["round"]["length"].as_f64().unwrap_or(0.0)),
+                ],
+                (false, _) => {
+                    let size: [f64; 3] = serde_json::from_value(of["size"].clone()).unwrap_or_default();
+                    let labels = if fixed {
+                        ["Model Width (X)", "Model Depth (Y)", "Model Height (Z)"]
+                    } else {
+                        ["Stock Width (X)", "Stock Depth (Y)", "Stock Height (Z)"]
+                    };
+                    labels.into_iter().zip(size).collect()
+                }
+            };
+            if mode != StockMode::FromPrecedingSetup {
+                let title = if fixed { "Model Dimensions" } else { "Stock Dimensions" };
+                crate::ui_kit::section(ui, "cam_stock_dimensions", title, true, |ui| {
+                    for (label, value) in rows {
+                        let text = crate::prefs::show_mm(app, value, 1);
+                        crate::ui_kit::row(ui, app.tr_label(label), |ui| ui.label(text));
+                    }
+                });
+            }
         }
         Ok(_) => {}
         Err(e) => {
@@ -901,23 +1199,54 @@ fn setup_args(app: &SolveApp, f: &SetupForm, inputs: &[SelInput], extra: &Map<St
     if let Some(d) = solidcraft_engine::cam::dialects().get(f.dialect) {
         args.insert("dialect".into(), json!(d.id()));
     }
-    if let (Some(z), Some(x)) = (AxisDir::ALL.get(f.orient_z), AxisDir::ALL.get(f.orient_x)) {
-        args.insert("orientation_z".into(), json!(z.id()));
-        args.insert("orientation_x".into(), json!(x.id()));
+    let wcs = f.wcs();
+    args.insert("wcs_mode".into(), json!(wcs.id()));
+    if wcs == WcsMode::Model {
+        args.insert("orientation_z".into(), json!(f.orientation.z.id()));
+        args.insert("orientation_x".into(), json!(f.orientation.x.id()));
     }
-    let bodies: Vec<String> = crate::selection::items(inputs, PICK_MODEL)
-        .iter()
-        .filter_map(|s| match s {
-            Sel::Body { name } => Some(name.clone()),
-            _ => None,
-        })
-        .collect();
-    args.insert("bodies".into(), json!(bodies));
-    args.insert("origin_on".into(), json!(["stock", "model", "point"].get(f.origin_on).copied().unwrap_or("stock")));
+    if let Some(first) = wcs_picks(wcs) {
+        for (k, key) in ["wcs_first", "wcs_second"].into_iter().enumerate() {
+            let pick = match crate::selection::items(inputs, first + k).first() {
+                Some(sel) => crate::dialogs::construct_ref(app, sel)?,
+                None => json!({}),
+            };
+            args.insert(key.into(), pick);
+        }
+        args.insert("wcs_flip_first".into(), json!(f.flip_first));
+        args.insert("wcs_flip_second".into(), json!(f.flip_second));
+    }
+    if wcs == WcsMode::CoordinateSystem {
+        let path = match crate::selection::items(inputs, PICK_CSYS).first() {
+            Some(Sel::Occurrence { path }) => path.clone(),
+            _ => Vec::new(),
+        };
+        args.insert("wcs_placement".into(), json!(path));
+    }
+    let names = |pick: usize| -> Vec<String> {
+        crate::selection::items(inputs, pick)
+            .iter()
+            .filter_map(|s| match s {
+                Sel::Body { name } => Some(name.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    args.insert("bodies".into(), json!(names(PICK_MODEL)));
+    args.insert("fixtures".into(), json!(names(PICK_FIXTURES)));
+    length_arg(app, &mut args, "fixture_radial", "Radial Clearance", &f.fixture_radial)?;
+    length_arg(app, &mut args, "fixture_axial", "Axial Clearance", &f.fixture_axial)?;
+    let origin_on = match f.origin() {
+        OriginOn::Stock => "stock",
+        OriginOn::Model => "model",
+        OriginOn::Point => "point",
+        OriginOn::ModelOrigin => "model_origin",
+    };
+    args.insert("origin_on".into(), json!(origin_on));
     if let Some(p) = StockPoint::ALL.get(f.origin_level.min(1) * 9 + f.origin_point.min(8)) {
         args.insert("origin".into(), json!(p.id()));
     }
-    if f.origin_on == 2 {
+    if f.origin() == OriginOn::Point && wcs != WcsMode::CoordinateSystem {
         match crate::selection::items(inputs, PICK_ORIGIN).first() {
             Some(Sel::Vertex { body, point }) => {
                 args.insert("origin_point".into(), json!([point.x, point.y, point.z]));
@@ -926,22 +1255,43 @@ fn setup_args(app: &SolveApp, f: &SetupForm, inputs: &[SelInput], extra: &Map<St
             _ => return Err(app.tr_by_id("ui.cam.pick_origin").to_string()),
         }
     }
-    let mode = STOCK_MODES.get(f.stock_mode).map_or(StockMode::RelativeBox, |m| m.1);
-    let mode_id = match mode {
-        StockMode::RelativeBox => "relative_box",
-        StockMode::FixedBox => "fixed_box",
-        StockMode::Cylinder => "cylinder",
-        StockMode::Tube => "tube",
-        StockMode::FromSolid => "from_solid",
-    };
-    args.insert("stock_mode".into(), json!(mode_id));
-    // Only the fields the mode shows: a hidden field never stops OK.
-    if mode != StockMode::FromSolid {
-        length_arg(app, &mut args, "stock_top", "Stock Top Offset", &f.stock_top)?;
+    let mode = f.mode();
+    args.insert("stock_mode".into(), json!(mode.id()));
+    if let Some(m) = f.materials.get(f.material) {
+        args.insert("stock_material".into(), json!(m));
     }
-    if matches!(mode, StockMode::RelativeBox | StockMode::Cylinder | StockMode::Tube) {
+    // Only the fields the mode shows: a hidden field never stops OK.
+    let offset_mode = OFFSET_MODES.get(f.offset_mode).map_or(StockOffsetMode::SidesAndTopBottom, |m| m.1);
+    if matches!(mode, StockMode::RelativeBox | StockMode::RelativeCylinder | StockMode::RelativeTube) {
         length_arg(app, &mut args, "stock_side", "Stock Side Offset", &f.stock_side)?;
+        length_arg(app, &mut args, "stock_top", "Stock Top Offset", &f.stock_top)?;
         length_arg(app, &mut args, "stock_bottom", "Stock Bottom Offset", &f.stock_bottom)?;
+    }
+    if mode == StockMode::RelativeBox {
+        let id = match offset_mode {
+            StockOffsetMode::SidesAndTopBottom => "sides_and_top_bottom",
+            StockOffsetMode::TopBottom => "top_bottom",
+            StockOffsetMode::None => "none",
+        };
+        args.insert("stock_offset_mode".into(), json!(id));
+    }
+    if matches!(mode, StockMode::RelativeBox | StockMode::FixedBox) || mode.is_round() {
+        let text = if f.round_up.trim().is_empty() { "0" } else { f.round_up.as_str() };
+        length_arg(app, &mut args, "stock_round_up", "Round Up to Nearest", text)?;
+    }
+    let position = |k: usize| ["centre", "low", "high"].get(f.position[k]).copied().unwrap_or("centre");
+    let offset = |k: usize| -> Result<f64, String> {
+        if f.position[k] == 0 || f.position_offset[k].trim().is_empty() {
+            return Ok(0.0);
+        }
+        mm(app, &f.position_offset[k]).ok_or_else(|| format!("{}: {}", app.tr_label("Offset"), f.position_offset[k]))
+    };
+    if mode.is_round() {
+        let axis = match crate::selection::items(inputs, PICK_STOCK_AXIS).first() {
+            Some(sel) if f.select_axis => crate::dialogs::construct_ref(app, sel)?,
+            _ => json!({}),
+        };
+        args.insert("stock_axis".into(), axis);
     }
     match mode {
         StockMode::FixedBox => {
@@ -951,33 +1301,47 @@ fn setup_args(app: &SolveApp, f: &SetupForm, inputs: &[SelInput], extra: &Map<St
                 size[k] = mm(app, &f.stock_size[k]).ok_or_else(|| format!("{}: {}", app.tr_label(labels[k]), f.stock_size[k]))?;
             }
             args.insert("stock_size".into(), json!(size));
+            args.insert("stock_position".into(), json!([position(0), position(1), position(2)]));
+            args.insert("stock_position_offset".into(), json!([offset(0)?, offset(1)?, offset(2)?]));
+            args.insert("stock_ground".into(), json!(f.ground));
         }
         StockMode::Cylinder | StockMode::Tube => {
-            // Empty: fitted round the model (0 to the engine).
-            let fitted = |text: &str, label: &str| -> Result<f64, String> {
-                if text.trim().is_empty() { Ok(0.0) } else { mm(app, text).ok_or_else(|| format!("{}: {text}", app.tr_label(label))) }
-            };
-            args.insert("stock_diameter".into(), json!(fitted(&f.stock_diameter, "Diameter (empty: fit the model)")?));
-            args.insert("stock_height".into(), json!(fitted(&f.stock_height, "Length (empty: fit the model)")?));
-            if mode == StockMode::Tube {
-                length_arg(app, &mut args, "stock_inner_diameter", "Inner Diameter", &f.stock_inner)?;
-                if !args.contains_key("stock_inner_diameter") {
-                    return Err(format!("{}: {}", app.tr_label("Inner Diameter"), f.stock_inner));
-                }
-            }
+            let need = |text: &str, label: &str| -> Result<f64, String> { mm(app, text).ok_or_else(|| format!("{}: {text}", app.tr_label(label))) };
+            args.insert("stock_diameter".into(), json!(need(&f.stock_diameter, "Stock Diameter")?));
+            args.insert("stock_height".into(), json!(need(&f.stock_height, "Length")?));
+            args.insert("stock_position".into(), json!(["centre", "centre", position(2)]));
+            args.insert("stock_position_offset".into(), json!([0.0, 0.0, offset(2)?]));
         }
-        StockMode::FromSolid => match crate::selection::items(inputs, PICK_STOCK).first() {
+        StockMode::RelativeCylinder | StockMode::RelativeTube => {
+            // Fitted round the model.
+            args.insert("stock_diameter".into(), json!(0.0));
+            args.insert("stock_height".into(), json!(0.0));
+        }
+        StockMode::FromSolid | StockMode::FromBoundingSolid => match crate::selection::items(inputs, PICK_STOCK).first() {
             Some(Sel::Body { name }) => {
                 args.insert("stock_body".into(), json!(name));
             }
             _ => return Err(app.tr_by_id("ui.cam.pick_stock").to_string()),
         },
-        StockMode::RelativeBox => {}
+        StockMode::RelativeBox | StockMode::FromPrecedingSetup => {}
+    }
+    if mode.is_tube() {
+        length_arg(app, &mut args, "stock_inner_diameter", "Stock Inner Diameter", &f.stock_inner)?;
+        if !args.contains_key("stock_inner_diameter") {
+            return Err(format!("{}: {}", app.tr_label("Stock Inner Diameter"), f.stock_inner));
+        }
     }
     args.insert("program".into(), json!(f.program.trim()));
     args.insert("comment".into(), json!(f.comment));
     let offset: u8 = f.work_offset.trim().parse().map_err(|_| format!("{}: {}", app.tr_label("WCS Offset"), f.work_offset))?;
     args.insert("work_offset".into(), json!(offset));
+    let count: u8 = if f.multiple_offsets {
+        f.work_offsets.trim().parse().map_err(|_| format!("{}: {}", app.tr_label("Number of WCS Offsets"), f.work_offsets))?
+    } else {
+        1
+    };
+    args.insert("work_offsets".into(), json!(count));
+    args.insert("by_operation".into(), json!(f.offset_order == 0));
     args.insert("inches".into(), json!(f.units == 1));
     Ok(args)
 }

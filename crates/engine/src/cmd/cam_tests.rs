@@ -224,6 +224,106 @@ fn the_work_axes_turn_and_the_origin_goes_on_the_model_or_a_picked_point() {
 }
 
 #[test]
+fn work_axes_can_be_picked_on_the_model_or_a_coordinate_system() {
+    let (mut s, _) = plate();
+    // Z out of the plate's front face (model -Y), X along the world X axis: as the model axes
+    // -y and +x give.
+    let front = json!({"wcs_mode": "z_x", "wcs_first": {"face": [50, 0, 5]}, "wcs_second": {"axis": "X"}, "stock_side": 0, "stock_top": 0});
+    let p = run(&mut s, "cam.setup.preview", front.clone());
+    assert_eq!(p["axes"], json!([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]]));
+    assert_eq!(p["stock"]["size"], json!([100.0, 10.0, 60.0]));
+    // Flipped X: Y turns too, so the axes stay right-handed.
+    let mut flipped = front.clone();
+    flipped["wcs_flip_second"] = json!(true);
+    assert_eq!(run(&mut s, "cam.setup.preview", flipped)["axes"], json!([[-1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, -1.0, 0.0]]));
+    // Z up and Y along world Y; X and Y picked on the model's axes.
+    let zy = run(&mut s, "cam.setup.preview", json!({"wcs_mode": "z_y", "wcs_first": {"axis": "Z"}, "wcs_second": {"axis": "Y"}}));
+    assert_eq!(zy["axes"], json!([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]));
+    assert!(s.execute("cam.setup.preview", &json!({"wcs_mode": "x_y", "wcs_first": {"axis": "X"}, "wcs_second": {"axis": "X"}})).is_err());
+    // The design's coordinate system: its axes and its origin.
+    let cs = run(&mut s, "cam.setup.preview", json!({"wcs_mode": "coordinate_system", "wcs_placement": []}));
+    assert_eq!(cs["origin"], json!([0.0, 0.0, 0.0]));
+    // The origin on the design's origin.
+    let at_origin = run(&mut s, "cam.setup.preview", json!({"origin_on": "model_origin", "stock_side": 3}));
+    assert_eq!(at_origin["origin"], json!([0.0, 0.0, 0.0]));
+    // Saved, the picks are kept and found again.
+    let id = run(&mut s, "cam.setup.new", front)["setup"].as_u64().unwrap();
+    assert!(s.doc.cam.setup(id).and_then(|x| x.wcs.as_ref()).is_some_and(|w| w.first.is_some() && w.second.is_some()));
+    assert_eq!(run(&mut s, "cam.generate", json!({"setup": id}))["axes"][2], json!([0.0, -1.0, 0.0]));
+}
+
+#[test]
+fn more_stock_modes_round_up_place_and_take_the_stock_from_elsewhere() {
+    let (mut s, _) = plate();
+    let preview = |s: &mut Session, p: Value| run(s, "cam.setup.preview", p);
+    let size = |v: &Value| -> Vec<f64> { serde_json::from_value(v["stock"]["size"].clone()).unwrap() };
+    assert_eq!(size(&preview(&mut s, json!({"stock_offset_mode": "none", "stock_side": 2, "stock_top": 1}))), [100.0, 60.0, 10.0]);
+    assert_eq!(size(&preview(&mut s, json!({"stock_offset_mode": "top_bottom", "stock_side": 2, "stock_top": 1}))), [100.0, 60.0, 11.0]);
+    // Rounded up to 25 mm: X and Y grow round the model, Z on the top.
+    let up = preview(&mut s, json!({"stock_side": 2, "stock_top": 1, "stock_round_up": 25}));
+    assert_eq!(size(&up), [125.0, 75.0, 25.0]);
+    assert_eq!(up["stock"]["min"], json!([-12.5, -7.5, 0.0]));
+    // A fixed box placed 5 mm out from the model's left and back, its bottom on the model's.
+    let placed = preview(
+        &mut s,
+        json!({"stock_mode": "fixed_box", "stock_size": [120, 80, 15], "stock_position": ["low", "high", "low"], "stock_position_offset": [5, 5, 0]}),
+    );
+    assert_eq!(placed["stock"]["min"], json!([-5.0, -15.0, 0.0]));
+    assert_eq!(placed["stock"]["max"], json!([115.0, 65.0, 15.0]));
+    let grounded = preview(&mut s, json!({"stock_mode": "fixed_box", "stock_size": [120, 80, 15], "stock_ground": true}));
+    assert_eq!((grounded["stock"]["min"][2].clone(), grounded["stock"]["max"][2].clone()), (json!(0.0), json!(15.0)));
+    // A relative cylinder round the plate, as the fitted cylinder was; along world X it rounds
+    // the plate's side.
+    let d = 2.0 * (50.0f64.powi(2) + 30.0f64.powi(2)).sqrt();
+    let bar = preview(&mut s, json!({"stock_mode": "relative_cylinder", "stock_side": 0, "stock_top": 0}));
+    assert!((bar["stock"]["round"]["diameter"].as_f64().unwrap() - d).abs() < 1e-9, "{bar}");
+    assert!((bar["model"]["diameter"].as_f64().unwrap() - d).abs() < 1e-9);
+    let along_x = preview(&mut s, json!({"stock_mode": "relative_cylinder", "stock_side": 0, "stock_top": 0, "stock_axis": {"axis": "X"}}));
+    let across = 60.0f64.hypot(10.0);
+    let sx = size(&along_x);
+    assert!((sx[0] - 100.0).abs() < 1e-9 && (sx[1] - across).abs() < 1e-9 && (sx[2] - across).abs() < 1e-9, "{sx:?}");
+    assert!(s.execute("cam.setup.preview", &json!({"stock_mode": "relative_tube"})).is_err(), "a tube needs its hole");
+    // The box round another body, and the stock the setup before started from.
+    run(&mut s, "solid.box", json!({"length": 50, "width": 40, "height": 12, "corner": [200, 0, 0], "body_name": "Blank"}));
+    let blank = preview(&mut s, json!({"bodies": ["Plate"], "stock_mode": "from_bounding_solid", "stock_body": "Blank"}));
+    assert_eq!(size(&blank), [50.0, 40.0, 12.0]);
+    assert!(s.execute("cam.setup.preview", &json!({"stock_mode": "from_preceding_setup", "bodies": ["Plate"]})).is_err(), "no setup before");
+    run(&mut s, "cam.setup.new", json!({"bodies": ["Plate"], "stock_side": 2, "stock_top": 1}));
+    assert_eq!(size(&preview(&mut s, json!({"bodies": ["Plate"], "stock_mode": "from_preceding_setup"}))), [104.0, 64.0, 11.0]);
+}
+
+#[test]
+fn fixtures_are_left_out_of_the_model_and_a_toolpath_near_one_is_flagged() {
+    let (mut s, _) = plate();
+    run(&mut s, "solid.box", json!({"length": 10, "width": 20, "height": 15, "corner": [105, 20, 0], "body_name": "Clamp"}));
+    let id = run(&mut s, "cam.setup.new", json!({"fixtures": ["Clamp"], "stock_side": 1, "stock_top": 1}))["setup"].as_u64().unwrap();
+    // The clamp is not in the stock: the plate's box with the offsets.
+    assert_eq!(run(&mut s, "cam.generate", json!({"setup": id}))["stock"]["max"], json!([101.0, 61.0, 11.0]));
+    run(&mut s, "cam.2d.face", json!({"tool_diameter": 12}));
+    let op = &run(&mut s, "cam.generate", json!({"setup": id}))["operations"][0];
+    assert!(op["warning"].as_str().is_some_and(|w| w.contains("Clamp")), "{op}");
+    run(&mut s, "cam.setup.edit", json!({"setup": id, "fixtures": []}));
+    // Without the fixture, the clamp is part of the model again.
+    assert_eq!(run(&mut s, "cam.generate", json!({"setup": id}))["stock"]["max"], json!([116.0, 61.0, 16.0]));
+}
+
+#[test]
+fn a_program_can_cut_in_several_work_offsets() {
+    let (mut s, sketch) = plate();
+    let id = run(&mut s, "cam.setup.new", json!({"stock_top": 1, "work_offset": 1, "work_offsets": 2}))["setup"].as_u64().unwrap();
+    run(&mut s, "cam.2d.face", json!({"tool_diameter": 12}));
+    run(&mut s, "cam.drill", json!({"sketch": sketch, "depth": 5}));
+    let g = run(&mut s, "cam.post", json!({"setup": id}))["gcode"].as_str().unwrap().to_string();
+    // By operation: the face in G54 then G55, then the holes in G54 then G55.
+    let order: Vec<&str> = g.lines().filter(|l| *l == "G54" || *l == "G55").collect();
+    assert_eq!(order, ["G54", "G55", "G54", "G55"], "{g}");
+    run(&mut s, "cam.setup.edit", json!({"setup": id, "by_operation": false}));
+    let g = run(&mut s, "cam.post", json!({"setup": id}))["gcode"].as_str().unwrap().to_string();
+    assert_eq!(g.lines().filter(|l| *l == "G54" || *l == "G55").collect::<Vec<_>>(), ["G54", "G55"], "{g}");
+    assert!(s.execute("cam.setup.edit", &json!({"setup": id, "work_offset": 6, "work_offsets": 2})).is_err(), "past G59");
+}
+
+#[test]
 fn heights_set_where_an_operation_starts_and_stops() {
     let (mut s, sketch) = plate();
     run(&mut s, "cam.setup.new", json!({"stock_top": 1}));

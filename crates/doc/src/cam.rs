@@ -247,6 +247,73 @@ impl Orientation {
     }
 }
 
+/// How a setup's work axes are given (Fusion's WCS orientation choices).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WcsMode {
+    /// The model's own axes ([`CamSetup::orientation`], +Z and +X unless an older design turned
+    /// them).
+    #[default]
+    Model,
+    /// Work Z along [`Wcs::first`], work X along [`Wcs::second`].
+    ZX,
+    /// Work Z along the first pick, work Y along the second.
+    ZY,
+    /// Work X along the first pick, work Y along the second.
+    XY,
+    /// A placed component's axes and origin ([`Wcs::placement`]).
+    CoordinateSystem,
+}
+
+impl WcsMode {
+    pub const ALL: &[WcsMode] = &[WcsMode::Model, WcsMode::ZX, WcsMode::ZY, WcsMode::XY, WcsMode::CoordinateSystem];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            WcsMode::Model => "model",
+            WcsMode::ZX => "z_x",
+            WcsMode::ZY => "z_y",
+            WcsMode::XY => "x_y",
+            WcsMode::CoordinateSystem => "coordinate_system",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<WcsMode> {
+        WcsMode::ALL.iter().copied().find(|m| m.id() == id)
+    }
+
+    /// Which work axes the two picks give (0 X, 1 Y, 2 Z); none for the model's axes and a
+    /// coordinate system.
+    pub fn picked_axes(self) -> Option<(usize, usize)> {
+        match self {
+            WcsMode::ZX => Some((2, 0)),
+            WcsMode::ZY => Some((2, 1)),
+            WcsMode::XY => Some((0, 1)),
+            WcsMode::Model | WcsMode::CoordinateSystem => None,
+        }
+    }
+}
+
+/// The work axes picked on the model: a face (its outward normal when flat, its axis when round),
+/// an edge (its line, or a circle's axis) or an axis, found again on each generate so the setup
+/// follows the model.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Wcs {
+    pub mode: WcsMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first: Option<crate::construct::GeoRef>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flip_first: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second: Option<crate::construct::GeoRef>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flip_second: bool,
+    /// [`WcsMode::CoordinateSystem`]: the placed component (occurrence ids from the root) whose
+    /// axes and origin are the work axes and origin; empty: the design's origin.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub placement: Vec<u64>,
+}
+
 /// What the work origin is placed on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -258,6 +325,8 @@ pub enum OriginOn {
     Model,
     /// A point picked on the model ([`CamSetup::origin_point`]).
     Point,
+    /// The design's origin (0, 0, 0).
+    ModelOrigin,
 }
 
 impl OriginOn {
@@ -291,6 +360,93 @@ pub enum StockMode {
     Tube,
     /// The box round another body ([`Stock::body`]): stock modelled as its own body.
     FromSolid,
+    /// A round bar fitted round the model: [`Stock::side`] added to the radius, [`Stock::top`]
+    /// on the front (tool) end and [`Stock::bottom`] on the back.
+    RelativeCylinder,
+    /// A relative cylinder with a hole of [`Stock::inner_diameter`].
+    RelativeTube,
+    /// The box round another body ([`Stock::body`]), in the setup's work axes.
+    FromBoundingSolid,
+    /// What the setup before this one started from (its stock box).
+    FromPrecedingSetup,
+}
+
+impl StockMode {
+    pub const ALL: &[StockMode] = &[
+        StockMode::FixedBox,
+        StockMode::RelativeBox,
+        StockMode::Cylinder,
+        StockMode::RelativeCylinder,
+        StockMode::Tube,
+        StockMode::RelativeTube,
+        StockMode::FromSolid,
+        StockMode::FromBoundingSolid,
+        StockMode::FromPrecedingSetup,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            StockMode::RelativeBox => "relative_box",
+            StockMode::FixedBox => "fixed_box",
+            StockMode::Cylinder => "cylinder",
+            StockMode::Tube => "tube",
+            StockMode::FromSolid => "from_solid",
+            StockMode::RelativeCylinder => "relative_cylinder",
+            StockMode::RelativeTube => "relative_tube",
+            StockMode::FromBoundingSolid => "from_bounding_solid",
+            StockMode::FromPrecedingSetup => "from_preceding_setup",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<StockMode> {
+        StockMode::ALL.iter().copied().find(|m| m.id() == id)
+    }
+
+    /// A cylinder or a tube, fixed or relative.
+    pub fn is_round(self) -> bool {
+        matches!(self, StockMode::Cylinder | StockMode::Tube | StockMode::RelativeCylinder | StockMode::RelativeTube)
+    }
+
+    pub fn is_tube(self) -> bool {
+        matches!(self, StockMode::Tube | StockMode::RelativeTube)
+    }
+
+    /// Taken from another body.
+    pub fn from_body(self) -> bool {
+        matches!(self, StockMode::FromSolid | StockMode::FromBoundingSolid)
+    }
+}
+
+/// Which offsets a relative box adds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StockOffsetMode {
+    /// [`Stock::side`] round the sides, [`Stock::top`] and [`Stock::bottom`] over and under.
+    #[default]
+    SidesAndTopBottom,
+    /// The top and bottom offsets only.
+    TopBottom,
+    /// The model's box as it is.
+    None,
+}
+
+impl StockOffsetMode {
+    pub fn is_default(&self) -> bool {
+        *self == StockOffsetMode::SidesAndTopBottom
+    }
+}
+
+/// Where the model sits in a fixed stock along one work axis.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "at", content = "offset")]
+pub enum StockPosition {
+    /// In the middle.
+    #[default]
+    Centre,
+    /// The model's low side (left, front, bottom) this far in from the stock's.
+    Low(f64),
+    /// The model's high side (right, back, top) this far in from the stock's.
+    High(f64),
 }
 
 /// The stock the setup cuts.
@@ -322,6 +478,28 @@ pub struct Stock {
     /// From solid: the body that is the stock.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub body: String,
+    /// A relative box: which offsets it adds.
+    #[serde(default, skip_serializing_if = "StockOffsetMode::is_default")]
+    pub offset_mode: StockOffsetMode,
+    /// The stock's sizes rounded up to a multiple of this (mm); 0: not rounded.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub round_up: f64,
+    /// A fixed box, cylinder or tube: where the model sits along work X, Y and Z (a cylinder or
+    /// tube: along its axis in the Z place, wherever the axis runs). None (older designs):
+    /// centred in X and Y, [`Stock::top`] under the stock's top.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<[StockPosition; 3]>,
+    /// A fixed box: its bottom on the design's origin (work Z of the origin) rather than placed
+    /// by `position`'s Z.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ground: bool,
+    /// A cylinder or tube: the axis it runs along (an edge, face or axis along work X, Y or Z);
+    /// none: work Z.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub axis: Option<crate::construct::GeoRef>,
+    /// What the stock is made of ("Hardwood"), for the setup's record.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub material: String,
 }
 
 fn is_relative_box(m: &StockMode) -> bool {
@@ -341,6 +519,12 @@ impl Default for Stock {
             inner_diameter: None,
             height: None,
             body: String::new(),
+            offset_mode: StockOffsetMode::SidesAndTopBottom,
+            round_up: 0.0,
+            position: None,
+            ground: false,
+            axis: None,
+            material: String::new(),
         }
     }
 }
@@ -354,11 +538,35 @@ pub struct CamProgram {
     pub comment: String,
     /// The work offset: 1 to 6 for G54 to G59 (0 in the dialog, as Fusion counts, is G54 too).
     pub work_offset: u8,
+    /// How many work offsets the program cuts in, from [`CamProgram::work_offset`] on (several
+    /// parts clamped side by side, each with its own zero): 1, or up to G59.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub work_offsets: u8,
+    /// With several work offsets: each operation in every offset before the next operation
+    /// (fewer tool changes), rather than the whole program in one offset before the next.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub by_operation: bool,
+}
+
+fn one() -> u8 {
+    1
+}
+
+fn is_one(v: &u8) -> bool {
+    *v == 1
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_true(v: &bool) -> bool {
+    *v
 }
 
 impl Default for CamProgram {
     fn default() -> Self {
-        CamProgram { number: "1001".into(), comment: String::new(), work_offset: 1 }
+        CamProgram { number: "1001".into(), comment: String::new(), work_offset: 1, work_offsets: 1, by_operation: true }
     }
 }
 
@@ -382,6 +590,18 @@ pub struct CamSetup {
     pub origin_point: Option<CamPoint>,
     #[serde(default, skip_serializing_if = "Orientation::is_default")]
     pub orientation: Orientation,
+    /// The work axes picked on the model or a component (none: [`CamSetup::orientation`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wcs: Option<Wcs>,
+    /// Bodies that hold the stock (clamps, a vice): never machined, and the toolpaths are
+    /// checked against them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fixtures: Vec<String>,
+    /// How close the tool may come to a fixture, round its sides and over its top (mm).
+    #[serde(default = "default_fixture_clearance")]
+    pub fixture_radial: f64,
+    #[serde(default = "default_fixture_clearance")]
+    pub fixture_axial: f64,
     /// The post-processor (`solidcraft_cam::dialects`' ids: grbl, grblhal, linuxcnc, …).
     pub dialect: String,
     #[serde(default)]
@@ -395,6 +615,10 @@ pub struct CamSetup {
     pub retract: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub operations: Vec<CamOperation>,
+}
+
+fn default_fixture_clearance() -> f64 {
+    5.0
 }
 
 fn default_clearance() -> f64 {
@@ -416,6 +640,10 @@ impl CamSetup {
             origin_on: OriginOn::default(),
             origin_point: None,
             orientation: Orientation::default(),
+            wcs: None,
+            fixtures: Vec::new(),
+            fixture_radial: default_fixture_clearance(),
+            fixture_axial: default_fixture_clearance(),
             dialect: "grbl".into(),
             post: solidcraft_cam::PostSettings::default(),
             program: CamProgram::default(),

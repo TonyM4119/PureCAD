@@ -60,11 +60,16 @@ pub struct Program {
     /// and the end go here.
     pub safe_z: f64,
     pub operations: Vec<ProgramOp>,
+    /// The work offset each operation runs in (1 to 6), when they differ: several parts
+    /// clamped side by side, each with its own zero. Empty: every operation in
+    /// [`Program::work_offset`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub op_offsets: Vec<u8>,
 }
 
 impl Program {
     pub fn new(name: &str, safe_z: f64) -> Self {
-        Program { name: name.to_string(), work_offset: 1, safe_z, operations: Vec::new() }
+        Program { name: name.to_string(), work_offset: 1, safe_z, operations: Vec::new(), op_offsets: Vec::new() }
     }
 
     /// The tools in the order they are first used, each once.
@@ -79,8 +84,11 @@ impl Program {
     }
 
     pub fn validate(&self) -> Result<(), CamError> {
-        if !(1..=6).contains(&self.work_offset) {
+        if !(1..=6).contains(&self.work_offset) || self.op_offsets.iter().any(|n| !(1..=6).contains(n)) {
             return Err(CamError::new("The work offset must be one of G54 to G59."));
+        }
+        if !self.op_offsets.is_empty() && self.op_offsets.len() != self.operations.len() {
+            return Err(CamError::new("Each operation needs its work offset."));
         }
         if !self.safe_z.is_finite() {
             return Err(CamError::new("The safe height must be a number."));

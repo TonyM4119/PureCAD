@@ -2,6 +2,7 @@
 
 use schemars::JsonSchema;
 use serde::Deserialize;
+use serde_json::Value;
 
 /// Make a setup, or change one (`setup`).
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -26,7 +27,8 @@ pub struct SetupParams {
     #[serde(default)]
     pub stock_bottom: Option<f64>,
     /// The stock's shape: relative_box (default: the model's box with the offsets), fixed_box,
-    /// cylinder, tube or from_solid.
+    /// cylinder, relative_cylinder, tube, relative_tube, from_solid, from_bounding_solid or
+    /// from_preceding_setup.
     #[serde(default)]
     pub stock_mode: Option<String>,
     /// Fixed box: its size in work X, Y and Z (mm).
@@ -49,7 +51,8 @@ pub struct SetupParams {
     /// top_back_right, and the same with bottom_.
     #[serde(default)]
     pub origin: Option<String>,
-    /// What the origin is on: stock (default), model, or point (`origin_point`).
+    /// What the origin is on: stock (default), model, point (`origin_point`) or model_origin
+    /// (the design's origin).
     #[serde(default)]
     pub origin_on: Option<String>,
     /// The picked origin (model mm), with the body it is a vertex of (empty: none).
@@ -83,6 +86,68 @@ pub struct SetupParams {
     pub clearance: Option<f64>,
     #[serde(default)]
     pub retract: Option<f64>,
+    /// How the work axes are given: model (default: the model's axes, or `orientation_z` and
+    /// `orientation_x`), z_x, z_y or x_y (picked as `wcs_first` and `wcs_second`), or
+    /// coordinate_system (a placed component, `wcs_placement`).
+    #[serde(default)]
+    pub wcs_mode: Option<String>,
+    /// The first and second axis picks: `{face: [x, y, z]}` (a flat face's outward normal, a
+    /// round face's axis), `{edge: [x, y, z]}` (a straight edge's line, a circle's axis),
+    /// `{axis: "X"}` or a reference as saved.
+    #[serde(default)]
+    #[schemars(with = "Option<serde_json::Map<String, Value>>")]
+    pub wcs_first: Option<Value>,
+    #[serde(default)]
+    #[schemars(with = "Option<serde_json::Map<String, Value>>")]
+    pub wcs_second: Option<Value>,
+    /// Turn the picked axes the other way.
+    #[serde(default)]
+    pub wcs_flip_first: Option<bool>,
+    #[serde(default)]
+    pub wcs_flip_second: Option<bool>,
+    /// coordinate_system: the placed component (occurrence ids from the root); empty: the
+    /// design's origin.
+    #[serde(default)]
+    pub wcs_placement: Option<Vec<u64>>,
+    /// A relative box: sides_and_top_bottom (default), top_bottom or none.
+    #[serde(default)]
+    pub stock_offset_mode: Option<String>,
+    /// Round the stock's sizes up to a multiple of this (mm); 0: not rounded.
+    #[serde(default)]
+    pub stock_round_up: Option<f64>,
+    /// A fixed box, cylinder or tube: where the model sits along work X, Y and Z, each centre,
+    /// low (left, front, bottom) or high (right, back, top), `stock_position_offset` in from
+    /// that side of the stock.
+    #[serde(default)]
+    pub stock_position: Option<[String; 3]>,
+    #[serde(default)]
+    pub stock_position_offset: Option<[f64; 3]>,
+    /// A fixed box: its bottom on the design's origin.
+    #[serde(default)]
+    pub stock_ground: Option<bool>,
+    /// A cylinder or tube: the axis it runs along (a pick as `wcs_first`, along work X, Y or Z);
+    /// `{}`: work Z.
+    #[serde(default)]
+    #[schemars(with = "Option<serde_json::Map<String, Value>>")]
+    pub stock_axis: Option<Value>,
+    /// What the stock is made of.
+    #[serde(default)]
+    pub stock_material: Option<String>,
+    /// Bodies that hold the stock (clamps, a vice), by name.
+    #[serde(default)]
+    pub fixtures: Option<Vec<String>>,
+    /// How close the tool may come to a fixture round its sides and over its top (mm).
+    #[serde(default)]
+    pub fixture_radial: Option<f64>,
+    #[serde(default)]
+    pub fixture_axial: Option<f64>,
+    /// How many work offsets the program cuts in, from `work_offset` on (1 to 6).
+    #[serde(default)]
+    pub work_offsets: Option<u8>,
+    /// With several work offsets: each operation in every offset before the next operation
+    /// (default), or false: the whole program in one offset before the next.
+    #[serde(default)]
+    pub by_operation: Option<bool>,
 }
 
 /// Add an operation to a setup, or change one (`operation`).

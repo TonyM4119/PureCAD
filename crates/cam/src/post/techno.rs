@@ -43,6 +43,9 @@ impl PostProcessor for TechnoHds {
     fn absolute_arc_centres(&self) -> bool {
         true
     }
+    fn work_offset_change(&self, n: u8) -> String {
+        format!("(UAO,{n})")
+    }
     fn header(&self, out: &mut Output, job: &Job) -> Result<(), CamError> {
         let units = if out.units_code() == "G20" { "G70" } else { "G71" };
         for code in [units, "G90", "G40", "G80", "G17", "G27", "M143", "M49", "G600"] {

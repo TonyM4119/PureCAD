@@ -194,6 +194,10 @@ pub trait PostProcessor {
     }
     /// Lines before everything else (a tape mark).
     fn start(&self, _out: &mut Output) {}
+    /// The line that changes to work offset `n` (1 to 6) between operations.
+    fn work_offset_change(&self, n: u8) -> String {
+        grbl::work_offset(n)
+    }
     /// The modes and the work offset, after the program's comments.
     fn header(&self, out: &mut Output, job: &Job) -> Result<(), CamError>;
     /// The end of the program, after the spindle is stopped and the tool
@@ -791,7 +795,16 @@ fn write(program: &Program, dialect: &dyn PostProcessor, settings: &PostSettings
     let mut tool: Option<&Tool> = None;
     let mut spindle: Option<(f64, SpindleDirection)> = None;
     let mut coolant = Coolant::Off;
-    for op in &program.operations {
+    let mut offset = program.work_offset;
+    for (i, op) in program.operations.iter().enumerate() {
+        if let Some(&n) = program.op_offsets.get(i)
+            && n != offset
+        {
+            out.rapid_z(program.safe_z);
+            out.line(dialect.work_offset_change(n));
+            out.forget_position();
+            offset = n;
+        }
         out.comment(&op.name);
         let mut change_lines = None;
         if tool.is_none_or(|t| t.number != op.tool.number) {
