@@ -25,10 +25,44 @@ pub struct SetupParams {
     /// Stock added under the bodies' bottom (mm).
     #[serde(default)]
     pub stock_bottom: Option<f64>,
-    /// The work origin on the stock box: top_front_left (default), top_front_right,
-    /// top_back_left, top_back_right, top_center, bottom_front_left or bottom_center.
+    /// The stock's shape: relative_box (default: the model's box with the offsets), fixed_box,
+    /// cylinder, tube or from_solid.
+    #[serde(default)]
+    pub stock_mode: Option<String>,
+    /// Fixed box: its size in work X, Y and Z (mm).
+    #[serde(default)]
+    pub stock_size: Option<[f64; 3]>,
+    /// Cylinder and tube: the outside diameter (mm); 0: fitted round the model.
+    #[serde(default)]
+    pub stock_diameter: Option<f64>,
+    /// Tube: the hole's diameter (mm).
+    #[serde(default)]
+    pub stock_inner_diameter: Option<f64>,
+    /// Cylinder and tube: the length along work Z (mm); 0: the model's with the offsets.
+    #[serde(default)]
+    pub stock_height: Option<f64>,
+    /// From solid: the body that is the stock.
+    #[serde(default)]
+    pub stock_body: Option<String>,
+    /// The work origin's point on the stock's or model's box: top_front_left (default),
+    /// top_front, top_front_right, top_left, top_center, top_right, top_back_left, top_back,
+    /// top_back_right, and the same with bottom_.
     #[serde(default)]
     pub origin: Option<String>,
+    /// What the origin is on: stock (default), model, or point (`origin_point`).
+    #[serde(default)]
+    pub origin_on: Option<String>,
+    /// The picked origin (model mm), with the body it is a vertex of (empty: none).
+    #[serde(default)]
+    pub origin_point: Option<[f64; 3]>,
+    #[serde(default)]
+    pub origin_body: Option<String>,
+    /// Work Z and X as model axes: +x, -x, +y, -y, +z or -z (default +z and +x); X must not be
+    /// along Z.
+    #[serde(default)]
+    pub orientation_z: Option<String>,
+    #[serde(default)]
+    pub orientation_x: Option<String>,
     /// The post-processor: grbl (default), grblhal, reprap, millenniumos, mach3, mach4, linuxcnc,
     /// carvera or carvera_air.
     #[serde(default)]
@@ -118,6 +152,85 @@ pub struct OperationParams {
     /// Leave the operation out of toolpaths and programs.
     #[serde(default)]
     pub suppressed: Option<bool>,
+    /// Take the tool from the design's tool library, by number (the other tool parameters
+    /// then change the operation's copy).
+    #[serde(default)]
+    pub library_tool: Option<u32>,
+    /// flat_end_mill, ball_end_mill or drill.
+    #[serde(default)]
+    pub tool_shape: Option<String>,
+    #[serde(default)]
+    pub tool_name: Option<String>,
+    /// The heights (Fusion's Heights tab); each `{from, offset}` with `from` one of stock_top,
+    /// stock_bottom, model_top, model_bottom, sketch, origin (and retract for the clearance), or
+    /// default to go back to what the setup and the depth say.
+    #[serde(default)]
+    pub clearance_height: Option<HeightParams>,
+    #[serde(default)]
+    pub retract_height: Option<HeightParams>,
+    #[serde(default)]
+    pub top_height: Option<HeightParams>,
+    #[serde(default)]
+    pub bottom_height: Option<HeightParams>,
+}
+
+/// A height: what it is measured from, and how far above it (mm; negative: below).
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct HeightParams {
+    pub from: String,
+    #[serde(default)]
+    pub offset: f64,
+}
+
+/// A tool of the design's tool library: a new one, or a change to the one numbered `number`.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct ToolParams {
+    /// The tool number (T); a new tool without one takes the next free number.
+    #[serde(default)]
+    pub number: Option<u32>,
+    /// Renumber the tool (cam.tool.edit).
+    #[serde(default)]
+    pub new_number: Option<u32>,
+    #[serde(default)]
+    pub name: Option<String>,
+    /// flat_end_mill (default), ball_end_mill or drill.
+    #[serde(default)]
+    pub shape: Option<String>,
+    /// Cutting diameter (mm).
+    #[serde(default)]
+    pub diameter: Option<f64>,
+    #[serde(default)]
+    pub flute_length: Option<f64>,
+    #[serde(default)]
+    pub flutes: Option<u32>,
+    #[serde(default)]
+    pub rpm: Option<f64>,
+    /// Cutting feed (mm/min).
+    #[serde(default)]
+    pub feed: Option<f64>,
+    /// Plunge feed (mm/min).
+    #[serde(default)]
+    pub plunge_feed: Option<f64>,
+}
+
+/// A library tool, by number.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct ToolRef {
+    pub number: u32,
+}
+
+/// A tool library file to read or write (JSON: `{"tools": [...]}`).
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct ToolFile {
+    pub path: String,
 }
 
 /// A setup, by id; none: the design's only or last setup.
@@ -151,3 +264,9 @@ pub struct PostParams {
     #[serde(default)]
     pub dialect: Option<String>,
 }
+
+/// No parameters.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct NoParams {}

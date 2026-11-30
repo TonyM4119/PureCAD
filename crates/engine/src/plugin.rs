@@ -393,6 +393,9 @@ pub const COMMAND_GROUPS: &[&str] = &["app", "doc", "file", "plugin"];
 
 /// Commands outside the `file.` family that read or write files.
 const FILE_COMMANDS: &[&str] = &[
+    "cam.post",
+    "cam.tool.export",
+    "cam.tool.import",
     "canvas.insert",
     "component.insert_design",
     "component.links",

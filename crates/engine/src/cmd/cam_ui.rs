@@ -85,7 +85,6 @@ pub static COMMANDS: &[CommandSpec] = &[
     // MANAGE
     cam_planned!("cam.form_mill", "Form Mill").at(MILLING, "MANAGE").icon("cam_form_mill"),
     cam_planned!("cam.solid_holder", "Solid Holder").at(MILLING, "MANAGE").icon("cam_solid_holder"),
-    cam_planned!("cam.tools", "Tool Library").at(MILLING, "MANAGE").icon("cam_tool_library"),
     cam_planned!("cam.stock_materials", "Stock Materials Library").at(MILLING, "MANAGE").icon("cam_stock_materials"),
     cam_planned!("cam.machines", "Machine Library").at(MILLING, "MANAGE").icon("cam_machine_library"),
     cam_planned!("cam.posts", "Post Library").at(MILLING, "MANAGE").icon("cam_post_library"),

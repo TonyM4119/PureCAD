@@ -8,14 +8,17 @@
 
 use serde_json::{Value, json};
 use solidcraft_cam as cam;
-use solidcraft_doc::cam::{CamOperation, CamOperationKind, CamProfiles, CamSetup, CamTabs, CamTool, CamToolShape, ContourSide, StockPoint};
+use solidcraft_doc::cam::{
+    AxisDir, CamOperation, CamOperationKind, CamPoint, CamProfiles, CamSetup, CamTabs, CamTool, CamToolShape, ContourSide, Height, HeightFrom,
+    OriginOn, StockMode, StockPoint,
+};
 use solidcraft_doc::{ProfileSel, SolvedSketch};
 use solidcraft_geom::{Seg2ArcFit, Seg2Geom};
 
 use super::CommandSpec;
 use crate::params::bad;
 use crate::schema::TypedContract;
-use crate::schema::cam::{OperationParams, OperationRef, PostParams, SetupParams, SetupRef};
+use crate::schema::cam::{HeightParams, OperationParams, OperationRef, PostParams, SetupParams, SetupRef, ToolFile, ToolParams, ToolRef};
 use crate::{Result, Session};
 
 const MILLING: &str = "CAM MILLING";
@@ -28,27 +31,82 @@ const OPERATION: TypedContract<OperationParams> = TypedContract::new();
 const SETUP_REF: TypedContract<SetupRef> = TypedContract::new();
 const OPERATION_REF: TypedContract<OperationRef> = TypedContract::new();
 const POST: TypedContract<PostParams> = TypedContract::new();
+const TOOL: TypedContract<ToolParams> = TypedContract::new();
+const TOOL_REF: TypedContract<ToolRef> = TypedContract::new();
+const TOOL_FILE: TypedContract<ToolFile> = TypedContract::new();
+const NONE: TypedContract<crate::schema::cam::NoParams> = TypedContract::new();
+/// Tools a library may hold.
+const MAX_TOOLS: usize = 1000;
 
 const OP_PARAMS: &str = "setup?: id (default the last setup); name?; tool_diameter?: mm (default 6, a drill 5); tool_number?; flutes?; \
                          flute_length?: mm; rpm?; feed?: mm/min; plunge_feed?: mm/min; step_down?: mm; stock_to_leave?: mm; sketch?: id; \
                          profiles?: [index]; side?: outside | inside | on; depth?: mm under the stock's top; stepover?: mm; peck?; tabs?: \
-                         count; tab_width?; tab_height?; suppressed? → operation: id";
+                         count; tab_width?; tab_height?; suppressed?; library_tool?: number (copy the library's tool); tool_shape?: flat_end_mill | \
+                         ball_end_mill | drill; tool_name?; clearance_height?, retract_height?, top_height?, bottom_height?: {from: stock_top | \
+                         stock_bottom | model_top | model_bottom | sketch | origin | retract | default, offset: mm} → operation: id";
+
+const SETUP_PARAMS: &str = "name?; bodies?: [name] (default every shown body); stock_mode?: relative_box | fixed_box | cylinder | tube | \
+                            from_solid; stock_side?, stock_top?, stock_bottom?: mm added to the model's box (stock_top: the room over the \
+                            model in every mode); stock_size?: [x, y, z] mm (fixed box); stock_diameter?, stock_inner_diameter?, stock_height?: \
+                            mm (cylinder, tube; 0: fitted); stock_body?: name (from solid); origin_on?: stock | model | point; origin?: \
+                            top_front_left | top_front | top_front_right | top_left | top_center | top_right | top_back_left | top_back | \
+                            top_back_right, or bottom_…; origin_point?: [x, y, z]; origin_body?; orientation_z?, orientation_x?: +x | -x | +y \
+                            | -y | +z | -z; dialect?: a post-processor id; program?; comment?; work_offset?: 0-6; inches?; clearance?, \
+                            retract?: mm over the stock → setup: id";
 
 pub static COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("cam.setup.new", "New Setup", crate::checked!("cam.setup.new", setup_new))
         .at(MILLING, "SETUP")
         .icon("cam_setup")
         .contract(&SETUP)
-        .params(
-            "name?; bodies?: [name] (default every shown body); stock_side?, stock_top?, stock_bottom?: mm added to the bodies' box; \
-             origin?: top_front_left | top_front_right | top_back_left | top_back_right | top_center | bottom_front_left | bottom_center; \
-             dialect?: grbl | grblhal | reprap | millenniumos | mach3 | mach4 | linuxcnc | carvera | carvera_air; program?; comment?; \
-             work_offset?: 0-6; inches?; clearance?, retract?: mm over the stock → setup: id",
-        ),
+        .params(SETUP_PARAMS),
     CommandSpec::new("cam.setup.edit", "Edit Setup", crate::checked!("cam.setup.edit", setup_edit))
         .icon("cam_setup")
         .contract(&SETUP)
         .params("setup: id; and any of cam.setup.new's parameters → setup: id"),
+    CommandSpec::new("cam.setup.preview", "Preview Setup", crate::checked!("cam.setup.preview", setup_preview))
+        .icon("cam_setup")
+        .contract(&SETUP)
+        .noundo()
+        .read_only()
+        .params(
+            "setup?: id (start from it; none: a new setup's defaults); and any of cam.setup.new's parameters, not saved → stock: {mode, \
+             size: [x, y, z] (work mm), min, max (world mm), outline: [[[x,y,z]]] (world)}, model: {size}, origin: [x,y,z] (world), axes: \
+             [x, y, z] (world directions of the work axes)",
+        ),
+    CommandSpec::new("cam.tools", "Tool Library", crate::checked!("cam.tools", tools_list))
+        .at(MILLING, "MANAGE")
+        .icon("cam_tool_library")
+        .contract(&NONE)
+        .noundo()
+        .read_only()
+        .params("→ tools: [{number, name, label, shape, diameter, flute_length, flutes, spindle_rpm, feed, plunge_feed}]"),
+    CommandSpec::new("cam.tool.new", "New Tool", crate::checked!("cam.tool.new", tool_new))
+        .icon("cam_tool_library")
+        .contract(&TOOL)
+        .params("number?; name?; shape?: flat_end_mill | ball_end_mill | drill; diameter?: mm (default 6); flute_length?; flutes?; rpm?; feed?, plunge_feed?: mm/min → number"),
+    CommandSpec::new("cam.tool.edit", "Edit Tool", crate::checked!("cam.tool.edit", tool_edit))
+        .icon("cam_tool_library")
+        .contract(&TOOL)
+        .params("number; new_number?; and any of cam.tool.new's parameters → number"),
+    CommandSpec::new("cam.tool.delete", "Delete Tool", crate::checked!("cam.tool.delete", tool_delete))
+        .icon("delete")
+        .contract(&TOOL_REF)
+        .params("number → deleted: number"),
+    CommandSpec::new("cam.tool.starter", "Add Router Starter Tools", crate::checked!("cam.tool.starter", tool_starter))
+        .icon("cam_tool_library")
+        .contract(&NONE)
+        .params("→ added: [number] (the starter set's tools whose numbers the library doesn't use yet)"),
+    CommandSpec::new("cam.tool.import", "Import Tool Library", crate::checked!("cam.tool.import", tool_import))
+        .icon("cam_tool_library")
+        .contract(&TOOL_FILE)
+        .params("path: a JSON file of {tools: [...]} (a library exported from another design) → added, replaced: [number]"),
+    CommandSpec::new("cam.tool.export", "Export Tool Library", crate::checked!("cam.tool.export", tool_export))
+        .icon("cam_tool_library")
+        .contract(&TOOL_FILE)
+        .noundo()
+        .read_only()
+        .params("path: the JSON file to write → path, tools: count"),
     CommandSpec::new("cam.setup.delete", "Delete Setup", crate::checked!("cam.setup.delete", setup_delete))
         .icon("delete")
         .contract(&SETUP_REF)
@@ -174,6 +232,34 @@ fn apply_setup(cmd: &str, setup: &mut CamSetup, r: &SetupParams) -> Result<()> {
     if let Some(origin) = &r.origin {
         setup.origin = StockPoint::from_id(origin).ok_or_else(|| bad(cmd, format!("`origin` must be one of {}", origins())))?;
     }
+    if let Some(on) = &r.origin_on {
+        setup.origin_on = match on.as_str() {
+            "stock" => OriginOn::Stock,
+            "model" => OriginOn::Model,
+            "point" => OriginOn::Point,
+            _ => return Err(bad(cmd, "`origin_on` must be stock, model or point")),
+        };
+    }
+    if let Some(p) = r.origin_point {
+        if p.iter().any(|v| !v.is_finite() || v.abs() > 1e7) {
+            return Err(bad(cmd, "`origin_point` must be three numbers"));
+        }
+        setup.origin_point = Some(CamPoint { body: r.origin_body.clone().unwrap_or_default(), point: p });
+    }
+    if setup.origin_on == OriginOn::Point && setup.origin_point.is_none() {
+        return Err(bad(cmd, "`origin_on` point needs `origin_point`: pick a vertex of the model"));
+    }
+    for (value, slot, what) in
+        [(&r.orientation_z, &mut setup.orientation.z, "orientation_z"), (&r.orientation_x, &mut setup.orientation.x, "orientation_x")]
+    {
+        if let Some(id) = value {
+            *slot = AxisDir::from_id(id).ok_or_else(|| bad(cmd, format!("`{what}` must be +x, -x, +y, -y, +z or -z")))?;
+        }
+    }
+    if setup.orientation.axes().is_none() {
+        return Err(bad(cmd, "`orientation_x` must not be along `orientation_z`"));
+    }
+    apply_stock(cmd, setup, r)?;
     if let Some(dialect) = &r.dialect {
         if cam::dialect(dialect).is_none() {
             return Err(bad(cmd, format!("`dialect` must be one of {}", dialect_ids().join(", "))));
@@ -212,6 +298,245 @@ fn apply_setup(cmd: &str, setup: &mut CamSetup, r: &SetupParams) -> Result<()> {
         return Err(bad(cmd, "`retract` must not be above `clearance`"));
     }
     Ok(())
+}
+
+fn apply_stock(cmd: &str, setup: &mut CamSetup, r: &SetupParams) -> Result<()> {
+    let stock = &mut setup.stock;
+    if let Some(mode) = &r.stock_mode {
+        stock.mode = match mode.as_str() {
+            "relative_box" => StockMode::RelativeBox,
+            "fixed_box" => StockMode::FixedBox,
+            "cylinder" => StockMode::Cylinder,
+            "tube" => StockMode::Tube,
+            "from_solid" => StockMode::FromSolid,
+            _ => return Err(bad(cmd, "`stock_mode` must be relative_box, fixed_box, cylinder, tube or from_solid")),
+        };
+    }
+    if let Some(size) = r.stock_size {
+        let mut out = [0.0; 3];
+        for (k, v) in size.into_iter().enumerate() {
+            out[k] = length(cmd, "stock_size", v, 0.01, 100_000.0)?;
+        }
+        stock.size = Some(out);
+    }
+    // 0 for a diameter or a height: fitted to the model.
+    let fitted = |what: &str, v: f64| -> Result<Option<f64>> { if v == 0.0 { Ok(None) } else { length(cmd, what, v, 0.01, 100_000.0).map(Some) } };
+    if let Some(v) = r.stock_diameter {
+        stock.diameter = fitted("stock_diameter", v)?;
+    }
+    if let Some(v) = r.stock_inner_diameter {
+        stock.inner_diameter = fitted("stock_inner_diameter", v)?;
+    }
+    if let Some(v) = r.stock_height {
+        stock.height = fitted("stock_height", v)?;
+    }
+    if let Some(body) = &r.stock_body {
+        if body.chars().count() > 500 {
+            return Err(bad(cmd, "`stock_body` is too long"));
+        }
+        stock.body = body.clone();
+    }
+    match stock.mode {
+        StockMode::FixedBox if stock.size.is_none() => Err(bad(cmd, "a fixed box needs `stock_size`: [x, y, z]")),
+        StockMode::FromSolid if stock.body.is_empty() => Err(bad(cmd, "stock from a solid needs `stock_body`")),
+        StockMode::Tube if stock.inner_diameter.is_none() => Err(bad(cmd, "a tube needs `stock_inner_diameter`")),
+        StockMode::Tube if matches!((stock.inner_diameter, stock.diameter), (Some(i), Some(o)) if i >= o) => {
+            Err(bad(cmd, "a tube's hole must be smaller than its outside"))
+        }
+        _ => Ok(()),
+    }
+}
+
+fn setup_preview(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.setup.preview";
+    let request: SetupParams = crate::schema::read(CMD, p)?;
+    let mut setup = match request.setup {
+        Some(id) => s.doc.cam.setup(id).cloned().ok_or_else(|| bad(CMD, format!("no setup {id}")))?,
+        None => CamSetup::new(0, "Setup".into()),
+    };
+    apply_setup(CMD, &mut setup, &request)?;
+    let frame = frame(s, CMD, &setup)?;
+    let size = |b: &([f64; 3], [f64; 3])| -> [f64; 3] { std::array::from_fn(|k| b.1[k] - b.0[k]) };
+    let (min, max) = frame.world_stock_box();
+    Ok(json!({
+        "stock": { "mode": setup.stock.mode, "size": size(&frame.stock), "min": min, "max": max, "outline": frame.stock_outline() },
+        "model": { "size": size(&frame.model) },
+        "origin": frame.origin,
+        "axes": frame.axes,
+    }))
+}
+
+// --- the tool library --------------------------------------------------------------------------
+
+fn tools_list(s: &mut Session, _p: &Value) -> Result<Value> {
+    let tools: Vec<Value> = s
+        .doc
+        .cam
+        .tools
+        .iter()
+        .map(|t| {
+            let mut v = serde_json::to_value(t).unwrap_or(Value::Null);
+            v["label"] = json!(t.label());
+            v
+        })
+        .collect();
+    Ok(json!({ "tools": tools }))
+}
+
+fn tool_shape(cmd: &str, id: &str) -> Result<CamToolShape> {
+    match id {
+        "flat_end_mill" => Ok(CamToolShape::FlatEndMill),
+        "ball_end_mill" => Ok(CamToolShape::BallEndMill),
+        "drill" => Ok(CamToolShape::Drill),
+        _ => Err(bad(cmd, "the tool shape must be flat_end_mill, ball_end_mill or drill")),
+    }
+}
+
+fn tool_number(cmd: &str, n: u32) -> Result<u32> {
+    if n == 0 || n > 9999 { Err(bad(cmd, "a tool number must be 1 to 9999")) } else { Ok(n) }
+}
+
+fn apply_tool(cmd: &str, tool: &mut CamTool, r: &ToolParams) -> Result<()> {
+    if let Some(name) = &r.name {
+        if name.chars().count() > 120 {
+            return Err(bad(cmd, "`name` must be at most 120 characters"));
+        }
+        tool.name = name.trim().to_string();
+    }
+    if let Some(shape) = &r.shape {
+        tool.shape = tool_shape(cmd, shape)?;
+    }
+    if let Some(v) = r.diameter {
+        tool.diameter = length(cmd, "diameter", v, 0.05, 200.0)?;
+    }
+    if let Some(v) = r.flute_length {
+        tool.flute_length = length(cmd, "flute_length", v, 0.1, 500.0)?;
+    }
+    if let Some(n) = r.flutes {
+        if n == 0 || n > 20 {
+            return Err(bad(cmd, "`flutes` must be 1 to 20"));
+        }
+        tool.flutes = n;
+    }
+    if let Some(v) = r.rpm {
+        tool.spindle_rpm = length(cmd, "rpm", v, 1.0, 100_000.0)?;
+    }
+    if let Some(v) = r.feed {
+        tool.feed = length(cmd, "feed", v, 1.0, 100_000.0)?;
+    }
+    if let Some(v) = r.plunge_feed {
+        tool.plunge_feed = length(cmd, "plunge_feed", v, 1.0, 100_000.0)?;
+    }
+    Ok(())
+}
+
+fn tool_new(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.tool.new";
+    let r: ToolParams = crate::schema::read(CMD, p)?;
+    if s.doc.cam.tools.len() >= MAX_TOOLS {
+        return Err(bad(CMD, "the tool library is full"));
+    }
+    let number = match r.number {
+        Some(n) => tool_number(CMD, n)?,
+        None => s.doc.cam.tools.iter().map(|t| t.number).max().unwrap_or(0) + 1,
+    };
+    if s.doc.cam.tool(number).is_some() {
+        return Err(bad(CMD, format!("the library already has a tool {number}")));
+    }
+    let drill = r.shape.as_deref() == Some("drill");
+    let diameter = length(CMD, "diameter", r.diameter.unwrap_or(6.0), 0.05, 200.0)?;
+    let mut tool = if drill { CamTool::drill(number, diameter) } else { CamTool::end_mill(number, diameter) };
+    apply_tool(CMD, &mut tool, &r)?;
+    s.doc_mut().cam.put_tool(tool);
+    Ok(json!({ "number": number }))
+}
+
+fn tool_edit(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.tool.edit";
+    let r: ToolParams = crate::schema::read(CMD, p)?;
+    let number = r.number.ok_or_else(|| bad(CMD, "`number` is required"))?;
+    let mut tool = s.doc.cam.tool(number).cloned().ok_or_else(|| bad(CMD, format!("no tool {number} in the library")))?;
+    apply_tool(CMD, &mut tool, &r)?;
+    if let Some(n) = r.new_number {
+        let n = tool_number(CMD, n)?;
+        if n != number && s.doc.cam.tool(n).is_some() {
+            return Err(bad(CMD, format!("the library already has a tool {n}")));
+        }
+        tool.number = n;
+    }
+    let cam = &mut s.doc_mut().cam;
+    cam.tools.retain(|t| t.number != number);
+    let number = tool.number;
+    cam.put_tool(tool);
+    Ok(json!({ "number": number }))
+}
+
+fn tool_delete(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.tool.delete";
+    let r: ToolRef = crate::schema::read(CMD, p)?;
+    if s.doc.cam.tool(r.number).is_none() {
+        return Err(bad(CMD, format!("no tool {} in the library", r.number)));
+    }
+    s.doc_mut().cam.tools.retain(|t| t.number != r.number);
+    Ok(json!({ "deleted": r.number }))
+}
+
+fn tool_starter(s: &mut Session, _p: &Value) -> Result<Value> {
+    let mut added = Vec::new();
+    for tool in CamTool::starter_set() {
+        if s.doc.cam.tool(tool.number).is_none() {
+            added.push(tool.number);
+            s.doc_mut().cam.put_tool(tool);
+        }
+    }
+    Ok(json!({ "added": added }))
+}
+
+/// The file a tool library is kept in.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct LibraryFile {
+    tools: Vec<CamTool>,
+}
+
+fn tool_import(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.tool.import";
+    let r: ToolFile = crate::schema::read(CMD, p)?;
+    let meta = std::fs::metadata(&r.path).map_err(|e| bad(CMD, format!("{}: {e}", r.path)))?;
+    if meta.len() > 16 * 1024 * 1024 {
+        return Err(bad(CMD, "the file is too large for a tool library"));
+    }
+    let text = std::fs::read_to_string(&r.path).map_err(|e| bad(CMD, format!("{}: {e}", r.path)))?;
+    let file: LibraryFile = serde_json::from_str(&text).map_err(|e| bad(CMD, format!("{}: not a tool library: {e}", r.path)))?;
+    if file.tools.len() > MAX_TOOLS {
+        return Err(bad(CMD, "the file has too many tools"));
+    }
+    let (mut added, mut replaced) = (Vec::new(), Vec::new());
+    for tool in file.tools {
+        tool_number(CMD, tool.number)?;
+        let ok = [tool.diameter, tool.flute_length, tool.spindle_rpm, tool.feed, tool.plunge_feed].iter().all(|v| v.is_finite() && *v > 0.0);
+        if !ok || tool.diameter > 200.0 || tool.flutes == 0 {
+            return Err(bad(CMD, format!("tool {} in the file has a size, speed or feed out of range", tool.number)));
+        }
+        if s.doc.cam.tool(tool.number).is_some() {
+            replaced.push(tool.number)
+        } else {
+            added.push(tool.number)
+        }
+        s.doc_mut().cam.put_tool(tool);
+    }
+    if s.doc.cam.tools.len() > MAX_TOOLS {
+        return Err(bad(CMD, "the tool library would be too large"));
+    }
+    Ok(json!({ "added": added, "replaced": replaced }))
+}
+
+fn tool_export(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.tool.export";
+    let r: ToolFile = crate::schema::read(CMD, p)?;
+    let file = LibraryFile { tools: s.doc.cam.tools.clone() };
+    let text = serde_json::to_string_pretty(&file).map_err(|e| bad(CMD, e.to_string()))?;
+    std::fs::write(&r.path, text).map_err(|e| bad(CMD, format!("{}: {e}", r.path)))?;
+    Ok(json!({ "path": r.path, "tools": file.tools.len() }))
 }
 
 fn origins() -> String {
@@ -280,7 +605,7 @@ fn operation_new(s: &mut Session, p: &Value, cmd: &str, kind: Kind) -> Result<Va
     };
     let tool = if kind == Kind::Drill { CamTool::drill(number, diameter) } else { CamTool::end_mill(number, diameter) };
     let sketch = || r.sketch.ok_or_else(|| bad(cmd, "`sketch` is required: the sketch whose profiles it cuts"));
-    let geometry = |s: &Session| -> Result<CamProfiles> { profiles_of(s, cmd, sketch()?, r.profiles.as_deref()) };
+    let geometry = |s: &Session| -> Result<CamProfiles> { profiles_of(s, cmd, sketch()?, r.profiles.as_deref(), tool_axis(&setup)) };
     let depth = |default: f64| -> Result<f64> { length(cmd, "depth", r.depth.unwrap_or(default), 0.0, 1000.0) };
     let op_kind = match kind {
         Kind::Face => CamOperationKind::Face { depth: r.depth.map(|d| length(cmd, "depth", d, 0.0, 1000.0)).transpose()?, stepover: None },
@@ -292,7 +617,7 @@ fn operation_new(s: &mut Session, p: &Value, cmd: &str, kind: Kind) -> Result<Va
     let id = s.doc_mut().allocate_id()?;
     let count = setup.operations.iter().filter(|o| std::mem::discriminant(&o.kind) == std::mem::discriminant(&op_kind)).count() + 1;
     let name = format!("{}{count}", default_name(&op_kind));
-    let mut op = CamOperation { id, name, tool, step_down: None, stock_to_leave: 0.0, suppressed: false, kind: op_kind };
+    let mut op = CamOperation { id, name, tool, step_down: None, stock_to_leave: 0.0, suppressed: false, heights: Default::default(), kind: op_kind };
     apply_operation(s, cmd, &mut op, &r)?;
     if let Some(slot) = s.doc_mut().cam.setup_mut(setup_id) {
         slot.operations.push(op);
@@ -325,13 +650,14 @@ fn operation_edit(s: &mut Session, p: &Value) -> Result<Value> {
     let r: OperationParams = crate::schema::read(CMD, p)?;
     let id = r.operation.ok_or_else(|| bad(CMD, "`operation` is required"))?;
     let (setup_id, mut op) = find_operation(s, id).ok_or_else(|| bad(CMD, format!("no operation {id}")))?;
+    let axis = s.doc.cam.setup(setup_id).map_or([0.0, 0.0, 1.0], tool_axis);
     if let Some(diameter) = r.tool_diameter {
         op.tool.diameter = length(CMD, "tool_diameter", diameter, 0.05, 200.0)?;
     }
     if let Some(sketch) = r.sketch {
         match &mut op.kind {
             CamOperationKind::Contour { geometry, .. } | CamOperationKind::Pocket { geometry, .. } | CamOperationKind::Adaptive { geometry, .. } => {
-                *geometry = profiles_of(s, CMD, sketch, r.profiles.as_deref())?;
+                *geometry = profiles_of(s, CMD, sketch, r.profiles.as_deref(), axis)?;
             }
             CamOperationKind::Drill { sketch: slot, .. } => *slot = sketch,
             CamOperationKind::Face { .. } => return Err(bad(CMD, "a face operation cuts no sketch")),
@@ -340,7 +666,7 @@ fn operation_edit(s: &mut Session, p: &Value) -> Result<Value> {
         && let CamOperationKind::Contour { geometry, .. } | CamOperationKind::Pocket { geometry, .. } | CamOperationKind::Adaptive { geometry, .. } =
             &mut op.kind
     {
-        *geometry = profiles_of(s, CMD, geometry.sketch, Some(indices))?;
+        *geometry = profiles_of(s, CMD, geometry.sketch, Some(indices), axis)?;
     }
     if let Some(depth) = r.depth {
         let depth = length(CMD, "depth", depth, 0.0, 1000.0)?;
@@ -375,7 +701,37 @@ fn find_operation(s: &Session, id: u64) -> Option<(u64, CamOperation)> {
 
 /// The settings every operation shares, and each kind's own.
 fn apply_operation(s: &Session, cmd: &str, op: &mut CamOperation, r: &OperationParams) -> Result<()> {
-    let _ = s;
+    if let Some(n) = r.library_tool {
+        op.tool = s.doc.cam.tool(n).cloned().ok_or_else(|| bad(cmd, format!("no tool {n} in the tool library")))?;
+        if let Some(diameter) = r.tool_diameter {
+            op.tool.diameter = length(cmd, "tool_diameter", diameter, 0.05, 200.0)?;
+        }
+    }
+    if let Some(shape) = &r.tool_shape {
+        op.tool.shape = tool_shape(cmd, shape)?;
+    }
+    if let Some(name) = &r.tool_name {
+        if name.chars().count() > 120 {
+            return Err(bad(cmd, "`tool_name` must be at most 120 characters"));
+        }
+        op.tool.name = name.trim().to_string();
+    }
+    for (value, slot, what) in [
+        (&r.clearance_height, &mut op.heights.clearance, "clearance_height"),
+        (&r.retract_height, &mut op.heights.retract, "retract_height"),
+        (&r.top_height, &mut op.heights.top, "top_height"),
+        (&r.bottom_height, &mut op.heights.bottom, "bottom_height"),
+    ] {
+        if let Some(h) = value {
+            *slot = height(cmd, what, h)?;
+        }
+    }
+    if op.heights.retract.is_some_and(|h| h.from == HeightFrom::Retract)
+        || op.heights.top.is_some_and(|h| h.from == HeightFrom::Retract)
+        || op.heights.bottom.is_some_and(|h| h.from == HeightFrom::Retract)
+    {
+        return Err(bad(cmd, "only the clearance height can be measured from the retract height"));
+    }
     if let Some(name) = &r.name {
         let name = name.trim();
         if name.is_empty() || name.chars().count() > 120 {
@@ -463,11 +819,25 @@ fn apply_operation(s: &Session, cmd: &str, op: &mut CamOperation, r: &OperationP
     Ok(())
 }
 
+/// A height as given: none for `default`.
+fn height(cmd: &str, what: &str, h: &HeightParams) -> Result<Option<Height>> {
+    if h.from == "default" {
+        return Ok(None);
+    }
+    let from = HeightFrom::from_id(&h.from).ok_or_else(|| {
+        bad(cmd, format!("`{what}.from` must be stock_top, stock_bottom, model_top, model_bottom, sketch, origin, retract or default"))
+    })?;
+    if !h.offset.is_finite() || h.offset.abs() > 10_000.0 {
+        return Err(bad(cmd, format!("`{what}.offset` must be -10000 to 10000 mm")));
+    }
+    Ok(Some(Height { from, offset: h.offset }))
+}
+
 /// The profiles `indices` (none: all) of `sketch`, kept by their curves so they follow the sketch.
-fn profiles_of(s: &Session, cmd: &str, sketch: u64, indices: Option<&[usize]>) -> Result<CamProfiles> {
+fn profiles_of(s: &Session, cmd: &str, sketch: u64, indices: Option<&[usize]>, axis: [f64; 3]) -> Result<CamProfiles> {
     let st = s.world_state()?;
     let ss = st.sketches.iter().find(|x| x.feature == sketch).ok_or_else(|| bad(cmd, format!("no sketch {sketch} in the model")))?;
-    check_plane(cmd, ss)?;
+    check_plane(cmd, ss, axis)?;
     let profiles = match indices {
         None => ProfileSel::All,
         Some(indices) => {
@@ -480,17 +850,29 @@ fn profiles_of(s: &Session, cmd: &str, sketch: u64, indices: Option<&[usize]>) -
     Ok(CamProfiles { sketch, profiles })
 }
 
-/// The sketch plane's normal's Z: ±1 for a plane parallel to XY.
-fn normal_z(ss: &SolvedSketch) -> f64 {
-    let (x, y) = (ss.plane.x, ss.plane.y);
-    x.x * y.y - x.y * y.x
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-fn check_plane(cmd: &str, ss: &SolvedSketch) -> Result<()> {
-    if normal_z(ss).abs() < 0.999_999 {
+/// The sketch plane's normal along `z`: ±1 for a plane the tool looks straight down on.
+fn normal_along(ss: &SolvedSketch, z: [f64; 3]) -> f64 {
+    let (x, y) = (ss.plane.x, ss.plane.y);
+    dot([x.y * y.z - x.z * y.y, x.z * y.x - x.x * y.z, x.x * y.y - x.y * y.x], z)
+}
+
+/// A setup's tool axis (work Z) as a model direction.
+fn tool_axis(setup: &CamSetup) -> [f64; 3] {
+    setup.orientation.axes().map_or([0.0, 0.0, 1.0], |a| a[2])
+}
+
+fn check_plane(cmd: &str, ss: &SolvedSketch, z: [f64; 3]) -> Result<()> {
+    if normal_along(ss, z).abs() < 0.999_999 {
         return Err(bad(
             cmd,
-            format!("sketch {} is not parallel to the XY plane: a 2D operation cuts outlines on a plane the tool looks down on", ss.name),
+            format!(
+                "sketch {} is not square to the setup's tool axis (work Z): a 2D operation cuts outlines on a plane the tool looks down on",
+                ss.name
+            ),
         ));
     }
     Ok(())
@@ -498,51 +880,176 @@ fn check_plane(cmd: &str, ss: &SolvedSketch) -> Result<()> {
 
 // --- the setup in work coordinates -------------------------------------------------------------
 
-/// Where a setup is: its stock box (world) and its work origin (world).
+/// Where a setup is: its work axes and origin, and its stock and model boxes in work coordinates.
 pub(crate) struct Frame {
-    pub min: [f64; 3],
-    pub max: [f64; 3],
+    /// The work X, Y and Z axes as model directions.
+    pub axes: [[f64; 3]; 3],
+    /// The work origin (model mm).
     pub origin: [f64; 3],
-    /// The bodies' top, in work coordinates.
-    pub part_top: f64,
+    /// The stock's box (work mm).
+    pub stock: ([f64; 3], [f64; 3]),
+    /// The model's box (work mm).
+    pub model: ([f64; 3], [f64; 3]),
+    /// A cylinder or tube: its outside radius, its hole's radius and its axis's place (work X
+    /// and Y).
+    pub round: Option<(f64, Option<f64>, [f64; 2])>,
 }
 
 impl Frame {
     /// The stock's top in work coordinates.
     pub fn stock_top(&self) -> f64 {
-        self.max[2] - self.origin[2]
+        self.stock.1[2]
     }
+
     pub fn to_work(&self, p: [f64; 3]) -> [f64; 3] {
-        [p[0] - self.origin[0], p[1] - self.origin[1], p[2] - self.origin[2]]
+        let d = [p[0] - self.origin[0], p[1] - self.origin[1], p[2] - self.origin[2]];
+        [dot(d, self.axes[0]), dot(d, self.axes[1]), dot(d, self.axes[2])]
+    }
+
+    pub fn to_world(&self, w: [f64; 3]) -> [f64; 3] {
+        std::array::from_fn(|k| self.origin[k] + w[0] * self.axes[0][k] + w[1] * self.axes[1][k] + w[2] * self.axes[2][k])
+    }
+
+    /// The stock's box in model coordinates (the work axes are model axes, so it is a box there
+    /// too).
+    pub fn world_stock_box(&self) -> ([f64; 3], [f64; 3]) {
+        let (lo, hi) = self.stock;
+        let mut min = [f64::INFINITY; 3];
+        let mut max = [f64::NEG_INFINITY; 3];
+        for i in 0..8 {
+            let c = [if i & 1 == 0 { lo[0] } else { hi[0] }, if i & 2 == 0 { lo[1] } else { hi[1] }, if i & 4 == 0 { lo[2] } else { hi[2] }];
+            let w = self.to_world(c);
+            for k in 0..3 {
+                min[k] = min[k].min(w[k]);
+                max[k] = max[k].max(w[k]);
+            }
+        }
+        (min, max)
+    }
+
+    /// The stock's edges as lines to draw (model mm): a box's twelve edges, or a cylinder's
+    /// circles at both ends (and a tube's hole) with four lines along it.
+    pub fn stock_outline(&self) -> Vec<Vec<[f64; 3]>> {
+        let (lo, hi) = self.stock;
+        let mut out = Vec::new();
+        match self.round {
+            None => {
+                for z in [lo[2], hi[2]] {
+                    out.push(
+                        [[lo[0], lo[1]], [hi[0], lo[1]], [hi[0], hi[1]], [lo[0], hi[1]], [lo[0], lo[1]]]
+                            .iter()
+                            .map(|p| self.to_world([p[0], p[1], z]))
+                            .collect(),
+                    );
+                }
+                for p in [[lo[0], lo[1]], [hi[0], lo[1]], [hi[0], hi[1]], [lo[0], hi[1]]] {
+                    out.push(vec![self.to_world([p[0], p[1], lo[2]]), self.to_world([p[0], p[1], hi[2]])]);
+                }
+            }
+            Some((r, inner, c)) => {
+                let circle = |r: f64, z: f64| -> Vec<[f64; 3]> {
+                    (0..=48)
+                        .map(|k| {
+                            let a = std::f64::consts::TAU * k as f64 / 48.0;
+                            self.to_world([c[0] + r * a.cos(), c[1] + r * a.sin(), z])
+                        })
+                        .collect()
+                };
+                for z in [lo[2], hi[2]] {
+                    out.push(circle(r, z));
+                    if let Some(ri) = inner {
+                        out.push(circle(ri, z));
+                    }
+                }
+                for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+                    let (x, y) = (c[0] + r * dx, c[1] + r * dy);
+                    out.push(vec![self.to_world([x, y, lo[2]]), self.to_world([x, y, hi[2]])]);
+                }
+            }
+        }
+        out
     }
 }
 
-pub(crate) fn frame(s: &Session, cmd: &str, setup: &CamSetup) -> Result<Frame> {
-    let st = s.world_state()?;
-    let mut min = [f64::INFINITY; 3];
-    let mut max = [f64::NEG_INFINITY; 3];
-    let mut any = false;
-    for body in st.bodies.iter().filter(|b| if setup.bodies.is_empty() { s.body_visible(&b.name) } else { setup.bodies.contains(&b.name) }) {
-        let Ok(b) = body.body.exact_bounds() else { continue };
-        for (i, (lo, hi)) in [(b.min.x, b.max.x), (b.min.y, b.max.y), (b.min.z, b.max.z)].into_iter().enumerate() {
-            min[i] = min[i].min(lo);
-            max[i] = max[i].max(hi);
+/// The box round `b` (model mm) in axes `axes`, not moved.
+fn turned_box(axes: &[[f64; 3]; 3], min: [f64; 3], max: [f64; 3]) -> ([f64; 3], [f64; 3]) {
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    for i in 0..8 {
+        let c = [if i & 1 == 0 { min[0] } else { max[0] }, if i & 2 == 0 { min[1] } else { max[1] }, if i & 4 == 0 { min[2] } else { max[2] }];
+        for k in 0..3 {
+            let v = dot(c, axes[k]);
+            lo[k] = lo[k].min(v);
+            hi[k] = hi[k].max(v);
         }
-        any = true;
     }
-    if !any || min.iter().chain(&max).any(|v| !v.is_finite()) {
-        return Err(bad(cmd, "the setup has no body to machine: show a body, or name the setup's bodies"));
+    (lo, hi)
+}
+
+pub(crate) fn frame(s: &Session, cmd: &str, setup: &CamSetup) -> Result<Frame> {
+    let axes = setup.orientation.axes().ok_or_else(|| bad(cmd, "the setup's work X axis is along its Z axis"))?;
+    let st = s.world_state()?;
+    let stock_body = if setup.stock.mode == StockMode::FromSolid { setup.stock.body.as_str() } else { "" };
+    let mut model: Option<([f64; 3], [f64; 3])> = None;
+    let mut stock_solid: Option<([f64; 3], [f64; 3])> = None;
+    for body in &st.bodies {
+        let is_stock = !stock_body.is_empty() && body.name == stock_body;
+        let in_model = !is_stock && if setup.bodies.is_empty() { s.body_visible(&body.name) } else { setup.bodies.contains(&body.name) };
+        if !in_model && !is_stock {
+            continue;
+        }
+        let Ok(b) = body.body.exact_bounds() else { continue };
+        let tb = turned_box(&axes, [b.min.x, b.min.y, b.min.z], [b.max.x, b.max.y, b.max.z]);
+        if tb.0.iter().chain(&tb.1).any(|v| !v.is_finite()) {
+            continue;
+        }
+        let slot = if is_stock { &mut stock_solid } else { &mut model };
+        *slot = Some(match *slot {
+            None => tb,
+            Some((lo, hi)) => (std::array::from_fn(|k| lo[k].min(tb.0[k])), std::array::from_fn(|k| hi[k].max(tb.1[k]))),
+        });
     }
-    let part_top_world = max[2];
-    let st = setup.stock;
-    for i in 0..2 {
-        min[i] -= st.side;
-        max[i] += st.side;
-    }
-    min[2] -= st.bottom;
-    max[2] += st.top;
-    let origin = setup.origin.on(min, max);
-    Ok(Frame { min, max, origin, part_top: part_top_world - origin[2] })
+    let (mlo, mhi) = model.ok_or_else(|| bad(cmd, "the setup has no body to machine: show a body, or pick the setup's model bodies"))?;
+    let sp = &setup.stock;
+    let centre = [(mlo[0] + mhi[0]) / 2.0, (mlo[1] + mhi[1]) / 2.0];
+    let top = mhi[2] + sp.top;
+    let mut round = None;
+    let (slo, shi) = match sp.mode {
+        StockMode::RelativeBox => ([mlo[0] - sp.side, mlo[1] - sp.side, mlo[2] - sp.bottom], [mhi[0] + sp.side, mhi[1] + sp.side, top]),
+        StockMode::FixedBox => {
+            let size = sp.size.ok_or_else(|| bad(cmd, "the fixed box has no size"))?;
+            ([centre[0] - size[0] / 2.0, centre[1] - size[1] / 2.0, top - size[2]], [centre[0] + size[0] / 2.0, centre[1] + size[1] / 2.0, top])
+        }
+        StockMode::Cylinder | StockMode::Tube => {
+            let fitted = (mhi[0] - mlo[0]).hypot(mhi[1] - mlo[1]) / 2.0 + sp.side;
+            let r = sp.diameter.map_or(fitted, |d| d / 2.0);
+            let h = sp.height.unwrap_or(mhi[2] - mlo[2] + sp.top + sp.bottom);
+            let inner = if sp.mode == StockMode::Tube { sp.inner_diameter.map(|d| d / 2.0) } else { None };
+            if inner.is_some_and(|ri| ri >= r) {
+                return Err(bad(cmd, "the tube's hole is not smaller than its outside"));
+            }
+            round = Some((r, inner, centre));
+            ([centre[0] - r, centre[1] - r, top - h], [centre[0] + r, centre[1] + r, top])
+        }
+        StockMode::FromSolid => stock_solid.ok_or_else(|| bad(cmd, format!("the stock body {} is not in the model", sp.body)))?,
+    };
+    let origin_w = match setup.origin_on {
+        OriginOn::Stock => setup.origin.on(slo, shi),
+        OriginOn::Model => setup.origin.on(mlo, mhi),
+        OriginOn::Point => {
+            let p = setup.origin_point.as_ref().ok_or_else(|| bad(cmd, "the setup's origin point is not picked"))?.point;
+            [dot(p, axes[0]), dot(p, axes[1]), dot(p, axes[2])]
+        }
+    };
+    let shift = |p: [f64; 3]| -> [f64; 3] { std::array::from_fn(|k| p[k] - origin_w[k]) };
+    let origin = std::array::from_fn(|k| origin_w[0] * axes[0][k] + origin_w[1] * axes[1][k] + origin_w[2] * axes[2][k]);
+    Ok(Frame {
+        axes,
+        origin,
+        stock: (shift(slo), shift(shi)),
+        model: (shift(mlo), shift(mhi)),
+        round: round.map(|(r, ri, c)| (r, ri, [c[0] - origin_w[0], c[1] - origin_w[1]])),
+    })
 }
 
 /// The regions of `geometry`, in the setup's work coordinates (X and Y).
@@ -550,7 +1057,7 @@ fn regions(s: &Session, cmd: &str, frame: &Frame, geometry: &CamProfiles) -> Res
     let st = s.world_state()?;
     let ss =
         st.sketches.iter().find(|x| x.feature == geometry.sketch).ok_or_else(|| bad(cmd, format!("no sketch {} in the model", geometry.sketch)))?;
-    check_plane(cmd, ss)?;
+    check_plane(cmd, ss, frame.axes[2])?;
     let picked = solidcraft_doc::select_profiles(ss, &geometry.profiles).map_err(|e| bad(cmd, e.to_string()))?;
     Ok(picked
         .iter()
@@ -635,7 +1142,7 @@ fn contour_in<S: Seg2Geom + Seg2ArcFit>(ss: &SolvedSketch, frame: &Frame, segs: 
 fn circle_centres(s: &Session, cmd: &str, frame: &Frame, sketch: u64) -> Result<Vec<[f64; 2]>> {
     let st = s.world_state()?;
     let ss = st.sketches.iter().find(|x| x.feature == sketch).ok_or_else(|| bad(cmd, format!("no sketch {sketch} in the model")))?;
-    check_plane(cmd, ss)?;
+    check_plane(cmd, ss, frame.axes[2])?;
     let mut out: Vec<[f64; 2]> = Vec::new();
     for profile in &ss.profiles {
         // A circle: one line-or-arc piece that comes back to its start.
@@ -661,28 +1168,88 @@ fn circle_centres(s: &Session, cmd: &str, frame: &Frame, sketch: u64) -> Result<
 
 // --- toolpaths ---------------------------------------------------------------------------------
 
+/// An operation's heights in work Z: (clearance and retract, top, bottom). Each one the
+/// operation leaves out is the setup's (clearance and retract over the stock's top), the stock's
+/// top, or the depth under it (a face: down to the model's top).
+pub(crate) fn resolve_heights(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, op: &CamOperation) -> Result<(cam::ops::Heights, f64, f64)> {
+    let stock_top = frame.stock_top();
+    let sketch = match &op.kind {
+        CamOperationKind::Contour { geometry, .. } | CamOperationKind::Pocket { geometry, .. } | CamOperationKind::Adaptive { geometry, .. } => {
+            Some(geometry.sketch)
+        }
+        CamOperationKind::Drill { sketch, .. } => Some(*sketch),
+        CamOperationKind::Face { .. } => None,
+    };
+    let base = |from: HeightFrom, retract: f64| -> Result<f64> {
+        Ok(match from {
+            HeightFrom::StockTop => stock_top,
+            HeightFrom::StockBottom => frame.stock.0[2],
+            HeightFrom::ModelTop => frame.model.1[2],
+            HeightFrom::ModelBottom => frame.model.0[2],
+            HeightFrom::Origin => 0.0,
+            HeightFrom::Retract => retract,
+            HeightFrom::Sketch => {
+                let id = sketch.ok_or_else(|| bad(cmd, format!("{}: a face cuts no sketch to measure a height from", op.name)))?;
+                sketch_z(s, cmd, frame, id)?
+            }
+        })
+    };
+    let at = |h: Option<Height>, default: f64, retract: f64| -> Result<f64> {
+        match h {
+            None => Ok(default),
+            Some(h) => Ok(base(h.from, retract)? + h.offset),
+        }
+    };
+    let top = at(op.heights.top, stock_top, 0.0)?;
+    let retract = at(op.heights.retract, stock_top + setup.retract, 0.0)?;
+    let clearance = at(op.heights.clearance, stock_top + setup.clearance, retract)?;
+    let by_depth = match &op.kind {
+        CamOperationKind::Face { depth, .. } => depth.map_or(frame.model.1[2], |d| stock_top - d),
+        CamOperationKind::Contour { depth, .. }
+        | CamOperationKind::Pocket { depth, .. }
+        | CamOperationKind::Adaptive { depth, .. }
+        | CamOperationKind::Drill { depth, .. } => stock_top - depth,
+    };
+    let bottom = at(op.heights.bottom, by_depth, retract)?;
+    if bottom >= top - 1e-9 {
+        return Err(bad(cmd, format!("{}: the bottom height is not under the top height, so there is nothing to cut", op.name)));
+    }
+    if retract < top - 1e-9 {
+        return Err(bad(cmd, format!("{}: the retract height is under the top height", op.name)));
+    }
+    if clearance < retract - 1e-9 {
+        return Err(bad(cmd, format!("{}: the clearance height is under the retract height", op.name)));
+    }
+    Ok((cam::ops::Heights { clearance, retract }, top, bottom))
+}
+
+/// The plane of `sketch` in work Z.
+fn sketch_z(s: &Session, cmd: &str, frame: &Frame, sketch: u64) -> Result<f64> {
+    let st = s.world_state()?;
+    let ss = st.sketches.iter().find(|x| x.feature == sketch).ok_or_else(|| bad(cmd, format!("no sketch {sketch} in the model")))?;
+    check_plane(cmd, ss, frame.axes[2])?;
+    let o = ss.plane.origin;
+    Ok(frame.to_work([o.x, o.y, o.z])[2])
+}
+
 /// One operation's toolpath, or why it could not be made.
 pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, op: &CamOperation) -> Result<cam::Toolpath> {
     let tool = op.tool.as_cam();
     let cutting = op.tool.cutting();
-    let top = frame.stock_top();
-    let heights = cam::ops::Heights { clearance: top + setup.clearance, retract: top + setup.retract };
-    let depths = |depth: f64| -> Result<cam::ops::Depths> {
-        if depth <= 0.0 {
-            return Err(bad(cmd, format!("{}: the depth is zero", op.name)));
-        }
-        let pass = op.step_down.unwrap_or(depth).min(tool.flute_length);
-        Ok(cam::ops::Depths { top, bottom: top - depth, step_down: pass })
+    let (heights, top, bottom) = resolve_heights(s, cmd, setup, frame, op)?;
+    let depths = || -> Result<cam::ops::Depths> {
+        let total = top - bottom;
+        let pass = op.step_down.unwrap_or(total).min(tool.flute_length);
+        Ok(cam::ops::Depths { top, bottom, step_down: pass })
     };
     let fail = |e: cam::CamError| bad(cmd, format!("{}: {e}", op.name));
     match &op.kind {
-        CamOperationKind::Face { depth, stepover } => {
-            let depth = depth.unwrap_or(top - frame.part_top);
-            let (min, max) = (frame.to_work(frame.min), frame.to_work(frame.max));
+        CamOperationKind::Face { stepover, .. } => {
+            let (min, max) = frame.stock;
             let face = cam::ops::FaceOp {
                 min: [min[0], min[1]],
                 max: [max[0], max[1]],
-                depths: depths(depth.max(0.0))?,
+                depths: depths()?,
                 heights,
                 stepover: *stepover,
                 cutting,
@@ -691,7 +1258,7 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
             };
             cam::ops::face(&face, &tool).map_err(fail)
         }
-        CamOperationKind::Contour { geometry, side, depth, tabs } => {
+        CamOperationKind::Contour { geometry, side, tabs, .. } => {
             let contours = regions(s, cmd, frame, geometry)?.into_iter().flat_map(|r| std::iter::once(r.outer).chain(r.islands)).collect();
             let contour = cam::ops::ContourOp {
                 contours,
@@ -701,7 +1268,7 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
                     ContourSide::On => cam::ops::Side::On,
                 },
                 direction: cam::ops::Direction::default(),
-                depths: depths(*depth)?,
+                depths: depths()?,
                 heights,
                 stock_to_leave: op.stock_to_leave,
                 cutting,
@@ -711,7 +1278,7 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
             };
             cam::ops::contour(&contour, &tool).map_err(fail)
         }
-        CamOperationKind::Pocket { geometry, depth, stepover } | CamOperationKind::Adaptive { geometry, depth, stepover } => {
+        CamOperationKind::Pocket { geometry, stepover, .. } | CamOperationKind::Adaptive { geometry, stepover, .. } => {
             let adaptive = matches!(op.kind, CamOperationKind::Adaptive { .. });
             let mut out = cam::Toolpath::default();
             for region in regions(s, cmd, frame, geometry)? {
@@ -719,7 +1286,7 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
                     region,
                     stepover: *stepover,
                     direction: cam::ops::Direction::default(),
-                    depths: depths(*depth)?,
+                    depths: depths()?,
                     heights,
                     stock_to_leave: op.stock_to_leave,
                     cutting,
@@ -737,10 +1304,10 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
             }
             Ok(out)
         }
-        CamOperationKind::Drill { sketch, depth, peck } => {
+        CamOperationKind::Drill { sketch, peck, .. } => {
             let drill = cam::ops::DrillOp {
                 points: circle_centres(s, cmd, frame, *sketch)?,
-                depths: depths(*depth)?,
+                depths: depths()?,
                 heights,
                 peck: *peck,
                 chip_break: false,
@@ -778,7 +1345,14 @@ fn generate(s: &mut Session, p: &Value) -> Result<Value> {
         };
         ops.push(entry);
     }
-    Ok(json!({ "setup": id, "stock": { "min": frame.min, "max": frame.max }, "origin": frame.origin, "operations": ops }))
+    let (min, max) = frame.world_stock_box();
+    Ok(json!({
+        "setup": id,
+        "stock": { "min": min, "max": max, "outline": frame.stock_outline() },
+        "origin": frame.origin,
+        "axes": frame.axes,
+        "operations": ops,
+    }))
 }
 
 fn machining_time(s: &mut Session, p: &Value) -> Result<Value> {

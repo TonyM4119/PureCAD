@@ -42,6 +42,31 @@ pub fn leave(app: &mut SolveApp) {
 #[derive(Default)]
 pub struct State {
     pub generated: Option<Generated>,
+    /// The setup dialog's stock and origin as `cam.setup.preview` last gave them, drawn while
+    /// the dialog is open.
+    pub preview: Option<serde_json::Value>,
+}
+
+/// A stock outline and work axes from a `cam.generate` or `cam.setup.preview` reply.
+pub struct Placed {
+    pub outline: Vec<Vec<[f64; 3]>>,
+    pub origin: [f64; 3],
+    pub axes: [[f64; 3]; 3],
+}
+
+impl Placed {
+    fn from_reply(reply: &serde_json::Value) -> Option<Placed> {
+        Some(Placed {
+            outline: serde_json::from_value(reply["stock"]["outline"].clone()).ok()?,
+            origin: serde_json::from_value(reply["origin"].clone()).ok()?,
+            axes: serde_json::from_value(reply["axes"].clone()).ok()?,
+        })
+    }
+
+    /// A point in work coordinates, in the model.
+    fn world(&self, w: [f64; 3]) -> [f64; 3] {
+        std::array::from_fn(|k| self.origin[k] + w[0] * self.axes[0][k] + w[1] * self.axes[1][k] + w[2] * self.axes[2][k])
+    }
 }
 
 /// One setup's toolpaths in world millimetres, ready to draw.
@@ -49,7 +74,7 @@ pub struct Generated {
     pub setup: u64,
     /// The design's edit count when they were made: a later edit marks them out of date.
     pub revision: u64,
-    pub stock: ([f64; 3], [f64; 3]),
+    pub placed: Placed,
     pub operations: Vec<GeneratedOp>,
 }
 
@@ -65,7 +90,7 @@ pub struct GeneratedOp {
 impl Generated {
     fn from_reply(app: &SolveApp, reply: &serde_json::Value) -> Option<Generated> {
         let v3 = |v: &serde_json::Value| -> Option<[f64; 3]> { serde_json::from_value(v.clone()).ok() };
-        let origin = v3(&reply["origin"])?;
+        let placed = Placed::from_reply(reply)?;
         let operations = reply["operations"]
             .as_array()?
             .iter()
@@ -76,21 +101,12 @@ impl Generated {
                     id: op["id"].as_u64().unwrap_or_default(),
                     name: op["name"].as_str().unwrap_or_default().to_string(),
                     error: op["error"].as_str().map(str::to_string),
-                    points: points
-                        .iter()
-                        .zip(rapid)
-                        .filter_map(|(p, r)| v3(p).map(|p| ([p[0] + origin[0], p[1] + origin[1], p[2] + origin[2]], r.as_bool().unwrap_or(false))))
-                        .collect(),
+                    points: points.iter().zip(rapid).filter_map(|(p, r)| v3(p).map(|p| (placed.world(p), r.as_bool().unwrap_or(false)))).collect(),
                     seconds: op["time"].as_f64().unwrap_or_default(),
                 }
             })
             .collect();
-        Some(Generated {
-            setup: reply["setup"].as_u64()?,
-            revision: app.session.model_revision(),
-            stock: (v3(&reply["stock"]["min"])?, v3(&reply["stock"]["max"])?),
-            operations,
-        })
+        Some(Generated { setup: reply["setup"].as_u64()?, revision: app.session.model_revision(), placed, operations })
     }
 
     /// Whether the design changed since these were made.
@@ -184,23 +200,53 @@ pub fn edit(app: &mut SolveApp, p: &serde_json::Value) {
 
 /// The generated toolpaths in the Manufacture workspace: cuts solid in the accent colour,
 /// rapids thin and dashed, the stock box outlined. Out-of-date paths are drawn faded.
+/// The stock's outline, and the work axes at the origin (X, Y and Z in the axis colours).
+fn paint_placed(placed: &Placed, painter: &egui::Painter, proj: &crate::viewport::Proj, fade: impl Fn(egui::Color32) -> egui::Color32) {
+    let t = solidcraft_theme::Tokens::get();
+    let stock = egui::Stroke::new(1.0, fade(t.text_dim));
+    for line in &placed.outline {
+        let points: Vec<egui::Pos2> = line.iter().filter_map(|p| proj.to_screen_xyz(*p)).collect();
+        if points.len() == line.len() && points.len() > 1 {
+            painter.add(egui::Shape::line(points, stock));
+        }
+    }
+    let Some(o) = proj.to_screen_xyz(placed.origin) else { return };
+    // The axes a fixed length on screen: 40 points, measured along each axis's direction.
+    for (k, colour) in [t.axis_x, t.axis_y, t.axis_z].into_iter().enumerate() {
+        let mut w = [0.0; 3];
+        w[k] = 1.0;
+        if let Some(e) = proj.to_screen_xyz(placed.world(w)) {
+            let d = e - o;
+            let len = d.length();
+            if len > 1e-3 {
+                painter.arrow(o, d / len * 40.0, egui::Stroke::new(2.0, fade(colour)));
+            }
+        }
+    }
+}
+
 pub fn paint_toolpaths(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Proj) {
-    let Some(g) = app.manufacture.generated.as_ref().filter(|_| active(app)) else {
+    if !active(app) {
+        return;
+    }
+    // The setup dialog shows its stock and origin as they are typed.
+    let setup_open = matches!(app.dialog.as_ref().map(|d| &d.kind), Some(crate::dialogs::Kind::Cam(crate::dialogs_manufacture::Cam::Setup(_))));
+    if setup_open {
+        if let Some(placed) = app.manufacture.preview.as_ref().and_then(Placed::from_reply) {
+            paint_placed(&placed, painter, proj, |c| c);
+        }
+        return;
+    }
+    let Some(g) = app.manufacture.generated.as_ref() else {
         return;
     };
     let t = solidcraft_theme::Tokens::get();
-    let fade = |c: egui::Color32| if g.stale(app) { c.gamma_multiply(0.4) } else { c };
+    let stale = g.stale(app);
+    let fade = |c: egui::Color32| if stale { c.gamma_multiply(0.4) } else { c };
     let at = |p: [f64; 3]| proj.to_screen_xyz(p);
     let cut = egui::Stroke::new(1.5, fade(t.accent));
     let rapid = egui::Stroke::new(1.0, fade(t.warning));
-    let (lo, hi) = g.stock;
-    let corner = |i: usize| [if i & 1 == 0 { lo[0] } else { hi[0] }, if i & 2 == 0 { lo[1] } else { hi[1] }, if i & 4 == 0 { lo[2] } else { hi[2] }];
-    let stock = egui::Stroke::new(1.0, fade(t.text_dim));
-    for (a, b) in [(0, 1), (1, 3), (3, 2), (2, 0), (4, 5), (5, 7), (7, 6), (6, 4), (0, 4), (1, 5), (2, 6), (3, 7)] {
-        if let (Some(a), Some(b)) = (at(corner(a)), at(corner(b))) {
-            painter.line_segment([a, b], stock);
-        }
-    }
+    paint_placed(&g.placed, painter, proj, fade);
     for op in &g.operations {
         let mut last: Option<egui::Pos2> = None;
         for &(p, is_rapid) in &op.points {
@@ -279,6 +325,7 @@ mod tests {
             "cam.generate",
             "cam.post",
             "cam.machining_time",
+            "cam.tools",
         ];
         let mut h = Harness::new();
         crate::workspace::enter(&mut h.app, "manufacture").unwrap();

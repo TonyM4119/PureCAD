@@ -47,12 +47,17 @@ pub fn command_reads_only(id: &str) -> bool {
 
 /// What the command `id` with `params` does: an export that is given a `path` (`*.export*`, as
 /// `sketch.export_dxf` or `parameters.export`) or a save writes a file; without a path an export
-/// only answers with its contents. `motion.simulate` given an `output_path` writes its result there.
+/// only answers with its contents. `motion.simulate` given an `output_path` writes its result there,
+/// and `cam.post` given a `path` its G-code.
 pub fn command_effect(id: &str, params: &Value) -> Effect {
     let id = crate::find_command(id).map_or(id, |c| c.id);
     let exports = id.split('.').skip(1).any(|part| part.starts_with("export"));
     let given = |key: &str| params.get(key).is_some_and(|p| !p.is_null());
-    if FILE_COMMANDS.contains(&id) || (exports && given("path")) || (id == "motion.simulate" && given("output_path")) {
+    if FILE_COMMANDS.contains(&id)
+        || (exports && given("path"))
+        || (id == "motion.simulate" && given("output_path"))
+        || (id == "cam.post" && given("path"))
+    {
         Effect::WritesFile
     } else if command_reads_only(id) || exports {
         Effect::ReadsOnly

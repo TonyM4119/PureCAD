@@ -558,6 +558,11 @@ pub(super) fn rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog, ui: 
         // The cell's profile shows with the Sketch shape only.
         let shown = crate::dialogs_cell_grid::shown_picks(c);
         input_rows_range(d, ui, &app.session, app.preferences.origin_plane_names, shown);
+    } else if let Kind::Cam(c) = &d.kind {
+        // A setup's origin point and stock body show only when its choices use them.
+        for rows in crate::dialogs_manufacture::shown_picks(c, d.inputs.len()) {
+            input_rows_range(d, ui, &app.session, app.preferences.origin_plane_names, rows);
+        }
     } else if matches!(d.kind, Kind::Frame(_)) {
         // Corner Overrides shows among Frame Member's own rows, under the corner settings.
         input_rows_range(d, ui, &app.session, app.preferences.origin_plane_names, 0..2);
@@ -1833,7 +1838,7 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, ui: &mut egui::Ui) -> boo
         Kind::Frame(_) => enter |= crate::dialogs_frame::rows(app, ui, d),
         Kind::EndCap(k) => enter |= crate::dialogs_end_cap::rows(app, ui, k, &d.inputs),
         Kind::Dogbone(k) => enter |= crate::dialogs_dogbone::rows(app, ui, k, &mut d.extra),
-        Kind::Cam(k) => enter |= crate::dialogs_manufacture::rows(app, ui, k),
+        Kind::Cam(k) => enter |= crate::dialogs_manufacture::rows(app, ui, k, &d.inputs, &d.extra),
         Kind::Pulley(k) => enter |= crate::dialogs_pulley::rows(app, ui, k),
         Kind::TabSlot(k) => enter |= crate::dialogs_tab_slot::rows(app, ui, k, &mut d.inputs),
         Kind::CellGrid(k) => enter |= crate::dialogs_cell_grid::rows(app, ui, k, &d.inputs),

@@ -1675,6 +1675,7 @@ fn hostile_params_never_panic() {
                             for k in keys {
                                 if k == "path"
                                     && (id.starts_with("parameters.")
+                                        || id.starts_with("cam.")
                                         || id == "timeline.export_script"
                                         || matches!(
                                             id,
@@ -1688,7 +1689,7 @@ fn hostile_params_never_panic() {
                                                 | "file.export_urdf_options"
                                         ))
                                 {
-                                    continue; // parameter, script and export files: covered by their own tests (no stray files)
+                                    continue; // parameter, script, CAM and export files: covered by their own tests (no stray files)
                                 }
                                 let mut s = copy_with_history(&start);
                                 let p = json!({ k: v.clone() });

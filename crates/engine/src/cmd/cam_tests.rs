@@ -152,3 +152,102 @@ fn a_design_keeps_its_setups_through_a_save() {
     let back = solidcraft_doc::Document::from_json(&json).unwrap();
     assert_eq!(back.cam, s.doc.cam);
 }
+
+#[test]
+fn the_tool_library_feeds_operations_and_round_trips_through_a_file() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({}));
+    let added = run(&mut s, "cam.tool.starter", json!({}))["added"].as_array().unwrap().len();
+    assert_eq!(added, solidcraft_doc::cam::CamTool::starter_set().len());
+    assert_eq!(run(&mut s, "cam.tool.starter", json!({}))["added"], json!([]), "no tool twice");
+    let n = run(&mut s, "cam.tool.new", json!({"name": "Compression 6 mm", "diameter": 6, "flutes": 2, "rpm": 16000, "feed": 2000}))["number"]
+        .as_u64()
+        .unwrap();
+    run(&mut s, "cam.tool.edit", json!({"number": n, "new_number": 20, "plunge_feed": 500}));
+    assert_eq!(s.doc.cam.tool(20).map(|t| t.plunge_feed), Some(500.0));
+    assert!(s.execute("cam.tool.new", &json!({"number": 20})).is_err(), "the number is taken");
+    let op =
+        run(&mut s, "cam.2d.pocket", json!({"sketch": sketch, "profiles": [rect_profile(&s, sketch)], "depth": 3, "library_tool": 20}))["operation"]
+            .as_u64()
+            .unwrap();
+    let tool = &s.doc.cam.setups[0].operations.iter().find(|o| o.id == op).unwrap().tool;
+    assert_eq!((tool.number, tool.name.as_str(), tool.spindle_rpm), (20, "Compression 6 mm", 16000.0));
+    // Changing the library leaves the operation's copy alone.
+    run(&mut s, "cam.tool.delete", json!({"number": 20}));
+    assert_eq!(s.doc.cam.setups[0].operations[0].tool.number, 20);
+    let path = std::env::temp_dir().join(format!("purecad-tools-{}.json", std::process::id()));
+    let path = path.to_string_lossy().to_string();
+    run(&mut s, "cam.tool.export", json!({"path": path}));
+    let count = s.doc.cam.tools.len();
+    run(&mut s, "cam.tool.delete", json!({"number": 1}));
+    let imported = run(&mut s, "cam.tool.import", json!({"path": path}));
+    assert_eq!(imported["added"], json!([1]));
+    assert_eq!(s.doc.cam.tools.len(), count);
+    let _ = std::fs::remove_file(&path);
+    let listed = run(&mut s, "cam.tools", json!({}));
+    assert_eq!(listed["tools"].as_array().unwrap().len(), count);
+}
+
+#[test]
+fn stock_modes_size_the_stock_and_the_preview_shows_it() {
+    let (mut s, _) = plate();
+    let size = |s: &mut Session, p: Value| -> Vec<f64> { serde_json::from_value(run(s, "cam.setup.preview", p)["stock"]["size"].clone()).unwrap() };
+    assert_eq!(size(&mut s, json!({"stock_side": 2, "stock_top": 1})), [104.0, 64.0, 11.0]);
+    assert_eq!(size(&mut s, json!({"stock_mode": "fixed_box", "stock_size": [120, 80, 15], "stock_top": 2})), [120.0, 80.0, 15.0]);
+    // A bar round the plate: its half diagonal is sqrt(50² + 30²).
+    let d = 2.0 * (50.0f64.powi(2) + 30.0f64.powi(2)).sqrt();
+    let round = size(&mut s, json!({"stock_mode": "cylinder", "stock_side": 0, "stock_top": 0}));
+    assert!((round[0] - d).abs() < 1e-9 && (round[2] - 10.0).abs() < 1e-9, "{round:?}");
+    assert_eq!(
+        size(&mut s, json!({"stock_mode": "tube", "stock_diameter": 150, "stock_inner_diameter": 20, "stock_height": 30})),
+        [150.0, 150.0, 30.0]
+    );
+    assert!(s.execute("cam.setup.preview", &json!({"stock_mode": "tube", "stock_diameter": 50, "stock_inner_diameter": 60})).is_err());
+    assert!(s.execute("cam.setup.preview", &json!({"stock_mode": "fixed_box"})).is_err(), "a fixed box needs a size");
+    // Saved: the preview never adds a setup.
+    assert!(s.doc.cam.setups.is_empty());
+}
+
+#[test]
+fn the_work_axes_turn_and_the_origin_goes_on_the_model_or_a_picked_point() {
+    let (mut s, _) = plate();
+    // The tool from the front: work Z is model -Y, work X model +X, so work Y is model +Z.
+    let p = run(&mut s, "cam.setup.preview", json!({"orientation_z": "-y", "orientation_x": "+x", "stock_side": 0, "stock_top": 0}));
+    assert_eq!(p["axes"], json!([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]]));
+    assert_eq!(p["stock"]["size"], json!([100.0, 10.0, 60.0]));
+    assert!(s.execute("cam.setup.preview", &json!({"orientation_z": "+z", "orientation_x": "-z"})).is_err());
+    let on_model = run(&mut s, "cam.setup.preview", json!({"origin_on": "model", "origin": "bottom_center", "stock_side": 5}));
+    assert_eq!(on_model["origin"], json!([50.0, 30.0, 0.0]));
+    let picked = run(&mut s, "cam.setup.preview", json!({"origin_on": "point", "origin_point": [100, 60, 10], "origin_body": "Plate"}));
+    assert_eq!(picked["origin"], json!([100.0, 60.0, 10.0]));
+    assert!(s.execute("cam.setup.preview", &json!({"origin_on": "point"})).is_err(), "nothing picked");
+}
+
+#[test]
+fn heights_set_where_an_operation_starts_and_stops() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({"stock_top": 1}));
+    let op = run(
+        &mut s,
+        "cam.2d.pocket",
+        json!({"sketch": sketch, "profiles": [rect_profile(&s, sketch)], "depth": 3,
+               "bottom_height": {"from": "model_top", "offset": -5}, "clearance_height": {"from": "retract", "offset": 20}}),
+    )["operation"]
+        .as_u64()
+        .unwrap();
+    let generated = run(&mut s, "cam.generate", json!({}));
+    let points: Vec<[f64; 3]> =
+        serde_json::from_value(generated["operations"].as_array().unwrap().iter().find(|o| o["id"] == op).unwrap()["points"].clone()).unwrap();
+    // Work Z0 is the stock's top, 1 mm over the model: 5 under the model's top is -6; the
+    // retract is 5 over the stock and the clearance 20 over that.
+    let lowest = points.iter().map(|p| p[2]).fold(f64::INFINITY, f64::min);
+    let highest = points.iter().map(|p| p[2]).fold(f64::NEG_INFINITY, f64::max);
+    assert!((lowest + 6.0).abs() < 1e-6, "{lowest}");
+    assert!((highest - 25.0).abs() < 1e-6, "{highest}");
+    // Back to the depth, then a bottom over the top is refused when generated.
+    run(&mut s, "cam.operation.edit", json!({"operation": op, "bottom_height": {"from": "default"}}));
+    assert!(s.doc.cam.setups[0].operations[0].heights.bottom.is_none());
+    run(&mut s, "cam.operation.edit", json!({"operation": op, "bottom_height": {"from": "stock_top", "offset": 2}}));
+    assert_eq!(run(&mut s, "cam.generate", json!({}))["operations"][0]["ok"], false);
+    assert!(s.execute("cam.operation.edit", &json!({"operation": op, "top_height": {"from": "retract"}})).is_err());
+}

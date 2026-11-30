@@ -15,16 +15,35 @@ use serde::{Deserialize, Serialize};
 
 use crate::ProfileSel;
 
-/// The design's CAM setups (`Document::cam`).
+/// The design's CAM setups and its tool library (`Document::cam`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct CamPlan {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub setups: Vec<CamSetup>,
+    /// The design's tool library, by tool number: what an operation's tool is picked from. An
+    /// operation keeps its own copy, so changing the library changes no toolpath.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<CamTool>,
 }
 
 impl CamPlan {
     pub fn is_empty(&self) -> bool {
-        self.setups.is_empty()
+        self.setups.is_empty() && self.tools.is_empty()
+    }
+
+    pub fn tool(&self, number: u32) -> Option<&CamTool> {
+        self.tools.iter().find(|t| t.number == number)
+    }
+
+    /// Adds a tool, or replaces the one with its number; the library stays in number order.
+    pub fn put_tool(&mut self, tool: CamTool) {
+        match self.tools.iter_mut().find(|t| t.number == tool.number) {
+            Some(t) => *t = tool,
+            None => {
+                self.tools.push(tool);
+                self.tools.sort_by_key(|t| t.number);
+            }
+        }
     }
 
     pub fn setup(&self, id: u64) -> Option<&CamSetup> {
@@ -54,17 +73,40 @@ pub enum StockPoint {
     TopCenter,
     BottomFrontLeft,
     BottomCenter,
+    TopFront,
+    TopBack,
+    TopLeft,
+    TopRight,
+    BottomFrontRight,
+    BottomBackLeft,
+    BottomBackRight,
+    BottomFront,
+    BottomBack,
+    BottomLeft,
+    BottomRight,
 }
 
 impl StockPoint {
+    /// The top's nine points, then the bottom's, each from front left to back right.
     pub const ALL: &[StockPoint] = &[
         StockPoint::TopFrontLeft,
+        StockPoint::TopFront,
         StockPoint::TopFrontRight,
-        StockPoint::TopBackLeft,
-        StockPoint::TopBackRight,
+        StockPoint::TopLeft,
         StockPoint::TopCenter,
+        StockPoint::TopRight,
+        StockPoint::TopBackLeft,
+        StockPoint::TopBack,
+        StockPoint::TopBackRight,
         StockPoint::BottomFrontLeft,
+        StockPoint::BottomFront,
+        StockPoint::BottomFrontRight,
+        StockPoint::BottomLeft,
         StockPoint::BottomCenter,
+        StockPoint::BottomRight,
+        StockPoint::BottomBackLeft,
+        StockPoint::BottomBack,
+        StockPoint::BottomBackRight,
     ];
 
     pub fn id(self) -> &'static str {
@@ -76,6 +118,17 @@ impl StockPoint {
             StockPoint::TopCenter => "top_center",
             StockPoint::BottomFrontLeft => "bottom_front_left",
             StockPoint::BottomCenter => "bottom_center",
+            StockPoint::TopFront => "top_front",
+            StockPoint::TopBack => "top_back",
+            StockPoint::TopLeft => "top_left",
+            StockPoint::TopRight => "top_right",
+            StockPoint::BottomFrontRight => "bottom_front_right",
+            StockPoint::BottomBackLeft => "bottom_back_left",
+            StockPoint::BottomBackRight => "bottom_back_right",
+            StockPoint::BottomFront => "bottom_front",
+            StockPoint::BottomBack => "bottom_back",
+            StockPoint::BottomLeft => "bottom_left",
+            StockPoint::BottomRight => "bottom_right",
         }
     }
 
@@ -83,40 +136,212 @@ impl StockPoint {
         StockPoint::ALL.iter().copied().find(|p| p.id() == id)
     }
 
-    /// The point on the box `min`..`max` (world millimetres, Z up; front is -Y).
+    /// Where it is on a box, as fractions of the box in X, Y and Z (0 the low side, 1 the high).
+    pub fn fractions(self) -> [f64; 3] {
+        use StockPoint as P;
+        let (x, y, top) = match self {
+            P::TopFrontLeft => (0.0, 0.0, true),
+            P::TopFront => (0.5, 0.0, true),
+            P::TopFrontRight => (1.0, 0.0, true),
+            P::TopLeft => (0.0, 0.5, true),
+            P::TopCenter => (0.5, 0.5, true),
+            P::TopRight => (1.0, 0.5, true),
+            P::TopBackLeft => (0.0, 1.0, true),
+            P::TopBack => (0.5, 1.0, true),
+            P::TopBackRight => (1.0, 1.0, true),
+            P::BottomFrontLeft => (0.0, 0.0, false),
+            P::BottomFront => (0.5, 0.0, false),
+            P::BottomFrontRight => (1.0, 0.0, false),
+            P::BottomLeft => (0.0, 0.5, false),
+            P::BottomCenter => (0.5, 0.5, false),
+            P::BottomRight => (1.0, 0.5, false),
+            P::BottomBackLeft => (0.0, 1.0, false),
+            P::BottomBack => (0.5, 1.0, false),
+            P::BottomBackRight => (1.0, 1.0, false),
+        };
+        [x, y, if top { 1.0 } else { 0.0 }]
+    }
+
+    /// The point on the box `min`..`max` (millimetres, Z up; front is -Y).
     pub fn on(self, min: [f64; 3], max: [f64; 3]) -> [f64; 3] {
-        let mid = |a: f64, b: f64| (a + b) / 2.0;
-        match self {
-            StockPoint::TopFrontLeft => [min[0], min[1], max[2]],
-            StockPoint::TopFrontRight => [max[0], min[1], max[2]],
-            StockPoint::TopBackLeft => [min[0], max[1], max[2]],
-            StockPoint::TopBackRight => [max[0], max[1], max[2]],
-            StockPoint::TopCenter => [mid(min[0], max[0]), mid(min[1], max[1]), max[2]],
-            StockPoint::BottomFrontLeft => [min[0], min[1], min[2]],
-            StockPoint::BottomCenter => [mid(min[0], max[0]), mid(min[1], max[1]), min[2]],
-        }
+        let f = self.fractions();
+        std::array::from_fn(|k| min[k] + (max[k] - min[k]) * f[k])
     }
 }
 
-/// The stock: a box the size of the setup's bodies with offsets added (Fusion's "relative size
-/// box", adding stock to the sides and to the top and bottom).
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+/// A direction along one of the model's axes: how a setup's work axes are turned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AxisDir {
+    PlusX,
+    MinusX,
+    PlusY,
+    MinusY,
+    PlusZ,
+    MinusZ,
+}
+
+impl AxisDir {
+    pub const ALL: &[AxisDir] = &[AxisDir::PlusX, AxisDir::MinusX, AxisDir::PlusY, AxisDir::MinusY, AxisDir::PlusZ, AxisDir::MinusZ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            AxisDir::PlusX => "+x",
+            AxisDir::MinusX => "-x",
+            AxisDir::PlusY => "+y",
+            AxisDir::MinusY => "-y",
+            AxisDir::PlusZ => "+z",
+            AxisDir::MinusZ => "-z",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<AxisDir> {
+        AxisDir::ALL.iter().copied().find(|a| a.id().eq_ignore_ascii_case(id))
+    }
+
+    pub fn vector(self) -> [f64; 3] {
+        match self {
+            AxisDir::PlusX => [1.0, 0.0, 0.0],
+            AxisDir::MinusX => [-1.0, 0.0, 0.0],
+            AxisDir::PlusY => [0.0, 1.0, 0.0],
+            AxisDir::MinusY => [0.0, -1.0, 0.0],
+            AxisDir::PlusZ => [0.0, 0.0, 1.0],
+            AxisDir::MinusZ => [0.0, 0.0, -1.0],
+        }
+    }
+
+    /// Along the same line (either way).
+    pub fn parallel(self, other: AxisDir) -> bool {
+        let (a, b) = (self.vector(), other.vector());
+        (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]).abs() > 0.5
+    }
+}
+
+/// Which way the setup's work coordinates point (Fusion's WCS orientation): the tool looks down
+/// work -Z, so `z` is the side of the model the tool comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Orientation {
+    pub z: AxisDir,
+    pub x: AxisDir,
+}
+
+impl Default for Orientation {
+    fn default() -> Self {
+        Orientation { z: AxisDir::PlusZ, x: AxisDir::PlusX }
+    }
+}
+
+impl Orientation {
+    pub fn is_default(&self) -> bool {
+        *self == Orientation::default()
+    }
+
+    /// The work X, Y and Z axes as model directions (right-handed), or `None` when X is along Z.
+    pub fn axes(self) -> Option<[[f64; 3]; 3]> {
+        if self.x.parallel(self.z) {
+            return None;
+        }
+        let (x, z) = (self.x.vector(), self.z.vector());
+        let y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
+        Some([x, y, z])
+    }
+}
+
+/// What the work origin is placed on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OriginOn {
+    /// A point of the stock box ([`CamSetup::origin`]).
+    #[default]
+    Stock,
+    /// The same point of the model's box.
+    Model,
+    /// A point picked on the model ([`CamSetup::origin_point`]).
+    Point,
+}
+
+impl OriginOn {
+    pub fn is_stock(&self) -> bool {
+        *self == OriginOn::Stock
+    }
+}
+
+/// A point picked on the model: a body's vertex (the body empty: the design's origin point).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CamPoint {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub body: String,
+    pub point: [f64; 3],
+}
+
+/// What shape the stock is, and how its size is given. Sizes are in the setup's work axes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StockMode {
+    /// The model's box with [`Stock::side`], [`Stock::top`] and [`Stock::bottom`] added.
+    #[default]
+    RelativeBox,
+    /// A box of [`Stock::size`], the model centred in X and Y and [`Stock::top`] under its top.
+    FixedBox,
+    /// A round bar along work Z: [`Stock::diameter`] (none: round the model with
+    /// [`Stock::side`] to spare) and [`Stock::height`] (none: the model's with the top and
+    /// bottom offsets), centred on the model.
+    Cylinder,
+    /// A cylinder with a hole of [`Stock::inner_diameter`] down its middle.
+    Tube,
+    /// The box round another body ([`Stock::body`]): stock modelled as its own body.
+    FromSolid,
+}
+
+/// The stock the setup cuts.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Stock {
+    #[serde(default, skip_serializing_if = "is_relative_box")]
+    pub mode: StockMode,
     /// Added on every side in X and Y.
     #[serde(default)]
     pub side: f64,
-    /// Added over the bodies' top.
+    /// Added over the bodies' top (in a fixed box, cylinder and tube: the room over the model).
     #[serde(default)]
     pub top: f64,
     /// Added under the bodies' bottom.
     #[serde(default)]
     pub bottom: f64,
+    /// A fixed box's size in work X, Y and Z (mm).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<[f64; 3]>,
+    /// A cylinder's or tube's outside diameter (mm); none: fitted round the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diameter: Option<f64>,
+    /// A tube's hole (mm).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inner_diameter: Option<f64>,
+    /// A cylinder's or tube's length along work Z (mm); none: the model's with the offsets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<f64>,
+    /// From solid: the body that is the stock.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub body: String,
+}
+
+fn is_relative_box(m: &StockMode) -> bool {
+    *m == StockMode::RelativeBox
 }
 
 impl Default for Stock {
     fn default() -> Self {
         // 1 mm round and on top: a face pass has something to cut (Fusion's default is 0.04 in).
-        Stock { side: 1.0, top: 1.0, bottom: 0.0 }
+        Stock {
+            mode: StockMode::RelativeBox,
+            side: 1.0,
+            top: 1.0,
+            bottom: 0.0,
+            size: None,
+            diameter: None,
+            inner_diameter: None,
+            height: None,
+            body: String::new(),
+        }
     }
 }
 
@@ -147,8 +372,16 @@ pub struct CamSetup {
     pub bodies: Vec<String>,
     #[serde(default)]
     pub stock: Stock,
+    /// The work origin's point on the stock's or the model's box.
     #[serde(default)]
     pub origin: StockPoint,
+    #[serde(default, skip_serializing_if = "OriginOn::is_stock")]
+    pub origin_on: OriginOn,
+    /// The picked origin, when [`CamSetup::origin_on`] is [`OriginOn::Point`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin_point: Option<CamPoint>,
+    #[serde(default, skip_serializing_if = "Orientation::is_default")]
+    pub orientation: Orientation,
     /// The post-processor (`solidcraft_cam::dialects`' ids: grbl, grblhal, linuxcnc, …).
     pub dialect: String,
     #[serde(default)]
@@ -180,6 +413,9 @@ impl CamSetup {
             bodies: Vec::new(),
             stock: Stock::default(),
             origin: StockPoint::default(),
+            origin_on: OriginOn::default(),
+            origin_point: None,
+            orientation: Orientation::default(),
             dialect: "grbl".into(),
             post: solidcraft_cam::PostSettings::default(),
             program: CamProgram::default(),
@@ -195,6 +431,9 @@ impl CamSetup {
 pub struct CamTool {
     /// The tool number (`T`).
     pub number: u32,
+    /// What people call it ("1/4 in upcut"); empty: made from its shape and diameter.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
     #[serde(default)]
     pub shape: CamToolShape,
     /// Cutting diameter (mm).
@@ -228,6 +467,7 @@ impl CamTool {
     pub fn end_mill(number: u32, diameter: f64) -> Self {
         CamTool {
             number,
+            name: String::new(),
             shape: CamToolShape::FlatEndMill,
             diameter,
             flute_length: (diameter * 3.0).max(6.0),
@@ -241,6 +481,7 @@ impl CamTool {
     pub fn drill(number: u32, diameter: f64) -> Self {
         CamTool {
             number,
+            name: String::new(),
             shape: CamToolShape::Drill,
             diameter,
             flute_length: (diameter * 8.0).max(20.0),
@@ -251,6 +492,45 @@ impl CamTool {
         }
     }
 
+    /// Its name, or one made from its shape and diameter.
+    pub fn label(&self) -> String {
+        if !self.name.trim().is_empty() {
+            return self.name.trim().to_string();
+        }
+        let what = match self.shape {
+            CamToolShape::FlatEndMill => "flat end mill",
+            CamToolShape::BallEndMill => "ball end mill",
+            CamToolShape::Drill => "drill",
+        };
+        format!("Ø{} mm {what}", trim(self.diameter))
+    }
+
+    /// Router tools to start a library with: common inch and metric end mills and a drill, at
+    /// feeds and speeds for wood and plastics on a router (check them for your material).
+    pub fn starter_set() -> Vec<CamTool> {
+        let inch = 25.4;
+        let mill = |number: u32, name: &str, shape: CamToolShape, diameter: f64, flute: f64, flutes: u32, rpm: f64, feed: f64| CamTool {
+            number,
+            name: name.to_string(),
+            shape,
+            diameter,
+            flute_length: flute,
+            flutes,
+            spindle_rpm: rpm,
+            feed,
+            plunge_feed: feed / 3.0,
+        };
+        vec![
+            mill(1, "1/4 in flat end mill, 2 flute", CamToolShape::FlatEndMill, inch / 4.0, inch, 2, 18000.0, 2540.0),
+            mill(2, "1/8 in flat end mill, 2 flute", CamToolShape::FlatEndMill, inch / 8.0, inch / 2.0, 2, 18000.0, 1270.0),
+            mill(3, "1/2 in flat end mill, 2 flute", CamToolShape::FlatEndMill, inch / 2.0, inch * 1.25, 2, 16000.0, 3810.0),
+            mill(4, "1/4 in ball end mill, 2 flute", CamToolShape::BallEndMill, inch / 4.0, inch, 2, 18000.0, 2030.0),
+            mill(5, "6 mm flat end mill, 2 flute", CamToolShape::FlatEndMill, 6.0, 22.0, 2, 18000.0, 2400.0),
+            mill(6, "3 mm flat end mill, 2 flute", CamToolShape::FlatEndMill, 3.0, 12.0, 2, 18000.0, 1200.0),
+            mill(7, "1/4 in drill", CamToolShape::Drill, inch / 4.0, inch * 2.0, 2, 6000.0, 760.0),
+        ]
+    }
+
     /// As the CAM crate takes it.
     pub fn as_cam(&self) -> solidcraft_cam::Tool {
         use solidcraft_cam::ToolShape;
@@ -259,14 +539,9 @@ impl CamTool {
             CamToolShape::BallEndMill => ToolShape::BallEndMill,
             CamToolShape::Drill => ToolShape::Drill { point_angle: 118.0 },
         };
-        let what = match self.shape {
-            CamToolShape::FlatEndMill => "flat end mill",
-            CamToolShape::BallEndMill => "ball end mill",
-            CamToolShape::Drill => "drill",
-        };
         solidcraft_cam::Tool {
             number: self.number,
-            name: format!("Ø{} mm {what}", trim(self.diameter)),
+            name: self.label(),
             shape,
             diameter: self.diameter,
             flute_length: self.flute_length,
@@ -375,6 +650,83 @@ pub struct CamTabs {
     pub height: f64,
 }
 
+/// What a height is measured from (work Z).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HeightFrom {
+    StockTop,
+    StockBottom,
+    ModelTop,
+    ModelBottom,
+    /// The plane of the sketch the operation cuts.
+    Sketch,
+    /// The work origin (Z0).
+    Origin,
+    /// Clearance only: the retract height.
+    Retract,
+}
+
+impl HeightFrom {
+    pub const ALL: &[HeightFrom] = &[
+        HeightFrom::StockTop,
+        HeightFrom::StockBottom,
+        HeightFrom::ModelTop,
+        HeightFrom::ModelBottom,
+        HeightFrom::Sketch,
+        HeightFrom::Origin,
+        HeightFrom::Retract,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            HeightFrom::StockTop => "stock_top",
+            HeightFrom::StockBottom => "stock_bottom",
+            HeightFrom::ModelTop => "model_top",
+            HeightFrom::ModelBottom => "model_bottom",
+            HeightFrom::Sketch => "sketch",
+            HeightFrom::Origin => "origin",
+            HeightFrom::Retract => "retract",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<HeightFrom> {
+        HeightFrom::ALL.iter().copied().find(|h| h.id() == id)
+    }
+}
+
+/// A height: a reference and how far above it (negative: below).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Height {
+    pub from: HeightFrom,
+    #[serde(default)]
+    pub offset: f64,
+}
+
+/// An operation's heights (Fusion's Heights tab), each one it leaves out as the setup and the
+/// depth say: clearance and retract over the stock's top ([`CamSetup::clearance`],
+/// [`CamSetup::retract`]), the top at the stock's top and the bottom the depth under it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CamHeights {
+    /// Rapids between features, clear of the stock and the clamps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clearance: Option<Height>,
+    /// Rapids come down to here, then the tool feeds in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retract: Option<Height>,
+    /// Where the material starts: the first pass is under it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top: Option<Height>,
+    /// The final floor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bottom: Option<Height>,
+}
+
+impl CamHeights {
+    pub fn is_empty(&self) -> bool {
+        *self == CamHeights::default()
+    }
+}
+
 /// One operation of a setup.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CamOperation {
@@ -389,6 +741,8 @@ pub struct CamOperation {
     pub stock_to_leave: f64,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub suppressed: bool,
+    #[serde(default, skip_serializing_if = "CamHeights::is_empty")]
+    pub heights: CamHeights,
     #[serde(flatten)]
     pub kind: CamOperationKind,
 }
@@ -411,9 +765,10 @@ mod tests {
             step_down: Some(2.0),
             stock_to_leave: 0.0,
             suppressed: false,
+            heights: CamHeights::default(),
             kind: CamOperationKind::Pocket { geometry: CamProfiles { sketch: 2, profiles: ProfileSel::All }, depth: 5.0, stepover: None },
         });
-        let plan = CamPlan { setups: vec![setup] };
+        let plan = CamPlan { setups: vec![setup], tools: CamTool::starter_set() };
         let json = serde_json::to_value(&plan).unwrap();
         assert_eq!(json["setups"][0]["operations"][0]["type"], "pocket");
         let back: CamPlan = serde_json::from_value(json).unwrap();
@@ -427,8 +782,29 @@ mod tests {
         assert_eq!(StockPoint::TopFrontLeft.on(min, max), [0.0, 0.0, 20.0]);
         assert_eq!(StockPoint::TopCenter.on(min, max), [50.0, 25.0, 20.0]);
         assert_eq!(StockPoint::BottomCenter.on(min, max), [50.0, 25.0, 0.0]);
+        assert_eq!(StockPoint::TopRight.on(min, max), [100.0, 25.0, 20.0]);
+        assert_eq!(StockPoint::ALL.len(), 18);
         for p in StockPoint::ALL {
             assert_eq!(StockPoint::from_id(p.id()), Some(*p));
         }
+    }
+
+    #[test]
+    fn orientations_are_right_handed_and_refuse_x_along_z() {
+        assert_eq!(Orientation::default().axes(), Some([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]));
+        // The tool from the front (work Z is model -Y), work X along model X: work Y is model +Z.
+        let front = Orientation { z: AxisDir::MinusY, x: AxisDir::PlusX };
+        assert_eq!(front.axes(), Some([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]]));
+        assert_eq!(Orientation { z: AxisDir::PlusZ, x: AxisDir::MinusZ }.axes(), None);
+    }
+
+    #[test]
+    fn older_setups_read_with_the_new_fields_defaulted() {
+        let old = serde_json::json!({ "id": 1, "name": "Setup1", "dialect": "grbl", "stock": { "side": 2.0, "top": 1.0, "bottom": 0.0 }, "origin": "top_center" });
+        let s: CamSetup = serde_json::from_value(old).unwrap();
+        assert_eq!(s.stock.mode, StockMode::RelativeBox);
+        assert_eq!(s.origin_on, OriginOn::Stock);
+        assert!(s.orientation.is_default());
+        assert_eq!(s.origin, StockPoint::TopCenter);
     }
 }
