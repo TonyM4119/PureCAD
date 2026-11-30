@@ -99,6 +99,7 @@ pub mod dialogs_surface;
 pub mod dialogs_sweep;
 pub mod dialogs_tab_slot;
 mod dialogs_thread;
+pub mod dialogs_tool_library;
 pub mod dialogs_urdf;
 pub mod dialogs_view_dxf;
 pub mod dialogs_weld;

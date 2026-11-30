@@ -294,3 +294,49 @@ pub struct PostParams {
 #[serde(deny_unknown_fields)]
 #[schemars(deny_unknown_fields)]
 pub struct NoParams {}
+
+/// A tool library on this computer, shared by every design, by name.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct LibraryRef {
+    /// Letters, digits, spaces, `-` and `_`; at most 60 characters.
+    pub library: String,
+}
+
+/// A whole tool for a library: `{number, name?, shape?, diameter, flute_length, flutes?,
+/// spindle_rpm, feed, plunge_feed, vendor?, product_id?, comment?, corner_radius?, tip_angle?,
+/// tip_diameter?, shaft_diameter?, overall_length?, length_below_holder?, shoulder_length?,
+/// ramp_feed?, ramp_angle?, stepover?, length_offset?, diameter_offset?}` (mm, mm/min, degrees).
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct ToolPut {
+    /// A tool library on this computer (cam.library.put); the design's library has none.
+    #[serde(default)]
+    pub library: Option<String>,
+    pub tool: serde_json::Value,
+    /// The number of the tool it replaces (it may be renumbered); none: a new tool.
+    #[serde(default)]
+    pub replace: Option<u32>,
+}
+
+/// A tool of a library on this computer.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct LibraryTool {
+    pub library: String,
+    pub number: u32,
+}
+
+/// Tools copied between the design's library and one on this computer.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct LibraryCopy {
+    pub library: String,
+    /// The tools' numbers (none: all of them).
+    #[serde(default)]
+    pub numbers: Option<Vec<u32>>,
+}

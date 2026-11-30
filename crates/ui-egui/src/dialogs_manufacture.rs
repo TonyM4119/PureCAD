@@ -9,6 +9,7 @@ use solidcraft_engine::doc::cam::{
     OriginOn, StockMode, StockPoint,
 };
 
+use crate::dialogs_tool_library::{ToolFields, shown, tool_fields};
 use crate::{
     SolveApp,
     dialogs::{Dialog, Kind},
@@ -19,9 +20,9 @@ use crate::{
 /// The dialog's state: a setup's fields, an operation's, or the tool library's.
 #[derive(Clone, Debug)]
 pub enum Cam {
-    Setup(SetupForm),
-    Operation(OperationForm),
-    Library(LibraryForm),
+    Setup(Box<SetupForm>),
+    Operation(Box<OperationForm>),
+    Library(Box<crate::dialogs_tool_library::LibraryForm>),
 }
 
 impl Cam {
@@ -112,22 +113,6 @@ impl Op {
     }
 }
 
-/// A tool's fields, as the operation and the library dialogs show them.
-#[derive(Clone, Debug, Default)]
-pub struct ToolFields {
-    pub number: String,
-    pub name: String,
-    /// An index into [`TOOL_SHAPES`].
-    pub shape: usize,
-    pub diameter: String,
-    pub flute_length: String,
-    pub flutes: String,
-    pub rpm: String,
-    /// Feeds are lengths a minute, typed in the design's units.
-    pub feed: String,
-    pub plunge_feed: String,
-}
-
 /// A height's fields: what it is from (0: the default) and the offset.
 #[derive(Clone, Debug, Default)]
 pub struct HeightField {
@@ -213,18 +198,6 @@ impl OperationForm {
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct LibraryForm {
-    /// 0: a new tool; n: the library's tool n - 1.
-    pub pick: usize,
-    pub tool: ToolFields,
-    /// The last import, export or starter set's outcome.
-    pub note: Option<Result<String, String>>,
-}
-
-const TOOL_SHAPES: &[(&str, CamToolShape)] =
-    &[("Flat end mill", CamToolShape::FlatEndMill), ("Ball end mill", CamToolShape::BallEndMill), ("Drill", CamToolShape::Drill)];
-
 const STOCK_MODES: &[(&str, StockMode)] = &[
     ("Relative size box", StockMode::RelativeBox),
     ("Fixed size box", StockMode::FixedBox),
@@ -260,30 +233,14 @@ const HEIGHT_FROM: &[(&str, HeightFrom)] = &[
     ("Retract height", HeightFrom::Retract),
 ];
 
-/// A length for a field: a plain number in the design's units, to six places with the trailing
-/// zeros dropped, so a value read back is the value saved (a 6 mm tool is 0.23622 in, not 0.24).
-fn shown(app: &SolveApp, mm: f64) -> String {
-    let k = crate::prefs::unit_scale(&app.session.doc.units).0;
-    let text = format!("{:.6}", mm * k);
-    let text = text.trim_end_matches('0').trim_end_matches('.');
-    if text == "-0" { "0".into() } else { text.to_string() }
-}
-
-/// A feed for a field: to two places (40 in/min, not 39.370079).
-fn shown_feed(app: &SolveApp, mm: f64) -> String {
-    let k = crate::prefs::unit_scale(&app.session.doc.units).0;
-    let text = format!("{:.2}", mm * k);
-    text.trim_end_matches('0').trim_end_matches('.').to_string()
-}
-
 fn mm(app: &SolveApp, text: &str) -> Option<f64> {
     crate::prefs::parse_length_mm(text, crate::prefs::unit_scale(&app.session.doc.units).0)
 }
 
 pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
     match id {
-        "cam.setup.new" => return Some((Kind::Cam(Cam::Setup(setup_form(app, None))), setup_inputs(app, None))),
-        "cam.tools" => return Some((Kind::Cam(Cam::Library(library_form(app, 0))), Vec::new())),
+        "cam.setup.new" => return Some((Kind::Cam(Cam::Setup(Box::new(setup_form(app, None)))), setup_inputs(app, None))),
+        "cam.tools" => return Some((Kind::Cam(Cam::Library(Box::default())), Vec::new())),
         _ => {}
     }
     let op = match id {
@@ -294,7 +251,7 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
         "cam.drill" => Op::Drill,
         _ => return None,
     };
-    Some((Kind::Cam(Cam::Operation(operation_form(app, op, None))), inputs(op)))
+    Some((Kind::Cam(Cam::Operation(Box::new(operation_form(app, op, None)))), inputs(op)))
 }
 
 fn inputs(op: Op) -> Vec<SelInput> {
@@ -388,20 +345,6 @@ fn setup_form(app: &SolveApp, setup: Option<&CamSetup>) -> SetupForm {
     }
 }
 
-fn tool_fields(app: &SolveApp, tool: &CamTool) -> ToolFields {
-    ToolFields {
-        number: tool.number.to_string(),
-        name: tool.name.clone(),
-        shape: TOOL_SHAPES.iter().position(|s| s.1 == tool.shape).unwrap_or(0),
-        diameter: shown(app, tool.diameter),
-        flute_length: shown(app, tool.flute_length),
-        flutes: tool.flutes.to_string(),
-        rpm: format!("{}", tool.spindle_rpm),
-        feed: shown_feed(app, tool.feed),
-        plunge_feed: shown_feed(app, tool.plunge_feed),
-    }
-}
-
 fn height_field(app: &SolveApp, h: Option<Height>) -> HeightField {
     match h {
         None => HeightField { from: 0, offset: shown(app, 0.0) },
@@ -472,22 +415,10 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
     }
 }
 
-fn library_form(app: &SolveApp, pick: usize) -> LibraryForm {
-    let tools = &app.session.doc.cam.tools;
-    let tool = match pick.checked_sub(1).and_then(|i| tools.get(i)) {
-        Some(t) => tool_fields(app, t),
-        None => {
-            let next = tools.iter().map(|t| t.number).max().unwrap_or(0) + 1;
-            tool_fields(app, &CamTool::end_mill(next, 6.0))
-        }
-    };
-    LibraryForm { pick, tool, note: None }
-}
-
 /// The dialog for an existing setup (the browser's Edit).
 pub fn for_setup(app: &SolveApp, id: u64) -> Option<Dialog> {
     let setup = app.session.doc.cam.setup(id)?;
-    let mut d = Dialog::new(Kind::Cam(Cam::Setup(setup_form(app, Some(setup)))), setup_inputs(app, Some(setup)));
+    let mut d = Dialog::new(Kind::Cam(Cam::Setup(Box::new(setup_form(app, Some(setup))))), setup_inputs(app, Some(setup)));
     d.extra.insert("setup".into(), json!(id));
     Some(d)
 }
@@ -496,7 +427,7 @@ pub fn for_setup(app: &SolveApp, id: u64) -> Option<Dialog> {
 pub fn for_operation(app: &SolveApp, id: u64) -> Option<Dialog> {
     let op = app.session.doc.cam.setups.iter().flat_map(|s| &s.operations).find(|o| o.id == id)?;
     let kind = Op::of(&op.kind);
-    let mut d = Dialog::new(Kind::Cam(Cam::Operation(operation_form(app, kind, Some(op)))), inputs(kind));
+    let mut d = Dialog::new(Kind::Cam(Cam::Operation(Box::new(operation_form(app, kind, Some(op))))), inputs(kind));
     d.extra.insert("operation".into(), json!(id));
     Some(d)
 }
@@ -505,30 +436,32 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, c: &mut Cam, inputs: &[SelInp
     match c {
         Cam::Setup(f) => setup_rows(app, ui, f, inputs, extra),
         Cam::Operation(f) => operation_rows(app, ui, f),
-        Cam::Library(f) => library_rows(app, ui, f),
+        Cam::Library(f) => crate::dialogs_tool_library::rows(app, ui, f),
     }
 }
 
-/// The setup dialog's tabs (Setup, Stock, Post Process), above its picks and rows.
+/// The setup's and the operations' tabs (Setup, Stock, Post Process; Tool, Geometry, Heights,
+/// Passes, Linking), above their picks and rows: always a row of tabs, never folded into a list
+/// (`compact` clips a long name rather than turning the row into a dropdown).
 pub fn tab_strip(app: &SolveApp, ui: &mut egui::Ui, c: &mut Cam) {
-    if let Cam::Operation(f) = c {
-        let tabs = OpTab::of(f.op);
-        let labels: Vec<&str> =
-            tabs.iter().map(|t| if t.label().starts_with("ui.") { app.tr_by_id(t.label()) } else { app.tr_label(t.label()) }).collect();
-        let icons: Vec<&str> = tabs.iter().map(|t| t.icon()).collect();
-        let config = crate::ui_kit::Segments { page_switch: true, icons: &icons, ..Default::default() };
-        crate::ui_kit::segmented(ui, &mut f.tab, &labels, config);
-        return;
-    }
-    let Cam::Setup(f) = c else { return };
-    let labels = [app.tr_label("Setup"), app.tr_label("Stock"), app.tr_label("Post Process")];
-    let config = crate::ui_kit::Segments {
-        page_switch: true,
-        icons: &["cam_setup", "cam_stock_materials", "cam_post"],
-        targets: &["cam_tab_setup", "cam_tab_stock", "cam_tab_post"],
-        ..Default::default()
+    let tabs = |ui: &mut egui::Ui, selected: &mut usize, labels: &[&str], targets: &[&str]| {
+        let config = crate::ui_kit::Segments { page_switch: true, compact: true, targets, ..Default::default() };
+        crate::ui_kit::segmented(ui, selected, labels, config);
     };
-    crate::ui_kit::segmented(ui, &mut f.tab, &labels, config);
+    match c {
+        Cam::Operation(f) => {
+            let list = OpTab::of(f.op);
+            let labels: Vec<&str> =
+                list.iter().map(|t| if t.label().starts_with("ui.") { app.tr_by_id(t.label()) } else { app.tr_label(t.label()) }).collect();
+            let targets: Vec<&str> = list.iter().map(|t| t.icon()).collect();
+            tabs(ui, &mut f.tab, &labels, &targets);
+        }
+        Cam::Setup(f) => {
+            let labels = [app.tr_label("Setup"), app.tr_label("Stock"), app.tr_label("Post Process")];
+            tabs(ui, &mut f.tab, &labels, &["cam_tab_setup", "cam_tab_stock", "cam_tab_post"]);
+        }
+        Cam::Library(_) => {}
+    }
 }
 
 fn axis_labels() -> Vec<&'static str> {
@@ -663,8 +596,7 @@ fn tool_rows(app: &SolveApp, ui: &mut egui::Ui, t: &mut ToolFields, enter: &mut 
         *enter |= text_row(ui, "Tool Number", &mut t.number, "").1;
     }
     *enter |= text_row(ui, "Tool Name", &mut t.name, "").1;
-    let shapes: Vec<String> = TOOL_SHAPES.iter().map(|s| app.tr_label(s.0).to_string()).collect();
-    let shapes: Vec<&str> = shapes.iter().map(String::as_str).collect();
+    let shapes: Vec<&str> = CamToolShape::ALL.iter().map(|s| app.tr_label(s.label())).collect();
     choice_row(ui, "Type", "cam_tool_shape", &mut t.shape, &shapes);
     *enter |= expr_row(ui, "Tool Diameter", &mut t.diameter);
     *enter |= expr_row(ui, "Flute Length", &mut t.flute_length);
@@ -683,10 +615,13 @@ fn height_row(app: &SolveApp, ui: &mut egui::Ui, label: &str, id: &str, h: &mut 
         .chain(HEIGHT_FROM.iter().filter(|f| retract || f.1 != HeightFrom::Retract).map(|f| app.tr_label(f.0).to_string()))
         .collect();
     let froms: Vec<&str> = froms.iter().map(String::as_str).collect();
-    choice_row(ui, label, id, &mut h.from, &froms);
-    if h.from > 0 {
-        *enter |= expr_row(ui, "Offset", &mut h.offset);
-    }
+    // Each height has an Offset row: its own id scope keeps the four apart.
+    ui.push_id(id, |ui| {
+        choice_row(ui, label, id, &mut h.from, &froms);
+        if h.from > 0 {
+            *enter |= expr_row(ui, "Offset", &mut h.offset);
+        }
+    });
 }
 
 fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm) -> bool {
@@ -776,58 +711,6 @@ fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm) 
     enter
 }
 
-fn library_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut LibraryForm) -> bool {
-    let mut enter = false;
-    let choices = library_choices(app, "New tool");
-    let choices: Vec<&str> = choices.iter().map(String::as_str).collect();
-    let was = f.pick;
-    choice_row(ui, "Tool", "cam_library_pick", &mut f.pick, &choices);
-    if f.pick != was {
-        let note = f.note.take();
-        *f = library_form(app, f.pick);
-        f.note = note;
-    }
-    crate::ui_kit::section(ui, "cam_library_tool", "Tool", true, |ui| {
-        tool_rows(app, ui, &mut f.tool, &mut enter, true);
-    });
-    crate::ui_kit::section(ui, "cam_library_manage", "Library", true, |ui| {
-        let existing = f.pick.checked_sub(1).and_then(|i| app.session.doc.cam.tools.get(i)).map(|t| t.number);
-        let button = |ui: &mut egui::Ui, label: &str, enabled: bool| {
-            crate::ui_kit::row(ui, "", |ui| crate::ui_kit::button(ui, label, crate::ui_kit::Button::Enabled(enabled))).clicked()
-        };
-        if button(ui, app.tr_label("Delete Tool"), existing.is_some())
-            && let Some(number) = existing
-        {
-            f.note = Some(app.run("cam.tool.delete", json!({ "number": number })).map(|_| app.tr_label("Tool deleted").to_string()));
-            let note = f.note.take();
-            *f = library_form(app, 0);
-            f.note = note;
-        }
-        if button(ui, app.tr_label("Add Router Starter Tools"), true) {
-            f.note = Some(
-                app.run("cam.tool.starter", json!({}))
-                    .map(|v| crate::tr!(app, "manufacture.tools_added", count = &v["added"].as_array().map_or(0, Vec::len).to_string())),
-            );
-        }
-        if button(ui, app.tr_label("Import Library…"), true) {
-            app.pick_open_command("cam.tool.import", json!({}), &["json"]);
-        }
-        if button(ui, app.tr_label("Export Library…"), !app.session.doc.cam.tools.is_empty()) {
-            app.pick_save_command("tool-library.json", &["json"], "cam.tool.export", json!({}));
-        }
-    });
-    match &f.note {
-        Some(Ok(text)) => {
-            crate::ui_kit::text(ui, text, crate::ui_kit::Text::Hint("cam_library_note"));
-        }
-        Some(Err(e)) => {
-            crate::ui_kit::text(ui, e, crate::ui_kit::Text::Error("cam_library_note"));
-        }
-        None => {}
-    }
-    enter
-}
-
 pub fn commands(app: &SolveApp, c: &Cam, inputs: &[SelInput], extra: &Map<String, Value>) -> Result<Vec<(String, Value)>, String> {
     match c {
         Cam::Setup(f) => {
@@ -842,7 +725,8 @@ pub fn commands(app: &SolveApp, c: &Cam, inputs: &[SelInput], extra: &Map<String
             Ok(vec![(cmd.into(), Value::Object(args))])
         }
         Cam::Operation(f) => operation_command(app, f, inputs, extra),
-        Cam::Library(f) => library_command(app, f),
+        // The library saves as it goes: its card only closes.
+        Cam::Library(_) => Ok(Vec::new()),
     }
 }
 
@@ -965,7 +849,7 @@ fn setup_args(app: &SolveApp, f: &SetupForm, inputs: &[SelInput], extra: &Map<St
 fn tool_args(app: &SolveApp, t: &ToolFields, args: &mut Map<String, Value>, prefix: &str) -> Result<(), String> {
     let key = |k: &str| if prefix.is_empty() { k.to_string() } else { format!("{prefix}{k}") };
     args.insert(key("name"), json!(t.name.trim()));
-    args.insert(key("shape"), json!(["flat_end_mill", "ball_end_mill", "drill"].get(t.shape).copied().unwrap_or("flat_end_mill")));
+    args.insert(key("shape"), json!(CamToolShape::ALL.get(t.shape).copied().unwrap_or_default().id()));
     length_arg(app, args, &key("diameter"), "Tool Diameter", &t.diameter)?;
     Ok(())
 }
@@ -974,6 +858,11 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
     let mut args = Map::new();
     if !f.name.trim().is_empty() {
         args.insert("name".into(), json!(f.name.trim()));
+    }
+    // A library tool comes whole (its holder lengths, angles and offsets too); the fields then
+    // change the operation's copy.
+    if let Some(t) = f.library.checked_sub(1).and_then(|i| app.session.doc.cam.tools.get(i)) {
+        args.insert("library_tool".into(), json!(t.number));
     }
     tool_args(app, &f.tool, &mut args, "tool_")?;
     number_arg::<u32>(app, &mut args, "tool_number", "Tool Number", &f.tool.number)?;
@@ -1069,27 +958,4 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
         None => f.op.command().to_string(),
     };
     Ok(vec![(cmd, Value::Object(args))])
-}
-
-fn library_command(app: &SolveApp, f: &LibraryForm) -> Result<Vec<(String, Value)>, String> {
-    let mut args = Map::new();
-    tool_args(app, &f.tool, &mut args, "")?;
-    number_arg::<u32>(app, &mut args, "flutes", "Flutes", &f.tool.flutes)?;
-    length_arg(app, &mut args, "flute_length", "Flute Length", &f.tool.flute_length)?;
-    number_arg::<f64>(app, &mut args, "rpm", "Spindle Speed (rpm)", &f.tool.rpm)?;
-    length_arg(app, &mut args, "feed", "Cutting Feed (per minute)", &f.tool.feed)?;
-    length_arg(app, &mut args, "plunge_feed", "Plunge Feed (per minute)", &f.tool.plunge_feed)?;
-    let existing = f.pick.checked_sub(1).and_then(|i| app.session.doc.cam.tools.get(i)).map(|t| t.number);
-    let cmd = match existing {
-        Some(number) => {
-            args.insert("number".into(), json!(number));
-            number_arg::<u32>(app, &mut args, "new_number", "Tool Number", &f.tool.number)?;
-            "cam.tool.edit"
-        }
-        None => {
-            number_arg::<u32>(app, &mut args, "number", "Tool Number", &f.tool.number)?;
-            "cam.tool.new"
-        }
-    };
-    Ok(vec![(cmd.into(), Value::Object(args))])
 }

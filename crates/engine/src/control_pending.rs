@@ -28,7 +28,18 @@ const READ_METHODS: &[&str] = &[
 
 /// Commands that write a file and leave the design as it is. `file.save` and `file.save_as`
 /// count: they mark the design saved, but change nothing in it.
-const FILE_COMMANDS: &[&str] = &["file.export", "file.save", "file.save_as", "file.save_mesh"];
+/// Commands that write a file however they are called: the saves, and PureCAD's tool libraries
+/// on this computer.
+const FILE_COMMANDS: &[&str] = &[
+    "cam.library.delete_tool",
+    "cam.library.from_document",
+    "cam.library.new",
+    "cam.library.put",
+    "file.export",
+    "file.save",
+    "file.save_as",
+    "file.save_mesh",
+];
 
 /// Commands that only read the design (inspection, lists, measurements).
 pub fn command_reads_only(id: &str) -> bool {

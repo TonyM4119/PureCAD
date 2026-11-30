@@ -447,10 +447,54 @@ pub struct CamTool {
     pub feed: f64,
     /// Plunge and ramp feed (mm/min).
     pub plunge_feed: f64,
+    /// The rest of what a tool library keeps: where it is from, its shape's details, its holder
+    /// lengths, more cutting data and its post-processor numbers.
+    #[serde(flatten)]
+    pub extra: CamToolExtra,
 }
 
 fn two() -> u32 {
     2
+}
+
+/// A library tool's further details; every one optional (mm, mm/min and degrees).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CamToolExtra {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub vendor: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub product_id: String,
+    /// A note for the post processor's tool list.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub comment: String,
+    /// A bull nose's corner radius.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corner_radius: Option<f64>,
+    /// A drill's point angle or a V-bit's included angle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tip_angle: Option<f64>,
+    /// A V-bit's flat tip.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tip_diameter: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shaft_diameter: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overall_length: Option<f64>,
+    /// How far it sticks out of the holder: the tool length the CAM engine checks against.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length_below_holder: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shoulder_length: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ramp_feed: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ramp_angle: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stepover: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length_offset: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diameter_offset: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -459,7 +503,40 @@ pub enum CamToolShape {
     #[default]
     FlatEndMill,
     BallEndMill,
+    BullNose,
+    /// A V-bit or chamfer mill.
+    VBit,
     Drill,
+}
+
+impl CamToolShape {
+    pub const ALL: &[CamToolShape] =
+        &[CamToolShape::FlatEndMill, CamToolShape::BallEndMill, CamToolShape::BullNose, CamToolShape::VBit, CamToolShape::Drill];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            CamToolShape::FlatEndMill => "flat_end_mill",
+            CamToolShape::BallEndMill => "ball_end_mill",
+            CamToolShape::BullNose => "bull_nose",
+            CamToolShape::VBit => "v_bit",
+            CamToolShape::Drill => "drill",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<CamToolShape> {
+        CamToolShape::ALL.iter().copied().find(|s| s.id() == id)
+    }
+
+    /// What the tool library calls it.
+    pub fn label(self) -> &'static str {
+        match self {
+            CamToolShape::FlatEndMill => "Flat end mill",
+            CamToolShape::BallEndMill => "Ball end mill",
+            CamToolShape::BullNose => "Bull nose end mill",
+            CamToolShape::VBit => "Chamfer / V-bit",
+            CamToolShape::Drill => "Drill",
+        }
+    }
 }
 
 impl CamTool {
@@ -475,6 +552,7 @@ impl CamTool {
             spindle_rpm: 18000.0,
             feed: 1000.0,
             plunge_feed: 300.0,
+            extra: CamToolExtra::default(),
         }
     }
 
@@ -489,6 +567,7 @@ impl CamTool {
             spindle_rpm: 6000.0,
             feed: 200.0,
             plunge_feed: 200.0,
+            extra: CamToolExtra::default(),
         }
     }
 
@@ -500,6 +579,8 @@ impl CamTool {
         let what = match self.shape {
             CamToolShape::FlatEndMill => "flat end mill",
             CamToolShape::BallEndMill => "ball end mill",
+            CamToolShape::BullNose => "bull nose end mill",
+            CamToolShape::VBit => "V-bit",
             CamToolShape::Drill => "drill",
         };
         format!("Ø{} mm {what}", trim(self.diameter))
@@ -519,6 +600,7 @@ impl CamTool {
             spindle_rpm: rpm,
             feed,
             plunge_feed: feed / 3.0,
+            extra: CamToolExtra::default(),
         };
         vec![
             mill(1, "1/4 in flat end mill, 2 flute", CamToolShape::FlatEndMill, inch / 4.0, inch, 2, 18000.0, 2540.0),
@@ -537,7 +619,13 @@ impl CamTool {
         let shape = match self.shape {
             CamToolShape::FlatEndMill => ToolShape::FlatEndMill,
             CamToolShape::BallEndMill => ToolShape::BallEndMill,
-            CamToolShape::Drill => ToolShape::Drill { point_angle: 118.0 },
+            CamToolShape::BullNose => {
+                ToolShape::BullNose { corner_radius: self.extra.corner_radius.unwrap_or(self.diameter / 10.0).min(self.diameter / 2.0) }
+            }
+            CamToolShape::VBit => {
+                ToolShape::VBit { angle: self.extra.tip_angle.unwrap_or(90.0), tip_diameter: self.extra.tip_diameter.unwrap_or(0.0) }
+            }
+            CamToolShape::Drill => ToolShape::Drill { point_angle: self.extra.tip_angle.unwrap_or(118.0) },
         };
         solidcraft_cam::Tool {
             number: self.number,
@@ -545,7 +633,7 @@ impl CamTool {
             shape,
             diameter: self.diameter,
             flute_length: self.flute_length,
-            length: self.flute_length + 10.0,
+            length: self.extra.length_below_holder.unwrap_or(self.flute_length + 10.0),
             flutes: self.flutes,
             cutting: Some(self.cutting()),
         }

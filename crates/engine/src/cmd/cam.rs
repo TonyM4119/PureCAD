@@ -18,7 +18,10 @@ use solidcraft_geom::{Seg2ArcFit, Seg2Geom};
 use super::CommandSpec;
 use crate::params::bad;
 use crate::schema::TypedContract;
-use crate::schema::cam::{HeightParams, OperationParams, OperationRef, PostParams, SetupParams, SetupRef, ToolFile, ToolParams, ToolRef};
+use crate::schema::cam::{
+    HeightParams, LibraryCopy, LibraryRef, LibraryTool, OperationParams, OperationRef, PostParams, SetupParams, SetupRef, ToolFile, ToolParams,
+    ToolPut, ToolRef,
+};
 use crate::{Result, Session};
 
 const MILLING: &str = "CAM MILLING";
@@ -35,6 +38,12 @@ const TOOL: TypedContract<ToolParams> = TypedContract::new();
 const TOOL_REF: TypedContract<ToolRef> = TypedContract::new();
 const TOOL_FILE: TypedContract<ToolFile> = TypedContract::new();
 const NONE: TypedContract<crate::schema::cam::NoParams> = TypedContract::new();
+const LIBRARY: TypedContract<LibraryRef> = TypedContract::new();
+const PUT: TypedContract<ToolPut> = TypedContract::new();
+const LIBRARY_TOOL: TypedContract<LibraryTool> = TypedContract::new();
+const COPY: TypedContract<LibraryCopy> = TypedContract::new();
+/// Tool libraries a computer may keep.
+const MAX_LIBRARIES: usize = 200;
 /// Tools a library may hold.
 const MAX_TOOLS: usize = 1000;
 
@@ -107,6 +116,46 @@ pub static COMMANDS: &[CommandSpec] = &[
         .noundo()
         .read_only()
         .params("path: the JSON file to write → path, tools: count"),
+    CommandSpec::new("cam.tool.put", "Save Tool", crate::checked!("cam.tool.put", tool_put))
+        .icon("cam_tool_library")
+        .contract(&PUT)
+        .params("tool: a whole tool (see the schema); replace?: the number of the tool it replaces → number"),
+    CommandSpec::new("cam.tool.from_library", "Copy Tools to the Design", crate::checked!("cam.tool.from_library", tool_from_library))
+        .icon("cam_tool_library")
+        .contract(&COPY)
+        .params("library: a library on this computer; numbers?: [number] (none: all) → copied: [number] (a tool replaces the design's with its number)"),
+    CommandSpec::new("cam.library.list", "Tool Libraries", crate::checked!("cam.library.list", library_list))
+        .icon("cam_tool_library")
+        .contract(&NONE)
+        .noundo()
+        .read_only()
+        .params("→ libraries: [{name, tools: count}] (on this computer, shared by every design), folder"),
+    CommandSpec::new("cam.library.tools", "Library Tools", crate::checked!("cam.library.tools", library_tools))
+        .icon("cam_tool_library")
+        .contract(&LIBRARY)
+        .noundo()
+        .read_only()
+        .params("library → tools: [tool]"),
+    CommandSpec::new("cam.library.new", "New Tool Library", crate::checked!("cam.library.new", library_new))
+        .icon("cam_tool_library")
+        .contract(&LIBRARY)
+        .noundo()
+        .params("library: its name (letters, digits, spaces, - and _) → library"),
+    CommandSpec::new("cam.library.put", "Save Library Tool", crate::checked!("cam.library.put", library_put))
+        .icon("cam_tool_library")
+        .contract(&PUT)
+        .noundo()
+        .params("library; tool: a whole tool; replace?: the number of the tool it replaces → number"),
+    CommandSpec::new("cam.library.delete_tool", "Delete Library Tool", crate::checked!("cam.library.delete_tool", library_delete_tool))
+        .icon("delete")
+        .contract(&LIBRARY_TOOL)
+        .noundo()
+        .params("library, number → deleted: number"),
+    CommandSpec::new("cam.library.from_document", "Copy Design Tools to a Library", crate::checked!("cam.library.from_document", library_from_document))
+        .icon("cam_tool_library")
+        .contract(&COPY)
+        .noundo()
+        .params("library; numbers?: [number] (none: all the design's tools) → copied: [number]"),
     CommandSpec::new("cam.setup.delete", "Delete Setup", crate::checked!("cam.setup.delete", setup_delete))
         .icon("delete")
         .contract(&SETUP_REF)
@@ -391,12 +440,49 @@ fn tools_list(s: &mut Session, _p: &Value) -> Result<Value> {
 }
 
 fn tool_shape(cmd: &str, id: &str) -> Result<CamToolShape> {
-    match id {
-        "flat_end_mill" => Ok(CamToolShape::FlatEndMill),
-        "ball_end_mill" => Ok(CamToolShape::BallEndMill),
-        "drill" => Ok(CamToolShape::Drill),
-        _ => Err(bad(cmd, "the tool shape must be flat_end_mill, ball_end_mill or drill")),
+    CamToolShape::from_id(id).ok_or_else(|| bad(cmd, "the tool shape must be flat_end_mill, ball_end_mill, bull_nose, v_bit or drill"))
+}
+
+/// Refuses a tool whose numbers can't be cut with (a library tool comes whole, from a dialog or
+/// a file).
+fn check_tool(cmd: &str, t: &CamTool) -> Result<()> {
+    tool_number(cmd, t.number)?;
+    let n = t.number;
+    let positive = |v: f64, max: f64| v.is_finite() && v > 0.0 && v <= max;
+    if !positive(t.diameter, 500.0) || !positive(t.flute_length, 1000.0) || t.flutes == 0 || t.flutes > 50 {
+        return Err(bad(cmd, format!("tool {n}: the diameter, flute length or flutes are out of range")));
     }
+    if !positive(t.spindle_rpm, 200_000.0) || !positive(t.feed, 1_000_000.0) || !positive(t.plunge_feed, 1_000_000.0) {
+        return Err(bad(cmd, format!("tool {n}: the spindle speed or a feed is out of range")));
+    }
+    let e = &t.extra;
+    for (v, what) in [
+        (e.corner_radius, "corner radius"),
+        (e.shaft_diameter, "shaft diameter"),
+        (e.overall_length, "overall length"),
+        (e.length_below_holder, "length below the holder"),
+        (e.shoulder_length, "shoulder length"),
+        (e.ramp_feed, "ramp feed"),
+        (e.stepover, "stepover"),
+    ] {
+        if v.is_some_and(|v| !positive(v, 1_000_000.0)) {
+            return Err(bad(cmd, format!("tool {n}: the {what} must be more than zero")));
+        }
+    }
+    if e.corner_radius.is_some_and(|r| r > t.diameter / 2.0) {
+        return Err(bad(cmd, format!("tool {n}: the corner radius is more than half the diameter")));
+    }
+    if e.tip_angle.is_some_and(|a| !(a.is_finite() && a > 0.0 && a < 180.0)) || e.ramp_angle.is_some_and(|a| !(a.is_finite() && a > 0.0 && a < 90.0))
+    {
+        return Err(bad(cmd, format!("tool {n}: an angle is out of range")));
+    }
+    if e.tip_diameter.is_some_and(|d| !(d.is_finite() && d >= 0.0 && d < t.diameter)) {
+        return Err(bad(cmd, format!("tool {n}: the tip diameter must be under the tool's diameter")));
+    }
+    if [&t.name, &e.vendor, &e.product_id, &e.comment].iter().any(|s| s.chars().count() > 200) {
+        return Err(bad(cmd, format!("tool {n}: a name, vendor, product id or comment is longer than 200 characters")));
+    }
+    Ok(())
 }
 
 fn tool_number(cmd: &str, n: u32) -> Result<u32> {
@@ -519,11 +605,7 @@ fn tool_import(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let (mut added, mut replaced) = (Vec::new(), Vec::new());
     for tool in file.tools {
-        tool_number(CMD, tool.number)?;
-        let ok = [tool.diameter, tool.flute_length, tool.spindle_rpm, tool.feed, tool.plunge_feed].iter().all(|v| v.is_finite() && *v > 0.0);
-        if !ok || tool.diameter > 200.0 || tool.flutes == 0 {
-            return Err(bad(CMD, format!("tool {} in the file has a size, speed or feed out of range", tool.number)));
-        }
+        check_tool(CMD, &tool)?;
         if s.doc.cam.tool(tool.number).is_some() {
             replaced.push(tool.number)
         } else {
@@ -544,6 +626,206 @@ fn tool_export(s: &mut Session, p: &Value) -> Result<Value> {
     let text = serde_json::to_string_pretty(&file).map_err(|e| bad(CMD, e.to_string()))?;
     std::fs::write(&r.path, text).map_err(|e| bad(CMD, format!("{}: {e}", r.path)))?;
     Ok(json!({ "path": r.path, "tools": file.tools.len() }))
+}
+
+// --- tool libraries on this computer ------------------------------------------------------------
+
+/// Where this computer's tool libraries are kept: `tool-libraries` in the settings folder (the
+/// tests: their own folder). None in the browser.
+fn library_dir() -> Option<std::path::PathBuf> {
+    if cfg!(test) {
+        return Some(std::env::temp_dir().join(format!("purecad-test-tool-libraries-{}", std::process::id())));
+    }
+    crate::plugin::user_storage::settings_dir().map(|d| d.join("tool-libraries"))
+}
+
+fn library_path(cmd: &str, name: &str) -> Result<std::path::PathBuf> {
+    let name = name.trim();
+    let ok = !name.is_empty()
+        && name.chars().count() <= 60
+        && name.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
+        && !name.eq_ignore_ascii_case("document");
+    if !ok {
+        return Err(bad(cmd, "a library's name is letters, digits, spaces, - and _ (at most 60), and not \"document\""));
+    }
+    let dir = library_dir().ok_or_else(|| bad(cmd, "tool libraries on this computer aren't available here"))?;
+    Ok(dir.join(format!("{name}.json")))
+}
+
+fn read_library(cmd: &str, name: &str) -> Result<Vec<CamTool>> {
+    let path = library_path(cmd, name)?;
+    let meta = std::fs::metadata(&path).map_err(|_| bad(cmd, format!("no tool library {name}")))?;
+    if meta.len() > 16 * 1024 * 1024 {
+        return Err(bad(cmd, format!("tool library {name} is too large")));
+    }
+    let text = std::fs::read_to_string(&path).map_err(|e| bad(cmd, format!("{name}: {e}")))?;
+    let file: LibraryFile = serde_json::from_str(&text).map_err(|e| bad(cmd, format!("{name}: not a tool library: {e}")))?;
+    Ok(file.tools)
+}
+
+fn write_library(cmd: &str, name: &str, mut tools: Vec<CamTool>) -> Result<()> {
+    if tools.len() > MAX_TOOLS {
+        return Err(bad(cmd, "the tool library is full"));
+    }
+    tools.sort_by_key(|t| t.number);
+    let path = library_path(cmd, name)?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| bad(cmd, format!("{}: {e}", dir.display())))?;
+    }
+    let text = serde_json::to_string_pretty(&LibraryFile { tools }).map_err(|e| bad(cmd, e.to_string()))?;
+    // Written beside it and moved over it, so a failed write never leaves half a library.
+    let part = path.with_extension("json.part");
+    std::fs::write(&part, text).map_err(|e| bad(cmd, format!("{}: {e}", part.display())))?;
+    std::fs::rename(&part, &path).map_err(|e| bad(cmd, format!("{}: {e}", path.display())))
+}
+
+/// `tools` with `tool` put in: replacing `replace` (or a tool with its number when new).
+fn put_into(cmd: &str, tools: &mut Vec<CamTool>, tool: CamTool, replace: Option<u32>) -> Result<()> {
+    match replace {
+        Some(old) => {
+            if !tools.iter().any(|t| t.number == old) {
+                return Err(bad(cmd, format!("no tool {old} to replace")));
+            }
+            if tool.number != old && tools.iter().any(|t| t.number == tool.number) {
+                return Err(bad(cmd, format!("there is already a tool {}", tool.number)));
+            }
+            tools.retain(|t| t.number != old);
+        }
+        None if tools.iter().any(|t| t.number == tool.number) => return Err(bad(cmd, format!("there is already a tool {}", tool.number))),
+        None if tools.len() >= MAX_TOOLS => return Err(bad(cmd, "the tool library is full")),
+        None => {}
+    }
+    tools.push(tool);
+    tools.sort_by_key(|t| t.number);
+    Ok(())
+}
+
+fn whole_tool(cmd: &str, v: &Value) -> Result<CamTool> {
+    let tool: CamTool = serde_json::from_value(v.clone()).map_err(|e| bad(cmd, format!("`tool`: {e}")))?;
+    check_tool(cmd, &tool)?;
+    Ok(tool)
+}
+
+fn tool_put(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.tool.put";
+    let r: ToolPut = crate::schema::read(CMD, p)?;
+    if r.library.is_some() {
+        return Err(bad(CMD, "`library` is for cam.library.put: this saves to the design's library"));
+    }
+    let tool = whole_tool(CMD, &r.tool)?;
+    let number = tool.number;
+    let mut tools = s.doc.cam.tools.clone();
+    put_into(CMD, &mut tools, tool, r.replace)?;
+    s.doc_mut().cam.tools = tools;
+    Ok(json!({ "number": number }))
+}
+
+fn tool_from_library(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.tool.from_library";
+    let r: LibraryCopy = crate::schema::read(CMD, p)?;
+    let tools = read_library(CMD, &r.library)?;
+    let picked: Vec<CamTool> = match &r.numbers {
+        Some(n) => tools.into_iter().filter(|t| n.contains(&t.number)).collect(),
+        None => tools,
+    };
+    if picked.is_empty() {
+        return Err(bad(CMD, "none of those tools is in the library"));
+    }
+    let mut copied = Vec::new();
+    for tool in picked {
+        copied.push(tool.number);
+        s.doc_mut().cam.put_tool(tool);
+    }
+    if s.doc.cam.tools.len() > MAX_TOOLS {
+        return Err(bad(CMD, "the design's tool library would be too large"));
+    }
+    Ok(json!({ "copied": copied }))
+}
+
+fn library_list(_s: &mut Session, _p: &Value) -> Result<Value> {
+    let Some(dir) = library_dir() else {
+        return Ok(json!({ "libraries": [], "folder": null }));
+    };
+    let mut libraries = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for entry in entries.flatten().take(MAX_LIBRARIES * 4) {
+            let path = entry.path();
+            let (Some(stem), Some("json")) = (path.file_stem().and_then(|s| s.to_str()), path.extension().and_then(|e| e.to_str())) else { continue };
+            if library_path("cam.library.list", stem).is_err() {
+                continue;
+            }
+            let count = read_library("cam.library.list", stem).map_or(0, |t| t.len());
+            libraries.push(json!({ "name": stem, "tools": count }));
+        }
+    }
+    libraries.sort_by_key(|l| l["name"].as_str().unwrap_or_default().to_lowercase());
+    libraries.truncate(MAX_LIBRARIES);
+    Ok(json!({ "libraries": libraries, "folder": dir.display().to_string() }))
+}
+
+fn library_tools(_s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.library.tools";
+    let r: LibraryRef = crate::schema::read(CMD, p)?;
+    Ok(json!({ "tools": read_library(CMD, &r.library)? }))
+}
+
+fn library_new(_s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.library.new";
+    let r: LibraryRef = crate::schema::read(CMD, p)?;
+    let path = library_path(CMD, &r.library)?;
+    if path.exists() {
+        return Err(bad(CMD, format!("there is already a tool library {}", r.library.trim())));
+    }
+    if let Some(dir) = path.parent()
+        && std::fs::read_dir(dir).is_ok_and(|e| e.count() >= MAX_LIBRARIES)
+    {
+        return Err(bad(CMD, "there are too many tool libraries"));
+    }
+    write_library(CMD, &r.library, Vec::new())?;
+    Ok(json!({ "library": r.library.trim() }))
+}
+
+fn library_put(_s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.library.put";
+    let r: ToolPut = crate::schema::read(CMD, p)?;
+    let library = r.library.ok_or_else(|| bad(CMD, "`library` is required"))?;
+    let tool = whole_tool(CMD, &r.tool)?;
+    let number = tool.number;
+    let mut tools = read_library(CMD, &library)?;
+    put_into(CMD, &mut tools, tool, r.replace)?;
+    write_library(CMD, &library, tools)?;
+    Ok(json!({ "number": number }))
+}
+
+fn library_delete_tool(_s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.library.delete_tool";
+    let r: LibraryTool = crate::schema::read(CMD, p)?;
+    let mut tools = read_library(CMD, &r.library)?;
+    let before = tools.len();
+    tools.retain(|t| t.number != r.number);
+    if tools.len() == before {
+        return Err(bad(CMD, format!("no tool {} in {}", r.number, r.library)));
+    }
+    write_library(CMD, &r.library, tools)?;
+    Ok(json!({ "deleted": r.number }))
+}
+
+fn library_from_document(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.library.from_document";
+    let r: LibraryCopy = crate::schema::read(CMD, p)?;
+    let picked: Vec<CamTool> = s.doc.cam.tools.iter().filter(|t| r.numbers.as_ref().is_none_or(|n| n.contains(&t.number))).cloned().collect();
+    if picked.is_empty() {
+        return Err(bad(CMD, "the design's library has none of those tools"));
+    }
+    let mut tools = read_library(CMD, &r.library)?;
+    let mut copied = Vec::new();
+    for tool in picked {
+        copied.push(tool.number);
+        tools.retain(|t| t.number != tool.number);
+        tools.push(tool);
+    }
+    write_library(CMD, &r.library, tools)?;
+    Ok(json!({ "copied": copied }))
 }
 
 fn origins() -> String {

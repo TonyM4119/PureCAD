@@ -273,3 +273,45 @@ fn linking_sets_direction_entry_and_lead_and_the_dialogs_exact_regions_flag_is_a
     assert!(s.doc.cam.setups[0].operations[0].linking.lead.is_none());
     assert!(s.execute("cam.operation.edit", &json!({"operation": op, "ramp_angle": 95})).is_err());
 }
+
+#[test]
+fn libraries_on_this_computer_keep_whole_tools_and_trade_them_with_the_design() {
+    let (mut s, _) = plate();
+    let name = format!("Porta Door {}", std::process::id() % 1000);
+    run(&mut s, "cam.library.new", json!({"library": name}));
+    assert!(s.execute("cam.library.new", &json!({"library": name})).is_err(), "no second library of that name");
+    assert!(s.execute("cam.library.new", &json!({"library": "../escape"})).is_err());
+    assert!(s.execute("cam.library.new", &json!({"library": "Document"})).is_err());
+    let tool = json!({
+        "number": 7, "name": "1/4 in compression", "shape": "bull_nose", "diameter": 6.35, "flute_length": 25.4, "flutes": 2,
+        "spindle_rpm": 18000, "feed": 2540, "plunge_feed": 760, "corner_radius": 0.5, "vendor": "Amana", "length_below_holder": 30,
+        "length_offset": 7
+    });
+    run(&mut s, "cam.library.put", json!({"library": name, "tool": tool}));
+    assert!(s.execute("cam.library.put", &json!({"library": name, "tool": tool})).is_err(), "tool 7 is taken");
+    let mut renumbered = tool.clone();
+    renumbered["number"] = json!(8);
+    run(&mut s, "cam.library.put", json!({"library": name, "tool": renumbered, "replace": 7}));
+    let listed = run(&mut s, "cam.library.list", json!({}));
+    let entry = listed["libraries"].as_array().unwrap().iter().find(|l| l["name"] == json!(name)).cloned().unwrap();
+    assert_eq!(entry["tools"], 1);
+    let tools = run(&mut s, "cam.library.tools", json!({"library": name}))["tools"].clone();
+    assert_eq!((tools[0]["number"].clone(), tools[0]["vendor"].clone()), (json!(8), json!("Amana")));
+    // Into the design, where an operation can use it, and back.
+    run(&mut s, "cam.tool.from_library", json!({"library": name}));
+    let t = s.doc.cam.tool(8).cloned().unwrap();
+    assert_eq!((t.shape, t.extra.corner_radius, t.as_cam().length), (solidcraft_doc::cam::CamToolShape::BullNose, Some(0.5), 30.0));
+    run(
+        &mut s,
+        "cam.tool.put",
+        json!({"tool": {"number": 9, "diameter": 3, "flute_length": 12, "spindle_rpm": 18000, "feed": 1200, "plunge_feed": 400}}),
+    );
+    run(&mut s, "cam.library.from_document", json!({"library": name, "numbers": [9]}));
+    assert_eq!(run(&mut s, "cam.library.tools", json!({"library": name}))["tools"].as_array().unwrap().len(), 2);
+    run(&mut s, "cam.library.delete_tool", json!({"library": name, "number": 9}));
+    assert!(
+        s.execute("cam.tool.put", &json!({"tool": {"number": 10, "diameter": -1, "flute_length": 1, "spindle_rpm": 1, "feed": 1, "plunge_feed": 1}}))
+            .is_err()
+    );
+    let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("purecad-test-tool-libraries-{}", std::process::id())));
+}
