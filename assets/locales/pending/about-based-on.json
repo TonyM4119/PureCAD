@@ -2,5 +2,25 @@
   "en": {
     "about.based_on": "Based on {upstream}, by the {upstream} contributors, under the MIT and Apache 2.0 licences.",
     "about.based_on_link": "{upstream} project"
+  },
+  "ar": {
+    "about.based_on": "مبني على {upstream}، من المساهمين في {upstream}، بموجب ترخيصي MIT وApache 2.0.",
+    "about.based_on_link": "مشروع {upstream}"
+  },
+  "he": {
+    "about.based_on": "מבוסס על {upstream}, מאת התורמים של {upstream}, תחת רישיונות MIT ו־Apache 2.0.",
+    "about.based_on_link": "פרויקט {upstream}"
+  },
+  "ja": {
+    "about.based_on": "{upstream} をベースにしています。{upstream} の貢献者によるもので、MIT と Apache 2.0 のライセンスで提供されています。",
+    "about.based_on_link": "{upstream} プロジェクト"
+  },
+  "vi": {
+    "about.based_on": "Dựa trên {upstream}, do những người đóng góp cho {upstream} phát triển, theo giấy phép MIT và Apache 2.0.",
+    "about.based_on_link": "Dự án {upstream}"
+  },
+  "zh": {
+    "about.based_on": "基于 {upstream}，由 {upstream} 贡献者开发，采用 MIT 和 Apache 2.0 许可证。",
+    "about.based_on_link": "{upstream} 项目"
   }
 }

@@ -1,5 +1,20 @@
 {
   "en": {
     "Select": "Select"
+  },
+  "ar": {
+    "Select": "تحديد"
+  },
+  "he": {
+    "Select": "בחירה"
+  },
+  "ja": {
+    "Select": "選択"
+  },
+  "vi": {
+    "Select": "Chọn"
+  },
+  "zh": {
+    "Select": "选择"
   }
 }
