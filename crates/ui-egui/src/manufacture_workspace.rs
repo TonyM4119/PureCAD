@@ -45,6 +45,9 @@ pub struct State {
     /// The setup dialog's stock and origin as `cam.setup.preview` last gave them, drawn while
     /// the dialog is open.
     pub preview: Option<serde_json::Value>,
+    /// An operation dialog's heights as `cam.operation.heights` last gave them, drawn as planes
+    /// over the stock while its Heights tab is open.
+    pub heights: Option<serde_json::Value>,
     /// Setups and operations whose toolpaths the browser's eyes hide (by id), as Fusion's.
     pub hidden: std::collections::BTreeSet<u64>,
 }
@@ -328,6 +331,7 @@ pub fn paint_toolpaths(app: &SolveApp, painter: &egui::Painter, proj: &crate::vi
         paint_box_points(app, painter, proj);
         return;
     }
+    paint_heights(app, painter, proj);
     let Some(g) = app.manufacture.generated.as_ref() else {
         return;
     };
@@ -358,6 +362,44 @@ pub fn paint_toolpaths(app: &SolveApp, painter: &egui::Painter, proj: &crate::vi
             }
             last = here;
         }
+    }
+}
+
+/// An operation's heights as Fusion draws them while its Heights tab is open: each a plane over
+/// the stock in its own colour, with a tag at a corner naming it and its height.
+fn paint_heights(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Proj) {
+    // Only while an operation dialog is open (its Heights tab clears them when left).
+    if !matches!(app.dialog.as_ref().map(|d| &d.kind), Some(crate::dialogs::Kind::Cam(crate::dialogs_manufacture::Cam::Operation(_)))) {
+        return;
+    }
+    let Some(reply) = app.manufacture.heights.as_ref() else { return };
+    let Some(levels) = reply["heights"].as_array() else { return };
+    let t = solidcraft_theme::Tokens::get();
+    let font = egui::FontId::proportional(t.font_body);
+    // Side by side heights would hide each other's tags: each takes another corner.
+    for (k, level) in levels.iter().enumerate() {
+        let name = level["name"].as_str().unwrap_or_default();
+        let (colour, label) = match name {
+            "clearance" => (t.axis_x, "Clearance"),
+            "retract" => (t.warning, "Retract"),
+            "feed" => (t.axis_y, "Feed"),
+            "top" => (t.axis_z, "Top"),
+            _ => (t.accent, "Bottom"),
+        };
+        let corners: Vec<[f64; 3]> = serde_json::from_value(level["corners"].clone()).unwrap_or_default();
+        let screen: Vec<egui::Pos2> = corners.iter().filter_map(|c| proj.to_screen_xyz(*c)).collect();
+        if screen.len() != 4 {
+            continue;
+        }
+        let stroke = egui::Stroke::new(1.5, colour);
+        painter.add(egui::Shape::closed_line(screen.clone(), stroke));
+        let z = level["z"].as_f64().unwrap_or_default();
+        let text = format!("{} {}", app.tr_label(label), crate::prefs::show_mm(app, z, 3));
+        let at = screen[k % 4];
+        let galley = painter.layout_no_wrap(text, font.clone(), t.panel);
+        let rect = egui::Rect::from_min_size(at, galley.size() + egui::vec2(8.0, 4.0));
+        painter.rect_filled(rect, 2.0, colour);
+        painter.galley(rect.min + egui::vec2(4.0, 2.0), galley, t.panel);
     }
 }
 

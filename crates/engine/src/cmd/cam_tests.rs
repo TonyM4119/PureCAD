@@ -579,3 +579,30 @@ fn bad_chains_are_refused() {
     let generated = run(&mut s, "cam.generate", json!({}));
     assert_eq!(generated["operations"][1]["ok"], false);
 }
+
+#[test]
+fn the_heights_preview_places_each_height_over_the_stock_without_keeping_anything() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 0}));
+    let before = s.doc.cam.setups[0].operations.len();
+    let reply = run(
+        &mut s,
+        "cam.operation.heights",
+        json!({"kind": "contour", "sketch": sketch, "depth": 4, "retract_height": {"from": "stock_top", "offset": 5}}),
+    );
+    assert_eq!(s.doc.cam.setups[0].operations.len(), before, "a preview keeps nothing");
+    let z = |name: &str| reply["heights"].as_array().unwrap().iter().find(|h| h["name"] == name).unwrap()["z"].as_f64().unwrap();
+    assert!((z("retract") - 5.0).abs() < 1e-9);
+    assert!((z("top")).abs() < 1e-9);
+    assert!((z("bottom") + 4.0).abs() < 1e-9);
+    assert!(z("clearance") >= z("retract"));
+    let corners = reply["heights"][0]["corners"].as_array().unwrap();
+    assert_eq!(corners.len(), 4);
+    // An edit's heights, as the edit would leave them.
+    let op = run(&mut s, "cam.2d.contour", json!({"sketch": sketch, "depth": 2}))["operation"].clone();
+    let edited = run(&mut s, "cam.operation.heights", json!({"operation": op, "depth": 3}));
+    assert!(edited["heights"].as_array().unwrap().iter().any(|h| h["name"] == "bottom" && (h["z"].as_f64().unwrap() + 3.0).abs() < 1e-9));
+    assert!(s.execute("cam.operation.heights", &json!({})).is_err());
+    assert!(s.execute("cam.operation.heights", &json!({"kind": "spiral"})).is_err());
+    assert!(s.execute("cam.2d.contour", &json!({"kind": "contour", "sketch": sketch})).is_err(), "kind is the preview's alone");
+}

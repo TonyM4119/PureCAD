@@ -188,6 +188,15 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("cam_drill")
         .contract(&OPERATION)
         .params(OP_PARAMS),
+    CommandSpec::new("cam.operation.heights", "Operation Heights", crate::checked!("cam.operation.heights", operation_heights))
+        .icon("cam_2d_contour")
+        .contract(&OPERATION)
+        .noundo()
+        .read_only()
+        .params(
+            "operation?: id (an edit), or kind: face|contour|pocket|adaptive|drill (a new one); and any of the operation's parameters, not \
+             saved → heights: [{name: clearance|retract|feed|top|bottom, z (work mm), corners: [[x,y,z]] (world, its plane over the stock)}]",
+        ),
     CommandSpec::new("cam.operation.edit", "Edit Operation", crate::checked!("cam.operation.edit", operation_edit))
         .icon("edit")
         .contract(&OPERATION)
@@ -1009,6 +1018,19 @@ fn drill_new(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn operation_new(s: &mut Session, p: &Value, cmd: &str, kind: Kind) -> Result<Value> {
     let r: OperationParams = crate::schema::read(cmd, p)?;
+    if r.kind.is_some() {
+        return Err(bad(cmd, "`kind` is for cam.operation.heights"));
+    }
+    let (setup_id, op) = new_operation(s, cmd, kind, &r, false)?;
+    let id = op.id;
+    if let Some(slot) = s.doc_mut().cam.setup_mut(setup_id) {
+        slot.operations.push(op);
+    }
+    Ok(json!({ "operation": id, "setup": setup_id }))
+}
+
+/// The operation `r` makes, with the setup it goes in; `preview`: not kept, so it takes no id.
+fn new_operation(s: &mut Session, cmd: &str, kind: Kind, r: &OperationParams, preview: bool) -> Result<(u64, CamOperation)> {
     if r.operation.is_some() {
         return Err(bad(cmd, "`operation` is for cam.operation.edit"));
     }
@@ -1042,7 +1064,7 @@ fn operation_new(s: &mut Session, p: &Value, cmd: &str, kind: Kind) -> Result<Va
         Kind::Adaptive => CamOperationKind::Adaptive { geometry: geometry(s)?, depth: depth(3.0)?, stepover: None },
         Kind::Drill => CamOperationKind::Drill { sketch: sketch()?, depth: depth(5.0)?, peck: false },
     };
-    let id = s.doc_mut().allocate_id()?;
+    let id = if preview { 0 } else { s.doc_mut().allocate_id()? };
     let count = setup.operations.iter().filter(|o| std::mem::discriminant(&o.kind) == std::mem::discriminant(&op_kind)).count() + 1;
     let name = format!("{}{count}", default_name(&op_kind));
     let mut op = CamOperation {
@@ -1057,11 +1079,8 @@ fn operation_new(s: &mut Session, p: &Value, cmd: &str, kind: Kind) -> Result<Va
         passes: Default::default(),
         kind: op_kind,
     };
-    apply_operation(s, cmd, &mut op, &r)?;
-    if let Some(slot) = s.doc_mut().cam.setup_mut(setup_id) {
-        slot.operations.push(op);
-    }
-    Ok(json!({ "operation": id, "setup": setup_id }))
+    apply_operation(s, cmd, &mut op, r)?;
+    Ok((setup_id, op))
 }
 
 fn default_name(kind: &CamOperationKind) -> &'static str {
@@ -1087,40 +1106,53 @@ fn tool_number_for(setup: &CamSetup, diameter: f64, drill: bool) -> u32 {
 fn operation_edit(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "cam.operation.edit";
     let r: OperationParams = crate::schema::read(CMD, p)?;
-    let id = r.operation.ok_or_else(|| bad(CMD, "`operation` is required"))?;
-    let (setup_id, mut op) = find_operation(s, id).ok_or_else(|| bad(CMD, format!("no operation {id}")))?;
+    if r.kind.is_some() {
+        return Err(bad(CMD, "`kind` is for cam.operation.heights"));
+    }
+    let (setup_id, op) = edited_operation(s, CMD, &r)?;
+    let id = op.id;
+    if let Some(slot) = s.doc_mut().cam.setup_mut(setup_id).and_then(|x| x.operations.iter_mut().find(|o| o.id == id)) {
+        *slot = op;
+    }
+    Ok(json!({ "operation": id, "setup": setup_id }))
+}
+
+/// The operation `r` edits, as the edit leaves it, with its setup (not kept).
+fn edited_operation(s: &Session, cmd: &str, r: &OperationParams) -> Result<(u64, CamOperation)> {
+    let id = r.operation.ok_or_else(|| bad(cmd, "`operation` is required"))?;
+    let (setup_id, mut op) = find_operation(s, id).ok_or_else(|| bad(cmd, format!("no operation {id}")))?;
     let axis = s.doc.cam.setup(setup_id).map_or([0.0, 0.0, 1.0], tool_axis);
     if let Some(diameter) = r.tool_diameter {
-        op.tool.diameter = length(CMD, "tool_diameter", diameter, 0.05, 200.0)?;
+        op.tool.diameter = length(cmd, "tool_diameter", diameter, 0.05, 200.0)?;
     }
     if let Some(sketch) = r.sketch {
         match &mut op.kind {
             CamOperationKind::Contour { geometry, .. } | CamOperationKind::Pocket { geometry, .. } | CamOperationKind::Adaptive { geometry, .. } => {
                 let chains = std::mem::take(&mut geometry.chains);
-                *geometry = profiles_of(s, CMD, sketch, r.profiles.as_deref(), axis)?;
+                *geometry = profiles_of(s, cmd, sketch, r.profiles.as_deref(), axis)?;
                 geometry.chains = chains;
             }
             CamOperationKind::Drill { sketch: slot, .. } => *slot = sketch,
-            CamOperationKind::Face { .. } => return Err(bad(CMD, "a face operation cuts no sketch")),
+            CamOperationKind::Face { .. } => return Err(bad(cmd, "a face operation cuts no sketch")),
         }
     } else if let Some(indices) = r.profiles.as_deref()
         && let CamOperationKind::Contour { geometry, .. } | CamOperationKind::Pocket { geometry, .. } | CamOperationKind::Adaptive { geometry, .. } =
             &mut op.kind
     {
         let chains = std::mem::take(&mut geometry.chains);
-        *geometry = profiles_of(s, CMD, geometry.sketch, Some(indices), axis)?;
+        *geometry = profiles_of(s, cmd, geometry.sketch, Some(indices), axis)?;
         geometry.chains = chains;
     }
     if let Some(chains) = &r.chains {
         match &mut op.kind {
             CamOperationKind::Contour { geometry, .. } | CamOperationKind::Pocket { geometry, .. } | CamOperationKind::Adaptive { geometry, .. } => {
-                geometry.chains = chains_of(s, CMD, chains)?;
+                geometry.chains = chains_of(s, cmd, chains)?;
             }
-            _ => return Err(bad(CMD, "only a contour, pocket or adaptive operation cuts chains")),
+            _ => return Err(bad(cmd, "only a contour, pocket or adaptive operation cuts chains")),
         }
     }
     if let Some(depth) = r.depth {
-        let depth = length(CMD, "depth", depth, 0.0, 1000.0)?;
+        let depth = length(cmd, "depth", depth, 0.0, 1000.0)?;
         match &mut op.kind {
             CamOperationKind::Face { depth: slot, .. } => *slot = Some(depth),
             CamOperationKind::Contour { depth: slot, .. }
@@ -1129,11 +1161,53 @@ fn operation_edit(s: &mut Session, p: &Value) -> Result<Value> {
             | CamOperationKind::Drill { depth: slot, .. } => *slot = depth,
         }
     }
-    apply_operation(s, CMD, &mut op, &r)?;
-    if let Some(slot) = s.doc_mut().cam.setup_mut(setup_id).and_then(|x| x.operations.iter_mut().find(|o| o.id == id)) {
-        *slot = op;
-    }
-    Ok(json!({ "operation": id, "setup": setup_id }))
+    apply_operation(s, cmd, &mut op, r)?;
+    Ok((setup_id, op))
+}
+
+/// Where an operation's heights lie, as `r` would make or leave it, without keeping it: each
+/// height's work Z and its plane over the stock (four world corners), for the view to draw
+/// while the Heights tab is open.
+fn operation_heights(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.operation.heights";
+    let r: OperationParams = crate::schema::read(CMD, p)?;
+    let (setup_id, op) = match (r.operation, r.kind.as_deref()) {
+        (Some(_), _) => edited_operation(s, CMD, &r)?,
+        (None, Some(kind)) => {
+            let kind = match kind {
+                "face" => Kind::Face,
+                "contour" => Kind::Contour,
+                "pocket" => Kind::Pocket,
+                "adaptive" => Kind::Adaptive,
+                "drill" => Kind::Drill,
+                other => return Err(bad(CMD, format!("`kind` must be face, contour, pocket, adaptive or drill, not `{other}`"))),
+            };
+            new_operation(s, CMD, kind, &r, true)?
+        }
+        (None, None) => return Err(bad(CMD, "give `operation` (an edit) or `kind` (a new operation)")),
+    };
+    let setup = s.doc.cam.setup(setup_id).cloned().ok_or_else(|| bad(CMD, format!("no setup {setup_id}")))?;
+    let frame = frame(s, CMD, &setup)?;
+    let (h, top, bottom, feed) = resolve_heights(s, CMD, &setup, &frame, &op)?;
+    let (lo, hi) = frame.stock;
+    // A hair past the stock, as Fusion draws its planes.
+    let grow = ((hi[0] - lo[0]).max(hi[1] - lo[1]) * 0.08).max(1.0);
+    let plane = |z: f64| -> Vec<[f64; 3]> {
+        [[lo[0] - grow, lo[1] - grow], [hi[0] + grow, lo[1] - grow], [hi[0] + grow, hi[1] + grow], [lo[0] - grow, hi[1] + grow]]
+            .into_iter()
+            .map(|[x, y]| frame.to_world([x, y, z]))
+            .collect()
+    };
+    let level = |name: &str, z: f64| json!({ "name": name, "z": z, "corners": plane(z) });
+    Ok(json!({
+        "heights": [
+            level("clearance", h.clearance),
+            level("retract", h.retract),
+            level("feed", feed),
+            level("top", top),
+            level("bottom", bottom),
+        ]
+    }))
 }
 
 fn operation_delete(s: &mut Session, p: &Value) -> Result<Value> {

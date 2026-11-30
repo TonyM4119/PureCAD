@@ -195,6 +195,10 @@ pub struct OperationParams {
     /// Material left on the walls (mm).
     #[serde(default)]
     pub stock_to_leave: Option<f64>,
+    /// cam.operation.heights only: the kind of new operation to show the heights of (`face`,
+    /// `contour`, `pocket`, `adaptive` or `drill`).
+    #[serde(default)]
+    pub kind: Option<String>,
     /// The sketch whose profiles (contour, pocket, adaptive) or circles (drill) it cuts.
     #[serde(default)]
     pub sketch: Option<u64>,

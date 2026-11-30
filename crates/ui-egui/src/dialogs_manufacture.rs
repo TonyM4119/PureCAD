@@ -162,6 +162,16 @@ pub enum Op {
 }
 
 impl Op {
+    /// The kind `cam.operation.heights` takes for a new operation.
+    fn kind_id(self) -> &'static str {
+        match self {
+            Op::Face => "face",
+            Op::Contour => "contour",
+            Op::Pocket => "pocket",
+            Op::Adaptive => "adaptive",
+            Op::Drill => "drill",
+        }
+    }
     fn command(self) -> &'static str {
         match self {
             Op::Face => "cam.2d.face",
@@ -258,6 +268,8 @@ pub struct OperationForm {
     pub lead_length: String,
     /// Fusion's contour selection: the picks grouped into chains (`dialogs_cam_chains`).
     pub chains: crate::dialogs_cam_chains::Chains,
+    /// The arguments the heights shown in the view were last worked out from.
+    pub heights_key: String,
 }
 
 /// An operation dialog's tabs.
@@ -731,6 +743,7 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
             }
             _ => Default::default(),
         },
+        heights_key: String::new(),
     }
 }
 
@@ -754,7 +767,11 @@ pub fn for_operation(app: &SolveApp, id: u64) -> Option<Dialog> {
 pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, c: &mut Cam, inputs: &mut [SelInput], extra: &Map<String, Value>) -> bool {
     match c {
         Cam::Setup(f) => setup_rows(app, ui, f, inputs, extra),
-        Cam::Operation(f) => operation_rows(app, ui, f, inputs),
+        Cam::Operation(f) => {
+            let enter = operation_rows(app, ui, f, inputs);
+            heights_preview(app, f, inputs, extra);
+            enter
+        }
         Cam::Library(f) => crate::dialogs_tool_library::rows(app, ui, f),
     }
 }
@@ -1066,6 +1083,31 @@ pub fn local_tools(app: &mut SolveApp) -> Vec<(String, CamTool)> {
         out.extend(tools.into_iter().map(|t| (name.clone(), t)));
     }
     out
+}
+
+/// While the Heights tab is open, the operation's heights as the fields stand, for the view to
+/// draw as planes over the stock (`cam.operation.heights`); worked out again when they change.
+fn heights_preview(app: &mut SolveApp, f: &mut OperationForm, inputs: &[SelInput], extra: &Map<String, Value>) {
+    if f.shown() != OpTab::Heights {
+        f.heights_key.clear();
+        app.manufacture.heights = None;
+        return;
+    }
+    let args = operation_command(app, f, inputs, extra).ok().and_then(|cmds| cmds.into_iter().last()).map(|(cmd, args)| {
+        let mut args = args.as_object().cloned().unwrap_or_default();
+        // A library tool not yet in the design is not needed to place the heights.
+        args.remove("library_tool");
+        if cmd != "cam.operation.edit" {
+            args.insert("kind".into(), json!(f.op.kind_id()));
+        }
+        Value::Object(args)
+    });
+    let key = args.as_ref().map_or_else(String::new, Value::to_string);
+    if key == f.heights_key {
+        return;
+    }
+    f.heights_key = key;
+    app.manufacture.heights = args.and_then(|a| app.session.execute("cam.operation.heights", &a).ok());
 }
 
 /// One height as Fusion lays it out: its own section with From and Offset.
