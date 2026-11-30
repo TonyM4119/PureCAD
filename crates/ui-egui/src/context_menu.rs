@@ -163,6 +163,14 @@ pub enum Target {
         sketch: u64,
         link: String,
     },
+    /// A CAM setup in the Manufacture browser (PureCAD).
+    CamSetup {
+        id: u64,
+    },
+    /// A CAM operation under its setup (PureCAD).
+    CamOperation {
+        id: u64,
+    },
 }
 
 /// A command entry: label, icon, shortcut and enablement come from the registry.
@@ -681,6 +689,8 @@ pub fn items(app: &SolveApp, target: &Target) -> Vec<Item> {
         Target::Canvas { id } => crate::browser::canvas_items(app, *id),
         Target::PointCloud { id } => crate::browser::point_cloud_items(app, *id),
         Target::SketchLink { sketch, link } => sketch_link_items(app, *sketch, link),
+        Target::CamSetup { id } => crate::manufacture_workspace::setup_items(app, *id),
+        Target::CamOperation { id } => crate::manufacture_workspace::operation_items(app, *id),
         Target::Origin => crate::browser::origin_items(app),
         Target::NamedViews => vec![act("ui.newView", "New Named View", "perspective")],
         Target::ViewGizmo => view_gizmo_items(app),
@@ -2909,6 +2919,8 @@ pub fn run_item(app: &mut SolveApp, item: &Item, at: Pos2) {
                 crate::view_gizmo::pick_style(app, style);
             }
         }
+        "ui.camEdit" => crate::manufacture_workspace::edit(app, &p),
+        "ui.camGenerate" => crate::manufacture_workspace::generate(app, p.get("setup").and_then(Value::as_u64)),
         "ui.navPreset" => {
             // Picked here, a preset sets what Preferences › Navigation sets for it.
             if let Some(preset) = crate::prefs::NAV_PRESETS.iter().find(|preset| p.get("preset").and_then(Value::as_str) == Some(preset.id)) {
@@ -3761,6 +3773,8 @@ pub fn check_target(app: &SolveApp, target: &Target) -> Result<(), String> {
             doc.named_views.iter().any(|v| v.name == *name) || crate::browser::STANDARD_VIEWS.iter().any(|(label, _)| label == name)
         }
         Target::Canvas { id } => doc.canvases.iter().any(|c| c.id == *id),
+        Target::CamSetup { id } => doc.cam.setup(*id).is_some(),
+        Target::CamOperation { id } => doc.cam.setups.iter().flat_map(|s| &s.operations).any(|o| o.id == *id),
         Target::PointCloud { id } => doc.point_clouds.iter().any(|c| c.id == *id),
         // Shown or hidden, the browser lists it, in the Analysis folder while it has any plane.
         Target::Section { plane } => app.session.section.iter().chain(&app.session.section_hidden).any(|c| c.id == *plane),

@@ -83,6 +83,7 @@ mod dialogs_hole;
 pub mod dialogs_insert_airfoil;
 pub mod dialogs_insert_drawing;
 pub mod dialogs_library;
+pub mod dialogs_manufacture;
 pub mod dialogs_motion;
 pub mod dialogs_move;
 pub mod dialogs_part_size;
@@ -921,6 +922,8 @@ pub struct SolveApp {
     pub viewport: viewport::ViewportState,
     pub render_workspace: render_workspace::State,
     pub drawing_workspace: drawing_workspace::State,
+    /// PureCAD's Manufacture workspace: the toolpaths last generated, for the view and the browser.
+    pub manufacture: manufacture_workspace::State,
     pub tool: Option<tools::Tool>,
     pub(crate) ink_color: Option<[u8; 3]>,
     pub(crate) ink_diameter: f64,
@@ -1380,6 +1383,7 @@ impl SolveApp {
             viewport: viewport::ViewportState::default(),
             render_workspace,
             drawing_workspace: Default::default(),
+            manufacture: Default::default(),
             tool: None,
             ink_color: None,
             ink_diameter: solidcraft_engine::sketch::DEFAULT_INK_DIAMETER,
@@ -2909,6 +2913,10 @@ impl SolveApp {
         // Dialog OK runs OK in the open dialog and starts nothing (#17416).
         if id == "ui.dialog_ok" {
             dialogs::confirm(self);
+            return;
+        }
+        // PureCAD: Manufacture's actions (Generate, Post Process, Machining Time) run at once.
+        if manufacture_workspace::start_action(self, id) {
             return;
         }
         // A tool or dialog started, for usage statistics (`usage_stats`), even if it is cancelled.

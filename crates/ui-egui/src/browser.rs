@@ -1941,11 +1941,76 @@ fn manufacture_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions,
         component_rows(app, rows, 0, 2, acts, cache);
     }
     let setups = tr!(app, "manufacture.browser.setups").to_string();
-    node_row(
+    let key = "manufacture:setups";
+    let open = is_open(app, key, true);
+    let has = !app.session.doc.cam.setups.is_empty();
+    let r = node_row(
         rows,
-        Spec { key: "manufacture:setups", ..Default::default() },
-        Row { depth: 1, icon: "cam_setup", label: &setups, ..Default::default() },
+        Spec { key, ..Default::default() },
+        Row { depth: 1, fold: has.then_some(open), icon: "cam_setup", label: &setups, ..Default::default() },
     );
+    if r.fold || (has && r.clicked) {
+        toggle(app, key, true);
+    }
+    if open {
+        cam_setup_rows(app, rows, acts);
+    }
+}
+
+/// PureCAD: each CAM setup and its operations. Double-click edits; right-click: Edit, Generate,
+/// Delete. The setup whose toolpaths the view shows is marked.
+fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
+    let shown = app.manufacture.generated.as_ref().map(|g| g.setup);
+    let setups: Vec<(u64, String, Vec<(u64, String, bool)>)> = app
+        .session
+        .doc
+        .cam
+        .setups
+        .iter()
+        .map(|s| (s.id, s.name.clone(), s.operations.iter().map(|o| (o.id, o.name.clone(), o.suppressed)).collect()))
+        .collect();
+    for (id, name, ops) in setups {
+        let key = format!("manufacture:setup:{id}");
+        let open = is_open(app, &key, true);
+        let r = node_row(
+            rows,
+            Spec { key: &key, ..Default::default() },
+            Row {
+                depth: 2,
+                fold: (!ops.is_empty()).then_some(open),
+                icon: "cam_setup",
+                label: &name,
+                name: true,
+                selected: shown == Some(id),
+                ..Default::default()
+            },
+        );
+        if r.fold {
+            toggle(app, &key, true);
+        }
+        if r.double {
+            crate::manufacture_workspace::edit(app, &json!({ "setup": id }));
+        } else if let Some(p) = r.secondary {
+            acts.menu = Some((p, Target::CamSetup { id }));
+        }
+        if !open {
+            continue;
+        }
+        for (op, label, suppressed) in ops {
+            let key = format!("manufacture:operation:{op}");
+            let failed = app.manufacture.generated.as_ref().and_then(|g| g.operations.iter().find(|o| o.id == op)).and_then(|o| o.error.clone());
+            let r = node_row(
+                rows,
+                Spec { key: &key, ..Default::default() },
+                Row { depth: 3, icon: "cam_2d_contour", label: &label, name: true, dim: suppressed, tip: failed.as_deref(), ..Default::default() },
+            );
+            if r.double {
+                crate::manufacture_workspace::edit(app, &json!({ "operation": op }));
+            } else if let Some(p) = r.secondary {
+                acts.menu = Some((p, Target::CamOperation { id: op }));
+            }
+        }
+    }
 }
 
 /// Existing semantic rows, reusable by either presentation without a panel host.
