@@ -157,9 +157,13 @@ function Get-Installed([int] $Context) {
   $found = @()
   foreach ($product in @(Invoke-Com $Installer 'ProductsEx' 'GetProperty' @('', '', $Context))) {
     if ($null -eq $product) { continue }
-    if ((Invoke-Com $product 'InstallProperty' 'GetProperty' @('ProductName')) -eq 'PureCAD') {
-      $found += Invoke-Com $product 'InstallProperty' 'GetProperty' @('VersionString')
-    }
+    # A product being installed or upgraded right now can refuse to give its properties: it is
+    # not installed yet, so it is left out, and the caller's wait asks again.
+    try {
+      if ((Invoke-Com $product 'InstallProperty' 'GetProperty' @('ProductName')) -eq 'PureCAD') {
+        $found += Invoke-Com $product 'InstallProperty' 'GetProperty' @('VersionString')
+      }
+    } catch { continue }
   }
   return ,$found
 }
@@ -175,7 +179,7 @@ function Assert-Machine([string] $Version) {
   Check (Test-Path "$MachineDir\purecad-cli.exe") 'all users: purecad-cli.exe'
   Check (Test-Path $MachineMenu) 'all users: Start menu shortcut in ProgramData'
   Check ((Get-Command-Value 'HKLM:\Software\Classes\purecad\shell\open\command') -like '*--open-url*') 'all users: purecad:// under HKLM\Software\Classes'
-  Check ((Get-Command-Value 'HKLM:\Software\Classes\.sc') -eq 'Purecad.Design') 'all users: .pcad under HKLM\Software\Classes'
+  Check ((Get-Command-Value 'HKLM:\Software\Classes\.pcad') -eq 'Purecad.Design') 'all users: .pcad under HKLM\Software\Classes'
   Check ((Get-ItemProperty 'HKLM:\Software\PureCAD' -ErrorAction SilentlyContinue).InstallDir.TrimEnd('\') -ieq $MachineDir) 'all users: HKLM\Software\PureCAD InstallDir'
   Check ((Get-PathEntries 'Machine' $MachineDir) -eq 1) 'all users: install folder once on the system PATH'
   $v = Get-Installed 4
@@ -193,7 +197,7 @@ function Assert-User([string] $Version) {
   Check (Test-Path "$UserDir\purecad-cli.exe") 'just for me: purecad-cli.exe'
   Check (Test-Path $UserMenu) "just for me: Start menu shortcut in the user's profile"
   Check ((Get-Command-Value 'HKCU:\Software\Classes\purecad\shell\open\command') -like '*--open-url*') 'just for me: purecad:// under HKCU\Software\Classes'
-  Check ((Get-Command-Value 'HKCU:\Software\Classes\.sc') -eq 'Purecad.Design') 'just for me: .pcad under HKCU\Software\Classes'
+  Check ((Get-Command-Value 'HKCU:\Software\Classes\.pcad') -eq 'Purecad.Design') 'just for me: .pcad under HKCU\Software\Classes'
   Check ((Get-ItemProperty 'HKCU:\Software\PureCAD' -ErrorAction SilentlyContinue).InstallDir.TrimEnd('\') -ieq $UserDir) 'just for me: HKCU\Software\PureCAD InstallDir'
   Check ((Get-Command-Value 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\purecad.exe') -like "$UserDir*") 'just for me: App Paths under HKCU'
   Check ((Get-PathEntries 'User' $UserDir) -eq 1) "just for me: install folder once on the user's PATH"
@@ -203,7 +207,7 @@ function Assert-User([string] $Version) {
 function Assert-NoUser {
   Check (-not (Test-Path "$UserDir\purecad.exe")) 'no per-user files'
   Check (-not (Test-Path 'HKCU:\Software\Classes\purecad')) 'no purecad:// under HKCU'
-  Check (-not (Test-Path 'HKCU:\Software\Classes\.sc')) 'no .pcad under HKCU'
+  Check (-not (Test-Path 'HKCU:\Software\Classes\.pcad')) 'no .pcad under HKCU'
   Check (-not (Test-Path 'HKCU:\Software\Classes\Purecad.Design')) 'no Purecad.Design under HKCU'
   Check (-not (Test-Path $UserMenu)) "no Start menu shortcut in the user's profile"
   Check (-not (Test-Path 'HKCU:\Software\PureCAD')) 'no HKCU\Software\PureCAD'

@@ -55,7 +55,10 @@ fn paint_drawing(p: &egui::Painter, rect: egui::Rect) {
     p.rect(sheet, 2.0, t.navigator_face, line, egui::StrokeKind::Inside);
     let block = egui::Rect::from_min_max(sheet.right_bottom() - egui::vec2(sheet.width() * 0.34, sheet.height() * 0.2), sheet.right_bottom());
     p.rect_stroke(block, 0.0, line, egui::StrokeKind::Inside);
-    let view = egui::Rect::from_min_size(sheet.min + egui::vec2(sheet.width() * 0.12, sheet.height() * 0.16), egui::vec2(sheet.width() * 0.3, sheet.height() * 0.4));
+    let view = egui::Rect::from_min_size(
+        sheet.min + egui::vec2(sheet.width() * 0.12, sheet.height() * 0.16),
+        egui::vec2(sheet.width() * 0.3, sheet.height() * 0.4),
+    );
     p.rect_stroke(view, 0.0, line, egui::StrokeKind::Inside);
     let side = view.translate(egui::vec2(view.width() * 1.35, 0.0));
     p.rect_stroke(side, 0.0, line, egui::StrokeKind::Inside);

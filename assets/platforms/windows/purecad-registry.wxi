@@ -29,8 +29,8 @@
   <!-- "Open with" app list and the Run dialog (Win+R "purecad"). -->
   <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe" Name="FriendlyAppName" Value="PureCAD" Type="string" />
   <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\shell\open\command" Value="&quot;[#PurecadExe]&quot; &quot;%1&quot;" Type="string" />
-  <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\SupportedTypes" Name=".sc" Value="" Type="string" />
-  <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\SupportedTypes" Name=".purecad" Value="" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\SupportedTypes" Name=".pcad" Value="" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\SupportedTypes" Name=".solidcraft" Value="" Type="string" />
   <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\SupportedTypes" Name=".step" Value="" Type="string" />
   <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\SupportedTypes" Name=".stp" Value="" Type="string" />
   <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\SupportedTypes" Name=".igs" Value="" Type="string" />

@@ -142,9 +142,15 @@ pub const MAX_KEYS: usize = 256;
 pub const MAX_TOTAL_BYTES: usize = 256 * 1024;
 
 /// A design's or a component's `metadata` object.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(transparent)]
 pub struct Metadata(pub Map<String, Value>);
+
+impl<'de> Deserialize<'de> for Metadata {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        crate::json_budget::deserialize_bounded_map(deserializer, crate::json_budget::MAX_VALUE_MEMORY_BYTES).map(Metadata)
+    }
+}
 
 /// SolidCraft's keys that may be set in `owner`'s metadata, in [`KEYS`]' order.
 pub fn keys(owner: Owner) -> impl Iterator<Item = &'static Key> {
@@ -596,13 +602,13 @@ mod tests {
         let refusal = |owner, key: &str| Metadata::default().set(owner, key, json!("x")).unwrap_err().to_string();
         assert_eq!(
             refusal(Design, "colour"),
-            "`colour` is not a design property: SolidCraft's are project, part_number, revision, author, organization, \
+            "`colour` is not a design property: PureCAD's are project, part_number, revision, author, organization, \
              description, material, finish, license; another tool's data goes under a reverse-DNS key such as `com.example.tool`",
             "the design's wording is as it was"
         );
         assert_eq!(
             refusal(Component, "colour"),
-            "`colour` is not a part property: SolidCraft's are project, part_number, revision, author, organization, \
+            "`colour` is not a part property: PureCAD's are project, part_number, revision, author, organization, \
              description, material, finish, license, bom_type, bom_quantity, virtual; another tool's data goes under a reverse-DNS key \
              such as `com.example.tool`"
         );

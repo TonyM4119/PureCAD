@@ -133,10 +133,7 @@ impl NewerDrawing {
 
     /// What to tell the user.
     pub fn notice(&self) -> String {
-        format!(
-            "Saved by a newer PureCAD (format {}, this version reads up to {}). If something's missing, update.",
-            self.format, self.reads_up_to
-        )
+        format!("Saved by a newer PureCAD (format {}, this version reads up to {}). If something's missing, update.", self.format, self.reads_up_to)
     }
 
     pub(super) fn salvage(&mut self, value: &mut Value, text: Option<&str>) -> Result<()> {

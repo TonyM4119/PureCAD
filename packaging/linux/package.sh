@@ -66,8 +66,11 @@ rm -rf "$WORK"
 (cd "$ROOT" && cargo xtask symbols "$BIN/purecad" --out "$WORK/index/PureCAD.sym.gz")
 
 # ---- stage an FHS tree (shared by every format) -------------------------------------------------
+# One engine binary per package: purecad-cli is the launcher that starts purecad as the CLI
+# (apps/solidcraft-cli/src/bundle_stub.rs). The real CLI ships on its own for headless use, in
+# purecad-cli-<version>-linux-<arch>.tar.gz below.
 install -Dm755 "$BIN/purecad" "$STAGE/usr/bin/purecad"
-install -Dm755 "$BIN/purecad-cli" "$STAGE/usr/bin/purecad-cli"
+install -Dm755 "$BIN/purecad-cli-bundle" "$STAGE/usr/bin/purecad-cli"
 strip "$STAGE/usr/bin/purecad" "$STAGE/usr/bin/purecad-cli" 2>/dev/null || true
 install -Dm644 "$WORK/index/PureCAD.sym.gz" "$STAGE/usr/lib/purecad/PureCAD.sym.gz"
 install -Dm644 "$ROOT/assets/platforms/linux/$APP_ID.desktop" "$STAGE/usr/share/applications/$APP_ID.desktop"
@@ -77,11 +80,21 @@ install -Dm644 "$ROOT/assets/platforms/linux/$APP_ID.mime.xml" "$STAGE/usr/share
 mkdir -p "$STAGE/usr/share/metainfo"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@DATE@/$SOLIDCRAFT_BUILD_DATE/g" \
   "$ROOT/assets/platforms/linux/$APP_ID.metainfo.xml.in" >"$STAGE/usr/share/metainfo/$APP_ID.metainfo.xml"
-make_icons "$STAGE/usr/bin/purecad-cli" "$WORK/icons"
+make_icons "$BIN/purecad-cli" "$WORK/icons"
 mkdir -p "$STAGE/usr/share/icons"
 cp -R "$WORK/icons/hicolor" "$STAGE/usr/share/icons/"
 mkdir -p "$STAGE/usr/share/doc/purecad"
 copy_docs "$STAGE/usr/share/doc/purecad"
+
+# The real CLI alone, for headless use and the Python client (packaging/python/wheels.sh): the
+# package above carries the launcher, so the CLI is published beside it, with the licence files.
+CLI_DIR="$WORK/cli/purecad-cli-$VERSION-linux-$ARCH"
+mkdir -p "$CLI_DIR"
+install -m 755 "$BIN/purecad-cli" "$CLI_DIR/purecad-cli"
+strip "$CLI_DIR/purecad-cli" 2>/dev/null || true
+copy_docs "$CLI_DIR"
+tar -C "$WORK/cli" -czf "$DIST/purecad-cli-$VERSION-linux-$ARCH.tar.gz" "purecad-cli-$VERSION-linux-$ARCH"
+echo "wrote $DIST/purecad-cli-$VERSION-linux-$ARCH.tar.gz"
 
 if command -v desktop-file-validate >/dev/null; then
   desktop-file-validate "$STAGE/usr/share/applications/$APP_ID.desktop" "$STAGE/usr/share/applications/$APP_ID.workshop-links.desktop"

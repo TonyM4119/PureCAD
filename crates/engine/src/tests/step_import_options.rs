@@ -368,9 +368,9 @@ fn step_replies_include_originating_system() -> std::result::Result<(), Box<dyn 
     source.execute("solid.box", &json!({"length": 10, "width": 40, "height": 5}))?;
     source.execute("file.export", &json!({"path": path.to_string_lossy()}))?;
     let text = std::fs::read_to_string(&path)?;
-    assert!(text.contains("'SolidCraft','SolidCraft'"));
+    assert!(text.contains("'PureCAD','PureCAD'"));
     for system in ["SolidCraft", "Example CAD"] {
-        std::fs::write(&path, text.replace("'SolidCraft','SolidCraft'", &format!("'SolidCraft','{system}'")))?;
+        std::fs::write(&path, text.replace("'PureCAD','PureCAD'", &format!("'SolidCraft','{system}'")))?;
         for command in ["file.insert_step", "doc.open"] {
             let reply = Session::default().execute(command, &json!({"path": path.to_string_lossy()}))?;
             assert_eq!(reply.get("system").and_then(Value::as_str), Some(system), "{command}: {reply}");
@@ -391,7 +391,7 @@ fn step_replies_name_a_y_up_exporter() -> std::result::Result<(), Box<dyn std::e
     source.execute("solid.box", &json!({"length": 10, "width": 40, "height": 5}))?;
     source.execute("file.export", &json!({"path": path.to_string_lossy()}))?;
     let text = std::fs::read_to_string(&path)?;
-    let header = "'SolidCraft','SolidCraft'";
+    let header = "'PureCAD','PureCAD'";
     assert!(text.contains(header));
     for (preprocessor, system, want) in [
         ("SolidCraft", "SolidCraft", Some(("z", "SolidCraft"))),

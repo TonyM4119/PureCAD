@@ -57,7 +57,7 @@ fn one_format_newer_with_nothing_unknown_opens_with_the_same_bodies() {
     let notice = opened.newer_file.as_ref().unwrap().notice();
     assert_eq!(
         notice,
-        format!("Saved by a newer SolidCraft (format {}, this version reads up to {FORMAT}). If something's missing, update.", FORMAT + 1)
+        format!("Saved by a newer PureCAD (format {}, this version reads up to {FORMAT}). If something's missing, update.", FORMAT + 1)
     );
     assert!(opened.newer_file.as_ref().unwrap().not_understood.is_empty());
     // Saved, it still says what it is; read again, the same.
@@ -74,7 +74,7 @@ fn an_unknown_change_opens_with_a_warning_and_stays_on_the_file() {
     let opened = Document::from_json(&file.to_string()).unwrap();
     let report = opened.newer_file.as_ref().unwrap();
     assert_eq!(report.unknown_changes, ["a-later-change"]);
-    assert!(report.notice().contains("a-later-change") && report.notice().starts_with("Saved by a newer SolidCraft"), "{}", report.notice());
+    assert!(report.notice().contains("a-later-change") && report.notice().starts_with("Saved by a newer PureCAD"), "{}", report.notice());
     assert_eq!(built(&opened), built(&original));
     let again = saved(&opened);
     assert_eq!(again["format"], json!(format_string(FORMAT)));
@@ -212,7 +212,7 @@ fn what_truly_cant_be_read_says_why() {
     for (text, says) in [
         ("not json", "HDR resource admission"),
         ("{\"format\":\"solidcraft/0\",\"name\":\"x\"}", "format 0"),
-        ("{\"format\":\"someone-else/9\"}", "not a SolidCraft design (format `someone-else/9`)"),
+        ("{\"format\":\"someone-else/9\"}", "not a PureCAD design (format `someone-else/9`)"),
     ] {
         let why = Document::from_json(text).unwrap_err().to_string();
         assert!(why.contains(says), "{text}: {why}");

@@ -1453,11 +1453,11 @@ mod tests {
     #[test]
     fn the_templates_offer_every_policy_the_app_reads() {
         let admx = include_str!("../../../packaging/windows/policies/purecad.admx");
-        let adml = include_str!("../../../packaging/windows/policies/en-US/solidcraft.adml");
+        let adml = include_str!("../../../packaging/windows/policies/en-US/purecad.adml");
         for name in LOCKS.iter().map(|lock| lock.policy).chain(ALLOWS.iter().map(|(policy, _)| *policy)).chain([ORGANIZATION_NAME, USAGE_STATISTICS])
         {
             assert!(admx.contains(&format!(r#"valueName="{name}""#)), "{name} is missing from purecad.admx");
-            assert!(adml.contains(&format!(r#"<string id="{name}">"#)), "{name} is missing from solidcraft.adml");
+            assert!(adml.contains(&format!(r#"<string id="{name}">"#)), "{name} is missing from purecad.adml");
         }
         for lock in LOCKS {
             if let Kind::Choice(ids) = lock.kind {

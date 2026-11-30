@@ -281,11 +281,11 @@ fn file_kind_tells_designs_and_drawings_apart() {
 fn a_design_is_never_read_as_a_drawing_nor_a_drawing_as_a_design() {
     let d = drawing();
     for bytes in [write_drawing_container(&d).unwrap(), d.to_json().unwrap().into_bytes()] {
-        assert!(error(read_design(&bytes)).contains("is a SolidCraft drawing, not a design"));
+        assert!(error(read_design(&bytes)).contains("is a PureCAD drawing, not a design"));
     }
     let doc = Document::new("Plate");
     for bytes in [write_design_container(&doc).unwrap(), write_design(&doc).unwrap()] {
-        assert!(error(read_drawing(&bytes)).contains("is a SolidCraft design, not a drawing"));
+        assert!(error(read_drawing(&bytes)).contains("is a PureCAD design, not a drawing"));
     }
 }
 
@@ -686,4 +686,17 @@ fn a_drawing_file_saved_by_main_reads_back_with_its_images() {
     assert!(d.images.iter().all(|i| !i.data.is_empty()), "every image has its bytes");
     let again = write_drawing_container(&d).unwrap();
     assert_eq!(read_drawing(&again).unwrap(), d);
+}
+
+/// Issue #21257: `open_record` streams header and image refs without building a whole-document
+/// `Value` tree and still enforces `MAX_IMAGES` cleanly.
+#[test]
+fn drawing_container_streaming_path_enforces_image_cap_without_value_dom() {
+    let d = drawing();
+    let mut entries = parts(&write_drawing_container(&d).unwrap());
+    let mut record: Value = serde_json::from_slice(&entries["drawing.json"]).unwrap();
+    record["image_files"] = Value::Array(vec![json!({}); drawing::image::MAX_IMAGES + 1]);
+    entries.insert("drawing.json".into(), serde_json::to_vec(&record).unwrap());
+    let why = read_drawing(&container(&entries)).unwrap_err().to_string();
+    assert!(why.contains("at most") && why.contains("images"), "{why}");
 }

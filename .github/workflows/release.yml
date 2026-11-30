@@ -153,7 +153,7 @@ jobs:
           dpkg-deb --contents dist/release/*.deb | grep -E 'usr/bin/purecad$|usr/bin/purecad-cli$|metainfo|applications|THIRD-PARTY-LICENSES.txt'
           rpm -qip dist/release/*.rpm
           rpm -qlp dist/release/*.rpm | grep -E '/usr/bin/purecad$|THIRD-PARTY-LICENSES.txt'
-          tar -tzf dist/release/*.tar.gz | grep -E '/bin/purecad$|THIRD-PARTY-LICENSES.txt'
+          tar -tzf dist/release/purecad-[0-9]*-linux-*.tar.gz | grep -E '/bin/purecad$|THIRD-PARTY-LICENSES.txt'
           ldd target/release/purecad
           for appimage in dist/release/*.AppImage; do
             chmod +x "$appimage"
@@ -388,7 +388,7 @@ jobs:
           # Build outside the checkout so only dist/ comes back out of the VM.
           export CARGO_TARGET_DIR=/var/tmp/purecad-target
           bash packaging/freebsd/package.sh
-          tar -tzf dist/release/purecad-*-freebsd-x86_64.tar.gz \
+          tar -tzf dist/release/purecad-[0-9]*-freebsd-x86_64.tar.gz \
             | grep -E '/bin/purecad$|/bin/purecad-cli$|/share/applications/io\.github\.tonym4119\.purecad\.desktop$|/share/doc/purecad/THIRD-PARTY-LICENSES\.txt$'
           VM
       - name: Copy the package out of the VM
@@ -435,6 +435,7 @@ jobs:
           path: |
             target/${{ matrix.target }}/release/purecad
             target/${{ matrix.target }}/release/purecad-cli
+            target/${{ matrix.target }}/release/purecad-cli-bundle
             target/${{ matrix.target }}/release/purecad.sym.gz
             target/${{ matrix.target }}/release/purecad-thumbnail-extension
             target/${{ matrix.target }}/release/purecad-preview-extension
@@ -472,6 +473,7 @@ jobs:
         run: |
           # Artifacts don't keep the executable bit.
           chmod +x target/*-apple-darwin/release/purecad target/*-apple-darwin/release/purecad-cli \
+            target/*-apple-darwin/release/purecad-cli-bundle \
             target/*-apple-darwin/release/purecad-thumbnail-extension target/*-apple-darwin/release/purecad-preview-extension
           packaging/macos/package.sh --arch universal --skip-build ${MACOS_SIGN_IDENTITY:+--sign}
       - name: Remove the signing keychain and API key
@@ -706,12 +708,14 @@ jobs:
       - run: ls -l dist/python
       # Uploaded before the check below installs anything from PyPI, so nothing that check runs
       # can change the files that ship (and that SHA256SUMS.txt lists).
+      # The CLI archives are in the package jobs' artifacts, which hold the packages beside them:
+      # this job only checks them and mirrors them under dist/python.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-python
           path: |
             dist/python/*.whl
-            dist/python/purecad-cli-*
+            dist/python/purecad-cli-*-windows-*.zip
           if-no-files-found: error
       - name: Check the wheel downloads its CLI from these files
         # Installed into a clean environment with no SOLIDCRAFT_CLI and nothing on PATH, so the

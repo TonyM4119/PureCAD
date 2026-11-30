@@ -303,7 +303,7 @@ fn stand_up_memory_controls_apply_and_forget_with_visible_evidence() {
     let path = dir.join("plate.step").to_string_lossy().to_string();
     h.app.run("solid.box", json!({"length":10,"width":40,"height":5})).unwrap();
     h.app.run("file.export", json!({"path":path})).unwrap();
-    let text = std::fs::read_to_string(&path).unwrap().replace("'SolidCraft','SolidCraft'", "'SolidCraft','Example CAD'");
+    let text = std::fs::read_to_string(&path).unwrap().replace("'PureCAD','PureCAD'", "'SolidCraft','Example CAD'");
     std::fs::write(&path, text).unwrap();
     h.app.open_path_with(&path, &Default::default()).unwrap();
     assert!(h.app.stand_up.is_some());

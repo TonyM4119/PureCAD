@@ -48,8 +48,8 @@ fn bitmap(size: usize, rgba: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error
     out.extend_from_slice(&32u16.to_le_bytes());
     out.extend_from_slice(&[0u8; 24]); // no compression; sizes and palette left at zero
     for row in rgba.chunks_exact(size * 4).rev() {
-        for px in row.chunks_exact(4) {
-            out.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+        for [r, g, b, a] in row.as_chunks::<4>().0 {
+            out.extend_from_slice(&[*b, *g, *r, *a]);
         }
     }
     out.resize(out.len() + mask_row * size, 0);

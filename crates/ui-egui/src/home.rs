@@ -232,7 +232,9 @@ thread_local! {
 fn pictures_dir() -> Option<std::path::PathBuf> {
     // Tests never touch the user's real folder.
     #[cfg(test)]
-    let own = TEST_PICTURES.with(|d| d.borrow().clone()).unwrap_or_else(|| std::env::temp_dir().join(solidcraft_engine::io::DATA_FOLDER).join("thumbnails"));
+    let own = TEST_PICTURES
+        .with(|d| d.borrow().clone())
+        .unwrap_or_else(|| std::env::temp_dir().join(solidcraft_engine::io::DATA_FOLDER).join("thumbnails"));
     #[cfg(test)]
     let dir = Some(own);
     #[cfg(not(test))]
@@ -980,7 +982,14 @@ fn start_body(app: &SolveApp) -> start_page::Start<'_, FileAction> {
     let shortcut = if cfg!(target_os = "macos") { "⌘O" } else { "Ctrl+O" };
     let open_hint = tr!("home.open_hint", shortcut = shortcut);
     let tiles = [
-        ("home:new_inches", "new", tr!(app, "home.new_inches"), start_page::Label::from(tr!(app, "home.new_inches_hint")), true, FileAction::New("in")),
+        (
+            "home:new_inches",
+            "new",
+            tr!(app, "home.new_inches"),
+            start_page::Label::from(tr!(app, "home.new_inches_hint")),
+            true,
+            FileAction::New("in"),
+        ),
         ("home:new_mm", "new", tr!(app, "home.new_mm"), tr!(app, "home.new_mm_hint").into(), false, FileAction::New("mm")),
         ("home:open_tile", "open", tr!(app, "home.open"), open_hint.into(), false, FileAction::Open),
         ("home:import", "import", tr!(app, "home.import"), tr!(app, "home.import_hint").into(), false, FileAction::Import),

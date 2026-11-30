@@ -786,7 +786,7 @@ fn cpu_identity_output_and_raw_retention_preserve_original_f64_pngs() {
             assert_eq!(actual.1, original.1, "identity output must preserve the original f64 PNG exactly");
             assert_eq!(actual.2.is_some(), linear_exr);
             if let Some(master) = actual.2 {
-                assert!(master.windows(b"SolidCraft native CPU raytrace".len()).any(|w| w == b"SolidCraft native CPU raytrace"));
+                assert!(master.windows(b"PureCAD native CPU raytrace".len()).any(|w| w == b"PureCAD native CPU raytrace"));
             }
         }
     }

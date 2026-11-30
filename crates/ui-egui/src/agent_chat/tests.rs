@@ -5016,7 +5016,7 @@ fn an_attached_selection_goes_as_text_for_the_agent_and_as_chips_in_the_conversa
     *app.agent_chat.attach_selection = true;
     send(&mut app, &ctx, "round this".into());
     let prompt = script.calls().pop().expect("a prompt");
-    assert!(prompt.starts_with("prompt: round this\n\n[Selected in SolidCraft"), "{prompt}");
+    assert!(prompt.starts_with("prompt: round this\n\n[Selected in PureCAD"), "{prompt}");
     for want in ["Elements:", "- Flat face ", "planar", "area ", "- Edge ", "length ", "name ", "Features:", "feature id", "Bodies:", "- Body1"] {
         assert!(prompt.contains(want), "{want:?} missing from {prompt}");
     }
@@ -5042,7 +5042,7 @@ fn attach_selection_starts_on() {
     app.session.selection = box_selection(&mut app);
     send(&mut app, &ctx, "round this".into());
     let prompt = script.calls().pop().expect("a prompt");
-    assert!(prompt.starts_with("prompt: round this\n\n[Selected in SolidCraft"), "{prompt}");
+    assert!(prompt.starts_with("prompt: round this\n\n[Selected in PureCAD"), "{prompt}");
 }
 
 /// A queued message keeps the selection of the moment it was typed; queued messages go as one
@@ -5622,7 +5622,7 @@ fn picks_reach_the_agent_at_the_place_they_were_made() {
     let prompt = script.calls().pop().expect("a prompt");
     assert!(prompt.starts_with("prompt: make «1: Flat face"), "the face picked second stands first and is 1: {prompt}");
     assert!(prompt.contains(" match «2: Body1» \n\n[Selected"), "the body's mark follows 'match': {prompt}");
-    let block = &prompt[prompt.find("[Selected in SolidCraft").expect("the block")..];
+    let block = &prompt[prompt.find("[Selected in PureCAD").expect("the block")..];
     assert!(block.contains("stands for the numbered group below"), "{block}");
     let g1 = block.find("\n«1: ").expect("group 1");
     let g2 = block.find("\n«2: Body1»\nBodies:\n- Body1").expect("group 2");
@@ -7941,7 +7941,7 @@ fn markdown_snapshot_preserves_retained_message_bodies_in_order() {
     assert_eq!(
         snapshot,
         format!(
-            "# SolidCraft Assistant conversation\n\n> Snapshot of the retained conversation. Earlier messages may have been discarded.\n\n\
+            "# PureCAD Assistant conversation\n\n> Snapshot of the retained conversation. Earlier messages may have been discarded.\n\n\
              ## User\n\n{prompt}\n\n## Assistant\n\n{reply}\n\n## Assistant\n\n \t\n  \n\n## User\n\n\n\n"
         )
     );

@@ -183,7 +183,7 @@ rm -rf "$WORK"
 mkdir -p "$WORK/bin"
 # The Quick Look extensions (apps/solidcraft-quicklook): Finder icons and Space previews of designs.
 EXTENSIONS=(thumbnail preview)
-for bin in purecad purecad-cli purecad-thumbnail-extension purecad-preview-extension; do
+for bin in purecad purecad-cli purecad-cli-bundle purecad-thumbnail-extension purecad-preview-extension; do
   inputs=()
   for t in "${TARGETS[@]}"; do inputs+=("$CARGO_TARGET_DIR/$t/release/$bin"); done
   lipo -create -output "$WORK/bin/$bin" "${inputs[@]}"
@@ -203,8 +203,13 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$WORK/bin/purecad" "$APP/Contents/MacOS/PureCAD"
 # purecad-cli next to the app, as every other package has it: the agent chat starts it as the
 # agent's MCP server (`purecad-cli mcp --connect`) and looks for it beside the running program.
-cp "$WORK/bin/purecad-cli" "$APP/Contents/MacOS/purecad-cli"
-# The app icon (regeneration: assets/README.md).
+# It is the launcher (apps/solidcraft-cli/src/bundle_stub.rs), not a second engine: the launcher
+# starts this app's own executable as the CLI (`PureCAD --cli …`), so the app holds one copy of
+# the engine (about 0.86 GB) instead of two (about 1.36 GB).
+cp "$WORK/bin/purecad-cli-bundle" "$APP/Contents/MacOS/purecad-cli"
+# Apple-compiled layered icon and older-macOS fallback (regeneration: assets/README.md).
+# Keep compiled resources so packaging also works on runners with older Xcode versions.
+cp "$ROOT/assets/icons/app/macos/exports/Assets.car" "$APP/Contents/Resources/Assets.car"
 cp "$ROOT/assets/icons/app/macos/exports/icon.icns" "$APP/Contents/Resources/PureCAD.icns"
 # The crash symbol indexes, one per architecture, beside the stripped app (docs/crash-reports.md).
 if [ "$ARCH" = universal ]; then archs=(aarch64 x86_64); else archs=("$(arch_of "${TARGETS[0]}")"); fi
@@ -284,12 +289,13 @@ test -s "$MNT/.DS_Store" && test -s "$MNT/.VolumeIcon.icns"
 test -s "$MNT/.background.tiff"
 plutil -lint "$MNT/PureCAD.app/Contents/Info.plist"
 # Check the names Finder/LaunchServices actually use, and the bundle identity.
-for key in CFBundleName CFBundleDisplayName CFBundleExecutable CFBundleIconFile; do
+for key in CFBundleName CFBundleDisplayName CFBundleExecutable CFBundleIconFile CFBundleIconName; do
   test "$(/usr/libexec/PlistBuddy -c "Print :$key" "$MNT/PureCAD.app/Contents/Info.plist")" = PureCAD
 done
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$MNT/PureCAD.app/Contents/Info.plist")" = "$MACOS_BUNDLE_ID"
 test -s "$MNT/PureCAD.app/Contents/Resources/PureCAD.icns"
 cmp "$ROOT/assets/icons/app/macos/exports/icon.icns" "$MNT/PureCAD.app/Contents/Resources/PureCAD.icns"
+cmp "$ROOT/assets/icons/app/macos/exports/Assets.car" "$MNT/PureCAD.app/Contents/Resources/Assets.car"
 cmp "$ROOT/assets/platforms/macos/README.txt" "$MNT/README.txt"
 case "$ARCH" in universal) WANT=(arm64 x86_64) ;; aarch64) WANT=(arm64) ;; *) WANT=(x86_64) ;; esac
 for arch in "${WANT[@]}"; do
