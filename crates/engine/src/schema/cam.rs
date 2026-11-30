@@ -318,6 +318,15 @@ pub struct OperationParams {
     pub lead_in_feed: Option<f64>,
     #[serde(default)]
     pub lead_out_feed: Option<f64>,
+    /// The feed between passes (mm/min; 0: the cutting feed).
+    #[serde(default)]
+    pub transition_feed: Option<f64>,
+    /// The spindle speed on ramps (rpm; 0: the spindle speed).
+    #[serde(default)]
+    pub ramp_spindle_speed: Option<f64>,
+    /// The coolant: `""` (none), `flood`, `mist` or `air`.
+    #[serde(default)]
+    pub coolant: Option<String>,
     /// Sent by the dialogs with profile picks; the picks are the sketch's profiles either way.
     #[serde(default)]
     pub exact_regions: Option<bool>,

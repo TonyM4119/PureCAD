@@ -86,6 +86,19 @@ pub struct ToolFields {
     pub diameter_offset: String,
     /// The speed, feeds, diameter and flutes the fx fields were last worked out from.
     pub base: String,
+    /// Which of the ramp spindle speed and the lead-in, lead-out, transition and ramp feeds still
+    /// follow the value they come from (shown as it, kept unset), as Fusion's fx fields do.
+    pub follows: Follows,
+}
+
+/// The fields that follow another until they are typed: each is shown as the value it follows.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Follows {
+    pub ramp_spindle: bool,
+    pub lead_in: bool,
+    pub lead_out: bool,
+    pub transition: bool,
+    pub ramp_feed: bool,
 }
 
 /// The coolants a tool can be run with: their saved ids and names.
@@ -187,16 +200,16 @@ pub fn tool_fields(app: &SolveApp, t: &CamTool) -> ToolFields {
         overall_length: len(e.overall_length),
         length_below_holder: len(e.length_below_holder),
         shoulder_length: len(e.shoulder_length),
-        ramp_feed: e.ramp_feed.map(|v| shown_feed(app, v)).unwrap_or_default(),
-        lead_in_feed: e.lead_in_feed.map(|v| shown_feed(app, v)).unwrap_or_default(),
-        lead_out_feed: e.lead_out_feed.map(|v| shown_feed(app, v)).unwrap_or_default(),
+        ramp_feed: shown_feed(app, e.ramp_feed.unwrap_or(t.plunge_feed)),
+        lead_in_feed: shown_feed(app, e.lead_in_feed.unwrap_or(t.feed)),
+        lead_out_feed: shown_feed(app, e.lead_out_feed.unwrap_or(t.feed)),
         ramp_angle: num(e.ramp_angle),
         stepover: e.stepover.map_or_else(|| shown(app, t.diameter / 4.0), |v| shown(app, v)),
         stepdown: e.stepdown.map_or_else(|| shown(app, t.diameter / 2.0), |v| shown(app, v)),
         use_stepover: e.stepover.is_some(),
         use_stepdown: e.stepdown.is_some(),
-        ramp_spindle: num(e.ramp_spindle_speed),
-        transition_feed: e.transition_feed.map(|v| shown_feed(app, v)).unwrap_or_default(),
+        ramp_spindle: format!("{}", e.ramp_spindle_speed.unwrap_or(t.spindle_rpm)),
+        transition_feed: shown_feed(app, e.transition_feed.unwrap_or(t.feed)),
         coolant: COOLANTS.iter().position(|c| c.0 == e.coolant).unwrap_or(0),
         surface_speed: String::new(),
         feed_per_tooth: String::new(),
@@ -204,6 +217,13 @@ pub fn tool_fields(app: &SolveApp, t: &CamTool) -> ToolFields {
         length_offset: e.length_offset.map(|v| v.to_string()).unwrap_or_default(),
         diameter_offset: e.diameter_offset.map(|v| v.to_string()).unwrap_or_default(),
         base: String::new(),
+        follows: Follows {
+            ramp_spindle: e.ramp_spindle_speed.is_none(),
+            lead_in: e.lead_in_feed.is_none(),
+            lead_out: e.lead_out_feed.is_none(),
+            transition: e.transition_feed.is_none(),
+            ramp_feed: e.ramp_feed.is_none(),
+        },
     }
     .derived(app)
 }
@@ -251,18 +271,18 @@ pub fn tool_from_fields(app: &SolveApp, f: &ToolFields) -> Result<CamTool, Strin
             overall_length: optional("Overall Length", &f.overall_length)?,
             length_below_holder: optional("Length Below Holder", &f.length_below_holder)?,
             shoulder_length: optional("Shoulder Length", &f.shoulder_length)?,
-            ramp_feed: optional_feed("Ramp Feed (per minute)", &f.ramp_feed)?,
-            lead_in_feed: optional_feed("Lead-In Feed (per minute)", &f.lead_in_feed)?,
-            lead_out_feed: optional_feed("Lead-Out Feed (per minute)", &f.lead_out_feed)?,
+            ramp_feed: if f.follows.ramp_feed { None } else { optional_feed("Ramp Feed (per minute)", &f.ramp_feed)? },
+            lead_in_feed: if f.follows.lead_in { None } else { optional_feed("Lead-In Feed (per minute)", &f.lead_in_feed)? },
+            lead_out_feed: if f.follows.lead_out { None } else { optional_feed("Lead-Out Feed (per minute)", &f.lead_out_feed)? },
             ramp_angle: if f.ramp_angle.trim().is_empty() { None } else { Some(plain(&f.ramp_angle).ok_or_else(|| bad("Ramp Angle (degrees)", &f.ramp_angle))?) },
             stepover: if f.use_stepover { optional("Stepover", &f.stepover)? } else { None },
             stepdown: if f.use_stepdown { optional("Stepdown", &f.stepdown)? } else { None },
-            ramp_spindle_speed: if f.ramp_spindle.trim().is_empty() {
+            ramp_spindle_speed: if f.follows.ramp_spindle || f.ramp_spindle.trim().is_empty() {
                 None
             } else {
                 Some(plain(&f.ramp_spindle).ok_or_else(|| bad("Ramp spindle speed", &f.ramp_spindle))?)
             },
-            transition_feed: optional_feed("Transition feedrate", &f.transition_feed)?,
+            transition_feed: if f.follows.transition { None } else { optional_feed("Transition feedrate", &f.transition_feed)? },
             coolant: COOLANTS.get(f.coolant).map_or_else(String::new, |c| c.0.to_string()),
             length_offset: count("Length Offset", &f.length_offset)?,
             diameter_offset: count("Diameter Offset", &f.diameter_offset)?,
@@ -829,11 +849,24 @@ fn editor(app: &SolveApp, ui: &mut egui::Ui, tab: usize, f: &mut ToolFields) -> 
     enter
 }
 
+/// A field that shows the value it follows until it is typed; emptied, it follows again.
+fn follow_row(ui: &mut egui::Ui, label: &str, text: &mut String, follows: &mut bool, source: &str) {
+    if *follows {
+        source.clone_into(text);
+    }
+    if text_row(ui, label, text, source).1 {
+        *follows = text.trim().is_empty() || text.trim() == source.trim();
+        if *follows {
+            source.clone_into(text);
+        }
+    }
+}
+
 /// The Cutting data tab, laid out as Fusion's: speed, feedrates, vertical feedrates, passes and
 /// coolant. Surface speed, feed per tooth and plunge feed per revolution are worked out from the
 /// others; typing one sets the spindle speed, cutting feed or plunge feed it comes from. A
 /// feedrate left empty follows the one its hint names.
-fn cutting_data(app: &SolveApp, ui: &mut egui::Ui, f: &mut ToolFields) {
+pub fn cutting_data(app: &SolveApp, ui: &mut egui::Ui, f: &mut ToolFields) {
     // A speed, feed, diameter or flute count changed elsewhere (or below last frame).
     if f.base != base_of(f) {
         derive(app, f, "");
@@ -853,8 +886,7 @@ fn cutting_data(app: &SolveApp, ui: &mut egui::Ui, f: &mut ToolFields) {
             f.rpm = trim(format!("{:.1}", ss_mm / (std::f64::consts::PI * d)));
             derive(app, f, "surface_speed");
         }
-        let follows = f.rpm.clone();
-        text_row(ui, "Ramp spindle speed (rpm)", &mut f.ramp_spindle, &follows);
+        follow_row(ui, "Ramp spindle speed (rpm)", &mut f.ramp_spindle, &mut f.follows.ramp_spindle, &f.rpm.clone());
     });
     crate::ui_kit::section(ui, "cam_tool_feeds", "Feedrates", true, |ui| {
         text_row(ui, &format!("{} ({per_min})", app.tr_label("Cutting feedrate")), &mut f.feed, "");
@@ -864,12 +896,12 @@ fn cutting_data(app: &SolveApp, ui: &mut egui::Ui, f: &mut ToolFields) {
             f.feed = shown_feed(app, fpt * rpm * flutes);
             derive(app, f, "feed_per_tooth");
         }
-        let follows = f.feed.clone();
-        text_row(ui, "Lead-In Feed (per minute)", &mut f.lead_in_feed, &follows);
-        text_row(ui, "Lead-Out Feed (per minute)", &mut f.lead_out_feed, &follows);
-        text_row(ui, "Transition feedrate", &mut f.transition_feed, &follows);
+        let feed = f.feed.clone();
+        follow_row(ui, "Lead-In Feed (per minute)", &mut f.lead_in_feed, &mut f.follows.lead_in, &feed);
+        follow_row(ui, "Lead-Out Feed (per minute)", &mut f.lead_out_feed, &mut f.follows.lead_out, &feed);
+        follow_row(ui, "Transition feedrate", &mut f.transition_feed, &mut f.follows.transition, &feed);
         let plunge = f.plunge_feed.clone();
-        text_row(ui, "Ramp Feed (per minute)", &mut f.ramp_feed, &plunge);
+        follow_row(ui, "Ramp Feed (per minute)", &mut f.ramp_feed, &mut f.follows.ramp_feed, &plunge);
         text_row(ui, "Ramp Angle (degrees)", &mut f.ramp_angle, "2");
     });
     crate::ui_kit::section(ui, "cam_tool_vertical", "Vertical feedrates", true, |ui| {

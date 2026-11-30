@@ -590,7 +590,10 @@ fn check_tool(cmd: &str, t: &CamTool) -> Result<()> {
         (e.ramp_feed, "ramp feed"),
         (e.lead_in_feed, "lead-in feed"),
         (e.lead_out_feed, "lead-out feed"),
+        (e.transition_feed, "transition feed"),
+        (e.ramp_spindle_speed, "ramp spindle speed"),
         (e.stepover, "stepover"),
+        (e.stepdown, "stepdown"),
     ] {
         if v.is_some_and(|v| !positive(v, 1_000_000.0)) {
             return Err(bad(cmd, format!("tool {n}: the {what} must be more than zero")));
@@ -1385,10 +1388,20 @@ fn apply_passes(cmd: &str, op: &mut CamOperation, r: &OperationParams) -> Result
         (r.ramp_feed, &mut e.ramp_feed, "ramp_feed"),
         (r.lead_in_feed, &mut e.lead_in_feed, "lead_in_feed"),
         (r.lead_out_feed, &mut e.lead_out_feed, "lead_out_feed"),
+        (r.transition_feed, &mut e.transition_feed, "transition_feed"),
     ] {
         if let Some(v) = value {
             *slot = if v == 0.0 { None } else { Some(length(cmd, what, v, 1.0, 1_000_000.0)?) };
         }
+    }
+    if let Some(v) = r.ramp_spindle_speed {
+        e.ramp_spindle_speed = if v == 0.0 { None } else { Some(length(cmd, "ramp_spindle_speed", v, 1.0, 200_000.0)?) };
+    }
+    if let Some(c) = &r.coolant {
+        if !["", "flood", "mist", "air"].contains(&c.as_str()) {
+            return Err(bad(cmd, "`coolant` must be \"\", flood, mist or air"));
+        }
+        e.coolant = c.clone();
     }
     Ok(())
 }

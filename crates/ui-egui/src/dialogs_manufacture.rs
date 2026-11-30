@@ -1020,12 +1020,6 @@ fn tool_rows(app: &SolveApp, ui: &mut egui::Ui, t: &mut ToolFields, enter: &mut 
     *enter |= expr_row(ui, "Tool Diameter", &mut t.diameter);
     *enter |= expr_row(ui, "Flute Length", &mut t.flute_length);
     *enter |= text_row(ui, "Flutes", &mut t.flutes, "2").0;
-    *enter |= text_row(ui, "Spindle Speed (rpm)", &mut t.rpm, "").0;
-    *enter |= expr_row(ui, "Cutting Feed (per minute)", &mut t.feed);
-    *enter |= expr_row(ui, "Plunge Feed (per minute)", &mut t.plunge_feed);
-    *enter |= expr_row(ui, "Ramp Feed (per minute)", &mut t.ramp_feed);
-    *enter |= expr_row(ui, "Lead-In Feed (per minute)", &mut t.lead_in_feed);
-    *enter |= expr_row(ui, "Lead-Out Feed (per minute)", &mut t.lead_out_feed);
 }
 
 fn library_choices(app: &SolveApp, first: &str, local: &[(String, CamTool)]) -> Vec<String> {
@@ -1095,12 +1089,23 @@ fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm) 
                 let was = f.library;
                 choice_row(ui, "From Library", "cam_op_library", &mut f.library, &choices);
                 if f.library != was
-                    && let Some((_, t)) = picked_tool(app, f)
+                    && let Some((_, t)) = picked_tool(app, f).map(|(l, t)| (l.map(str::to_string), t.clone()))
                 {
-                    f.tool = tool_fields(app, t);
+                    // The tool's own passes come with it, as its feeds and speeds do.
+                    if let Some(v) = t.extra.stepover {
+                        f.stepover = shown(app, v);
+                    }
+                    if let Some(v) = t.extra.stepdown {
+                        f.step_down = shown(app, v);
+                        f.multiple_depths = true;
+                    }
+                    f.tool = tool_fields(app, &t);
                 }
                 tool_rows(app, ui, &mut f.tool, &mut enter, true);
             });
+            // Fusion's Feed & Speed and Coolant: the picked tool's, changed here for this
+            // operation only.
+            crate::dialogs_tool_library::cutting_data(app, ui, &mut f.tool);
             enter |= text_row(ui, "Name", &mut f.name, "").0;
         }
         OpTab::Geometry => {
@@ -1447,9 +1452,11 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
     number_arg::<u32>(app, &mut args, "tool_number", "Tool Number", &f.tool.number)?;
     number_arg::<u32>(app, &mut args, "flutes", "Flutes", &f.tool.flutes)?;
     length_arg(app, &mut args, "flute_length", "Flute Length", &f.tool.flute_length)?;
-    number_arg::<f64>(app, &mut args, "rpm", "Spindle Speed (rpm)", &f.tool.rpm)?;
-    length_arg(app, &mut args, "feed", "Cutting Feed (per minute)", &f.tool.feed)?;
-    length_arg(app, &mut args, "plunge_feed", "Plunge Feed (per minute)", &f.tool.plunge_feed)?;
+    number_arg::<f64>(app, &mut args, "rpm", "Spindle Speed (rpm)", f.tool.rpm.trim_end_matches("rpm").trim())?;
+    for (key, label, text) in [("feed", "Cutting Feed (per minute)", &f.tool.feed), ("plunge_feed", "Plunge Feed (per minute)", &f.tool.plunge_feed)] {
+        let v = crate::dialogs_tool_library::feed_mm(app, text).ok_or_else(|| format!("{}: {text}", app.tr_label(label)))?;
+        args.insert(key.into(), json!(v));
+    }
     length_arg(app, &mut args, "depth", "Depth", &f.depth)?;
     // Every height is sent as shown, so what the dialog says is what is cut.
     for (key, label, h) in [
@@ -1544,18 +1551,28 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
     if f.op != Op::Drill {
         args.insert("multiple_depths".into(), json!(f.multiple_depths));
     }
-    // The tool's extra feeds (empty: none).
-    for (key, label, text) in [
-        ("ramp_feed", "Ramp Feed (per minute)", &f.tool.ramp_feed),
-        ("lead_in_feed", "Lead-In Feed (per minute)", &f.tool.lead_in_feed),
-        ("lead_out_feed", "Lead-Out Feed (per minute)", &f.tool.lead_out_feed),
+    // The tool's other feeds: 0 for one that follows the feed it comes from.
+    let follows = f.tool.follows;
+    for (key, label, text, follow) in [
+        ("ramp_feed", "Ramp Feed (per minute)", &f.tool.ramp_feed, follows.ramp_feed),
+        ("lead_in_feed", "Lead-In Feed (per minute)", &f.tool.lead_in_feed, follows.lead_in),
+        ("lead_out_feed", "Lead-Out Feed (per minute)", &f.tool.lead_out_feed, follows.lead_out),
+        ("transition_feed", "Transition feedrate", &f.tool.transition_feed, follows.transition),
     ] {
-        if text.trim().is_empty() {
+        if follow || text.trim().is_empty() {
             args.insert(key.into(), json!(0.0));
         } else {
-            length_arg(app, &mut args, key, label, text)?;
+            let v = crate::dialogs_tool_library::feed_mm(app, text).ok_or_else(|| format!("{}: {text}", app.tr_label(label)))?;
+            args.insert(key.into(), json!(v));
         }
     }
+    if follows.ramp_spindle || f.tool.ramp_spindle.trim().is_empty() {
+        args.insert("ramp_spindle_speed".into(), json!(0.0));
+    } else {
+        number_arg::<f64>(app, &mut args, "ramp_spindle_speed", "Ramp spindle speed (rpm)", f.tool.ramp_spindle.trim_end_matches("rpm").trim())?;
+    }
+    let coolant = crate::dialogs_tool_library::COOLANTS.get(f.tool.coolant).map_or("", |c| c.0);
+    args.insert("coolant".into(), json!(coolant));
     // The picked profiles: one sketch's, by index.
     if f.op != Op::Face {
         let picked: Vec<(u64, usize)> = crate::selection::items(inputs, 0)
