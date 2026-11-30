@@ -5490,6 +5490,17 @@ const CAM_FORM_SIZE: crate::card_resize::CardSize =
     crate::card_resize::CardSize { width: "sc_cam_form_width", height: "sc_cam_form_height", handle: "cam_form" };
 
 /// PureCAD's setup and operation cards: tabbed, so wider than a card, and resizable.
+/// Where a PureCAD CAM card keeps the place it was moved to: the setup's, the operations' (one
+/// for all of them) and the Tool Library's.
+fn cam_place_key(d: &Dialog) -> Option<&'static str> {
+    match &d.kind {
+        Kind::Cam(crate::dialogs_manufacture::Cam::Setup(_)) => Some("sc_cam_setup_place"),
+        Kind::Cam(crate::dialogs_manufacture::Cam::Operation(_)) => Some("sc_cam_operation_place"),
+        Kind::Cam(crate::dialogs_manufacture::Cam::Library(_)) => Some("sc_cam_library_place"),
+        _ => None,
+    }
+}
+
 fn cam_form(d: &Dialog) -> bool {
     matches!(d.kind, Kind::Cam(crate::dialogs_manufacture::Cam::Setup(_) | crate::dialogs_manufacture::Cam::Operation(_)))
 }
@@ -5626,7 +5637,23 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
         return;
     }
     let drag_key = side.dialog_offset_key();
-    let moved = crate::frame::dock_offset_of(ctx, drag_key, d.opened);
+    let mut moved = crate::frame::dock_offset_of(ctx, drag_key, d.opened);
+    // PureCAD's setup, operation and Tool Library cards open where they were last moved to, as
+    // Fusion's windows do: the place is kept with the card's size (in egui's persisted memory,
+    // so it lasts between runs too), one place for each of the three.
+    if let Some(place) = cam_place_key(&d) {
+        let place = egui::Id::unique(place);
+        let seeded = egui::Id::unique("sc_cam_place_seeded");
+        if ctx.data(|m| m.get_temp::<u64>(seeded)) != Some(d.opened) {
+            ctx.data_mut(|m| m.insert_temp(seeded, d.opened));
+            if let Some(saved) = ctx.data_mut(|m| m.get_persisted::<egui::Vec2>(place)).filter(|v| v.is_finite()) {
+                crate::frame::set_dock_offset(ctx, drag_key, saved);
+                moved = saved;
+            }
+        } else {
+            ctx.data_mut(|m| m.insert_persisted(place, moved));
+        }
+    }
     // PureCAD's Tool Library opens in the middle of the view, at its own size (as Fusion's
     // window does); the other cards dock at the side.
     let library_size = matches!(d.kind, Kind::Cam(crate::dialogs_manufacture::Cam::Library(_))).then(|| {
