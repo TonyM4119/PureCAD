@@ -79,14 +79,26 @@ mod tests {
         }
     }
 
-    /// Every Manufacture button is planned: faded, coming soon, and changing nothing.
+    /// The Manufacture buttons the CAM engine runs work; every other one is planned: faded,
+    /// coming soon, and changing nothing.
     #[test]
-    fn manufacture_buttons_are_planned() {
+    fn manufacture_buttons_work_or_are_planned() {
+        const WORKING: &[&str] = &[
+            "cam.setup.new",
+            "cam.2d.face",
+            "cam.2d.contour",
+            "cam.2d.pocket",
+            "cam.2d.adaptive",
+            "cam.drill",
+            "cam.generate",
+            "cam.post",
+            "cam.machining_time",
+        ];
         let mut h = Harness::new();
         crate::workspace::enter(&mut h.app, "manufacture").unwrap();
         let before = serde_json::to_value(&h.app.session.doc).unwrap();
         for command in solidcraft_engine::command_specs().into_iter().filter(|c| c.tab == "CAM MILLING") {
-            assert!(crate::toolbar::coming_soon(&h.app, command), "{}", command.id);
+            assert_eq!(crate::toolbar::coming_soon(&h.app, command), !WORKING.contains(&command.id), "{}", command.id);
         }
         assert_eq!(serde_json::to_value(&h.app.session.doc).unwrap(), before);
     }

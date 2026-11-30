@@ -803,6 +803,7 @@ fn same_geometry_inputs(a: &Document, b: &Document) -> bool {
         plugin_data: _,
         // Weld graphics do not feed feature evaluation.
         welds: _,
+        cam: _,
     } = a;
     (Arc::ptr_eq(render, &b.render) || *render == b.render)
         && *format == b.format

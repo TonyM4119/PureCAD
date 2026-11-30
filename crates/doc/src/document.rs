@@ -5635,6 +5635,9 @@ pub struct Document {
     /// Weld graphics, independent of timeline features and bodies.
     #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "crate::weld::deserialize_records")]
     pub welds: Vec<crate::weld::WeldRecord>,
+    /// PureCAD's Manufacture workspace: the CAM setups and their operations ([`crate::cam`]).
+    #[serde(default, skip_serializing_if = "crate::cam::CamPlan::is_empty")]
+    pub cam: crate::cam::CamPlan,
     /// What was hidden when the design was saved. A session takes it from here when the design
     /// opens and keeps the live state itself (`browser.visibility`: saved, and undone like any
     /// other change), so a document in a session leaves this empty; the session puts it back when
@@ -5936,6 +5939,7 @@ impl Document {
             .chain(self.point_clouds.iter().map(|c| c.id))
             .chain(self.notes.iter().map(|n| n.id))
             .chain(self.welds.iter().map(|w| w.id))
+            .chain(self.cam.ids())
             .chain(a.joints.iter().map(|j| j.id))
             .chain(a.contact_sets.iter().map(|c| c.id))
             .chain(a.studies.iter().map(|s| s.id))
@@ -6003,6 +6007,7 @@ impl Document {
             view_frame: None,
             notes: Vec::new(),
             welds: Vec::new(),
+            cam: Default::default(),
             visibility: Visibility::default(),
             drawings: Vec::new(),
             plugin_data: Default::default(),

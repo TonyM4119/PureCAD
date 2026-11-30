@@ -87,7 +87,11 @@
     "Task Manager": "Task Manager",
     "Export Defaults": "Export Defaults",
     "Import Defaults": "Import Defaults",
-    "Reset Defaults": "Reset Defaults"
+    "Reset Defaults": "Reset Defaults",
+    "Edit Setup": "Edit Setup",
+    "Delete Setup": "Delete Setup",
+    "Edit Operation": "Edit Operation",
+    "Delete Operation": "Delete Operation"
   },
   "ar": {
     "New Setup": "إعداد جديد",
@@ -177,7 +181,11 @@
     "Task Manager": "مدير المهام",
     "Export Defaults": "تصدير الافتراضيات",
     "Import Defaults": "استيراد الافتراضيات",
-    "Reset Defaults": "إعادة تعيين الافتراضيات"
+    "Reset Defaults": "إعادة تعيين الافتراضيات",
+    "Edit Setup": "تحرير الإعداد",
+    "Delete Setup": "حذف الإعداد",
+    "Edit Operation": "تحرير العملية",
+    "Delete Operation": "حذف العملية"
   },
   "he": {
     "New Setup": "הגדרה חדשה",
@@ -267,7 +275,11 @@
     "Task Manager": "מנהל משימות",
     "Export Defaults": "ייצא ברירות מחדל",
     "Import Defaults": "ייבא ברירות מחדל",
-    "Reset Defaults": "אפס ברירות מחדל"
+    "Reset Defaults": "אפס ברירות מחדל",
+    "Edit Setup": "ערוך הגדרה",
+    "Delete Setup": "מחק הגדרה",
+    "Edit Operation": "ערוך פעולה",
+    "Delete Operation": "מחק פעולה"
   },
   "ja": {
     "New Setup": "新規セットアップ",
@@ -357,7 +369,11 @@
     "Task Manager": "タスクマネージャー",
     "Export Defaults": "既定値をエクスポート",
     "Import Defaults": "既定値をインポート",
-    "Reset Defaults": "既定値をリセット"
+    "Reset Defaults": "既定値をリセット",
+    "Edit Setup": "セットアップを編集",
+    "Delete Setup": "セットアップを削除",
+    "Edit Operation": "操作を編集",
+    "Delete Operation": "操作を削除"
   },
   "vi": {
     "New Setup": "Thiết lập mới",
@@ -447,7 +463,11 @@
     "Task Manager": "Trình quản lý tác vụ",
     "Export Defaults": "Xuất mặc định",
     "Import Defaults": "Nhập mặc định",
-    "Reset Defaults": "Đặt lại mặc định"
+    "Reset Defaults": "Đặt lại mặc định",
+    "Edit Setup": "Sửa thiết lập",
+    "Delete Setup": "Xóa thiết lập",
+    "Edit Operation": "Sửa thao tác",
+    "Delete Operation": "Xóa thao tác"
   },
   "zh": {
     "New Setup": "新建设置",
@@ -537,6 +557,10 @@
     "Task Manager": "任务管理器",
     "Export Defaults": "导出默认值",
     "Import Defaults": "导入默认值",
-    "Reset Defaults": "重置默认值"
+    "Reset Defaults": "重置默认值",
+    "Edit Setup": "编辑设置",
+    "Delete Setup": "删除设置",
+    "Edit Operation": "编辑操作",
+    "Delete Operation": "删除操作"
   }
 }

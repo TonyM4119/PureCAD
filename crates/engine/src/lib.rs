@@ -5480,6 +5480,7 @@ fn same_but_features(a: &Document, b: &Document) -> bool {
         saved_sections,
         notes,
         welds,
+        cam,
         visibility,
         drawings,
         next_component_color_index,
@@ -5529,6 +5530,7 @@ fn same_but_features(a: &Document, b: &Document) -> bool {
         && *saved_sections == b.saved_sections
         && *notes == b.notes
         && *welds == b.welds
+        && *cam == b.cam
         && *visibility == b.visibility
         && *drawings == b.drawings
         && *next_component_color_index == b.next_component_color_index
