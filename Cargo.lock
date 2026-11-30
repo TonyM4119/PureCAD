@@ -6218,6 +6218,15 @@ name = "solidcraft-3dx-client"
 version = "0.52.0"
 
 [[package]]
+name = "solidcraft-cam"
+version = "0.52.0"
+dependencies = [
+ "cavalier_contours",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "solidcraft-color"
 version = "0.52.0"
 
