@@ -256,6 +256,8 @@ pub struct OperationForm {
     pub roughing_stepover: String,
     pub lead_radius: String,
     pub lead_length: String,
+    /// Fusion's contour selection: the picks grouped into chains (`dialogs_cam_chains`).
+    pub chains: crate::dialogs_cam_chains::Chains,
 }
 
 /// An operation dialog's tabs.
@@ -412,7 +414,7 @@ fn inputs(op: Op) -> Vec<SelInput> {
     match op {
         Op::Face => Vec::new(),
         Op::Drill => vec![SelInput::new("ui.cam.circles", PROFILES, true)],
-        _ => vec![SelInput::new("ui.cam.geometry", PROFILES, true)],
+        _ => vec![SelInput::new("ui.cam.geometry", PROFILES | EDGES | FACES, true)],
     }
 }
 
@@ -723,6 +725,12 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         feed: height_field(app, heights.feed, feed_default),
         top: height_field(app, heights.top, h(HeightFrom::StockTop, 0.0)),
         bottom: height_field(app, heights.bottom, bottom_default),
+        chains: match existing.map(|o| &o.kind) {
+            Some(CamOperationKind::Contour { geometry, .. } | CamOperationKind::Pocket { geometry, .. } | CamOperationKind::Adaptive { geometry, .. }) => {
+                crate::dialogs_cam_chains::from_saved(app, &geometry.chains)
+            }
+            _ => Default::default(),
+        },
     }
 }
 
@@ -743,10 +751,10 @@ pub fn for_operation(app: &SolveApp, id: u64) -> Option<Dialog> {
     Some(d)
 }
 
-pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, c: &mut Cam, inputs: &[SelInput], extra: &Map<String, Value>) -> bool {
+pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, c: &mut Cam, inputs: &mut [SelInput], extra: &Map<String, Value>) -> bool {
     match c {
         Cam::Setup(f) => setup_rows(app, ui, f, inputs, extra),
-        Cam::Operation(f) => operation_rows(app, ui, f),
+        Cam::Operation(f) => operation_rows(app, ui, f, inputs),
         Cam::Library(f) => crate::dialogs_tool_library::rows(app, ui, f),
     }
 }
@@ -1076,7 +1084,7 @@ fn height_row(app: &SolveApp, ui: &mut egui::Ui, label: &str, which: &str, op: O
     h.from = choices.get(index).copied().unwrap_or(h.from);
 }
 
-fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm) -> bool {
+fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm, inputs: &mut [SelInput]) -> bool {
     let mut enter = false;
     match f.shown() {
         OpTab::Tool => {
@@ -1109,7 +1117,16 @@ fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm) 
             enter |= text_row(ui, "Name", &mut f.name, "").0;
         }
         OpTab::Geometry => {
-            // The picks are drawn above (see `shown_picks`).
+            // The picks are drawn above (see `shown_picks`); below them, how they group into
+            // chains, as Fusion's contour selection.
+            if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive)
+                && let Some(input) = inputs.first_mut()
+            {
+                crate::dialogs_cam_chains::sync(app, &mut f.chains, input);
+                crate::ui_kit::section(ui, "cam_op_chains", "Contour Selection", true, |ui| {
+                    enter |= crate::dialogs_cam_chains::rows(app, ui, &mut f.chains, input, f.op == Op::Contour);
+                });
+            }
             if f.op == Op::Contour {
                 crate::ui_kit::section(ui, "cam_op_tabs", "Tabs", true, |ui| {
                     enter |= text_row(ui, "Tabs", &mut f.tabs, "0").0;
@@ -1582,6 +1599,21 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
                 _ => None,
             })
             .collect();
+        // The chains picked on the model (contour, pocket, adaptive), grouped as the dialog
+        // shows them.
+        let chains = if f.op == Op::Drill {
+            Vec::new()
+        } else {
+            let mut grouped = f.chains.clone();
+            if let Some(input) = inputs.first() {
+                crate::dialogs_cam_chains::sync(app, &mut grouped, &mut input.clone());
+            }
+            crate::dialogs_cam_chains::args(app, &grouped)?
+        };
+        let editing = extra.contains_key("operation");
+        if f.op != Op::Drill && (editing || !chains.is_empty()) {
+            args.insert("chains".into(), json!(chains));
+        }
         match picked.first() {
             Some(&(sketch, _)) => {
                 if picked.iter().any(|(s, _)| *s != sketch) {
@@ -1592,7 +1624,10 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
                     args.insert("profiles".into(), json!(picked.iter().map(|(_, i)| *i).collect::<Vec<_>>()));
                 }
             }
-            None if extra.contains_key("operation") => {}
+            // Only chains: no sketch (an edited operation's too, when its profiles were not
+            // picked again it keeps them).
+            None if !chains.is_empty() => {}
+            None if editing => {}
             None => return Err(app.tr_by_id(if f.op == Op::Drill { "ui.cam.pick_circles" } else { "ui.cam.pick_geometry" }).to_string()),
         }
     }

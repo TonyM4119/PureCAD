@@ -497,3 +497,85 @@ fn passes_rough_toward_the_wall_finish_at_it_and_link_as_asked() {
     run(&mut s, "cam.operation.edit", json!({"operation": op, "compensation": "off"}));
     assert_eq!(run(&mut s, "cam.generate", json!({}))["operations"][0]["ok"], true);
 }
+
+/// The points of operation `id` in the last generate that are under `z`.
+fn cut_points(generated: &Value, id: &Value, z: f64) -> Vec<[f64; 3]> {
+    let ops = generated["operations"].as_array().unwrap();
+    let op = ops.iter().find(|o| o["id"] == *id).unwrap();
+    assert_eq!(op["ok"], true, "{op}");
+    op["points"].as_array().unwrap().iter().map(|p| serde_json::from_value(p.clone()).unwrap()).filter(|p: &[f64; 3]| p[2] < z).collect()
+}
+
+#[test]
+fn outlines_picked_on_the_model_are_cut_as_faces_chains_and_silhouettes() {
+    let (mut s, _) = plate();
+    // The stock is the plate itself: work X and Y are the model's, Z0 its top.
+    run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 0}));
+    let reach = |pts: &[[f64; 3]]| {
+        let lo = [0, 1].map(|k| pts.iter().map(|p| p[k]).fold(f64::INFINITY, f64::min));
+        let hi = [0, 1].map(|k| pts.iter().map(|p| p[k]).fold(f64::NEG_INFINITY, f64::max));
+        (lo, hi)
+    };
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-3;
+
+    // The top face's loop, cut outside with a 6 mm tool: 3 mm off the plate all round.
+    let face = run(&mut s, "cam.2d.contour", json!({"chains": [{"chain": "face_contours", "faces": [{"face": [50, 30, 10]}]}], "depth": 2}));
+    // One edge of the top, closed: the loop of the top face it bounds.
+    let edge = run(&mut s, "cam.2d.contour", json!({"chains": [{"chain": "chain", "edges": [{"edge": [50, 0, 10]}]}], "depth": 2}));
+    // The silhouette, cleared inside as a pocket: the plate's outline from above.
+    let pocket = run(&mut s, "cam.2d.pocket", json!({"chains": [{"chain": "silhouette"}], "depth": 1}));
+    // One edge, open, carried on 5 mm past both ends: the tool runs alongside it.
+    let open = run(
+        &mut s,
+        "cam.2d.contour",
+        json!({"chains": [{"chain": "chain", "edges": [{"edge": [50, 0, 10]}], "open": true, "start_extension": 5, "end_extension": 5}], "depth": 1}),
+    );
+    let generated = run(&mut s, "cam.generate", json!({}));
+    for id in [&face["operation"], &edge["operation"]] {
+        let (lo, hi) = reach(&cut_points(&generated, id, -0.5));
+        assert!(near(lo[0], -3.0) && near(lo[1], -3.0) && near(hi[0], 103.0) && near(hi[1], 63.0), "{lo:?} {hi:?}");
+    }
+    let (lo, hi) = reach(&cut_points(&generated, &pocket["operation"], -0.5));
+    assert!(lo[0] >= 3.0 - 1e-6 && lo[1] >= 3.0 - 1e-6 && hi[0] <= 97.0 + 1e-6 && hi[1] <= 57.0 + 1e-6, "{lo:?} {hi:?}");
+    let cut = cut_points(&generated, &open["operation"], -0.5);
+    let (lo, hi) = reach(&cut);
+    assert!(near(lo[0], -5.0) && near(hi[0], 105.0), "{lo:?} {hi:?}");
+    assert!(cut.iter().all(|p| near(p[1].abs(), 3.0)), "the tool runs 3 mm beside the edge");
+    // Saved with the design and read back the same.
+    let op = s.doc.cam.setups[0].operations.iter().find(|o| serde_json::json!(o.id) == open["operation"]).unwrap();
+    let text = serde_json::to_string(op).unwrap();
+    assert!(text.contains("\"chain\":\"chain\"") && text.contains("\"open\":true"), "{text}");
+    let back: solidcraft_doc::cam::CamOperation = serde_json::from_str(&text).unwrap();
+    assert_eq!(&back, op);
+    // Edit swaps the chains.
+    run(&mut s, "cam.operation.edit", json!({"operation": face["operation"], "chains": [{"chain": "face_contours", "faces": [{"face": [50, 30, 10]}], "side": "always_inside"}]}));
+    let generated = run(&mut s, "cam.generate", json!({}));
+    let (lo, hi) = reach(&cut_points(&generated, &face["operation"], -0.5));
+    assert!(near(lo[0], 3.0) && near(hi[0], 97.0), "inside now: {lo:?} {hi:?}");
+}
+
+#[test]
+fn bad_chains_are_refused() {
+    let (mut s, _) = plate();
+    run(&mut s, "cam.setup.new", json!({}));
+    for chains in [
+        json!([{"chain": "spiral"}]),
+        json!([{"chain": "face_contours", "faces": []}]),
+        json!([{"chain": "chain", "edges": []}]),
+        json!([{"chain": "silhouette", "bodies": ["Nope"]}]),
+        json!([{"chain": "face_contours", "faces": [{"face": [50, 30, 10]}], "loops": "some"}]),
+        json!([{"chain": "chain", "edges": [{"edge": [50, 0, 10]}], "extension": "far"}]),
+        json!([{"chain": "chain", "edges": [{"edge": [50, 0, 10]}], "start_extension": -1}]),
+    ] {
+        assert!(s.execute("cam.2d.contour", &json!({"chains": chains, "depth": 1})).is_err(), "{chains}");
+    }
+    // A wall is not flat to the tool: the operation is made, and generating says why.
+    run(&mut s, "cam.2d.contour", json!({"chains": [{"chain": "face_contours", "faces": [{"face": [50, 0, 5]}]}], "depth": 1}));
+    let generated = run(&mut s, "cam.generate", json!({}));
+    let op = &generated["operations"][0];
+    assert_eq!(op["ok"], false, "{op}");
+    // An open chain clears nothing.
+    run(&mut s, "cam.2d.pocket", json!({"chains": [{"chain": "chain", "edges": [{"edge": [50, 0, 10]}], "open": true}], "depth": 1}));
+    let generated = run(&mut s, "cam.generate", json!({}));
+    assert_eq!(generated["operations"][1]["ok"], false);
+}

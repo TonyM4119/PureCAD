@@ -201,6 +201,11 @@ pub struct OperationParams {
     /// Which of the sketch's profiles, by index; none: every profile.
     #[serde(default)]
     pub profiles: Option<Vec<usize>>,
+    /// Outlines picked on the model (contour, pocket, adaptive), cut after the sketch's
+    /// profiles; given, they replace the operation's chains (`[]`: none). With chains the
+    /// sketch may be left out, or 0 for none.
+    #[serde(default)]
+    pub chains: Option<Vec<ChainParams>>,
     /// Contour: outside (default), inside or on the outline.
     #[serde(default)]
     pub side: Option<String>,
@@ -330,6 +335,54 @@ pub struct OperationParams {
     /// Sent by the dialogs with profile picks; the picks are the sketch's profiles either way.
     #[serde(default)]
     pub exact_regions: Option<bool>,
+}
+
+/// One chain of an operation's contour selection.
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct ChainParams {
+    /// `face_contours`, `chain` or `silhouette`.
+    pub chain: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Face contours: the faces (each a face reference).
+    #[serde(default)]
+    #[schemars(with = "Vec<serde_json::Value>")]
+    pub faces: Vec<Value>,
+    /// Chain: the edges (each an edge reference).
+    #[serde(default)]
+    #[schemars(with = "Vec<serde_json::Value>")]
+    pub edges: Vec<Value>,
+    /// Silhouette: the bodies by name; none: every solid body.
+    #[serde(default)]
+    pub bodies: Vec<String>,
+    /// Face contours: every face in the picked faces' planes too.
+    #[serde(default)]
+    pub same_plane: Option<bool>,
+    /// `all`, `outer` or `inner`.
+    #[serde(default)]
+    pub loops: Option<String>,
+    /// `start_outside`, `start_inside`, `always_outside` or `always_inside`.
+    #[serde(default)]
+    pub side: Option<String>,
+    /// Chain: open (cut on one side) rather than a closed loop.
+    #[serde(default)]
+    pub open: Option<bool>,
+    /// Chain: run it the other way (the other side).
+    #[serde(default)]
+    pub reverse: Option<bool>,
+    /// Open chain: `tangent`, `closest_boundary` or `parallel`.
+    #[serde(default)]
+    pub extension: Option<String>,
+    /// Open chain: how far past its start and its end (mm).
+    #[serde(default)]
+    pub start_extension: Option<f64>,
+    #[serde(default)]
+    pub end_extension: Option<f64>,
+    /// Silhouette: how far a curve may be cut short by straight pieces (mm).
+    #[serde(default)]
+    pub tolerance: Option<f64>,
 }
 
 /// A height: what it is measured from, and how far above it (mm; negative: below).

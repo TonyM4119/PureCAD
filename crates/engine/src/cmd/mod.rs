@@ -25,6 +25,7 @@ mod board_layers;
 mod bom;
 pub(crate) mod browser;
 mod cam;
+mod cam_chains;
 mod cam_ui;
 mod cell_grid;
 pub(crate) mod clearance;

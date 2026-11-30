@@ -355,6 +355,19 @@ fn lies_on_mesh(b: &ModelBody, at: Vec3) -> bool {
     })
 }
 
+/// The body and record edge index an edge reference picks, as the model is now.
+pub fn edge_index_in<'a>(st: &'a ModelState, g: &GeoRef) -> Result<(&'a ModelBody, usize)> {
+    match g {
+        GeoRef::Edge { at, name } => edge_pick(st, *at, name).map(|(b, i, _)| (b, i)),
+        _ => Err(bad("pick an edge")),
+    }
+}
+
+/// The body and face index a face reference picks, as the model is now.
+pub fn face_index_in<'a>(st: &'a ModelState, g: &GeoRef) -> Result<(&'a ModelBody, usize)> {
+    face_pick(st, g)
+}
+
 /// The edge picked, as a polyline.
 fn edge_points(st: &ModelState, at: Vec3, name: &Option<String>) -> Result<Vec<Vec3>> {
     edge_pick(st, at, name).map(|(_, _, pts)| pts)

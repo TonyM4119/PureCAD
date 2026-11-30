@@ -9,11 +9,12 @@
 use serde_json::{Value, json};
 use solidcraft_cam as cam;
 use solidcraft_doc::cam::{
-    AxisDir, CamEntry, CamLead, CamLeadOut, CamOperation, CamOperationKind, CamPasses, CamPoint, CamProfiles, CamRadialPasses, CamSetup, CamTabs,
+    AxisDir, CamChain, CamChainKind, CamEntry, ChainExtension, ChainLoops, ChainSide, CamLead, CamLeadOut, CamOperation, CamOperationKind, CamPasses, CamPoint, CamProfiles, CamRadialPasses, CamSetup, CamTabs,
     CamTool, CamToolShape, Compensation, ContourSide, CutDirection, Height, HeightFrom, OriginOn, StockMode, StockOffsetMode, StockPoint,
     StockPosition, WcsMode,
 };
 use solidcraft_doc::construct::GeoRef;
+use solidcraft_doc::cam_outline::WorkPlane as Plane;
 use solidcraft_doc::{ProfileSel, SolvedSketch};
 use solidcraft_geom::{Seg2ArcFit, Seg2Geom};
 
@@ -1024,7 +1025,15 @@ fn operation_new(s: &mut Session, p: &Value, cmd: &str, kind: Kind) -> Result<Va
     };
     let tool = if kind == Kind::Drill { CamTool::drill(number, diameter) } else { CamTool::end_mill(number, diameter) };
     let sketch = || r.sketch.ok_or_else(|| bad(cmd, "`sketch` is required: the sketch whose profiles it cuts"));
-    let geometry = |s: &Session| -> Result<CamProfiles> { profiles_of(s, cmd, sketch()?, r.profiles.as_deref(), tool_axis(&setup)) };
+    let has_chains = r.chains.as_ref().is_some_and(|c| !c.is_empty());
+    let geometry = |s: &Session| -> Result<CamProfiles> {
+        let sketch = if has_chains { r.sketch.unwrap_or(0) } else { sketch()? };
+        let mut g = profiles_of(s, cmd, sketch, r.profiles.as_deref(), tool_axis(&setup))?;
+        if let Some(chains) = &r.chains {
+            g.chains = chains_of(s, cmd, chains)?;
+        }
+        Ok(g)
+    };
     let depth = |default: f64| -> Result<f64> { length(cmd, "depth", r.depth.unwrap_or(default), 0.0, 1000.0) };
     let op_kind = match kind {
         Kind::Face => CamOperationKind::Face { depth: r.depth.map(|d| length(cmd, "depth", d, 0.0, 1000.0)).transpose()?, stepover: None },
@@ -1087,7 +1096,9 @@ fn operation_edit(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(sketch) = r.sketch {
         match &mut op.kind {
             CamOperationKind::Contour { geometry, .. } | CamOperationKind::Pocket { geometry, .. } | CamOperationKind::Adaptive { geometry, .. } => {
+                let chains = std::mem::take(&mut geometry.chains);
                 *geometry = profiles_of(s, CMD, sketch, r.profiles.as_deref(), axis)?;
+                geometry.chains = chains;
             }
             CamOperationKind::Drill { sketch: slot, .. } => *slot = sketch,
             CamOperationKind::Face { .. } => return Err(bad(CMD, "a face operation cuts no sketch")),
@@ -1096,7 +1107,17 @@ fn operation_edit(s: &mut Session, p: &Value) -> Result<Value> {
         && let CamOperationKind::Contour { geometry, .. } | CamOperationKind::Pocket { geometry, .. } | CamOperationKind::Adaptive { geometry, .. } =
             &mut op.kind
     {
+        let chains = std::mem::take(&mut geometry.chains);
         *geometry = profiles_of(s, CMD, geometry.sketch, Some(indices), axis)?;
+        geometry.chains = chains;
+    }
+    if let Some(chains) = &r.chains {
+        match &mut op.kind {
+            CamOperationKind::Contour { geometry, .. } | CamOperationKind::Pocket { geometry, .. } | CamOperationKind::Adaptive { geometry, .. } => {
+                geometry.chains = chains_of(s, CMD, chains)?;
+            }
+            _ => return Err(bad(CMD, "only a contour, pocket or adaptive operation cuts chains")),
+        }
     }
     if let Some(depth) = r.depth {
         let depth = length(CMD, "depth", depth, 0.0, 1000.0)?;
@@ -1422,6 +1443,9 @@ fn height(cmd: &str, what: &str, h: &HeightParams) -> Result<Option<Height>> {
 
 /// The profiles `indices` (none: all) of `sketch`, kept by their curves so they follow the sketch.
 fn profiles_of(s: &Session, cmd: &str, sketch: u64, indices: Option<&[usize]>, axis: [f64; 3]) -> Result<CamProfiles> {
+    if sketch == 0 {
+        return Ok(CamProfiles { sketch: 0, profiles: ProfileSel::All, chains: Vec::new() });
+    }
     let st = s.world_state()?;
     let ss = st.sketches.iter().find(|x| x.feature == sketch).ok_or_else(|| bad(cmd, format!("no sketch {sketch} in the model")))?;
     check_plane(cmd, ss, axis)?;
@@ -1434,7 +1458,73 @@ fn profiles_of(s: &Session, cmd: &str, sketch: u64, indices: Option<&[usize]>, a
             solidcraft_doc::capture_profile_selection(ss, indices).map_err(|e| bad(cmd, e.to_string()))?
         }
     };
-    Ok(CamProfiles { sketch, profiles })
+    Ok(CamProfiles { sketch, profiles, chains: Vec::new() })
+}
+
+/// Most chains one operation may cut, and most picks in one chain.
+const MAX_CHAINS: usize = 500;
+
+/// The chains as given, their picks kept as references that follow the model.
+fn chains_of(s: &Session, cmd: &str, given: &[crate::schema::cam::ChainParams]) -> Result<Vec<CamChain>> {
+    if given.len() > MAX_CHAINS {
+        return Err(bad(cmd, "too many chains"));
+    }
+    let st = s.world_state()?;
+    let refs = |what: &str, list: &[Value]| -> Result<Vec<GeoRef>> {
+        if list.len() > MAX_CHAINS {
+            return Err(bad(cmd, format!("too many {what}")));
+        }
+        list.iter().map(|v| super::construct::geo_in(s, Some(v), cmd, what, &st)).collect()
+    };
+    let pick = |name: &str, value: &Option<String>, ids: &[&str]| -> Result<usize> {
+        match value {
+            None => Ok(0),
+            Some(v) => ids.iter().position(|id| id == v).ok_or_else(|| bad(cmd, format!("`{name}` must be {}", ids.join(", ")))),
+        }
+    };
+    let mut out = Vec::new();
+    for c in given {
+        let loops = ChainLoops::ALL[pick("loops", &c.loops, &["all", "outer", "inner"])?];
+        let side = ChainSide::ALL[pick("side", &c.side, &["start_outside", "start_inside", "always_outside", "always_inside"])?];
+        let kind = match c.chain.as_str() {
+            "face_contours" => {
+                let faces = refs("faces", &c.faces)?;
+                if faces.is_empty() {
+                    return Err(bad(cmd, "face contours need at least one face"));
+                }
+                CamChainKind::FaceContours { faces, same_plane: c.same_plane.unwrap_or(false), loops, side }
+            }
+            "chain" => {
+                let edges = refs("edges", &c.edges)?;
+                if edges.is_empty() {
+                    return Err(bad(cmd, "a chain needs at least one edge"));
+                }
+                let extension = ChainExtension::ALL[pick("extension", &c.extension, &["tangent", "closest_boundary", "parallel"])?];
+                let distance = |what: &str, v: Option<f64>| -> Result<f64> { length(cmd, what, v.unwrap_or(0.0), 0.0, 10_000.0) };
+                CamChainKind::Chain {
+                    edges,
+                    open: c.open.unwrap_or(false),
+                    reverse: c.reverse.unwrap_or(false),
+                    extension,
+                    start_extension: distance("start_extension", c.start_extension)?,
+                    end_extension: distance("end_extension", c.end_extension)?,
+                }
+            }
+            "silhouette" => {
+                if c.bodies.len() > MAX_CHAINS {
+                    return Err(bad(cmd, "too many bodies"));
+                }
+                if let Some(missing) = c.bodies.iter().find(|n| st.bodies.iter().all(|b| b.name != **n)) {
+                    return Err(bad(cmd, format!("no body `{missing}` in the model")));
+                }
+                let tolerance = length(cmd, "tolerance", c.tolerance.unwrap_or(0.01), 0.0001, 10.0)?;
+                CamChainKind::Silhouette { bodies: c.bodies.clone(), tolerance, loops, side }
+            }
+            other => return Err(bad(cmd, format!("`chain` must be face_contours, chain or silhouette, not `{other}`"))),
+        };
+        out.push(CamChain { name: c.name.clone().unwrap_or_default().trim().chars().take(200).collect(), kind });
+    }
+    Ok(out)
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -1929,8 +2019,28 @@ fn work_axes(s: &Session, cmd: &str, setup: &CamSetup) -> Result<([[f64; 3]; 3],
     Ok((axes, None))
 }
 
-/// The regions of `geometry`, in the setup's work coordinates (X and Y).
+/// The regions of `geometry`, in the setup's work coordinates (X and Y): the sketch's profiles,
+/// then the closed outlines picked on the model, grouped into regions with their islands.
 fn regions(s: &Session, cmd: &str, frame: &Frame, geometry: &CamProfiles, tolerance: f64) -> Result<Vec<cam::Region>> {
+    let mut out = sketch_regions(s, cmd, frame, geometry, tolerance)?;
+    let mut loops = Vec::new();
+    for chain in &geometry.chains {
+        if matches!(chain.kind, solidcraft_doc::cam::CamChainKind::Chain { open: true, .. }) {
+            return Err(bad(cmd, "an open chain bounds nothing to clear: make it closed"));
+        }
+        loops.extend(super::cam_chains::chain_loops(s, cmd, frame, chain, tolerance, super::cam_chains::OpenCut { offset: 0.0 })?);
+    }
+    out.extend(super::cam_chains::regions_of(&loops));
+    if out.is_empty() {
+        return Err(bad(cmd, "pick a sketch's profiles or outlines on the model to cut"));
+    }
+    Ok(out)
+}
+
+fn sketch_regions(s: &Session, cmd: &str, frame: &Frame, geometry: &CamProfiles, tolerance: f64) -> Result<Vec<cam::Region>> {
+    if geometry.sketch == 0 {
+        return Ok(Vec::new());
+    }
     let st = s.world_state()?;
     let ss =
         st.sketches.iter().find(|x| x.feature == geometry.sketch).ok_or_else(|| bad(cmd, format!("no sketch {} in the model", geometry.sketch)))?;
@@ -1940,18 +2050,18 @@ fn regions(s: &Session, cmd: &str, frame: &Frame, geometry: &CamProfiles, tolera
         .iter()
         .map(|r| {
             let holes: Vec<&[_]> = r.holes.iter().map(|h| h.segs.as_slice()).collect();
-            region_in(ss, frame, &r.outer.segs, &holes, tolerance)
+            region_in(&ss.plane, frame, &r.outer.segs, &holes, tolerance)
         })
         .collect())
 }
 
-fn region_in<S: Seg2Geom + Seg2ArcFit>(ss: &SolvedSketch, frame: &Frame, outer: &[S], holes: &[&[S]], tolerance: f64) -> cam::Region {
-    let outer = contour_in(ss, frame, outer, tolerance);
+pub(super) fn region_in<S: Seg2Geom + Seg2ArcFit>(plane: &Plane, frame: &Frame, outer: &[S], holes: &[&[S]], tolerance: f64) -> cam::Region {
+    let outer = contour_in(plane, frame, outer, tolerance);
     let outer = if outer.is_ccw() { outer } else { outer.reversed() };
     let islands = holes
         .iter()
         .map(|h| {
-            let c = contour_in(ss, frame, h, tolerance);
+            let c = contour_in(plane, frame, h, tolerance);
             if c.is_ccw() { c.reversed() } else { c }
         })
         .collect();
@@ -1959,8 +2069,7 @@ fn region_in<S: Seg2Geom + Seg2ArcFit>(ss: &SolvedSketch, frame: &Frame, outer: 
 }
 
 /// A point of the sketch's plane in work X and Y.
-fn work_xy(ss: &SolvedSketch, frame: &Frame, u: f64, v: f64) -> [f64; 2] {
-    let plane = &ss.plane;
+fn work_xy(plane: &Plane, frame: &Frame, u: f64, v: f64) -> [f64; 2] {
     let w = [
         plane.origin.x + plane.x.x * u + plane.y.x * v,
         plane.origin.y + plane.x.y * u + plane.y.y * v,
@@ -1974,8 +2083,8 @@ fn work_xy(ss: &SolvedSketch, frame: &Frame, u: f64, v: f64) -> [f64; 2] {
 /// at its start; an arc is four vertices with the bulge of each quarter (`2 h / c`, from the
 /// quarter's chord `c` and how far its middle stands off it, `h`), so no piece passes a half turn;
 /// any other curve is short lines along it (the CAM engine cuts lines and arcs).
-fn contour_in<S: Seg2Geom + Seg2ArcFit>(ss: &SolvedSketch, frame: &Frame, segs: &[S], tolerance: f64) -> cam::Contour {
-    let at = |p: [f64; 2]| work_xy(ss, frame, p[0], p[1]);
+pub(super) fn contour_in<S: Seg2Geom + Seg2ArcFit>(plane: &Plane, frame: &Frame, segs: &[S], tolerance: f64) -> cam::Contour {
+    let at = |p: [f64; 2]| work_xy(plane, frame, p[0], p[1]);
     let xy = |seg: &S, t: f64| {
         let p = seg.point_at(t);
         at([p.x, p.y])
@@ -2057,7 +2166,7 @@ fn circle_centres(s: &Session, cmd: &str, frame: &Frame, sketch: u64) -> Result<
             if (a.x - e.x).hypot(a.y - e.y) > 1e-9 {
                 continue;
             }
-            let p = work_xy(ss, frame, (a.x + h.x) / 2.0, (a.y + h.y) / 2.0);
+            let p = work_xy(&ss.plane, frame, (a.x + h.x) / 2.0, (a.y + h.y) / 2.0);
             if !out.iter().any(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < 1e-6) {
                 out.push(p);
             }
@@ -2085,7 +2194,7 @@ pub(crate) fn resolve_heights(
     let stock_top = frame.stock_top();
     let sketch = match &op.kind {
         CamOperationKind::Contour { geometry, .. } | CamOperationKind::Pocket { geometry, .. } | CamOperationKind::Adaptive { geometry, .. } => {
-            Some(geometry.sketch)
+            Some(geometry.sketch).filter(|id| *id != 0)
         }
         CamOperationKind::Drill { sketch, .. } => Some(*sketch),
         CamOperationKind::Face { .. } => None,
@@ -2254,8 +2363,51 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
             cam::ops::face(&face, &tool).map_err(fail)
         }
         CamOperationKind::Contour { geometry, side, tabs, .. } => {
-            let contours: Vec<cam::Contour> =
-                regions(s, cmd, frame, geometry, tolerance)?.into_iter().flat_map(|r| std::iter::once(r.outer).chain(r.islands)).collect();
+            use super::cam_chains::Cut;
+            // The sketch's outlines are cut on the operation's side; each chain picked on the
+            // model on its own side.
+            let mut cuts: Vec<(cam::Contour, Cut)> = sketch_regions(s, cmd, frame, geometry, tolerance)?
+                .into_iter()
+                .flat_map(|r| std::iter::once(r.outer).chain(r.islands))
+                .map(|c| (c, Cut::Operation(false)))
+                .collect();
+            // An open chain's path: the tool's radius and the stock left to its left, climbing
+            // (to its right conventional).
+            let reach = tool.diameter / 2.0 + op.stock_to_leave;
+            let reach = if op.passes.compensation == Compensation::Off { 0.0 } else { reach };
+            let reach = if direction == cam::ops::Direction::Conventional { -reach } else { reach };
+            for chain in &geometry.chains {
+                let loops = super::cam_chains::chain_loops(s, cmd, frame, chain, tolerance, super::cam_chains::OpenCut { offset: reach })?;
+                cuts.extend(loops.into_iter().map(|l| (l.contour, l.cut)));
+            }
+            if cuts.is_empty() {
+                return Err(bad(cmd, "pick a sketch's profiles or outlines on the model to cut"));
+            }
+            let op_side = match (op.passes.compensation, side) {
+                (Compensation::Off, _) | (_, ContourSide::On) => cam::ops::Side::On,
+                (_, ContourSide::Outside) => cam::ops::Side::Outside,
+                (_, ContourSide::Inside) => cam::ops::Side::Inside,
+            };
+            let side_of = |cut: Cut| match (op.passes.compensation, cut) {
+                (_, Cut::Open) | (Compensation::Off, _) => cam::ops::Side::On,
+                (_, Cut::Outside) => cam::ops::Side::Outside,
+                (_, Cut::Inside) => cam::ops::Side::Inside,
+                (_, Cut::Operation(false)) => op_side,
+                (_, Cut::Operation(true)) => match op_side {
+                    cam::ops::Side::Outside => cam::ops::Side::Inside,
+                    cam::ops::Side::Inside => cam::ops::Side::Outside,
+                    on => on,
+                },
+            };
+            // One pass of the contour cutter for each side, in the order the sides first come.
+            let mut groups: Vec<(cam::ops::Side, Vec<cam::Contour>)> = Vec::new();
+            for (c, cut) in cuts {
+                let side = side_of(cut);
+                match groups.iter_mut().find(|(s, _)| *s == side) {
+                    Some((_, list)) => list.push(c),
+                    None => groups.push((side, vec![c])),
+                }
+            }
             let l = &op.linking;
             let links = cam::ops::ContourLinks {
                 lead_out: match l.lead_out {
@@ -2270,13 +2422,8 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
                 keep_down: l.keep_tool_down.then(|| l.lift_height.unwrap_or(0.0).max(l.safe_distance.unwrap_or(1.0))),
             };
             let base = cam::ops::ContourOp {
-                contours,
-                // Compensation off: the tool's center runs on the outline.
-                side: match (op.passes.compensation, side) {
-                    (Compensation::Off, _) | (_, ContourSide::On) => cam::ops::Side::On,
-                    (_, ContourSide::Outside) => cam::ops::Side::Outside,
-                    (_, ContourSide::Inside) => cam::ops::Side::Inside,
-                },
+                contours: Vec::new(),
+                side: op_side,
                 direction,
                 depths: depths()?,
                 heights,
@@ -2287,7 +2434,12 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
                 lead: op.linking.lead.map(|l| cam::ops::Lead { radius: l.radius, length: l.length }),
                 links,
             };
-            contour_passes(&base, &op.passes, &tool).map_err(fail)
+            let mut out = cam::Toolpath::default();
+            for (side, contours) in groups {
+                let path = contour_passes(&cam::ops::ContourOp { contours, side, ..base.clone() }, &op.passes, &tool).map_err(fail)?;
+                out.moves.extend(path.moves);
+            }
+            Ok(out)
         }
         CamOperationKind::Pocket { geometry, stepover, .. } | CamOperationKind::Adaptive { geometry, stepover, .. } => {
             let adaptive = matches!(op.kind, CamOperationKind::Adaptive { .. });

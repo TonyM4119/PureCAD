@@ -898,13 +898,133 @@ fn trim(v: f64) -> String {
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-/// Profiles of one sketch: the outlines an operation cuts.
+/// The outlines an operation cuts: profiles of one sketch, and chains picked on the model.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CamProfiles {
-    /// The sketch feature's id.
+    /// The sketch feature's id; 0: no sketch, only `chains`.
+    #[serde(default, skip_serializing_if = "is_zero_id")]
     pub sketch: u64,
     #[serde(default = "all_profiles")]
     pub profiles: ProfileSel,
+    /// Outlines picked on the model, cut in this order after the sketch's profiles.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chains: Vec<CamChain>,
+}
+
+fn is_zero_id(v: &u64) -> bool {
+    *v == 0
+}
+
+/// One outline, or a set of them, picked on the model for an operation to cut.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CamChain {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    #[serde(flatten)]
+    pub kind: CamChainKind,
+}
+
+/// How a chain is found.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "chain", rename_all = "snake_case")]
+pub enum CamChainKind {
+    /// The loops round faces flat to the tool (and, with `same_plane`, every face in their
+    /// planes).
+    FaceContours {
+        faces: Vec<crate::construct::GeoRef>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        same_plane: bool,
+        #[serde(default)]
+        loops: ChainLoops,
+        #[serde(default)]
+        side: ChainSide,
+    },
+    /// Edges joined end to end. Closed: a loop (one edge picked brings the loop of the flat
+    /// face it bounds); open: cut on one side, with extensions at its ends.
+    Chain {
+        edges: Vec<crate::construct::GeoRef>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        open: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        reverse: bool,
+        #[serde(default)]
+        extension: ChainExtension,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        start_extension: f64,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        end_extension: f64,
+    },
+    /// The outline of bodies seen along the tool: every body, or those named.
+    Silhouette {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        bodies: Vec<String>,
+        /// How far a curve may be cut short by straight pieces (mm).
+        #[serde(default = "silhouette_tolerance")]
+        tolerance: f64,
+        #[serde(default)]
+        loops: ChainLoops,
+        #[serde(default)]
+        side: ChainSide,
+    },
+}
+
+fn silhouette_tolerance() -> f64 {
+    0.01
+}
+
+/// Which loops of a face (or a silhouette) are cut.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChainLoops {
+    #[default]
+    All,
+    Outer,
+    Inner,
+}
+
+impl ChainLoops {
+    pub const ALL: &[ChainLoops] = &[ChainLoops::All, ChainLoops::Outer, ChainLoops::Inner];
+}
+
+/// Which side of its loops the tool runs: the outer loop outside and holes inside (start
+/// outside), the other way round, or every loop the same side.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChainSide {
+    #[default]
+    StartOutside,
+    StartInside,
+    AlwaysOutside,
+    AlwaysInside,
+}
+
+impl ChainSide {
+    pub const ALL: &[ChainSide] = &[ChainSide::StartOutside, ChainSide::StartInside, ChainSide::AlwaysOutside, ChainSide::AlwaysInside];
+
+    /// Whether a loop is cut outside: `outer` for a face's outer loop.
+    pub fn outside(self, outer: bool) -> bool {
+        match self {
+            ChainSide::StartOutside => outer,
+            ChainSide::StartInside => !outer,
+            ChainSide::AlwaysOutside => true,
+            ChainSide::AlwaysInside => false,
+        }
+    }
+}
+
+/// How an open chain is carried on past its ends: along its end (tangent), along it until the
+/// stock's edge (closest boundary), or along the nearer work axis (parallel).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChainExtension {
+    #[default]
+    Tangent,
+    ClosestBoundary,
+    Parallel,
+}
+
+impl ChainExtension {
+    pub const ALL: &[ChainExtension] = &[ChainExtension::Tangent, ChainExtension::ClosestBoundary, ChainExtension::Parallel];
 }
 
 fn all_profiles() -> ProfileSel {
@@ -1271,7 +1391,7 @@ mod tests {
                 safe_distance: None,
             },
             passes: CamPasses { tolerance: Some(0.005), roughing: Some(CamRadialPasses { count: 2, stepover: 3.0 }), ..Default::default() },
-            kind: CamOperationKind::Pocket { geometry: CamProfiles { sketch: 2, profiles: ProfileSel::All }, depth: 5.0, stepover: None },
+            kind: CamOperationKind::Pocket { geometry: CamProfiles { sketch: 2, profiles: ProfileSel::All, chains: Vec::new() }, depth: 5.0, stepover: None },
         });
         let plan = CamPlan { setups: vec![setup], tools: CamTool::starter_set() };
         let json = serde_json::to_value(&plan).unwrap();
