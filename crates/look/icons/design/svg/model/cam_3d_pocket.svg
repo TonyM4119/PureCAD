@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>3D pocket</title>
+  <path d="M4.29 30.06L32 46.06L32 52.06L4.29 36.06Z" fill="#b8c3cf"/>
+  <path d="M59.71 30.06L32 46.06L32 52.06L59.71 36.06Z" fill="#8e9faf"/>
+  <path d="M32 14.06L59.71 30.06L32 46.06L4.29 30.06Z" fill="#e2e8ef"/>
+  <path d="M32 14.06L59.71 30.06L59.71 36.06L32 52.06L4.29 36.06L4.29 30.06Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4.29 30.06L32 46.06L59.71 30.06" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 46.06L32 52.06" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M16.08 30.06A15.92 9.19 0 0 0 47.92 30.06C47.92 15.66 40.76 14.06 32 14.06C23.24 14.06 16.08 15.66 16.08 30.06Z" fill="#e2e8ef"/>
+  <path d="M35.98 15.06C43.15 16.06 47.92 18.86 47.92 30.06C39.96 35.58 38.37 25.26 35.98 15.06Z" fill="#8e9faf"/>
+  <path d="M16.08 30.06A15.92 9.19 0 0 0 47.92 30.06C47.92 15.66 40.76 14.06 32 14.06C23.24 14.06 16.08 15.66 16.08 30.06Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M16.71 26.86A15.29 8.83 0 1 0 47.29 26.86A15.29 8.83 0 1 0 16.71 26.86Z" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M18.49 22.06A13.51 7.8 0 1 0 45.51 22.06A13.51 7.8 0 1 0 18.49 22.06Z" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M22.24 17.58A9.76 5.64 0 1 0 41.76 17.58A9.76 5.64 0 1 0 22.24 17.58Z" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

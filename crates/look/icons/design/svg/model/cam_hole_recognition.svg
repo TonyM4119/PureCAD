@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Hole recognition</title>
+  <path d="M4.29 34.42L32 50.42L32 58.42L4.29 42.42Z" fill="#b8c3cf"/>
+  <path d="M59.71 34.42L32 50.42L32 58.42L59.71 42.42Z" fill="#8e9faf"/>
+  <path d="M32 18.43L59.71 34.42L32 50.42L4.29 34.42Z" fill="#e2e8ef"/>
+  <path d="M32 18.43L59.71 34.42L59.71 42.42L32 58.42L4.29 42.42L4.29 34.42Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4.29 34.42L32 50.42L59.71 34.42" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 50.42L32 58.42" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M27.1 27.43A4.9 2.83 0 1 0 36.9 27.43A4.9 2.83 0 1 0 27.1 27.43Z" fill="#236ead"/>
+  <path d="M28.37 28.28A3.63 1.75 0 1 0 35.63 28.28A3.63 1.75 0 1 0 28.37 28.28Z" fill="#328bd3"/>
+  <path d="M27.1 27.43A4.9 2.83 0 1 0 36.9 27.43A4.9 2.83 0 1 0 27.1 27.43Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M27.1 41.42A4.9 2.83 0 1 0 36.9 41.42A4.9 2.83 0 1 0 27.1 41.42Z" fill="#236ead"/>
+  <path d="M28.37 42.28A3.63 1.75 0 1 0 35.63 42.28A3.63 1.75 0 1 0 28.37 42.28Z" fill="#328bd3"/>
+  <path d="M27.1 41.42A4.9 2.83 0 1 0 36.9 41.42A4.9 2.83 0 1 0 27.1 41.42Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M39.23 34.42A4.9 2.83 0 1 0 49.02 34.42A4.9 2.83 0 1 0 39.23 34.42Z" fill="#236ead"/>
+  <path d="M40.5 35.28A3.63 1.75 0 1 0 47.75 35.28A3.63 1.75 0 1 0 40.5 35.28Z" fill="#328bd3"/>
+  <path d="M39.23 34.42A4.9 2.83 0 1 0 49.02 34.42A4.9 2.83 0 1 0 39.23 34.42Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M52 6.43L52 18.43M46 12.43L58 12.43" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Move entry positions</title>
+  <path d="M8 38.26L8 14.26L22 14.26L22 38.26" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M42 38.26L42 14.26L56 14.26L56 38.26" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M22 38.26C24 50.26 40 50.26 42 38.26" fill="none" stroke="#236ead" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="3 5"/>
+</svg>

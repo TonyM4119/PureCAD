@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>2D chamfer</title>
+  <path d="M6.02 29L32 44L32 53L6.02 38Z" fill="#b8c3cf"/>
+  <path d="M57.98 29L32 44L32 53L57.98 38Z" fill="#8e9faf"/>
+  <path d="M32 11L55.38 24.5L32 38L8.62 24.5Z" fill="#e2e8ef"/>
+  <path d="M8.62 24.5L32 38L32 44L6.02 29Z" fill="#b9ddf8"/>
+  <path d="M55.38 24.5L32 38L32 44L57.98 29Z" fill="#328bd3"/>
+  <path d="M6.02 29L32 44L32 53L6.02 38Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M57.98 29L32 44L32 53L57.98 38Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 11L55.38 24.5L32 38L8.62 24.5Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M8.62 24.5L32 38L32 44L6.02 29Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M55.38 24.5L32 38L32 44L57.98 29Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

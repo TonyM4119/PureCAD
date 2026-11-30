@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Form mill</title>
+  <path d="M27.58 8.57L35.58 8.57L35.58 28.57L41.58 36.58L37.58 46.58L31.58 54.58L25.58 46.58L21.58 36.58L27.58 28.57Z" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M21.58 36.58L41.58 36.58" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M41.58 36.58L37.58 46.58L31.58 54.58" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

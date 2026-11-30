@@ -11,14 +11,19 @@ pub fn render_tab(tab: &str) -> bool {
     RENDER_TABS.contains(&tab)
 }
 
-/// A tab's registry name in normal word casing: "SHEET METAL" → "Sheet Metal".
+/// A tab's registry name in normal word casing: "SHEET METAL" → "Sheet Metal". A word with a
+/// digit keeps its letters ("2D", "3D"), and each part of a hyphenated word is cased
+/// ("MULTI-AXIS" → "Multi-Axis").
 pub fn word_cased(name: &str) -> String {
+    let cased = |part: &str| {
+        let lower = part.to_lowercase();
+        let mut chars = lower.chars();
+        chars.next().map(|c| c.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default()
+    };
     name.split_whitespace()
-        .map(|word| {
-            let lower = word.to_lowercase();
-            let mut chars = lower.chars();
-            chars.next().map(|c| c.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default()
-        })
+        .map(
+            |word| if word.chars().any(|c| c.is_ascii_digit()) { word.to_string() } else { word.split('-').map(cased).collect::<Vec<_>>().join("-") },
+        )
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -38,6 +43,18 @@ pub fn drawing_tab(tab: &str) -> bool {
     DRAWING_TABS.contains(&tab)
 }
 
+/// PureCAD's Manufacture workspace: its tabs, in row order. Their keys carry `CAM ` so saved
+/// ribbon customisations stay apart from Design's; [`tab_label`] gives the names shown.
+pub const MANUFACTURE_TABS: &[&str] =
+    &["CAM MILLING", "CAM TURNING", "CAM ADDITIVE", "CAM INSPECTION", "CAM FABRICATION", "CAM UTILITIES", "CAM AUTOMATION"];
+
+/// Manufacture tabs shown but not open yet: drawn greyed out until their tools are built.
+pub const MANUFACTURE_TABS_COMING: &[&str] = &["CAM TURNING", "CAM ADDITIVE", "CAM INSPECTION", "CAM FABRICATION", "CAM UTILITIES", "CAM AUTOMATION"];
+
+pub fn manufacture_tab(tab: &str) -> bool {
+    MANUFACTURE_TABS.contains(&tab)
+}
+
 /// Unique saved tab keys keep Drawing customisations separate from Design.
 pub fn tab_label(tab: &str) -> &str {
     match tab {
@@ -45,6 +62,13 @@ pub fn tab_label(tab: &str) -> &str {
         "DRAWING ANNOTATE" => "Annotate",
         "DRAWING PARTS" => "Parts & Tables",
         "DRAWING REVIEW" => "Review",
+        "CAM MILLING" => "Milling",
+        "CAM TURNING" => "Turning",
+        "CAM ADDITIVE" => "Additive",
+        "CAM INSPECTION" => "Inspection",
+        "CAM FABRICATION" => "Fabrication",
+        "CAM UTILITIES" => "Utilities",
+        "CAM AUTOMATION" => "Automation",
         _ => tab.strip_prefix("RENDER ").unwrap_or(tab),
     }
 }
@@ -54,7 +78,7 @@ pub fn enter(app: &mut crate::SolveApp, workspace: &str) -> Result<(), String> {
     if workspace.starts_with("plugin:") {
         return crate::plugin_workspaces::enter(app, workspace);
     }
-    if !matches!(workspace, "design" | "render" | "drawing") {
+    if !matches!(workspace, "design" | "render" | "drawing" | "manufacture") {
         return Err(tr!(app, "ui.plugin_workspace.unknown").to_owned());
     }
     // Leaving is best effort: a plugin workspace that cannot restore its layout must never trap
@@ -62,10 +86,22 @@ pub fn enter(app: &mut crate::SolveApp, workspace: &str) -> Result<(), String> {
     if let Some(reason) = crate::plugin_workspaces::leave_best_effort(app) {
         app.messages.push(&reason, true, crate::now_ms());
     }
-    if app.preferences.workspace_follows_view {
-        return focus_workspace(app, workspace);
+    // PureCAD: Manufacture shares Design's model view and differs only in its ribbon, so it is
+    // entered on top of Design and left before any other workspace is entered.
+    let manufacture = workspace == "manufacture";
+    let target = if manufacture { "design" } else { workspace };
+    if !manufacture {
+        crate::manufacture_workspace::leave(app);
     }
-    enter_legacy(app, workspace)
+    if app.preferences.workspace_follows_view {
+        focus_workspace(app, target)?;
+    } else {
+        enter_legacy(app, target)?;
+    }
+    if manufacture {
+        crate::manufacture_workspace::enter(app)?;
+    }
+    Ok(())
 }
 
 fn enter_legacy(app: &mut crate::SolveApp, workspace: &str) -> Result<(), String> {
@@ -964,6 +1000,116 @@ pub const SECTIONS: &[Section] = &[
     Section { tab: "WELDMENTS", panel: "INSPECT", promoted: 2, ids: INSPECT_GROUP },
     Section { tab: "WELDMENTS", panel: "INSERT", promoted: 3, ids: INSERT_GROUP },
     Section { tab: "WELDMENTS", panel: "SELECT", promoted: 1, ids: &["select.filter"] },
+    // PureCAD's Manufacture workspace (manufacture_workspace.rs), Milling in Fusion's order.
+    Section {
+        tab: "CAM MILLING",
+        panel: "SETUP",
+        promoted: 2,
+        ids: &[
+            "cam.setup.new",
+            "cam.nc_program.new",
+            "cam.folder.new",
+            "cam.pattern.new",
+            "cam.manual_nc",
+            "cam.probe_wcs",
+            "cam.data.insert",
+            "cam.model.new",
+        ],
+    },
+    Section {
+        tab: "CAM MILLING",
+        panel: "2D",
+        promoted: 3,
+        ids: &[
+            "cam.2d.face",
+            "cam.2d.adaptive",
+            "cam.2d.contour",
+            "cam.2d.pocket",
+            "cam.2d.slot",
+            "cam.2d.trace",
+            "cam.2d.thread",
+            "cam.2d.bore",
+            "cam.2d.circular",
+            "cam.2d.engrave",
+            "cam.2d.chamfer",
+        ],
+    },
+    Section {
+        tab: "CAM MILLING",
+        panel: "3D",
+        promoted: 6,
+        ids: &[
+            "cam.3d.adaptive",
+            "cam.3d.steep_shallow",
+            "cam.3d.flat",
+            "cam.3d.parallel",
+            "cam.3d.scallop",
+            "cam.3d.contour",
+            "cam.3d.pocket",
+            "cam.3d.roughing_3plus2",
+            "cam.3d.ramp",
+            "cam.3d.pencil",
+            "cam.3d.horizontal",
+            "cam.3d.spiral",
+            "cam.3d.radial",
+            "cam.3d.morphed_spiral",
+            "cam.3d.project",
+            "cam.3d.blend",
+            "cam.3d.morph",
+            "cam.3d.corner",
+            "cam.3d.flow",
+            "cam.3d.deburr",
+            "cam.3d.geodesic",
+        ],
+    },
+    Section { tab: "CAM MILLING", panel: "DRILLING", promoted: 2, ids: &["cam.drill", "cam.drill.recognize"] },
+    Section {
+        tab: "CAM MILLING",
+        panel: "MULTI-AXIS",
+        promoted: 2,
+        ids: &[
+            "cam.multi_axis.swarf",
+            "cam.multi_axis.rotary_pocket",
+            "cam.multi_axis.roughing",
+            "cam.multi_axis.advanced_swarf",
+            "cam.multi_axis.contour",
+            "cam.multi_axis.rotary_parallel",
+            "cam.multi_axis.rotary_contour",
+            "cam.multi_axis.finishing",
+        ],
+    },
+    Section {
+        tab: "CAM MILLING",
+        panel: "MODIFY",
+        promoted: 5,
+        ids: &["cam.toolpath.trim", "cam.toolpath.delete_passes", "cam.toolpath.leads_links", "cam.tool.replace", "cam.toolpath.entry_positions"],
+    },
+    Section {
+        tab: "CAM MILLING",
+        panel: "ACTIONS",
+        promoted: 3,
+        ids: &["cam.simulate.machine", "cam.post", "cam.setup_sheet", "cam.generate", "cam.simulate", "cam.machining_time"],
+    },
+    Section {
+        tab: "CAM MILLING",
+        panel: "MANAGE",
+        promoted: 5,
+        ids: &[
+            "cam.tools",
+            "cam.stock_materials",
+            "cam.machines",
+            "cam.posts",
+            "cam.templates",
+            "cam.form_mill",
+            "cam.solid_holder",
+            "cam.tasks",
+            "cam.defaults.export",
+            "cam.defaults.import",
+            "cam.defaults.reset",
+        ],
+    },
+    Section { tab: "CAM MILLING", panel: "INSPECT", promoted: 1, ids: INSPECT_GROUP },
+    Section { tab: "CAM MILLING", panel: "SELECT", promoted: 1, ids: &["select.filter"] },
 ];
 
 const LEGACY_SURFACE_CREATE: Section =
@@ -1379,6 +1525,9 @@ pub fn visible_tabs(app: &crate::SolveApp) -> Vec<&'static str> {
     if crate::render_workspace::active(app) {
         return Vec::new();
     }
+    if crate::manufacture_workspace::active(app) {
+        return MANUFACTURE_TABS.to_vec();
+    }
     let mut tabs: Vec<_> = TABS.iter().copied().filter(|tab| tab_turned_on(app, tab)).collect();
     if app.preferences.sketch_tab_always {
         // Right after MODEL, whether a sketch is open or not (#7904).
@@ -1440,7 +1589,7 @@ pub fn sync_context(app: &mut crate::SolveApp) {
         sync_history(app);
         return;
     }
-    if crate::render_workspace::active(app) || crate::drawing_workspace::active(app) {
+    if crate::render_workspace::active(app) || crate::drawing_workspace::active(app) || crate::manufacture_workspace::active(app) {
         return;
     }
     let context = focused_sketch(app)

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>New setup</title>
+  <path d="M6.02 35.42L32 50.42L32 60.42L6.02 45.42Z" fill="#b8c3cf"/>
+  <path d="M57.98 35.42L32 50.42L32 60.42L57.98 45.42Z" fill="#8e9faf"/>
+  <path d="M32 20.43L57.98 35.42L32 50.42L6.02 35.42Z" fill="#e2e8ef"/>
+  <path d="M32 20.43L57.98 35.42L57.98 45.42L32 60.42L6.02 45.42L6.02 35.42Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M6.02 35.42L32 50.42L57.98 35.42" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 50.42L32 60.42" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 20.43L42.39 26.43" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 20.43L21.61 26.43" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 20.43L32 4.43" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="32" cy="20.43" r="3.4" fill="#236ead"/>
+</svg>

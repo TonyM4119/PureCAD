@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Stock materials library</title>
+  <path d="M7.75 34L32 48L32 58L7.75 44Z" fill="#b8c3cf"/>
+  <path d="M56.25 34L32 48L32 58L56.25 44Z" fill="#8e9faf"/>
+  <path d="M32 20L56.25 34L32 48L7.75 34Z" fill="#e2e8ef"/>
+  <path d="M32 20L56.25 34L56.25 44L32 58L7.75 44L7.75 34Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M7.75 34L32 48L56.25 34" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 48L32 58" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M7.75 26L32 40L32 48L7.75 34Z" fill="#328bd3"/>
+  <path d="M56.25 26L32 40L32 48L56.25 34Z" fill="#236ead"/>
+  <path d="M32 12L56.25 26L32 40L7.75 26Z" fill="#b9ddf8"/>
+  <path d="M32 12L56.25 26L56.25 34L32 48L7.75 34L7.75 26Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M7.75 26L32 40L56.25 26" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 40L32 48" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M7.75 20L32 34L32 40L7.75 26Z" fill="#b8c3cf"/>
+  <path d="M56.25 20L32 34L32 40L56.25 26Z" fill="#8e9faf"/>
+  <path d="M32 6L56.25 20L32 34L7.75 20Z" fill="#e2e8ef"/>
+  <path d="M32 6L56.25 20L56.25 26L32 40L7.75 26L7.75 20Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M7.75 20L32 34L56.25 20" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 34L32 40" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

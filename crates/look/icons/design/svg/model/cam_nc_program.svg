@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>New NC program</title>
+  <path d="M14 6L43 6L50 13L50 58L14 58Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M43 6L43 13L50 13" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M20 20L25 20" fill="none" stroke="#236ead" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M29 20L44 20" fill="none" stroke="#6f879c" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M20 27L25 27" fill="none" stroke="#236ead" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M29 27L40 27" fill="none" stroke="#6f879c" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M20 34L25 34" fill="none" stroke="#236ead" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M29 34L36 34" fill="none" stroke="#6f879c" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M20 41L25 41" fill="none" stroke="#236ead" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M29 41L44 41" fill="none" stroke="#6f879c" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M20 48L25 48" fill="none" stroke="#236ead" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M29 48L40 48" fill="none" stroke="#6f879c" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

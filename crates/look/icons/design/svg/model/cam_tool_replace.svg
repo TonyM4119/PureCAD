@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Replace tool</title>
+  <path d="M13.4 17L13.4 47A4.6 2.66 0 0 0 22.6 47L22.6 17Z" fill="#b8c3cf"/>
+  <path d="M19.61 17L19.61 32L22.6 32L22.6 17Z" fill="#8e9faf"/>
+  <path d="M13.4 17L13.4 47A4.6 2.66 0 0 0 22.6 47L22.6 17Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M13.4 17A4.6 2.66 0 1 0 22.6 17A4.6 2.66 0 1 0 13.4 17Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M13.4 34.1L22.6 30.4" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M13.4 38.6L22.6 34.9" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M13.4 43.1L22.6 39.4" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M41.4 17L41.4 42.4A4.6 4.6 0 0 0 50.6 42.4L50.6 17Z" fill="#b8c3cf"/>
+  <path d="M47.61 17L47.61 32L50.6 32L50.6 17Z" fill="#8e9faf"/>
+  <path d="M41.4 17L41.4 42.4A4.6 4.6 0 0 0 50.6 42.4L50.6 17Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M41.4 17A4.6 2.66 0 1 0 50.6 17A4.6 2.66 0 1 0 41.4 17Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M41.4 34.1L50.6 30.4" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M41.4 38.6L50.6 34.9" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M41.4 43.1L50.6 39.4" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M24 9C28 3 36 3 40 9" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M40 3L44 12L35 11Z" fill="#236ead"/>
+  <path d="M40 55C36 60 30 61 26 58" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M24 61L20 52L29 53Z" fill="#236ead"/>
+</svg>

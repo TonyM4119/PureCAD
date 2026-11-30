@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Deburr</title>
+  <path d="M4.29 25L32 41L32 55L4.29 39Z" fill="#b8c3cf"/>
+  <path d="M59.71 25L32 41L32 55L59.71 39Z" fill="#8e9faf"/>
+  <path d="M32 9L59.71 25L32 41L4.29 25Z" fill="#e2e8ef"/>
+  <path d="M32 9L59.71 25L59.71 39L32 55L4.29 39L4.29 25Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4.29 25L32 41L59.71 25" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 41L32 55" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4.29 25L32 41L59.71 25" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Manual NC</title>
+  <path d="M8 6L35 6L42 13L42 58L8 58Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M35 6L35 13L42 13" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M14 20L19 20" fill="none" stroke="#236ead" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M23 20L36 20" fill="none" stroke="#6f879c" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M14 28L19 28" fill="none" stroke="#236ead" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M23 28L32 28" fill="none" stroke="#6f879c" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M14 36L19 36" fill="none" stroke="#236ead" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M23 36L28 36" fill="none" stroke="#6f879c" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 58L34 50L50 34L56 40L40 56Z" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 58L34 50L40 56Z" fill="#236ead" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

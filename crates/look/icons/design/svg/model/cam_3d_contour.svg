@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>3D contour</title>
+  <path d="M4.29 31.78L32 47.78L32 53.78L4.29 37.78Z" fill="#b8c3cf"/>
+  <path d="M59.71 31.78L32 47.78L32 53.78L59.71 37.78Z" fill="#8e9faf"/>
+  <path d="M32 15.78L59.71 31.78L32 47.78L4.29 31.78Z" fill="#e2e8ef"/>
+  <path d="M32 15.78L59.71 31.78L59.71 37.78L32 53.78L4.29 37.78L4.29 31.78Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4.29 31.78L32 47.78L59.71 31.78" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 47.78L32 53.78" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M16.08 31.78A15.92 9.19 0 0 0 47.92 31.78C47.92 13.78 40.76 11.78 32 11.78C23.24 11.78 16.08 13.78 16.08 31.78Z" fill="#e2e8ef"/>
+  <path d="M35.98 12.78C43.15 13.78 47.92 17.78 47.92 31.78C39.96 37.3 38.37 25.78 35.98 12.78Z" fill="#8e9faf"/>
+  <path d="M16.08 31.78A15.92 9.19 0 0 0 47.92 31.78C47.92 13.78 40.76 11.78 32 11.78C23.24 11.78 16.08 13.78 16.08 31.78Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M16.57 28.78A15.43 8.91 0 1 0 47.43 28.78A15.43 8.91 0 1 0 16.57 28.78Z" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M17.7 23.78A14.3 8.26 0 1 0 46.3 23.78A14.3 8.26 0 1 0 17.7 23.78Z" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M19.76 19.38A12.24 7.07 0 1 0 44.24 19.38A12.24 7.07 0 1 0 19.76 19.38Z" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M23.07 15.38A8.93 5.16 0 1 0 40.93 15.38A8.93 5.16 0 1 0 23.07 15.38Z" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

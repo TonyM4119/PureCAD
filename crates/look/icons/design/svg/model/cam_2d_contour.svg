@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>2D contour</title>
+  <path d="M4.29 32.5L32 48.5L32 52.5L4.29 36.5Z" fill="#b8c3cf"/>
+  <path d="M59.71 32.5L32 48.5L32 52.5L59.71 36.5Z" fill="#8e9faf"/>
+  <path d="M32 16.5L59.71 32.5L32 48.5L4.29 32.5Z" fill="#e2e8ef"/>
+  <path d="M32 16.5L59.71 32.5L59.71 36.5L32 52.5L4.29 36.5L4.29 32.5Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4.29 32.5L32 48.5L59.71 32.5" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 48.5L32 52.5" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 20.5L50.19 31L32 41.5L13.81 31L32 20.5" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M19.01 19L32 26.5L32 38.5L19.01 31Z" fill="#b8c3cf"/>
+  <path d="M44.99 19L32 26.5L32 38.5L44.99 31Z" fill="#8e9faf"/>
+  <path d="M32 11.5L44.99 19L32 26.5L19.01 19Z" fill="#e2e8ef"/>
+  <path d="M32 11.5L44.99 19L44.99 31L32 38.5L19.01 31L19.01 19Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M19.01 19L32 26.5L44.99 19" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 26.5L32 38.5" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

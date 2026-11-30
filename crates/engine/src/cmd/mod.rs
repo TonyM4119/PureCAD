@@ -24,6 +24,7 @@ mod board_import;
 mod board_layers;
 mod bom;
 pub(crate) mod browser;
+mod cam_ui;
 mod cell_grid;
 pub(crate) mod clearance;
 mod clipboard;
@@ -771,6 +772,7 @@ fn gather_command_specs() -> Vec<&'static CommandSpec> {
     v.extend(drawing_ui::COMMANDS.iter());
     v.extend(render::COMMANDS.iter());
     v.extend(render_ui::COMMANDS.iter());
+    v.extend(cam_ui::COMMANDS.iter());
     v
 }
 

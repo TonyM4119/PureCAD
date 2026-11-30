@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Simulate with machine</title>
+  <path d="M8.39 16.61L48.39 16.61A3 3 0 0 1 51.39 19.61L51.39 53.61A3 3 0 0 1 48.39 56.61L8.39 56.61A3 3 0 0 1 5.39 53.61L5.39 19.61A3 3 0 0 1 8.39 16.61Z" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M10.39 21.61L36.67 21.61L36.67 50.61L10.39 50.61Z" fill="#b9ddf8" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M40.35 21.61L47.39 21.61L47.39 50.61L40.35 50.61Z" fill="#8e9faf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="43.87" cy="27.61" r="2.2" fill="#236ead"/>
+  <path d="M17.79 24.61L17.79 44.61A3.6 2.08 0 0 0 24.99 44.61L24.99 24.61Z" fill="#b8c3cf"/>
+  <path d="M22.65 24.61L22.65 34.61L24.99 34.61L24.99 24.61Z" fill="#8e9faf"/>
+  <path d="M17.79 24.61L17.79 44.61A3.6 2.08 0 0 0 24.99 44.61L24.99 24.61Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M17.79 24.61A3.6 2.08 0 1 0 24.99 24.61A3.6 2.08 0 1 0 17.79 24.61Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M17.79 36.51L24.99 32.81" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M17.79 39.51L24.99 35.81" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M17.79 42.51L24.99 38.81" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M44.44 7.61L58.39 16.61L44.44 25.61Z" fill="#ffffff" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M44.44 7.61L58.39 16.61L44.44 25.61Z" fill="#236ead" stroke="#236ead" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

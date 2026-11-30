@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Corner</title>
+  <path d="M4.29 36L32 52L32 58L4.29 42Z" fill="#b8c3cf"/>
+  <path d="M59.71 36L32 52L32 58L59.71 42Z" fill="#8e9faf"/>
+  <path d="M32 20L59.71 36L32 52L4.29 36Z" fill="#e2e8ef"/>
+  <path d="M32 20L59.71 36L59.71 42L32 58L4.29 42L4.29 36Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4.29 36L32 52L59.71 36" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 52L32 58" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4.29 22L12.95 27L12.95 41L4.29 36Z" fill="#b8c3cf"/>
+  <path d="M40.66 11L12.95 27L12.95 41L40.66 25Z" fill="#8e9faf"/>
+  <path d="M32 6L40.66 11L12.95 27L4.29 22Z" fill="#e2e8ef"/>
+  <path d="M32 6L40.66 11L40.66 25L12.95 41L4.29 36L4.29 22Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4.29 22L12.95 27L40.66 11" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M12.95 27L12.95 41" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 16L51.05 27L51.05 41L32 30Z" fill="#b8c3cf"/>
+  <path d="M59.71 22L51.05 27L51.05 41L59.71 36Z" fill="#8e9faf"/>
+  <path d="M40.66 11L59.71 22L51.05 27L32 16Z" fill="#e2e8ef"/>
+  <path d="M40.66 11L59.71 22L59.71 36L51.05 41L32 30L32 16Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 16L51.05 27L59.71 22" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M51.05 27L51.05 41" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M34.6 31.5L34.11 31.74L33.55 31.92L32.95 32.05L32.32 32.11L31.68 32.11L31.05 32.05L30.45 31.92L29.89 31.74L29.4 31.5" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M13.81 40.5L29.4 31.5" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M34.6 31.5L50.19 40.5" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>
