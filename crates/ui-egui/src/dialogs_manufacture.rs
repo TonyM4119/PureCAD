@@ -205,8 +205,12 @@ pub struct OperationForm {
     /// Linking).
     pub tab: usize,
     pub name: String,
-    /// 0: the tool as typed; n: the library's tool n - 1, copied into the fields when picked.
+    /// 0: the tool as typed; then the design's tools, then this computer's libraries' tools
+    /// (`local_tools`), copied into the fields when picked. A computer library's tool is copied
+    /// into the design's library when the operation is made, as Fusion does.
     pub library: usize,
+    /// This computer's libraries' tools, with their library, read when the Tool tab first shows.
+    pub local_tools: Option<Vec<(String, CamTool)>>,
     pub tool: ToolFields,
     pub depth: String,
     pub step_down: String,
@@ -596,7 +600,8 @@ fn setup_form(app: &SolveApp, setup: Option<&CamSetup>) -> SetupForm {
         materials,
         program: s.program.number.clone(),
         comment: s.program.comment.clone(),
-        work_offset: s.program.work_offset.saturating_sub(1).to_string(),
+        // As Fusion counts: 0 (or 1) is G54, 2 is G55, up to 6 for G59.
+        work_offset: if s.program.work_offset <= 1 { "0".to_string() } else { s.program.work_offset.to_string() },
         multiple_offsets: s.program.work_offsets > 1,
         work_offsets: s.program.work_offsets.max(2).to_string(),
         offset_order: usize::from(!s.program.by_operation),
@@ -700,6 +705,7 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         roughing_stepover: shown(app, passes.roughing.map_or(tool.diameter / 2.0, |p| p.stepover)),
         name: existing.map(|o| o.name.clone()).unwrap_or_default(),
         library,
+        local_tools: None,
         tool: fields,
         depth: depth.map(|d| shown(app, d)).unwrap_or_default(),
         // A new operation steps down half the tool's diameter at a time.
@@ -784,7 +790,7 @@ fn setup_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut SetupForm, inputs: 
                 choice_row(ui, "Machine", "cam_dialect", &mut f.dialect, &names);
             });
             crate::ui_kit::section(ui, "cam_setup_setup", "Setup", true, |ui| {
-                enter |= text_row(ui, "Name", &mut f.name, "").1;
+                enter |= text_row(ui, "Name", &mut f.name, "").0;
                 let mut milling = 0;
                 choice_row(ui, "Operation Type", "cam_operation_type", &mut milling, &[app.tr_label("Milling")]);
             });
@@ -919,15 +925,15 @@ fn setup_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut SetupForm, inputs: 
         }
         _ => {
             crate::ui_kit::section(ui, "cam_setup_program", "Program", true, |ui| {
-                enter |= text_row(ui, "Program Name/Number", &mut f.program, "").1;
-                enter |= text_row(ui, "Program Comment", &mut f.comment, "").1;
+                enter |= text_row(ui, "Program Name/Number", &mut f.program, "").0;
+                enter |= text_row(ui, "Program Comment", &mut f.comment, "").0;
                 choice_row(ui, "Program Units", "cam_units", &mut f.units, &[app.tr_label("Millimetres"), app.tr_label("Inches")]);
             });
             crate::ui_kit::section(ui, "cam_setup_machine_wcs", "Machine WCS", true, |ui| {
-                enter |= text_row(ui, "WCS Offset", &mut f.work_offset, "0").1;
+                enter |= text_row(ui, "WCS Offset", &mut f.work_offset, "0").0;
                 check(app, ui, "Multiple WCS Offsets", &mut f.multiple_offsets);
                 if f.multiple_offsets {
-                    enter |= text_row(ui, "Number of WCS Offsets", &mut f.work_offsets, "2").1;
+                    enter |= text_row(ui, "Number of WCS Offsets", &mut f.work_offsets, "2").0;
                     let order = [app.tr_label("By operation"), app.tr_label("By WCS offset")];
                     choice_row(ui, "Order", "cam_offset_order", &mut f.offset_order, &order);
                 }
@@ -1006,15 +1012,15 @@ fn stock_preview(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut SetupForm, input
 
 fn tool_rows(app: &SolveApp, ui: &mut egui::Ui, t: &mut ToolFields, enter: &mut bool, with_number: bool) {
     if with_number {
-        *enter |= text_row(ui, "Tool Number", &mut t.number, "").1;
+        *enter |= text_row(ui, "Tool Number", &mut t.number, "").0;
     }
-    *enter |= text_row(ui, "Tool Name", &mut t.name, "").1;
+    *enter |= text_row(ui, "Tool Name", &mut t.name, "").0;
     let shapes: Vec<&str> = CamToolShape::ALL.iter().map(|s| app.tr_label(s.label())).collect();
     choice_row(ui, "Type", "cam_tool_shape", &mut t.shape, &shapes);
     *enter |= expr_row(ui, "Tool Diameter", &mut t.diameter);
     *enter |= expr_row(ui, "Flute Length", &mut t.flute_length);
-    *enter |= text_row(ui, "Flutes", &mut t.flutes, "2").1;
-    *enter |= text_row(ui, "Spindle Speed (rpm)", &mut t.rpm, "").1;
+    *enter |= text_row(ui, "Flutes", &mut t.flutes, "2").0;
+    *enter |= text_row(ui, "Spindle Speed (rpm)", &mut t.rpm, "").0;
     *enter |= expr_row(ui, "Cutting Feed (per minute)", &mut t.feed);
     *enter |= expr_row(ui, "Plunge Feed (per minute)", &mut t.plunge_feed);
     *enter |= expr_row(ui, "Ramp Feed (per minute)", &mut t.ramp_feed);
@@ -1022,8 +1028,42 @@ fn tool_rows(app: &SolveApp, ui: &mut egui::Ui, t: &mut ToolFields, enter: &mut 
     *enter |= expr_row(ui, "Lead-Out Feed (per minute)", &mut t.lead_out_feed);
 }
 
-fn library_choices(app: &SolveApp, first: &str) -> Vec<String> {
-    std::iter::once(app.tr_label(first).to_string()).chain(app.session.doc.cam.tools.iter().map(|t| format!("T{} {}", t.number, t.label()))).collect()
+fn library_choices(app: &SolveApp, first: &str, local: &[(String, CamTool)]) -> Vec<String> {
+    std::iter::once(app.tr_label(first).to_string())
+        .chain(app.session.doc.cam.tools.iter().map(|t| format!("T{} {}", t.number, t.label())))
+        .chain(local.iter().map(|(library, t)| format!("{library}: T{} {}", t.number, t.label())))
+        .collect()
+}
+
+/// The tool picked from the list: the design's, or a computer library's with its library.
+fn picked_tool<'a>(app: &'a SolveApp, f: &'a OperationForm) -> Option<(Option<&'a str>, &'a CamTool)> {
+    let i = f.library.checked_sub(1)?;
+    let design = &app.session.doc.cam.tools;
+    match design.get(i) {
+        Some(t) => Some((None, t)),
+        None => f.local_tools.as_deref()?.get(i - design.len()).map(|(library, t)| (Some(library.as_str()), t)),
+    }
+}
+
+/// This computer's libraries' tools, each with its library.
+pub fn local_tools(app: &mut SolveApp) -> Vec<(String, CamTool)> {
+    let names: Vec<String> = app
+        .session
+        .execute("cam.library.list", &json!({}))
+        .ok()
+        .and_then(|v| v["libraries"].as_array().map(|l| l.iter().filter_map(|x| x["name"].as_str().map(str::to_string)).collect()))
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    for name in names {
+        let tools: Vec<CamTool> = app
+            .session
+            .execute("cam.library.tools", &json!({ "library": name }))
+            .ok()
+            .and_then(|v| serde_json::from_value(v["tools"].clone()).ok())
+            .unwrap_or_default();
+        out.extend(tools.into_iter().map(|t| (name.clone(), t)));
+    }
+    out
 }
 
 /// One height as Fusion lays it out: its own section with From and Offset.
@@ -1047,24 +1087,27 @@ fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm) 
     match f.shown() {
         OpTab::Tool => {
             crate::ui_kit::section(ui, "cam_op_tool", "Tool", true, |ui| {
-                let choices = library_choices(app, "Custom tool");
+                if f.local_tools.is_none() {
+                    f.local_tools = Some(local_tools(app));
+                }
+                let choices = library_choices(app, "Custom tool", f.local_tools.as_deref().unwrap_or_default());
                 let choices: Vec<&str> = choices.iter().map(String::as_str).collect();
                 let was = f.library;
                 choice_row(ui, "From Library", "cam_op_library", &mut f.library, &choices);
                 if f.library != was
-                    && let Some(t) = f.library.checked_sub(1).and_then(|i| app.session.doc.cam.tools.get(i))
+                    && let Some((_, t)) = picked_tool(app, f)
                 {
                     f.tool = tool_fields(app, t);
                 }
                 tool_rows(app, ui, &mut f.tool, &mut enter, true);
             });
-            enter |= text_row(ui, "Name", &mut f.name, "").1;
+            enter |= text_row(ui, "Name", &mut f.name, "").0;
         }
         OpTab::Geometry => {
             // The picks are drawn above (see `shown_picks`).
             if f.op == Op::Contour {
                 crate::ui_kit::section(ui, "cam_op_tabs", "Tabs", true, |ui| {
-                    enter |= text_row(ui, "Tabs", &mut f.tabs, "0").1;
+                    enter |= text_row(ui, "Tabs", &mut f.tabs, "0").0;
                 });
             }
         }
@@ -1105,7 +1148,7 @@ fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm) 
                 crate::ui_kit::section(ui, "cam_op_finishing", "Finishing Passes", true, |ui| {
                     check(ui, "Multiple Finishing Passes", &mut f.finishing_on);
                     if f.finishing_on {
-                        enter |= text_row(ui, "Number of Finishing Passes", &mut f.finishing_count, "2").1;
+                        enter |= text_row(ui, "Number of Finishing Passes", &mut f.finishing_count, "2").0;
                         enter |= expr_row(ui, "Finishing Stepover", &mut f.finishing_stepover);
                     }
                     enter |= expr_row(ui, "Finish Feedrate (empty: cutting feed)", &mut f.finish_feed);
@@ -1114,7 +1157,7 @@ fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm) 
                 crate::ui_kit::section(ui, "cam_op_roughing", "Roughing Passes", true, |ui| {
                     check(ui, "Roughing Passes", &mut f.roughing_on);
                     if f.roughing_on {
-                        enter |= text_row(ui, "Number of Stepovers", &mut f.roughing_count, "1").1;
+                        enter |= text_row(ui, "Number of Stepovers", &mut f.roughing_count, "1").0;
                         enter |= expr_row(ui, "Maximum Roughing Stepover", &mut f.roughing_stepover);
                     }
                 });
@@ -1136,7 +1179,7 @@ fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm) 
                 crate::ui_kit::section(ui, "cam_op_entry", "Entry", true, |ui| {
                     choice_row(ui, "Entry", "cam_entry", &mut f.entry, &[app.tr_label("Plunge"), app.tr_label("Ramp"), app.tr_label("Helix")]);
                     if f.entry > 0 {
-                        enter |= text_row(ui, "Ramp Angle (degrees)", &mut f.ramp_angle, "2").1;
+                        enter |= text_row(ui, "Ramp Angle (degrees)", &mut f.ramp_angle, "2").0;
                     }
                     if f.entry == 2 {
                         enter |= expr_row(ui, "Helix Radius", &mut f.helix_radius);
@@ -1392,7 +1435,12 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
     }
     // A library tool comes whole (its holder lengths, angles and offsets too); the fields then
     // change the operation's copy.
-    if let Some(t) = f.library.checked_sub(1).and_then(|i| app.session.doc.cam.tools.get(i)) {
+    // A computer library's tool goes into the design's library first, then comes whole.
+    let mut first = Vec::new();
+    if let Some((library, t)) = picked_tool(app, f) {
+        if let Some(library) = library {
+            first.push(("cam.tool.from_library".to_string(), json!({ "library": library, "numbers": [t.number] })));
+        }
         args.insert("library_tool".into(), json!(t.number));
     }
     tool_args(app, &f.tool, &mut args, "tool_")?;
@@ -1538,5 +1586,6 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
         }
         None => f.op.command().to_string(),
     };
-    Ok(vec![(cmd, Value::Object(args))])
+    first.push((cmd, Value::Object(args)));
+    Ok(first)
 }

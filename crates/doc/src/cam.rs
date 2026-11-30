@@ -728,6 +728,18 @@ pub struct CamToolExtra {
     pub ramp_angle: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stepover: Option<f64>,
+    /// The step down an operation with this tool starts at (none: not set).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stepdown: Option<f64>,
+    /// The spindle speed while ramping (rpm; none: the spindle speed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ramp_spindle_speed: Option<f64>,
+    /// The feed between passes (none: the cutting feed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition_feed: Option<f64>,
+    /// The coolant the tool is run with: flood, mist or air (empty: none).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub coolant: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length_offset: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

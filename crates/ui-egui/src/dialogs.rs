@@ -5627,7 +5627,20 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     }
     let drag_key = side.dialog_offset_key();
     let moved = crate::frame::dock_offset_of(ctx, drag_key, d.opened);
-    let docked = egui::pos2(side.anchor_x(placement), top);
+    // PureCAD's Tool Library opens in the middle of the view, at its own size (as Fusion's
+    // window does); the other cards dock at the side.
+    let library_size = matches!(d.kind, Kind::Cam(crate::dialogs_manufacture::Cam::Library(_))).then(|| {
+        let w = TOOL_LIBRARY_SIZE.width(ctx).unwrap_or(vp.width() * 0.8).min(vp.width() - t.space_24);
+        let body = TOOL_LIBRARY_SIZE.height(ctx).unwrap_or(vp.height() * 0.68).min(vp.height() - t.space_24 * 4.0);
+        egui::vec2(w.max(crate::frame::DIALOG_MIN_W), body.max(t.form_card_width))
+    });
+    let docked = match library_size {
+        Some(size) => {
+            let card = size.y + t.form_header_height + t.form_footer_height;
+            egui::pos2(vp.center().x + size.x / 2.0, (vp.center().y - card / 2.0).max(top))
+        }
+        None => egui::pos2(side.anchor_x(placement), top),
+    };
     let drag_bounds = crate::shell::tool_drag_rect(app, vp);
     let anchor = crate::frame::offset_anchor(docked, moved, drag_bounds, side);
     let mut keep = true;
@@ -5707,10 +5720,13 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     } else {
         matches!(d.kind, Kind::Motion(crate::dialogs_motion::Mo::Configurations { .. })).then_some(CONFIGURATIONS_SIZE)
     };
-    let default_height = tool_library.then(|| (t.form_card_width * 1.5).min(vp.height() * 0.7));
+    let default_height = library_size.map(|size| size.y);
     let panel = panel.body_height(sized.as_ref().and_then(|size| size.height(ctx)).or(default_height));
     let panel = if fixed_width {
-        panel.width(sized.as_ref().and_then(|size| size.width(ctx)).unwrap_or_else(|| card_width(&d)).min(max_width))
+        let fallback = library_size.map_or_else(|| card_width(&d), |size| size.x);
+        // Centred, the library may be as wide as the view.
+        let max_width = if library_size.is_some() { vp.width() - t.space_24 } else { max_width };
+        panel.width(sized.as_ref().and_then(|size| size.width(ctx)).unwrap_or(fallback).min(max_width))
     } else {
         // A dragged width never goes under what its labels need.
         let natural = card_width(&d) + label_grow;

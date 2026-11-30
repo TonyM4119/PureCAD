@@ -2428,7 +2428,13 @@ fn post(s: &mut Session, p: &Value) -> Result<Value> {
             tool: op.tool.as_cam(),
             spindle_rpm: op.tool.spindle_rpm,
             spindle: cam::SpindleDirection::default(),
-            coolant: cam::Coolant::default(),
+            // The tool's coolant (M8 flood, M7 mist, or air where the controller has it).
+            coolant: match op.tool.extra.coolant.as_str() {
+                "flood" => cam::Coolant::Flood,
+                "mist" => cam::Coolant::Mist,
+                "air" => cam::Coolant::Air,
+                _ => cam::Coolant::Off,
+            },
             toolpath,
         });
     }
