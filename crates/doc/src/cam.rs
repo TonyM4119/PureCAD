@@ -590,6 +590,10 @@ pub struct CamSetup {
     pub origin_point: Option<CamPoint>,
     #[serde(default, skip_serializing_if = "Orientation::is_default")]
     pub orientation: Orientation,
+    /// [`OriginOn::Point`] picked on the model: a vertex, an edge (its middle, or a circle's
+    /// centre) or a face, found again on each generate. None: [`CamSetup::origin_point`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin_pick: Option<crate::construct::GeoRef>,
     /// The work axes picked on the model or a component (none: [`CamSetup::orientation`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wcs: Option<Wcs>,
@@ -640,6 +644,7 @@ impl CamSetup {
             origin_on: OriginOn::default(),
             origin_point: None,
             orientation: Orientation::default(),
+            origin_pick: None,
             wcs: None,
             fixtures: Vec::new(),
             fixture_radial: default_fixture_clearance(),

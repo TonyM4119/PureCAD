@@ -5441,6 +5441,14 @@ const CONFIGURATIONS_SIZE: crate::card_resize::CardSize =
 /// Where PureCAD's Tool Library card keeps the size it was dragged to.
 const TOOL_LIBRARY_SIZE: crate::card_resize::CardSize =
     crate::card_resize::CardSize { width: "sc_tool_library_width", height: "sc_tool_library_height", handle: "tool_library" };
+/// Where PureCAD's setup and operation cards keep the size they were dragged to.
+const CAM_FORM_SIZE: crate::card_resize::CardSize =
+    crate::card_resize::CardSize { width: "sc_cam_form_width", height: "sc_cam_form_height", handle: "cam_form" };
+
+/// PureCAD's setup and operation cards: tabbed, so wider than a card, and resizable.
+fn cam_form(d: &Dialog) -> bool {
+    matches!(d.kind, Kind::Cam(crate::dialogs_manufacture::Cam::Setup(_) | crate::dialogs_manufacture::Cam::Operation(_)))
+}
 
 /// The width a dialog's card asks for: the managers' wider form, a study's table, Frame Member's
 /// corner rows, or a card.
@@ -5451,6 +5459,9 @@ pub(crate) fn card_width(d: &Dialog) -> f32 {
     } else if matches!(&d.kind, Kind::Motion(k) if k.wide()) || matches!(&d.kind, Kind::Cam(crate::dialogs_manufacture::Cam::Library(_))) {
         // A study's table; PureCAD's Tool Library (its libraries, table and a tool's details).
         t.form_card_width * 3.0
+    } else if cam_form(d) {
+        // The Setup, Stock and Post Process tabs (an operation's five) whole on one row.
+        t.form_card_width * 1.4
     } else if matches!(d.kind, Kind::Frame(_)) {
         // Room for a corner override's type, Flip and bin on one row.
         t.form_card_width + 2.0 * t.space_24
@@ -5647,6 +5658,8 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let tool_library = matches!(d.kind, Kind::Cam(crate::dialogs_manufacture::Cam::Library(_)));
     let sized = if tool_library {
         Some(TOOL_LIBRARY_SIZE)
+    } else if cam_form(&d) {
+        Some(CAM_FORM_SIZE)
     } else {
         matches!(d.kind, Kind::Motion(crate::dialogs_motion::Mo::Configurations { .. })).then_some(CONFIGURATIONS_SIZE)
     };
@@ -5655,7 +5668,10 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let panel = if fixed_width {
         panel.width(sized.as_ref().and_then(|size| size.width(ctx)).unwrap_or_else(|| card_width(&d)).min(max_width))
     } else {
-        panel.width((card_width(&d) + label_grow).min(max_width)).grow_label(grow_key)
+        // A dragged width never goes under what its labels need.
+        let natural = card_width(&d) + label_grow;
+        let width = sized.as_ref().and_then(|size| size.width(ctx)).map_or(natural, |w| w.max(natural));
+        panel.width(width.min(max_width)).grow_label(grow_key)
     };
     let reset_scroll = d.reset_scroll;
     let panel = panel.reset_scroll(

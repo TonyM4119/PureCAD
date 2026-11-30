@@ -9535,7 +9535,9 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
         || app.viewport.axis_drag.is_some()
         || app.viewport.spin
         || app.cam_anim.is_some();
-    let joint_handle_pointer = hover.is_some_and(|p| inside && crate::joint_handles::owns_pointer(app, &proj, p));
+    // A setup's box point under the pointer is clicked, not what is behind it.
+    let joint_handle_pointer = hover
+        .is_some_and(|p| inside && (crate::joint_handles::owns_pointer(app, &proj, p) || crate::manufacture_workspace::owns_pointer(app, &proj, p)));
     // Nor while a component's triad drags it as a layer, unless the preference asks for the
     // highlight (`drag_layer::holds_pointer`). A part dragged along its joint owns the pointer
     // too: nothing under it lights up (#5137).
@@ -10608,6 +10610,7 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
     crate::ref_images::show(app, ui, &painter, &proj);
     crate::browser_canvas::paint_marks(app, &painter, &proj);
     crate::point_clouds::show(app, &painter, &proj);
+    crate::manufacture_workspace::click_box_point(app, ui, &proj);
     crate::manufacture_workspace::paint_toolpaths(app, &painter, &proj);
     crate::dialogs_assembly::origins(app, &painter, &proj);
     if !crate::joint_handles::visible(app) {

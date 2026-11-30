@@ -1121,6 +1121,24 @@ pub fn object_at_in(doc: &Document, vals: &BTreeMap<String, Value>, st: &ModelSt
     object_at(&Ctx { doc, vals, st, depth: 0, component }, r)
 }
 
+/// The point a picked origin stands for (a CAM setup's Selected point): a vertex or point as it
+/// is; a round edge's centre and a straight edge's middle; a cylinder's or cone's end centre
+/// that is highest along +Z (the end a part is usually zeroed on), a sphere's or torus's centre,
+/// and any other face where it was picked.
+pub fn picked_origin_in(doc: &Document, vals: &BTreeMap<String, Value>, st: &ModelState, g: &GeoRef) -> Result<Vec3> {
+    let ctx = Ctx { doc, vals, st, depth: 0, component: 0 };
+    match g {
+        GeoRef::Edge { .. } => centre(&ctx, g).or_else(|_| along(&ctx, g, 0.5).map(|(p, _)| p)),
+        GeoRef::Face { at, .. } => {
+            if let Some(ends) = face_axis_ends(st, g) {
+                return ends.into_iter().max_by(|a, b| a.z.total_cmp(&b.z)).ok_or_else(|| bad("the face has no end"));
+            }
+            Ok(centre(&ctx, g).unwrap_or(*at))
+        }
+        _ => point(&ctx, g),
+    }
+}
+
 /// The centre of a round edge, sketch circle, sphere or torus.
 fn centre(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
     match g {

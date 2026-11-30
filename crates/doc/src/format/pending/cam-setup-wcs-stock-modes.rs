@@ -1,6 +1,6 @@
 //! A CAM setup can keep work axes picked on the model or a component (`wcs`: its `mode`, the
 //! `first` and `second` picks and their flips, or a component's `placement`), its origin on the
-//! design's origin (`origin_on: model_origin`), and fixture bodies (`fixtures`, with
+//! design's origin (`origin_on: model_origin`) or on a picked vertex, edge or face (`origin_pick`), and fixture bodies (`fixtures`, with
 //! `fixture_radial` and `fixture_axial` clearances). Its stock can be a relative cylinder or
 //! tube, the box of a bounding solid or the preceding setup's stock (`stock.mode`), with an
 //! `offset_mode`, a `round_up` size, the model's `position` in a fixed stock, a fixed box on the

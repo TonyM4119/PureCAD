@@ -298,7 +298,17 @@ fn apply_setup(s: &Session, cmd: &str, setup: &mut CamSetup, r: &SetupParams) ->
         }
         setup.origin_point = Some(CamPoint { body: r.origin_body.clone().unwrap_or_default(), point: p });
     }
-    if setup.origin_on == OriginOn::Point && setup.origin_point.is_none() {
+    if let Some(v) = &r.origin_pick {
+        setup.origin_pick = if v.as_object().is_some_and(serde_json::Map::is_empty) {
+            None
+        } else {
+            let st = s.world_state()?;
+            let g = super::construct::geo_in(s, Some(v), cmd, "origin_pick", &st)?;
+            picked_origin(s, cmd, &g)?;
+            Some(g)
+        };
+    }
+    if setup.origin_on == OriginOn::Point && setup.origin_point.is_none() && setup.origin_pick.is_none() {
         return Err(bad(cmd, "`origin_on` point needs `origin_point`: pick a vertex of the model"));
     }
     for (value, slot, what) in
@@ -516,7 +526,12 @@ fn setup_preview(s: &mut Session, p: &Value) -> Result<Value> {
     let (mlo, mhi) = frame.model;
     let round =
         frame.round.map(|r| json!({ "diameter": 2.0 * r.r, "inner": r.inner.map(|v| 2.0 * v), "length": frame.stock.1[axis] - frame.stock.0[axis] }));
+    // The 18 points a box origin can sit on, in the model (StockPoint::ALL's order): what the
+    // view draws to be clicked.
+    let points = |(lo, hi): ([f64; 3], [f64; 3])| -> Vec<[f64; 3]> { StockPoint::ALL.iter().map(|p| frame.to_world(p.on(lo, hi))).collect() };
     Ok(json!({
+        "stock_points": points(frame.stock),
+        "model_points": points(frame.model),
         "stock": {
             "mode": setup.stock.mode,
             "round": round,
@@ -1751,7 +1766,10 @@ fn frame_at(s: &Session, cmd: &str, setup: &CamSetup, depth: usize) -> Result<Fr
         (None, OriginOn::Model) => setup.origin.on(mlo, mhi),
         (None, OriginOn::ModelOrigin) => [0.0; 3],
         (None, OriginOn::Point) => {
-            let p = setup.origin_point.as_ref().ok_or_else(|| bad(cmd, "the setup's origin point is not picked"))?.point;
+            let p = match &setup.origin_pick {
+                Some(g) => picked_origin(s, cmd, g)?,
+                None => setup.origin_point.as_ref().ok_or_else(|| bad(cmd, "the setup's origin point is not picked"))?.point,
+            };
             [dot(p, axes[0]), dot(p, axes[1]), dot(p, axes[2])]
         }
     };
@@ -1807,6 +1825,14 @@ fn place(lo: f64, hi: f64, size: f64, at: StockPosition) -> (f64, f64) {
         StockPosition::Low(o) => (lo - o, lo - o + size),
         StockPosition::High(o) => (hi + o - size, hi + o),
     }
+}
+
+/// The point a picked origin stands for (`solidcraft_doc::construct::picked_origin_in`).
+fn picked_origin(s: &Session, cmd: &str, g: &GeoRef) -> Result<[f64; 3]> {
+    let st = s.world_state()?;
+    let (vals, _) = s.doc.param_values();
+    let p = solidcraft_doc::construct::picked_origin_in(&s.doc, &vals, &st, g).map_err(|e| bad(cmd, format!("`origin_pick`: {e}")))?;
+    Ok([p.x, p.y, p.z])
 }
 
 /// The direction a pick gives: a flat face's outward normal, a round face's or a circle's axis,

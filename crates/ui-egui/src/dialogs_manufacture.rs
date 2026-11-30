@@ -14,7 +14,7 @@ use crate::dialogs_tool_library::{ToolFields, shown, shown_feed, tool_fields};
 use crate::{
     SolveApp,
     dialogs::{Dialog, Kind},
-    selection::{AXIS_PICKS, BODIES, OCCURRENCES, ORIGIN, PROFILES, SelInput, VERTICES},
+    selection::{AXIS_PICKS, BODIES, EDGES, FACES, OCCURRENCES, ORIGIN, PROFILES, SelInput, VERTICES},
     ui_kit::{choice_row, expr_row, text_row},
 };
 
@@ -116,6 +116,31 @@ pub struct SetupForm {
 }
 
 impl SetupForm {
+    /// Which box the view offers points of to click for the origin: Some(true) the stock's,
+    /// Some(false) the model's; none when the origin is not on a box point.
+    pub fn box_points(&self) -> Option<bool> {
+        if self.wcs() == WcsMode::CoordinateSystem {
+            return None;
+        }
+        match self.origin() {
+            OriginOn::Stock => Some(true),
+            OriginOn::Model => Some(false),
+            OriginOn::Point | OriginOn::ModelOrigin => None,
+        }
+    }
+
+    /// The box point the origin is on, in [`StockPoint::ALL`]'s order.
+    pub fn box_point(&self) -> usize {
+        self.origin_level.min(1) * 9 + self.origin_point.min(8)
+    }
+
+    /// Put the origin on box point `k` ([`StockPoint::ALL`]'s order), as Box Face and Box Point.
+    pub fn set_box_point(&mut self, k: usize) {
+        if k < StockPoint::ALL.len() {
+            (self.origin_level, self.origin_point) = (k / 9, k % 9);
+        }
+    }
+
     fn wcs(&self) -> WcsMode {
         WcsMode::ALL.get(self.wcs_mode).copied().unwrap_or_default()
     }
@@ -417,7 +442,7 @@ fn legacy_axis(a: AxisDir) -> (Sel, bool) {
 
 fn setup_inputs(app: &SolveApp, setup: Option<&CamSetup>) -> Vec<SelInput> {
     let mut model = SelInput::new("ui.cam.model", BODIES, true);
-    let mut origin = SelInput::new("ui.cam.origin_point", VERTICES | ORIGIN, false);
+    let mut origin = SelInput::new("ui.cam.origin_point", VERTICES | ORIGIN | EDGES | FACES, false);
     let mut stock = SelInput::new("ui.cam.stock_body", BODIES, false);
     let mut axes: Vec<SelInput> = ["ui.cam.z_axis", "ui.cam.x_axis", "ui.cam.z_axis", "ui.cam.y_axis", "ui.cam.x_axis", "ui.cam.y_axis"]
         .into_iter()
@@ -428,7 +453,13 @@ fn setup_inputs(app: &SolveApp, setup: Option<&CamSetup>) -> Vec<SelInput> {
     let mut fixtures = SelInput::new("ui.cam.fixture", BODIES, true);
     if let Some(s) = setup {
         model.items = s.bodies.iter().map(|name| Sel::Body { name: name.clone() }).collect();
-        origin.items = s.origin_point.as_ref().and_then(|p| vertex(&p.body, p.point)).into_iter().collect();
+        origin.items = match &s.origin_pick {
+            Some(GeoRef::Vertex { at, .. }) => vertex("", [at.x, at.y, at.z]),
+            Some(g) => crate::dialogs::model_axis_sel(&app.session, g),
+            None => s.origin_point.as_ref().and_then(|p| vertex(&p.body, p.point)),
+        }
+        .into_iter()
+        .collect();
         if !s.stock.body.is_empty() {
             stock.items = vec![Sel::Body { name: s.stock.body.clone() }];
         }
@@ -1246,13 +1277,13 @@ fn setup_args(app: &SolveApp, f: &SetupForm, inputs: &[SelInput], extra: &Map<St
     if let Some(p) = StockPoint::ALL.get(f.origin_level.min(1) * 9 + f.origin_point.min(8)) {
         args.insert("origin".into(), json!(p.id()));
     }
+    // A vertex, an edge (its middle, or a circle's centre) or a face, followed as the model changes.
     if f.origin() == OriginOn::Point && wcs != WcsMode::CoordinateSystem {
         match crate::selection::items(inputs, PICK_ORIGIN).first() {
-            Some(Sel::Vertex { body, point }) => {
-                args.insert("origin_point".into(), json!([point.x, point.y, point.z]));
-                args.insert("origin_body".into(), json!(body));
+            Some(sel) => {
+                args.insert("origin_pick".into(), crate::dialogs::construct_ref(app, sel)?);
             }
-            _ => return Err(app.tr_by_id("ui.cam.pick_origin").to_string()),
+            None => return Err(app.tr_by_id("ui.cam.pick_origin").to_string()),
         }
     }
     let mode = f.mode();

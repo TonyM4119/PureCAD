@@ -60,6 +60,12 @@ pub struct SetupParams {
     pub origin_point: Option<[f64; 3]>,
     #[serde(default)]
     pub origin_body: Option<String>,
+    /// `origin_on` point picked on the model, followed as the model changes: `{vertex|edge|face:
+    /// [x, y, z]}` (an edge's middle or a circle's centre; a round face's top centre) or a
+    /// reference as saved; `{}`: none (`origin_point` then).
+    #[serde(default)]
+    #[schemars(with = "Option<serde_json::Map<String, Value>>")]
+    pub origin_pick: Option<Value>,
     /// Work Z and X as model axes: +x, -x, +y, -y, +z or -z (default +z and +x); X must not be
     /// along Z.
     #[serde(default)]

@@ -239,6 +239,71 @@ fn paint_placed(placed: &Placed, painter: &egui::Painter, proj: &crate::viewport
     }
 }
 
+/// How near (points) the pointer must be to a box point to take it.
+const BOX_POINT_REACH: f32 = 9.0;
+
+/// The setup dialog's box points while its origin is on a box point: the 18 points of the stock's
+/// or the model's box in the model, and the one the origin is on.
+fn box_points(app: &SolveApp) -> Option<(Vec<[f64; 3]>, usize)> {
+    let Some(crate::dialogs::Kind::Cam(crate::dialogs_manufacture::Cam::Setup(f))) = app.dialog.as_ref().map(|d| &d.kind) else {
+        return None;
+    };
+    let stock = f.box_points()?;
+    let reply = app.manufacture.preview.as_ref()?;
+    let points: Vec<[f64; 3]> = serde_json::from_value(reply[if stock { "stock_points" } else { "model_points" }].clone()).ok()?;
+    (points.len() == solidcraft_engine::doc::cam::StockPoint::ALL.len()).then(|| (points, f.box_point()))
+}
+
+/// The box point under `pos`, the nearest within reach.
+fn box_point_at(app: &SolveApp, proj: &crate::viewport::Proj, pos: egui::Pos2) -> Option<usize> {
+    let (points, _) = box_points(app)?;
+    points
+        .iter()
+        .enumerate()
+        .filter_map(|(k, p)| proj.to_screen_xyz(*p).map(|s| (k, s.distance(pos))))
+        .filter(|(_, d)| *d <= BOX_POINT_REACH)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(k, _)| k)
+}
+
+/// Whether a box point is under `pos`: the view then neither lights up nor picks what is behind it.
+pub fn owns_pointer(app: &SolveApp, proj: &crate::viewport::Proj, pos: egui::Pos2) -> bool {
+    active(app) && box_point_at(app, proj, pos).is_some()
+}
+
+/// A click on a box point puts the setup's origin there, as Box Face and Box Point would.
+pub fn click_box_point(app: &mut SolveApp, ui: &egui::Ui, proj: &crate::viewport::Proj) {
+    if !active(app) || crate::ui_kit::input_blocked() {
+        return;
+    }
+    let clicked = ui.input(|i| i.pointer.primary_clicked().then(|| i.pointer.interact_pos()).flatten());
+    let Some(pos) = clicked else { return };
+    // Only a click on the view itself, not on the dialog or a panel over it.
+    if !ui.max_rect().contains(pos) || crate::shell::covered(app, pos) || app.viewport.dialog_rect.is_some_and(|r| r.contains(pos)) {
+        return;
+    }
+    let Some(k) = box_point_at(app, proj, pos) else { return };
+    if let Some(crate::dialogs::Kind::Cam(crate::dialogs_manufacture::Cam::Setup(f))) = app.dialog.as_mut().map(|d| &mut d.kind) {
+        f.set_box_point(k);
+    }
+}
+
+/// The box points as dots, the origin's filled, the one under the pointer larger.
+fn paint_box_points(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Proj) {
+    let Some((points, chosen)) = box_points(app) else { return };
+    let t = solidcraft_theme::Tokens::get();
+    let hover = painter.ctx().input(|i| i.pointer.hover_pos()).and_then(|p| box_point_at(app, proj, p));
+    if hover.is_some() {
+        painter.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    for (k, p) in points.iter().enumerate() {
+        let Some(s) = proj.to_screen_xyz(*p) else { continue };
+        let r = if hover == Some(k) { 6.0 } else { 4.0 };
+        let fill = if k == chosen { t.accent } else { t.panel };
+        painter.circle(s, r, fill, egui::Stroke::new(1.5, if k == chosen { t.accent } else { t.text }));
+    }
+}
+
 pub fn paint_toolpaths(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Proj) {
     if !active(app) {
         return;
@@ -249,6 +314,7 @@ pub fn paint_toolpaths(app: &SolveApp, painter: &egui::Painter, proj: &crate::vi
         if let Some(placed) = app.manufacture.preview.as_ref().and_then(Placed::from_reply) {
             paint_placed(&placed, painter, proj, |c| c);
         }
+        paint_box_points(app, painter, proj);
         return;
     }
     let Some(g) = app.manufacture.generated.as_ref() else {

@@ -253,6 +253,27 @@ fn work_axes_can_be_picked_on_the_model_or_a_coordinate_system() {
 }
 
 #[test]
+fn the_origin_can_be_picked_on_an_edge_or_a_face_and_the_box_points_are_offered() {
+    let (mut s, _) = plate();
+    // A straight edge: its middle (the plate's front top edge runs x 0..100 at y 0, z 10).
+    let edge = run(&mut s, "cam.setup.preview", json!({"origin_on": "point", "origin_pick": {"edge": [30, 0, 10]}}));
+    assert_eq!(edge["origin"], json!([50.0, 0.0, 10.0]), "{edge}");
+    // A vertex as it is; a flat face where it was picked.
+    let corner = run(&mut s, "cam.setup.preview", json!({"origin_on": "point", "origin_pick": {"vertex": [100, 60, 10]}}));
+    assert_eq!(corner["origin"], json!([100.0, 60.0, 10.0]));
+    let face = run(&mut s, "cam.setup.preview", json!({"origin_on": "point", "origin_pick": {"face": [20, 20, 10]}}));
+    assert_eq!(face["origin"], json!([20.0, 20.0, 10.0]));
+    // Saved, the pick is kept and found again.
+    let id = run(&mut s, "cam.setup.new", json!({"origin_on": "point", "origin_pick": {"edge": [30, 0, 10]}}))["setup"].as_u64().unwrap();
+    assert!(s.doc.cam.setup(id).is_some_and(|x| x.origin_pick.is_some()));
+    // The 18 points of each box, in StockPoint order: the first the top front left.
+    let p = run(&mut s, "cam.setup.preview", json!({"stock_side": 2, "stock_top": 1}));
+    assert_eq!(p["stock_points"].as_array().map(Vec::len), Some(18));
+    assert_eq!(p["stock_points"][0], json!([-2.0, -2.0, 11.0]), "{p}");
+    assert_eq!(p["model_points"][0], json!([0.0, 0.0, 10.0]));
+}
+
+#[test]
 fn more_stock_modes_round_up_place_and_take_the_stock_from_elsewhere() {
     let (mut s, _) = plate();
     let preview = |s: &mut Session, p: Value| run(s, "cam.setup.preview", p);
