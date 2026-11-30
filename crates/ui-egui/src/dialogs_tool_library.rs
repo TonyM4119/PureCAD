@@ -56,6 +56,8 @@ pub struct ToolFields {
     pub length_below_holder: String,
     pub shoulder_length: String,
     pub ramp_feed: String,
+    pub lead_in_feed: String,
+    pub lead_out_feed: String,
     pub ramp_angle: String,
     pub stepover: String,
     pub length_offset: String,
@@ -106,6 +108,8 @@ pub fn tool_fields(app: &SolveApp, t: &CamTool) -> ToolFields {
         length_below_holder: len(e.length_below_holder),
         shoulder_length: len(e.shoulder_length),
         ramp_feed: e.ramp_feed.map(|v| shown_feed(app, v)).unwrap_or_default(),
+        lead_in_feed: e.lead_in_feed.map(|v| shown_feed(app, v)).unwrap_or_default(),
+        lead_out_feed: e.lead_out_feed.map(|v| shown_feed(app, v)).unwrap_or_default(),
         ramp_angle: num(e.ramp_angle),
         stepover: len(e.stepover),
         length_offset: e.length_offset.map(|v| v.to_string()).unwrap_or_default(),
@@ -147,6 +151,8 @@ pub fn tool_from_fields(app: &SolveApp, f: &ToolFields) -> Result<CamTool, Strin
             length_below_holder: optional("Length Below Holder", &f.length_below_holder)?,
             shoulder_length: optional("Shoulder Length", &f.shoulder_length)?,
             ramp_feed: optional("Ramp Feed (per minute)", &f.ramp_feed)?,
+            lead_in_feed: optional("Lead-In Feed (per minute)", &f.lead_in_feed)?,
+            lead_out_feed: optional("Lead-Out Feed (per minute)", &f.lead_out_feed)?,
             ramp_angle: number("Ramp Angle (degrees)", &f.ramp_angle)?,
             stepover: optional("Stepover", &f.stepover)?,
             length_offset: count("Length Offset", &f.length_offset)?,
@@ -415,6 +421,8 @@ fn editor(app: &SolveApp, ui: &mut egui::Ui, tab: usize, f: &mut ToolFields) -> 
             enter |= expr_row(ui, "Cutting Feed (per minute)", &mut f.feed);
             enter |= expr_row(ui, "Plunge Feed (per minute)", &mut f.plunge_feed);
             enter |= expr_row(ui, "Ramp Feed (per minute)", &mut f.ramp_feed);
+            enter |= expr_row(ui, "Lead-In Feed (per minute)", &mut f.lead_in_feed);
+            enter |= expr_row(ui, "Lead-Out Feed (per minute)", &mut f.lead_out_feed);
             enter |= text_row(ui, "Ramp Angle (degrees)", &mut f.ramp_angle, "2").1;
             enter |= expr_row(ui, "Stepover", &mut f.stepover);
         }

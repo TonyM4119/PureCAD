@@ -488,6 +488,10 @@ pub struct CamToolExtra {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ramp_feed: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead_in_feed: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead_out_feed: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ramp_angle: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stepover: Option<f64>,
@@ -854,6 +858,25 @@ pub struct CamLead {
     pub length: f64,
 }
 
+/// A contour's lead out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum CamLeadOut {
+    /// The lead in mirrored.
+    #[default]
+    Same,
+    Off,
+    Own {
+        radius: f64,
+        #[serde(default)]
+        length: f64,
+    },
+}
+
+fn is_same(l: &CamLeadOut) -> bool {
+    *l == CamLeadOut::Same
+}
+
 /// How an operation links its cuts (Fusion's Linking tab).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct CamLinking {
@@ -861,8 +884,23 @@ pub struct CamLinking {
     pub direction: CutDirection,
     #[serde(default, skip_serializing_if = "is_plunge")]
     pub entry: CamEntry,
+    /// The lead in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lead: Option<CamLead>,
+    #[serde(default, skip_serializing_if = "is_same")]
+    pub lead_out: CamLeadOut,
+    /// A quarter circle in the upright plane down into the lead in (mm).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vertical_radius: Option<f64>,
+    /// Stay down between the passes of an outline, lifted by the lift height (at least the safe
+    /// distance) over the cut, instead of going up to the retract height.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_tool_down: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lift_height: Option<f64>,
+    /// The least the tool lifts over the cut when it stays down (mm; default 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub safe_distance: Option<f64>,
 }
 
 fn is_climb(d: &CutDirection) -> bool {
@@ -876,6 +914,61 @@ fn is_plunge(e: &CamEntry) -> bool {
 impl CamLinking {
     pub fn is_empty(&self) -> bool {
         *self == CamLinking::default()
+    }
+}
+
+/// How the tool is kept off the wall (Fusion's compensation type).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Compensation {
+    /// The toolpath is offset by the tool's radius (and the stock to leave).
+    #[default]
+    InComputer,
+    /// The tool's center runs on the outline.
+    Off,
+}
+
+/// Several cuts side by side down a wall: roughing steps toward it, finishing passes at it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CamRadialPasses {
+    /// How many (at least 1).
+    pub count: u32,
+    /// How far apart (mm).
+    pub stepover: f64,
+}
+
+/// An operation's passes beyond its step down and stock to leave (Fusion's Passes tab).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CamPasses {
+    /// How closely curves are followed (mm; default 0.01).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tolerance: Option<f64>,
+    #[serde(default, skip_serializing_if = "is_in_computer")]
+    pub compensation: Compensation,
+    /// Roughing steps toward the wall before the finishing passes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roughing: Option<CamRadialPasses>,
+    /// Finishing passes at the wall (none: one).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finishing: Option<CamRadialPasses>,
+    /// The finishing passes' feed (mm/min; none: the cutting feed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish_feed: Option<f64>,
+    /// The last finishing pass again (a spring pass).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub repeat_finishing: bool,
+    /// The last depth cut on its own, this thick (mm), after the others.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finishing_step_down: Option<f64>,
+}
+
+fn is_in_computer(c: &Compensation) -> bool {
+    *c == Compensation::InComputer
+}
+
+impl CamPasses {
+    pub fn is_empty(&self) -> bool {
+        *self == CamPasses::default()
     }
 }
 
@@ -897,6 +990,8 @@ pub struct CamOperation {
     pub heights: CamHeights,
     #[serde(default, skip_serializing_if = "CamLinking::is_empty")]
     pub linking: CamLinking,
+    #[serde(default, skip_serializing_if = "CamPasses::is_empty")]
+    pub passes: CamPasses,
     #[serde(flatten)]
     pub kind: CamOperationKind,
 }
@@ -924,7 +1019,13 @@ mod tests {
                 direction: CutDirection::Conventional,
                 entry: CamEntry::Ramp { angle: 2.0 },
                 lead: Some(CamLead { radius: 2.0, length: 1.0 }),
+                lead_out: CamLeadOut::Off,
+                vertical_radius: Some(1.0),
+                keep_tool_down: true,
+                lift_height: Some(0.5),
+                safe_distance: None,
             },
+            passes: CamPasses { tolerance: Some(0.005), roughing: Some(CamRadialPasses { count: 2, stepover: 3.0 }), ..Default::default() },
             kind: CamOperationKind::Pocket { geometry: CamProfiles { sketch: 2, profiles: ProfileSel::All }, depth: 5.0, stepover: None },
         });
         let plan = CamPlan { setups: vec![setup], tools: CamTool::starter_set() };

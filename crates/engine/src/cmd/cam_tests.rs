@@ -339,3 +339,40 @@ fn the_feed_height_is_where_rapids_down_stop() {
         s.execute("cam.operation.edit", &json!({"operation": s.doc.cam.setups[0].operations[0].id, "top_height": {"from": "top_height"}})).is_err()
     );
 }
+
+#[test]
+fn passes_rough_toward_the_wall_finish_at_it_and_link_as_asked() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({}));
+    let op = run(
+        &mut s,
+        "cam.2d.contour",
+        json!({"sketch": sketch, "profiles": [rect_profile(&s, sketch)], "depth": 4, "step_down": 2,
+               "roughing_passes": 2, "roughing_stepover": 2, "finishing_passes": 2, "finishing_stepover": 0.5,
+               "finish_feed": 600, "repeat_finishing": true, "finishing_step_down": 0.5, "tolerance": 0.005,
+               "lead_in": true, "lead_radius": 2, "lead_out": "off", "vertical_lead_radius": 1,
+               "keep_tool_down": true, "lift_height": 0.5, "lead_in_feed": 500, "ramp_feed": 250}),
+    )["operation"]
+        .as_u64()
+        .unwrap();
+    let o = s.doc.cam.setups[0].operations.iter().find(|o| o.id == op).unwrap().clone();
+    assert_eq!(o.passes.roughing.map(|r| r.count), Some(2));
+    assert_eq!(o.passes.finishing.map(|r| r.count), Some(2));
+    assert_eq!(o.linking.lead_out, solidcraft_doc::cam::CamLeadOut::Off);
+    assert_eq!(o.tool.extra.lead_in_feed, Some(500.0));
+    let generated = run(&mut s, "cam.generate", json!({}));
+    assert_eq!(generated["operations"][0]["ok"], true, "{}", generated["operations"][0]);
+    // One finishing pass and no roughing is a plain contour again; one depth when multiple
+    // depths is off.
+    run(
+        &mut s,
+        "cam.operation.edit",
+        json!({"operation": op, "roughing_passes": 0, "finishing_passes": 1, "repeat_finishing": false,
+        "finish_feed": 0, "finishing_step_down": 0, "multiple_depths": false}),
+    );
+    let o = &s.doc.cam.setups[0].operations[0];
+    assert!(o.passes.roughing.is_none() && o.passes.finishing.is_none() && o.step_down.is_none());
+    assert!(s.execute("cam.operation.edit", &json!({"operation": op, "compensation": "in_control"})).is_err());
+    run(&mut s, "cam.operation.edit", json!({"operation": op, "compensation": "off"}));
+    assert_eq!(run(&mut s, "cam.generate", json!({}))["operations"][0]["ok"], true);
+}

@@ -55,6 +55,64 @@ pub struct ContourOp {
     /// Closed outlines cut outside or inside only.
     #[serde(default)]
     pub lead: Option<Lead>,
+    /// How the cuts link up (PureCAD): the lead out, a vertical lead in,
+    /// their feeds and staying down between passes.
+    #[serde(default)]
+    pub links: ContourLinks,
+}
+
+/// The lead out of a contour.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum LeadOut {
+    /// The lead in mirrored (or none when there is no lead in).
+    #[default]
+    Same,
+    /// None: the tool leaves the wall where the cut ends.
+    Off,
+    /// A lead of its own.
+    Own(Lead),
+}
+
+/// How a contour's cuts link up (PureCAD, as Fusion's Linking tab has it).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ContourLinks {
+    #[serde(default)]
+    pub lead_out: LeadOut,
+    /// A quarter circle of this radius (mm) in the upright plane down into
+    /// the lead in, when the tool plunges: it reaches the depth moving
+    /// along the cut rather than straight down.
+    #[serde(default)]
+    pub vertical_radius: Option<f64>,
+    /// Feeds of the lead in, the lead out and the ramps (mm/min); none: the
+    /// cutting feed, and the plunge feed for the ramps.
+    #[serde(default)]
+    pub lead_in_feed: Option<f64>,
+    #[serde(default)]
+    pub lead_out_feed: Option<f64>,
+    #[serde(default)]
+    pub ramp_feed: Option<f64>,
+    /// Stay down between the passes of one outline: lift this much (mm)
+    /// over the cut just made and go back to the lead in along the leads
+    /// (over cut material only) instead of up to the retract height.
+    #[serde(default)]
+    pub keep_down: Option<f64>,
+}
+
+impl ContourLinks {
+    pub fn validate(&self) -> Result<(), CamError> {
+        let positive = |v: Option<f64>| v.is_none_or(|v| v.is_finite() && v > 0.0);
+        if !positive(self.vertical_radius) || !positive(self.lead_in_feed) || !positive(self.lead_out_feed) || !positive(self.ramp_feed) {
+            return Err(CamError::new("The vertical lead radius and the lead and ramp feeds must be more than zero."));
+        }
+        if self.keep_down.is_some_and(|v| !(v.is_finite() && v >= 0.0)) {
+            return Err(CamError::new("The lift height must be zero or more."));
+        }
+        if let LeadOut::Own(l) = self.lead_out {
+            l.validate()?;
+        }
+        Ok(())
+    }
 }
 
 /// Where the tabs go along each outline.
@@ -197,6 +255,7 @@ pub fn contour(op: &ContourOp, tool: &Tool) -> Result<Toolpath, CamError> {
     if let Some(l) = &op.lead {
         l.validate()?;
     }
+    op.links.validate()?;
     let d = tool.radius() + op.stock_to_leave;
     let feed = op.cutting.feed;
     let plunge = op.cutting.plunge_feed;
@@ -215,69 +274,125 @@ pub fn contour(op: &ContourOp, tool: &Tool) -> Result<Toolpath, CamError> {
             .fold((0, f64::INFINITY), |best, x| if x.1 < best.1 { x } else { best });
         let c = remaining.remove(i);
         let c = if c.closed { c.started_near(at) } else { nearer_end_first(c, at) };
-        let (c, lead) = match op.lead {
-            Some(l) if c.closed && op.side != Side::On => {
-                // Where the tool is nearest, or else at the middle of the
-                // longest side where the leads fit (not into a corner).
-                let step = (d * 0.05).clamp(0.005, 0.1);
-                let clear = |p: &Path| p.samples(step).iter().all(|&q| fits(q, 0.0));
-                let whole = Path::of(&c);
-                let mut middles: Vec<(f64, [f64; 2])> = Vec::new();
-                let mut along = 0.0;
-                for &len in &whole.lens {
-                    if let Some(m) = whole.point_at(along + len / 2.0) {
-                        middles.push((len, m));
-                    }
-                    along += len;
+        let lead_out = match op.links.lead_out {
+            LeadOut::Same => op.lead,
+            LeadOut::Off => None,
+            LeadOut::Own(l) => Some(l),
+        };
+        let conventional = op.direction == Direction::Conventional;
+        let (c, lead) = if (op.lead.is_some() || lead_out.is_some()) && c.closed && op.side != Side::On {
+            // Where the tool is nearest, or else at the middle of the
+            // longest side where the leads fit (not into a corner).
+            let step = (d * 0.05).clamp(0.005, 0.1);
+            let clear = |p: &Option<Path>| p.as_ref().is_none_or(|p| p.samples(step).iter().all(|&q| fits(q, 0.0)));
+            let whole = Path::of(&c);
+            let mut middles: Vec<(f64, [f64; 2])> = Vec::new();
+            let mut along = 0.0;
+            for &len in &whole.lens {
+                if let Some(m) = whole.point_at(along + len / 2.0) {
+                    middles.push((len, m));
                 }
-                middles.sort_by(|a, b| b.0.total_cmp(&a.0));
-                let found = std::iter::once(c.clone()).chain(middles.iter().map(|(_, m)| c.started_near(*m))).find_map(|cand| {
-                    let (lead_in, lead_out) = leads(&Path::of(&cand), &l, op.direction == Direction::Conventional);
-                    (clear(&lead_in) && clear(&lead_out)).then_some((cand, lead_in, lead_out))
-                });
-                match found {
-                    Some((cand, lead_in, lead_out)) => (cand, Some((lead_in, lead_out))),
-                    None => {
-                        return Err(CamError::new("A lead in or out runs into the part; make its radius or length smaller."));
-                    }
+                along += len;
+            }
+            middles.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let found = std::iter::once(c.clone()).chain(middles.iter().map(|(_, m)| c.started_near(*m))).find_map(|cand| {
+                let p = Path::of(&cand);
+                let lead_in = op.lead.map(|l| leads(&p, &l, conventional).0);
+                let out = lead_out.map(|l| leads(&p, &l, conventional).1);
+                (clear(&lead_in) && clear(&out)).then_some((cand, lead_in, out))
+            });
+            match found {
+                Some((cand, lead_in, out)) => (cand, Some((lead_in, out))),
+                None => {
+                    return Err(CamError::new("A lead in or out runs into the part; make its radius or length smaller."));
                 }
             }
-            _ => (c, None),
+        } else {
+            (c, None)
         };
+        let lead_in = lead.as_ref().and_then(|l| l.0.clone());
+        let lead_out_path = lead.as_ref().and_then(|l| l.1.clone());
         let mut cut = Path::of(&c);
         let spans = match &op.tabs {
             Some(t) => tab_spans(&cut, t, tool.diameter)?,
             None => Vec::new(),
         };
-        let start = match &lead {
-            Some((lead_in, _)) => lead_in.start().unwrap_or(c.vertices[0].pos()),
+        let start = match &lead_in {
+            Some(lead_in) => lead_in.start().unwrap_or(c.vertices[0].pos()),
             None => c.vertices[0].pos(),
         };
-        b.retract_to(start, op.heights.clearance);
-        b.rapid([start[0], start[1], op.heights.retract]);
+        // A vertical lead: the tool comes down behind the lead in, on the
+        // waste side, and curves into it.
+        let vertical = match (&lead_in, op.links.vertical_radius, op.entry) {
+            (Some(li), Some(r), Entry::Plunge) => {
+                let t = li.tangent_at(0.0);
+                let p0 = [start[0] - r * t[0], start[1] - r * t[1]];
+                fits(p0, 0.0).then_some((r, t, p0))
+            }
+            _ => None,
+        };
+        let approach = vertical.map_or(start, |v| v.2);
+        let lead_in_feed = op.links.lead_in_feed.unwrap_or(feed);
+        let lead_out_feed = op.links.lead_out_feed.unwrap_or(feed);
+        let entry_feed = match op.entry {
+            Entry::Plunge => plunge,
+            _ => op.links.ramp_feed.unwrap_or(plunge),
+        };
+        b.retract_to(approach, op.heights.clearance);
+        b.rapid([approach[0], approach[1], op.heights.retract]);
         let mut top = op.depths.top;
         for (k, &z) in levels.iter().enumerate() {
+            let mut stayed_down = false;
             if k > 0 && lead.is_some() {
-                // Back to the start of the lead in through the air.
-                b.retract_to(start, op.heights.retract);
+                match op.links.keep_down {
+                    Some(lift) => {
+                        // Up a little and back over what was just cut: the
+                        // lead out and the lead in, backwards.
+                        let here = b.at().unwrap_or_default();
+                        let up = (top + lift).min(op.heights.retract);
+                        b.rapid([here[0], here[1], up]);
+                        if let Some(out) = &lead_out_path {
+                            out.reversed().cut(&mut b, up, up, feed);
+                        }
+                        if let Some(li) = &lead_in {
+                            li.reversed().cut(&mut b, up, up, feed);
+                        }
+                        stayed_down = true;
+                    }
+                    // Back to the start of the lead in through the air.
+                    None => b.retract_to(approach, op.heights.retract),
+                }
             }
             let with_tabs = tab_top.is_some_and(|t| z < t - 1e-9) && !spans.is_empty();
             // A ramp stops short of the first tab.
             let ramp_along = if with_tabs { cut.slice(0.0, spans[0].0) } else { cut.clone() };
-            let entry_path = match &lead {
-                Some((lead_in, _)) => lead_in.joined(&ramp_along),
+            let entry_path = match &lead_in {
+                Some(lead_in) => lead_in.joined(&ramp_along),
                 None => ramp_along,
             };
-            enter(&mut b, &op.entry, &entry_path, top, z, plunge, &space);
-            if let Some((lead_in, _)) = &lead {
-                lead_in.cut(&mut b, z, z, feed);
+            match vertical {
+                Some((r, t, p0)) if !stayed_down => {
+                    // Down behind the lead in, then a quarter circle into it.
+                    b.line([p0[0], p0[1], z + r], plunge);
+                    for i in 1..=8 {
+                        let a = std::f64::consts::FRAC_PI_2 * i as f64 / 8.0;
+                        let s = -r * a.cos();
+                        b.line([start[0] + s * t[0], start[1] + s * t[1], z + r - r * a.sin()], lead_in_feed);
+                    }
+                }
+                _ => {
+                    enter(&mut b, &op.entry, &entry_path, top, z, entry_feed, &space);
+                }
+            }
+            if let Some(lead_in) = &lead_in {
+                lead_in.cut(&mut b, z, z, lead_in_feed);
             }
             match tab_top {
                 Some(t) if with_tabs => cut_with_tabs(&mut b, &cut, &spans, z, t, feed, plunge),
                 _ => cut.cut(&mut b, z, z, feed),
             }
-            if let Some((_, lead_out)) = &lead {
-                lead_out.cut(&mut b, z, z, feed);
+            if let Some(out) = &lead_out_path {
+                out.cut(&mut b, z, z, lead_out_feed);
             }
             if !c.closed {
                 // An open outline is cut back and forth (its tabs lie
@@ -407,6 +522,7 @@ mod tests {
             entry: Entry::Plunge,
             tabs: None,
             lead: None,
+            links: ContourLinks::default(),
         }
     }
 
@@ -660,5 +776,39 @@ mod tests {
         let mut tool = Tool::flat_end_mill(1, 6.0);
         tool.shape = crate::tool::ToolShape::BallEndMill;
         assert!(contour(&op(vec![Contour::rectangle([0.0, 0.0], [10.0, 10.0])], Side::Outside), &tool).is_err());
+    }
+
+    #[test]
+    fn lead_feeds_lead_out_vertical_lead_and_staying_down() {
+        let tool = Tool::flat_end_mill(1, 6.0);
+        let mut o = op(vec![Contour::rectangle([0.0, 0.0], [40.0, 30.0])], Side::Outside);
+        o.lead = Some(Lead { radius: 3.0, length: 2.0 });
+        o.links = ContourLinks {
+            lead_out: LeadOut::Off,
+            vertical_radius: Some(2.0),
+            lead_in_feed: Some(400.0),
+            keep_down: Some(1.0),
+            ..Default::default()
+        };
+        let p = contour(&o, &tool).unwrap();
+        let feeds: Vec<f64> = p
+            .moves
+            .iter()
+            .filter_map(|m| match m {
+                Move::Line { feed, .. } | Move::Arc { feed, .. } => Some(*feed),
+                Move::Rapid { .. } => None,
+            })
+            .collect();
+        assert!(feeds.contains(&400.0), "the lead in at its own feed");
+        // Two levels and staying down: the tool never goes back up to the retract height (2)
+        // between them, only to 1 over the first level (-3 + 1).
+        let rapids_up: Vec<f64> = p.moves.iter().filter_map(|m| if let Move::Rapid { to } = m { Some(to[2]) } else { None }).collect();
+        assert!(rapids_up.iter().any(|z| (z + 2.0).abs() < 1e-9), "{rapids_up:?}");
+        // The vertical lead: the first cut move goes down to 2 over the first level (-3 + 2)
+        // behind the lead in.
+        let first_line = p.moves.iter().find_map(|m| if let Move::Line { to, .. } = m { Some(*to) } else { None }).unwrap();
+        assert!((first_line[2] + 1.0).abs() < 1e-9, "{first_line:?}");
+        o.links.lead_in_feed = Some(-1.0);
+        assert!(contour(&o, &tool).is_err());
     }
 }

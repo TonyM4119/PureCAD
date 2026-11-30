@@ -196,6 +196,57 @@ pub struct OperationParams {
     pub lead_radius: Option<f64>,
     #[serde(default)]
     pub lead_length: Option<f64>,
+    /// Passes: how closely curves are followed (mm).
+    #[serde(default)]
+    pub tolerance: Option<f64>,
+    /// in_computer (default) or off (the tool's center on the outline).
+    #[serde(default)]
+    pub compensation: Option<String>,
+    /// Several depths (false: one pass to the bottom, as far as the flutes reach).
+    #[serde(default)]
+    pub multiple_depths: Option<bool>,
+    /// The last depth on its own, this thick (mm; 0: off).
+    #[serde(default)]
+    pub finishing_step_down: Option<f64>,
+    /// Roughing steps toward the wall (0: off) and how far apart (mm).
+    #[serde(default)]
+    pub roughing_passes: Option<u32>,
+    #[serde(default)]
+    pub roughing_stepover: Option<f64>,
+    /// Finishing passes at the wall (1: one) and how far apart (mm).
+    #[serde(default)]
+    pub finishing_passes: Option<u32>,
+    #[serde(default)]
+    pub finishing_stepover: Option<f64>,
+    /// The finishing passes' feed (mm/min; 0: the cutting feed).
+    #[serde(default)]
+    pub finish_feed: Option<f64>,
+    #[serde(default)]
+    pub repeat_finishing: Option<bool>,
+    /// Linking: same (the lead in mirrored, default), off, or own (`lead_out_radius`,
+    /// `lead_out_length`).
+    #[serde(default)]
+    pub lead_out: Option<String>,
+    #[serde(default)]
+    pub lead_out_radius: Option<f64>,
+    #[serde(default)]
+    pub lead_out_length: Option<f64>,
+    /// A vertical lead in's radius (mm; 0: off).
+    #[serde(default)]
+    pub vertical_lead_radius: Option<f64>,
+    #[serde(default)]
+    pub keep_tool_down: Option<bool>,
+    #[serde(default)]
+    pub lift_height: Option<f64>,
+    #[serde(default)]
+    pub safe_distance: Option<f64>,
+    /// Tool feeds (mm/min): the ramps, the lead in and the lead out.
+    #[serde(default)]
+    pub ramp_feed: Option<f64>,
+    #[serde(default)]
+    pub lead_in_feed: Option<f64>,
+    #[serde(default)]
+    pub lead_out_feed: Option<f64>,
     /// Sent by the dialogs with profile picks; the picks are the sketch's profiles either way.
     #[serde(default)]
     pub exact_regions: Option<bool>,

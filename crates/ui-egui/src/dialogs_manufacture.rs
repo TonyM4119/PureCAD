@@ -5,11 +5,11 @@
 use serde_json::{Map, Value, json};
 use solidcraft_engine::Sel;
 use solidcraft_engine::doc::cam::{
-    AxisDir, CamEntry, CamLead, CamOperation, CamOperationKind, CamSetup, CamTool, CamToolShape, ContourSide, CutDirection, Height, HeightFrom,
-    OriginOn, StockMode, StockPoint,
+    AxisDir, CamEntry, CamLead, CamLeadOut, CamOperation, CamOperationKind, CamSetup, CamTool, CamToolShape, Compensation, ContourSide, CutDirection,
+    Height, HeightFrom, OriginOn, StockMode, StockPoint,
 };
 
-use crate::dialogs_tool_library::{ToolFields, shown, tool_fields};
+use crate::dialogs_tool_library::{ToolFields, shown, shown_feed, tool_fields};
 use crate::{
     SolveApp,
     dialogs::{Dialog, Kind},
@@ -151,6 +151,27 @@ pub struct OperationForm {
     pub ramp_angle: String,
     pub helix_radius: String,
     pub lead_in: bool,
+    pub lead_out_on: bool,
+    pub lead_out_same: bool,
+    pub lead_out_radius: String,
+    pub lead_out_length: String,
+    pub vertical_radius: String,
+    pub keep_tool_down: bool,
+    pub lift_height: String,
+    pub safe_distance: String,
+    pub tolerance: String,
+    /// 0 in computer, 1 off.
+    pub compensation: usize,
+    pub multiple_depths: bool,
+    pub finishing_step_down: String,
+    pub finishing_on: bool,
+    pub finishing_count: String,
+    pub finishing_stepover: String,
+    pub finish_feed: String,
+    pub repeat_finishing: bool,
+    pub roughing_on: bool,
+    pub roughing_count: String,
+    pub roughing_stepover: String,
     pub lead_radius: String,
     pub lead_length: String,
 }
@@ -421,6 +442,11 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         CamEntry::Helix { radius, angle } => (2, angle, radius),
     };
     let lead = linking.lead.unwrap_or(CamLead { radius: tool.diameter / 2.0, length: 0.0 });
+    let lead_out = match linking.lead_out {
+        CamLeadOut::Own { radius, length } => (radius, length),
+        _ => (lead.radius, lead.length),
+    };
+    let passes = existing.map(|o| o.passes).unwrap_or_default();
     OperationForm {
         op,
         tab: 0,
@@ -431,11 +457,35 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         lead_in: linking.lead.is_some(),
         lead_radius: shown(app, lead.radius),
         lead_length: shown(app, lead.length),
+        lead_out_on: linking.lead_out != CamLeadOut::Off,
+        lead_out_same: matches!(linking.lead_out, CamLeadOut::Same),
+        lead_out_radius: shown(app, lead_out.0),
+        lead_out_length: shown(app, lead_out.1),
+        vertical_radius: linking.vertical_radius.map(|v| shown(app, v)).unwrap_or_default(),
+        keep_tool_down: linking.keep_tool_down,
+        lift_height: shown(app, linking.lift_height.unwrap_or(0.0)),
+        safe_distance: shown(app, linking.safe_distance.unwrap_or(1.0)),
+        tolerance: shown(app, passes.tolerance.unwrap_or(0.01)),
+        compensation: usize::from(passes.compensation == Compensation::Off),
+        multiple_depths: existing.is_none_or(|o| o.step_down.is_some()),
+        finishing_step_down: passes.finishing_step_down.map(|v| shown(app, v)).unwrap_or_default(),
+        finishing_on: passes.finishing.is_some(),
+        finishing_count: passes.finishing.map_or(2, |p| p.count).to_string(),
+        finishing_stepover: shown(app, passes.finishing.map_or(tool.diameter / 20.0, |p| p.stepover)),
+        finish_feed: passes.finish_feed.map(|v| shown_feed(app, v)).unwrap_or_default(),
+        repeat_finishing: passes.repeat_finishing,
+        roughing_on: passes.roughing.is_some(),
+        roughing_count: passes.roughing.map_or(1, |p| p.count).to_string(),
+        roughing_stepover: shown(app, passes.roughing.map_or(tool.diameter / 2.0, |p| p.stepover)),
         name: existing.map(|o| o.name.clone()).unwrap_or_default(),
         library,
         tool: fields,
         depth: depth.map(|d| shown(app, d)).unwrap_or_default(),
-        step_down: existing.and_then(|o| o.step_down).map(|d| shown(app, d)).unwrap_or_default(),
+        // A new operation steps down half the tool's diameter at a time.
+        step_down: match existing {
+            Some(o) => o.step_down.map(|d| shown(app, d)).unwrap_or_default(),
+            None => shown(app, tool.diameter / 2.0),
+        },
         stepover: stepover.map(|d| shown(app, d)).unwrap_or_default(),
         stock_to_leave: existing.map(|o| shown(app, o.stock_to_leave)).unwrap_or_else(|| shown(app, 0.0)),
         side,
@@ -638,6 +688,9 @@ fn tool_rows(app: &SolveApp, ui: &mut egui::Ui, t: &mut ToolFields, enter: &mut 
     *enter |= text_row(ui, "Spindle Speed (rpm)", &mut t.rpm, "").1;
     *enter |= expr_row(ui, "Cutting Feed (per minute)", &mut t.feed);
     *enter |= expr_row(ui, "Plunge Feed (per minute)", &mut t.plunge_feed);
+    *enter |= expr_row(ui, "Ramp Feed (per minute)", &mut t.ramp_feed);
+    *enter |= expr_row(ui, "Lead-In Feed (per minute)", &mut t.lead_in_feed);
+    *enter |= expr_row(ui, "Lead-Out Feed (per minute)", &mut t.lead_out_feed);
 }
 
 fn library_choices(app: &SolveApp, first: &str) -> Vec<String> {
@@ -701,7 +754,10 @@ fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm) 
                 }
                 if f.op != Op::Drill {
                     choice_row(ui, "Direction", "cam_direction", &mut f.direction, &[app.tr_label("Climb"), app.tr_label("Conventional")]);
-                    enter |= expr_row(ui, "Maximum Step Down", &mut f.step_down);
+                }
+                if f.op == Op::Contour {
+                    enter |= expr_row(ui, "Tolerance", &mut f.tolerance);
+                    choice_row(ui, "Compensation Type", "cam_compensation", &mut f.compensation, &[app.tr_label("In computer"), app.tr_label("Off")]);
                 }
                 if matches!(f.op, Op::Face | Op::Pocket | Op::Adaptive) {
                     enter |= expr_row(ui, "Stepover", &mut f.stepover);
@@ -713,6 +769,38 @@ fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm) 
                     choice_row(ui, "Cycle", "cam_cycle", &mut f.peck, &[app.tr_label("Drilling"), app.tr_label("Peck drilling")]);
                 }
             });
+            let check = |ui: &mut egui::Ui, label: &str, on: &mut bool| {
+                crate::ui_kit::row(ui, app.tr_label(label), |ui| ui.checkbox(on, ""));
+            };
+            if f.op == Op::Contour {
+                crate::ui_kit::section(ui, "cam_op_finishing", "Finishing Passes", true, |ui| {
+                    check(ui, "Multiple Finishing Passes", &mut f.finishing_on);
+                    if f.finishing_on {
+                        enter |= text_row(ui, "Number of Finishing Passes", &mut f.finishing_count, "2").1;
+                        enter |= expr_row(ui, "Finishing Stepover", &mut f.finishing_stepover);
+                    }
+                    enter |= expr_row(ui, "Finish Feedrate (empty: cutting feed)", &mut f.finish_feed);
+                    check(ui, "Repeat Finishing Pass", &mut f.repeat_finishing);
+                });
+                crate::ui_kit::section(ui, "cam_op_roughing", "Roughing Passes", true, |ui| {
+                    check(ui, "Roughing Passes", &mut f.roughing_on);
+                    if f.roughing_on {
+                        enter |= text_row(ui, "Number of Stepovers", &mut f.roughing_count, "1").1;
+                        enter |= expr_row(ui, "Maximum Roughing Stepover", &mut f.roughing_stepover);
+                    }
+                });
+            }
+            if f.op != Op::Drill {
+                crate::ui_kit::section(ui, "cam_op_depths", "Multiple Depths", true, |ui| {
+                    check(ui, "Multiple Depths", &mut f.multiple_depths);
+                    if f.multiple_depths {
+                        enter |= expr_row(ui, "Maximum Step Down", &mut f.step_down);
+                        if f.op == Op::Contour {
+                            enter |= expr_row(ui, "Finishing Step Down (empty: none)", &mut f.finishing_step_down);
+                        }
+                    }
+                });
+            }
         }
         OpTab::Linking => {
             if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive) {
@@ -732,6 +820,22 @@ fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm) 
                     if f.lead_in {
                         enter |= expr_row(ui, "Lead-In Radius", &mut f.lead_radius);
                         enter |= expr_row(ui, "Linear Lead-In Distance", &mut f.lead_length);
+                        enter |= expr_row(ui, "Vertical Lead-In Radius (empty: none)", &mut f.vertical_radius);
+                    }
+                    crate::ui_kit::row(ui, app.tr_label("Lead-Out (Exit)"), |ui| ui.checkbox(&mut f.lead_out_on, ""));
+                    if f.lead_out_on {
+                        crate::ui_kit::row(ui, app.tr_label("Same as Lead-In"), |ui| ui.checkbox(&mut f.lead_out_same, ""));
+                        if !f.lead_out_same {
+                            enter |= expr_row(ui, "Lead-Out Radius", &mut f.lead_out_radius);
+                            enter |= expr_row(ui, "Linear Lead-Out Distance", &mut f.lead_out_length);
+                        }
+                    }
+                });
+                crate::ui_kit::section(ui, "cam_op_linking", "Linking", true, |ui| {
+                    crate::ui_kit::row(ui, app.tr_label("Keep Tool Down"), |ui| ui.checkbox(&mut f.keep_tool_down, ""));
+                    if f.keep_tool_down {
+                        enter |= expr_row(ui, "Lift Height", &mut f.lift_height);
+                        enter |= expr_row(ui, "Safe Distance", &mut f.safe_distance);
                     }
                 });
             }
@@ -916,7 +1020,7 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
             if h.offset.trim().is_empty() { 0.0 } else { mm(app, &h.offset).ok_or_else(|| format!("{}: {}", app.tr_label(label), h.offset))? };
         args.insert(key.into(), json!({ "from": h.from.id(), "offset": offset }));
     }
-    if f.op != Op::Drill {
+    if f.op != Op::Drill && f.multiple_depths {
         length_arg(app, &mut args, "step_down", "Maximum Step Down", &f.step_down)?;
     }
     if matches!(f.op, Op::Face | Op::Pocket | Op::Adaptive) {
@@ -949,6 +1053,64 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
         if f.lead_in {
             length_arg(app, &mut args, "lead_radius", "Lead-In Radius", &f.lead_radius)?;
             length_arg(app, &mut args, "lead_length", "Linear Lead-In Distance", &f.lead_length)?;
+        }
+        // Empty or 0: none.
+        let or_zero = |args: &mut Map<String, Value>, key: &str, label: &str, text: &str| -> Result<(), String> {
+            if text.trim().is_empty() {
+                args.insert(key.into(), json!(0.0));
+                Ok(())
+            } else {
+                length_arg(app, args, key, label, text)
+            }
+        };
+        or_zero(&mut args, "vertical_lead_radius", "Vertical Lead-In Radius (empty: none)", if f.lead_in { &f.vertical_radius } else { "" })?;
+        let lead_out = match (f.lead_out_on, f.lead_out_same) {
+            (false, _) => "off",
+            (true, true) => "same",
+            (true, false) => "own",
+        };
+        args.insert("lead_out".into(), json!(lead_out));
+        if lead_out == "own" {
+            length_arg(app, &mut args, "lead_out_radius", "Lead-Out Radius", &f.lead_out_radius)?;
+            length_arg(app, &mut args, "lead_out_length", "Linear Lead-Out Distance", &f.lead_out_length)?;
+        }
+        args.insert("keep_tool_down".into(), json!(f.keep_tool_down));
+        if f.keep_tool_down {
+            length_arg(app, &mut args, "lift_height", "Lift Height", &f.lift_height)?;
+            length_arg(app, &mut args, "safe_distance", "Safe Distance", &f.safe_distance)?;
+        }
+        length_arg(app, &mut args, "tolerance", "Tolerance", &f.tolerance)?;
+        args.insert("compensation".into(), json!(if f.compensation == 1 { "off" } else { "in_computer" }));
+        let count = |text: &str, label: &str| -> Result<u32, String> { text.trim().parse().map_err(|_| format!("{}: {text}", app.tr_label(label))) };
+        if f.finishing_on {
+            args.insert("finishing_passes".into(), json!(count(&f.finishing_count, "Number of Finishing Passes")?));
+            length_arg(app, &mut args, "finishing_stepover", "Finishing Stepover", &f.finishing_stepover)?;
+        } else {
+            args.insert("finishing_passes".into(), json!(1));
+        }
+        or_zero(&mut args, "finish_feed", "Finish Feedrate (empty: cutting feed)", &f.finish_feed)?;
+        args.insert("repeat_finishing".into(), json!(f.repeat_finishing));
+        if f.roughing_on {
+            args.insert("roughing_passes".into(), json!(count(&f.roughing_count, "Number of Stepovers")?));
+            length_arg(app, &mut args, "roughing_stepover", "Maximum Roughing Stepover", &f.roughing_stepover)?;
+        } else {
+            args.insert("roughing_passes".into(), json!(0));
+        }
+        or_zero(&mut args, "finishing_step_down", "Finishing Step Down (empty: none)", if f.multiple_depths { &f.finishing_step_down } else { "" })?;
+    }
+    if f.op != Op::Drill {
+        args.insert("multiple_depths".into(), json!(f.multiple_depths));
+    }
+    // The tool's extra feeds (empty: none).
+    for (key, label, text) in [
+        ("ramp_feed", "Ramp Feed (per minute)", &f.tool.ramp_feed),
+        ("lead_in_feed", "Lead-In Feed (per minute)", &f.tool.lead_in_feed),
+        ("lead_out_feed", "Lead-Out Feed (per minute)", &f.tool.lead_out_feed),
+    ] {
+        if text.trim().is_empty() {
+            args.insert(key.into(), json!(0.0));
+        } else {
+            length_arg(app, &mut args, key, label, text)?;
         }
     }
     // The picked profiles: one sketch's, by index.

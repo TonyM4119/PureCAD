@@ -9,8 +9,8 @@
 use serde_json::{Value, json};
 use solidcraft_cam as cam;
 use solidcraft_doc::cam::{
-    AxisDir, CamEntry, CamLead, CamOperation, CamOperationKind, CamPoint, CamProfiles, CamSetup, CamTabs, CamTool, CamToolShape, ContourSide,
-    CutDirection, Height, HeightFrom, OriginOn, StockMode, StockPoint,
+    AxisDir, CamEntry, CamLead, CamLeadOut, CamOperation, CamOperationKind, CamPasses, CamPoint, CamProfiles, CamRadialPasses, CamSetup, CamTabs,
+    CamTool, CamToolShape, Compensation, ContourSide, CutDirection, Height, HeightFrom, OriginOn, StockMode, StockPoint,
 };
 use solidcraft_doc::{ProfileSel, SolvedSketch};
 use solidcraft_geom::{Seg2ArcFit, Seg2Geom};
@@ -463,6 +463,8 @@ fn check_tool(cmd: &str, t: &CamTool) -> Result<()> {
         (e.length_below_holder, "length below the holder"),
         (e.shoulder_length, "shoulder length"),
         (e.ramp_feed, "ramp feed"),
+        (e.lead_in_feed, "lead-in feed"),
+        (e.lead_out_feed, "lead-out feed"),
         (e.stepover, "stepover"),
     ] {
         if v.is_some_and(|v| !positive(v, 1_000_000.0)) {
@@ -915,6 +917,7 @@ fn operation_new(s: &mut Session, p: &Value, cmd: &str, kind: Kind) -> Result<Va
         suppressed: false,
         heights: Default::default(),
         linking: Default::default(),
+        passes: Default::default(),
         kind: op_kind,
     };
     apply_operation(s, cmd, &mut op, &r)?;
@@ -1010,6 +1013,7 @@ fn apply_operation(s: &Session, cmd: &str, op: &mut CamOperation, r: &OperationP
         op.tool.shape = tool_shape(cmd, shape)?;
     }
     apply_linking(cmd, op, r)?;
+    apply_passes(cmd, op, r)?;
     if let Some(name) = &r.tool_name {
         if name.chars().count() > 120 {
             return Err(bad(cmd, "`tool_name` must be at most 120 characters"));
@@ -1169,6 +1173,98 @@ fn apply_linking(cmd: &str, op: &mut CamOperation, r: &OperationParams) -> Resul
     } else {
         None
     };
+    Ok(())
+}
+
+/// The Passes tab's settings, the rest of the Linking tab's and the tool's extra feeds.
+fn apply_passes(cmd: &str, op: &mut CamOperation, r: &OperationParams) -> Result<()> {
+    // 0 turns a length off.
+    let off_or = |what: &str, v: f64| -> Result<Option<f64>> { if v == 0.0 { Ok(None) } else { length(cmd, what, v, 0.0001, 10_000.0).map(Some) } };
+    let p = &mut op.passes;
+    if let Some(v) = r.tolerance {
+        p.tolerance = Some(length(cmd, "tolerance", v, 0.0001, 1.0)?);
+    }
+    if let Some(c) = &r.compensation {
+        p.compensation = match c.as_str() {
+            "in_computer" => Compensation::InComputer,
+            "off" => Compensation::Off,
+            _ => {
+                return Err(bad(
+                    cmd,
+                    "`compensation` must be in_computer or off (compensation in the control needs G41/G42, which the posts don't write)",
+                ));
+            }
+        };
+    }
+    if r.multiple_depths == Some(false) {
+        op.step_down = None;
+    }
+    if let Some(v) = r.finishing_step_down {
+        p.finishing_step_down = off_or("finishing_step_down", v)?;
+    }
+    let radial = |what: &str, count: Option<u32>, stepover: Option<f64>, old: Option<CamRadialPasses>, min: u32| -> Result<Option<CamRadialPasses>> {
+        if count.is_none() && stepover.is_none() {
+            return Ok(old);
+        }
+        let count = count.unwrap_or(old.map_or(min.max(1), |o| o.count));
+        if count > 50 {
+            return Err(bad(cmd, format!("`{what}_passes` must be at most 50")));
+        }
+        if count <= min {
+            return Ok(None);
+        }
+        let stepover = stepover.or(old.map(|o| o.stepover)).ok_or_else(|| bad(cmd, format!("`{what}_stepover` is required")))?;
+        Ok(Some(CamRadialPasses { count, stepover: length(cmd, &format!("{what}_stepover"), stepover, 0.001, 1000.0)? }))
+    };
+    p.roughing = radial("roughing", r.roughing_passes, r.roughing_stepover, p.roughing, 0)?;
+    p.finishing = radial("finishing", r.finishing_passes, r.finishing_stepover, p.finishing, 1)?;
+    if let Some(v) = r.finish_feed {
+        p.finish_feed = if v == 0.0 { None } else { Some(length(cmd, "finish_feed", v, 1.0, 1_000_000.0)?) };
+    }
+    if let Some(v) = r.repeat_finishing {
+        p.repeat_finishing = v;
+    }
+    let l = &mut op.linking;
+    if let Some(kind) = &r.lead_out {
+        l.lead_out = match kind.as_str() {
+            "same" => CamLeadOut::Same,
+            "off" => CamLeadOut::Off,
+            "own" => {
+                let (old_r, old_l) = match l.lead_out {
+                    CamLeadOut::Own { radius, length } => (radius, length),
+                    _ => l.lead.map_or((op.tool.diameter / 2.0, 0.0), |x| (x.radius, x.length)),
+                };
+                let radius = length(cmd, "lead_out_radius", r.lead_out_radius.unwrap_or(old_r), 0.01, 1000.0)?;
+                let len = r.lead_out_length.unwrap_or(old_l);
+                if !(len.is_finite() && (0.0..=1000.0).contains(&len)) {
+                    return Err(bad(cmd, "`lead_out_length` must be 0 to 1000 mm"));
+                }
+                CamLeadOut::Own { radius, length: len }
+            }
+            _ => return Err(bad(cmd, "`lead_out` must be same, off or own")),
+        };
+    }
+    if let Some(v) = r.vertical_lead_radius {
+        l.vertical_radius = off_or("vertical_lead_radius", v)?;
+    }
+    if let Some(v) = r.keep_tool_down {
+        l.keep_tool_down = v;
+    }
+    for (value, slot, what) in [(r.lift_height, &mut l.lift_height, "lift_height"), (r.safe_distance, &mut l.safe_distance, "safe_distance")] {
+        if let Some(v) = value {
+            *slot = Some(length(cmd, what, v, 0.0, 1000.0)?);
+        }
+    }
+    let e = &mut op.tool.extra;
+    for (value, slot, what) in [
+        (r.ramp_feed, &mut e.ramp_feed, "ramp_feed"),
+        (r.lead_in_feed, &mut e.lead_in_feed, "lead_in_feed"),
+        (r.lead_out_feed, &mut e.lead_out_feed, "lead_out_feed"),
+    ] {
+        if let Some(v) = value {
+            *slot = if v == 0.0 { None } else { Some(length(cmd, what, v, 1.0, 1_000_000.0)?) };
+        }
+    }
     Ok(())
 }
 
@@ -1445,7 +1541,7 @@ pub(crate) fn frame(s: &Session, cmd: &str, setup: &CamSetup) -> Result<Frame> {
 }
 
 /// The regions of `geometry`, in the setup's work coordinates (X and Y).
-fn regions(s: &Session, cmd: &str, frame: &Frame, geometry: &CamProfiles) -> Result<Vec<cam::Region>> {
+fn regions(s: &Session, cmd: &str, frame: &Frame, geometry: &CamProfiles, tolerance: f64) -> Result<Vec<cam::Region>> {
     let st = s.world_state()?;
     let ss =
         st.sketches.iter().find(|x| x.feature == geometry.sketch).ok_or_else(|| bad(cmd, format!("no sketch {} in the model", geometry.sketch)))?;
@@ -1455,18 +1551,18 @@ fn regions(s: &Session, cmd: &str, frame: &Frame, geometry: &CamProfiles) -> Res
         .iter()
         .map(|r| {
             let holes: Vec<&[_]> = r.holes.iter().map(|h| h.segs.as_slice()).collect();
-            region_in(ss, frame, &r.outer.segs, &holes)
+            region_in(ss, frame, &r.outer.segs, &holes, tolerance)
         })
         .collect())
 }
 
-fn region_in<S: Seg2Geom + Seg2ArcFit>(ss: &SolvedSketch, frame: &Frame, outer: &[S], holes: &[&[S]]) -> cam::Region {
-    let outer = contour_in(ss, frame, outer);
+fn region_in<S: Seg2Geom + Seg2ArcFit>(ss: &SolvedSketch, frame: &Frame, outer: &[S], holes: &[&[S]], tolerance: f64) -> cam::Region {
+    let outer = contour_in(ss, frame, outer, tolerance);
     let outer = if outer.is_ccw() { outer } else { outer.reversed() };
     let islands = holes
         .iter()
         .map(|h| {
-            let c = contour_in(ss, frame, h);
+            let c = contour_in(ss, frame, h, tolerance);
             if c.is_ccw() { c.reversed() } else { c }
         })
         .collect();
@@ -1489,7 +1585,7 @@ fn work_xy(ss: &SolvedSketch, frame: &Frame, u: f64, v: f64) -> [f64; 2] {
 /// at its start; an arc is four vertices with the bulge of each quarter (`2 h / c`, from the
 /// quarter's chord `c` and how far its middle stands off it, `h`), so no piece passes a half turn;
 /// any other curve is short lines along it (the CAM engine cuts lines and arcs).
-fn contour_in<S: Seg2Geom + Seg2ArcFit>(ss: &SolvedSketch, frame: &Frame, segs: &[S]) -> cam::Contour {
+fn contour_in<S: Seg2Geom + Seg2ArcFit>(ss: &SolvedSketch, frame: &Frame, segs: &[S], tolerance: f64) -> cam::Contour {
     let at = |p: [f64; 2]| work_xy(ss, frame, p[0], p[1]);
     let xy = |seg: &S, t: f64| {
         let p = seg.point_at(t);
@@ -1521,8 +1617,34 @@ fn contour_in<S: Seg2Geom + Seg2ArcFit>(ss: &SolvedSketch, frame: &Frame, segs: 
                 vertices.push(cam::Vertex::new(p[0], p[1], bulge(p, q, r)));
             }
         } else {
-            for k in 0..24 {
-                let p = xy(seg, k as f64 / 24.0);
+            // A spline: straight pieces, halved until each strays at most `tolerance` from the
+            // curve at its middle (at least 8, at most 4096).
+            let mut ts = vec![0.0, 1.0];
+            for _ in 0..12 {
+                let mut next = vec![ts[0]];
+                let mut split = false;
+                for w in ts.windows(2) {
+                    let (a, b) = (xy(seg, w[0]), xy(seg, w[1]));
+                    let m = xy(seg, (w[0] + w[1]) / 2.0);
+                    let chord = (b[0] - a[0]).hypot(b[1] - a[1]);
+                    let off = if chord < 1e-12 {
+                        (m[0] - a[0]).hypot(m[1] - a[1])
+                    } else {
+                        ((m[0] - a[0]) * (b[1] - a[1]) - (m[1] - a[1]) * (b[0] - a[0])).abs() / chord
+                    };
+                    if off > tolerance || ts.len() < 9 {
+                        next.push((w[0] + w[1]) / 2.0);
+                        split = true;
+                    }
+                    next.push(w[1]);
+                }
+                ts = next;
+                if !split {
+                    break;
+                }
+            }
+            for &t in &ts[..ts.len() - 1] {
+                let p = xy(seg, t);
                 vertices.push(cam::Vertex::new(p[0], p[1], 0.0));
             }
         }
@@ -1659,6 +1781,53 @@ fn down_to_feed(mut path: cam::Toolpath, retract: f64, feed: f64) -> cam::Toolpa
     path
 }
 
+/// A contour's passes (Fusion's Passes tab): the roughing steps toward the wall, then the
+/// finishing passes at it, each all the way down (a finishing step down: the last depth on its
+/// own, after the others), and the last finishing pass again when asked.
+fn contour_passes(base: &cam::ops::ContourOp, passes: &CamPasses, tool: &cam::Tool) -> std::result::Result<cam::Toolpath, cam::CamError> {
+    let finish_feed = passes.finish_feed.unwrap_or(base.cutting.feed);
+    let finishing = passes.finishing.unwrap_or(CamRadialPasses { count: 1, stepover: 0.0 });
+    // (stock left on the wall, feed), from the farthest pass to the wall.
+    let mut walls: Vec<(f64, f64)> = Vec::new();
+    let finish_band = finishing.stepover * finishing.count.saturating_sub(1) as f64;
+    if let Some(r) = passes.roughing {
+        for k in (1..=r.count).rev() {
+            walls.push((base.stock_to_leave + finish_band + r.stepover * k as f64, base.cutting.feed));
+        }
+    }
+    for k in (0..finishing.count.max(1)).rev() {
+        walls.push((base.stock_to_leave + finishing.stepover * k as f64, finish_feed));
+    }
+    if passes.repeat_finishing {
+        walls.push((base.stock_to_leave, finish_feed));
+    }
+    // A pass with the feeds untouched where nothing was asked, so a plain contour is cut as before.
+    if walls.len() == 1 && passes.finishing_step_down.is_none() && passes.finish_feed.is_none() {
+        return cam::ops::contour(base, tool);
+    }
+    let mut out = cam::Toolpath::default();
+    for (wall, feed) in walls {
+        let mut op = base.clone();
+        op.stock_to_leave = wall;
+        op.cutting.feed = feed;
+        match passes.finishing_step_down {
+            Some(fin) if fin < base.depths.top - base.depths.bottom - 1e-9 => {
+                // Down to the finishing step, then the last depth on its own.
+                let mut rough = op.clone();
+                rough.depths.bottom = base.depths.bottom + fin;
+                out.moves.extend(cam::ops::contour(&rough, tool)?.moves);
+                let mut last = op;
+                last.depths.top = base.depths.bottom + fin;
+                last.depths.step_down = fin;
+                last.tabs = last.tabs.filter(|t| t.height < fin);
+                out.moves.extend(cam::ops::contour(&last, tool)?.moves);
+            }
+            _ => out.moves.extend(cam::ops::contour(&op, tool)?.moves),
+        }
+    }
+    Ok(out)
+}
+
 /// One operation's toolpath, or why it could not be made.
 pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, op: &CamOperation) -> Result<cam::Toolpath> {
     let tool = op.tool.as_cam();
@@ -1673,6 +1842,7 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
         CamEntry::Ramp { angle } => cam::ops::Entry::Ramp { angle },
         CamEntry::Helix { radius, angle } => cam::ops::Entry::Helix { radius, angle },
     };
+    let tolerance = op.passes.tolerance.unwrap_or(0.01);
     let depths = || -> Result<cam::ops::Depths> {
         let total = top - bottom;
         let pass = op.step_down.unwrap_or(total).min(tool.flute_length);
@@ -1695,13 +1865,28 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
             cam::ops::face(&face, &tool).map_err(fail)
         }
         CamOperationKind::Contour { geometry, side, tabs, .. } => {
-            let contours = regions(s, cmd, frame, geometry)?.into_iter().flat_map(|r| std::iter::once(r.outer).chain(r.islands)).collect();
-            let contour = cam::ops::ContourOp {
+            let contours: Vec<cam::Contour> =
+                regions(s, cmd, frame, geometry, tolerance)?.into_iter().flat_map(|r| std::iter::once(r.outer).chain(r.islands)).collect();
+            let l = &op.linking;
+            let links = cam::ops::ContourLinks {
+                lead_out: match l.lead_out {
+                    CamLeadOut::Same => cam::ops::LeadOut::Same,
+                    CamLeadOut::Off => cam::ops::LeadOut::Off,
+                    CamLeadOut::Own { radius, length } => cam::ops::LeadOut::Own(cam::ops::Lead { radius, length }),
+                },
+                vertical_radius: l.vertical_radius,
+                lead_in_feed: op.tool.extra.lead_in_feed,
+                lead_out_feed: op.tool.extra.lead_out_feed,
+                ramp_feed: op.tool.extra.ramp_feed,
+                keep_down: l.keep_tool_down.then(|| l.lift_height.unwrap_or(0.0).max(l.safe_distance.unwrap_or(1.0))),
+            };
+            let base = cam::ops::ContourOp {
                 contours,
-                side: match side {
-                    ContourSide::Outside => cam::ops::Side::Outside,
-                    ContourSide::Inside => cam::ops::Side::Inside,
-                    ContourSide::On => cam::ops::Side::On,
+                // Compensation off: the tool's center runs on the outline.
+                side: match (op.passes.compensation, side) {
+                    (Compensation::Off, _) | (_, ContourSide::On) => cam::ops::Side::On,
+                    (_, ContourSide::Outside) => cam::ops::Side::Outside,
+                    (_, ContourSide::Inside) => cam::ops::Side::Inside,
                 },
                 direction,
                 depths: depths()?,
@@ -1711,13 +1896,14 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
                 entry,
                 tabs: tabs.map(|t| cam::ops::Tabs { layout: cam::ops::TabLayout::Count { count: t.count }, width: t.width, height: t.height }),
                 lead: op.linking.lead.map(|l| cam::ops::Lead { radius: l.radius, length: l.length }),
+                links,
             };
-            cam::ops::contour(&contour, &tool).map_err(fail)
+            contour_passes(&base, &op.passes, &tool).map_err(fail)
         }
         CamOperationKind::Pocket { geometry, stepover, .. } | CamOperationKind::Adaptive { geometry, stepover, .. } => {
             let adaptive = matches!(op.kind, CamOperationKind::Adaptive { .. });
             let mut out = cam::Toolpath::default();
-            for region in regions(s, cmd, frame, geometry)? {
+            for region in regions(s, cmd, frame, geometry, tolerance)? {
                 let pocket = cam::ops::PocketOp {
                     region,
                     stepover: *stepover,
