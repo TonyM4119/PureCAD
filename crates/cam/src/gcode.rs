@@ -287,6 +287,10 @@ pub struct GcodeReader {
     /// Whether T alone changes the tool (RepRapFirmware and MillenniumOS
     /// run their tool change macros on it), rather than M6.
     pub select_on_t: bool,
+    /// Techno HDS's dialect (PureCAD): G70 and G71 for inches and
+    /// millimetres, G27 continuous motion, G600 the cut settings, G79 Z
+    /// home, and absolute arc centres.
+    pub techno_hds: bool,
     at: Known,
     tool: Option<u32>,
     next_tool: Option<u32>,
@@ -311,6 +315,7 @@ impl GcodeReader {
             lengths,
             follow_tools: true,
             select_on_t: false,
+            techno_hds: false,
             at: [None; 3],
             tool: None,
             next_tool: None,
@@ -433,10 +438,10 @@ impl GcodeReader {
                 _ => {}
             }
         }
-        if g.contains(&200) {
+        if g.contains(&200) || (self.techno_hds && g.contains(&700)) {
             self.inches = true;
         }
-        if g.contains(&210) {
+        if g.contains(&210) || (self.techno_hds && g.contains(&710)) {
             self.inches = false;
         }
         let scale = if self.inches { INCH } else { 1.0 };
@@ -473,6 +478,12 @@ impl GcodeReader {
         let mut new_cycle = false;
         for &c in &g {
             match c {
+                700 | 710 | 6000 if self.techno_hds => {}
+                270 if self.techno_hds => {}
+                790 if self.techno_hds => {
+                    takes_axes = true;
+                    lost = true;
+                }
                 0 => self.mode = Mode::Rapid,
                 10 => self.mode = Mode::Feed,
                 20 => self.mode = Mode::Arc { ccw: false },
@@ -574,7 +585,7 @@ impl GcodeReader {
                 return Err("An arc has neither a center nor a radius.");
             }
             let (u, v) = (ijk[a].unwrap_or(0.0), ijk[b].unwrap_or(0.0));
-            if self.arc_incremental { [from[a] + u, from[b] + v] } else { [self.gauge(a, u)?, self.gauge(b, v)?] }
+            if self.arc_incremental && !self.techno_hds { [from[a] + u, from[b] + v] } else { [self.gauge(a, u)?, self.gauge(b, v)?] }
         };
         let r0 = (from[a] - c[0]).hypot(from[b] - c[1]);
         let r1 = (end[a] - c[0]).hypot(end[b] - c[1]);

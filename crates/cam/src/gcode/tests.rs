@@ -294,6 +294,7 @@ fn every_dialects_program_reads_back_as_its_moves_within_the_rounding() {
                 assert_eq!(posted.changes.len(), 2, "{what}");
                 let mut reader = plain();
                 reader.select_on_t = matches!(d.id(), "reprapfirmware" | "millenniumos");
+                reader.techno_hds = d.id() == "techno_hds";
                 let read = reader.read(&posted.text).unwrap_or_else(|e| panic!("{what}: line {}: {}\n{}", e.line, e.message, posted.text));
                 let mut by_line: BTreeMap<usize, Vec<&GMove>> = BTreeMap::new();
                 for r in &read {

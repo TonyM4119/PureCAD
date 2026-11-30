@@ -96,7 +96,7 @@ fn program_for(id: &str) -> Program {
 #[test]
 fn every_dialect_is_listed_once_by_its_id() {
     let ids: Vec<&str> = dialects().iter().map(|d| d.id()).collect();
-    assert_eq!(ids, vec!["grbl", "grblhal", "reprapfirmware", "millenniumos", "mach3", "mach4", "linuxcnc", "carvera", "carvera_air"]);
+    assert_eq!(ids, vec!["grbl", "grblhal", "reprapfirmware", "millenniumos", "mach3", "mach4", "linuxcnc", "carvera", "carvera_air", "techno_hds"]);
     assert!(dialect("fanuc").is_none());
 }
 
@@ -613,6 +613,7 @@ fn golden(id: &str) -> (&'static str, &'static str) {
         "linuxcnc" => (include_str!("golden/linuxcnc-inch.ngc"), include_str!("golden/linuxcnc-peck.ngc")),
         "carvera" => (include_str!("golden/carvera-inch.cnc"), include_str!("golden/carvera-peck.cnc")),
         "carvera_air" => (include_str!("golden/carvera_air-inch.cnc"), include_str!("golden/carvera_air-peck.cnc")),
+        "techno_hds" => (include_str!("golden/techno_hds-inch.nc"), include_str!("golden/techno_hds-peck.nc")),
         _ => panic!("no golden files for {id}"),
     }
 }
@@ -843,4 +844,19 @@ fn an_arc_whose_end_rounds_to_its_start_is_no_whole_turn() {
         vec!["G3 X0.3937 Y0 Z-0.0787 I-0.3937 J0 F39.37"],
         "{inch}"
     );
+}
+
+#[test]
+fn techno_hds_writes_absolute_arc_centres_and_guards_its_comment_commands() {
+    let mut p = program();
+    p.operations[0].name = "dly,5 roughing".into();
+    p.work_offset = 3;
+    let g = post(&p, &TechnoHds, &PostSettings::default(), None).unwrap();
+    // The circle around the origin: its centre is the origin, not the
+    // offset from its start.
+    assert!(g.contains("\nG3 X-10 Y0 I0 J0 F1000\n"), "{g}");
+    assert!(g.contains("\n(_dly,5 roughing)\n") && g.contains("\n(UAO,3)\n"), "{g}");
+    let mut ccw = program();
+    ccw.operations[0].spindle = SpindleDirection::Ccw;
+    assert!(post(&ccw, &TechnoHds, &PostSettings::default(), None).is_err());
 }

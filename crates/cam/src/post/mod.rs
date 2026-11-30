@@ -8,8 +8,8 @@
 //! and the moves, then the end. A dialect ([`PostProcessor`]) writes only
 //! what differs between controllers: the header and the footer, the tool
 //! change, the spindle and coolant commands, pauses and comments. The
-//! moves (G0, G1, G2, G3 with I and J from the start point, in the XY
-//! plane) are the same in all of them and are written by [`Output`], which
+//! moves (G0, G1, G2, G3 with I and J from the start point, or absolute
+//! where the controller asks, in the XY plane) are the same in all of them and are written by [`Output`], which
 //! also leaves out words that have not changed (modal values).
 
 mod carvera;
@@ -17,6 +17,7 @@ mod grbl;
 mod linuxcnc;
 mod mach;
 mod reprap;
+mod techno;
 
 #[cfg(test)]
 mod tests;
@@ -37,6 +38,7 @@ pub use grbl::{Grbl, GrblHal};
 pub use linuxcnc::LinuxCnc;
 pub use mach::{Mach3, Mach4};
 pub use reprap::{MillenniumOs, RepRapFirmware};
+pub use techno::TechnoHds;
 
 /// The units of the program's numbers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,6 +168,17 @@ pub trait PostProcessor {
     fn supports_arcs(&self) -> bool {
         true
     }
+    /// Whether arc centres (I, J) are absolute coordinates rather than
+    /// from the arc's start (Techno HDS).
+    fn absolute_arc_centres(&self) -> bool {
+        false
+    }
+    /// Words the controller reads as commands at the start of a comment
+    /// (Techno's `(DLY,5)`): a comment that would start with one is
+    /// changed so that it does not.
+    fn comment_commands(&self) -> &'static [&'static str] {
+        &[]
+    }
     /// Whether a tool length offset follows a tool change unless the
     /// settings say otherwise.
     fn tool_length_offset(&self) -> bool {
@@ -250,6 +263,8 @@ pub fn dialects() -> Vec<Box<dyn PostProcessor>> {
         // Makera's desktop machines (mitcad#2349).
         Box::new(Carvera),
         Box::new(CarveraAir),
+        // Techno CNC routers with the HDS controller (PureCAD).
+        Box::new(TechnoHds),
     ]
 }
 
@@ -282,6 +297,8 @@ pub struct Output {
     comments: bool,
     style: CommentStyle,
     stream_commands: &'static str,
+    comment_commands: &'static [&'static str],
+    absolute_centres: bool,
     next_number: u32,
     words: [Option<String>; 3],
     feed: Option<String>,
@@ -307,6 +324,8 @@ impl Output {
             comments: settings.comments,
             style,
             stream_commands: "",
+            comment_commands: &[],
+            absolute_centres: false,
             next_number: 10,
             words: [None, None, None],
             feed: None,
@@ -340,6 +359,18 @@ impl Output {
         self.stream_commands = chars;
     }
 
+    /// Comments that would start with one of these words get a `_` in
+    /// front (see [`PostProcessor::comment_commands`]).
+    pub fn set_comment_commands(&mut self, words: &'static [&'static str]) {
+        self.comment_commands = words;
+    }
+
+    /// Arc centres as absolute coordinates (see
+    /// [`PostProcessor::absolute_arc_centres`]).
+    pub fn set_absolute_arc_centres(&mut self, absolute: bool) {
+        self.absolute_centres = absolute;
+    }
+
     /// Text the controller reads as it is, for a comment or a name in a
     /// line: parentheses in a parenthesis comment become brackets, what is
     /// not printable ASCII becomes `?`, and the characters the controller
@@ -367,7 +398,11 @@ impl Output {
     /// A comment line in the dialect's style even when comments are off
     /// (the [`EXPERIMENTAL_NOTICE`]).
     pub fn notice(&mut self, text: &str) {
-        let clean = self.clean(text);
+        let mut clean = self.clean(text);
+        let upper = clean.trim_start().to_ascii_uppercase();
+        if self.comment_commands.iter().any(|w| upper.starts_with(w)) {
+            clean.insert(0, '_');
+        }
         let line = match self.style {
             CommentStyle::Parentheses => format!("({clean})"),
             CommentStyle::Semicolon => format!("; {clean}"),
@@ -482,8 +517,8 @@ impl Output {
             self.linear(to, feed);
             return Ok(());
         }
-        let i = self.len(center[0] - x);
-        let j = self.len(center[1] - y);
+        let (i, j) =
+            if self.absolute_centres { (self.len(center[0]), self.len(center[1])) } else { (self.len(center[0] - x), self.len(center[1] - y)) };
         let g = if ccw { "G3" } else { "G2" };
         let mut w = self.axis_words(to, [true, true, false], true);
         w.push_str(&self.axis_words(to, [false, false, true], false));
@@ -741,6 +776,8 @@ fn write(program: &Program, dialect: &dyn PostProcessor, settings: &PostSettings
     let spin_up = machine.map(|m| m.spindle.spin_up_seconds).unwrap_or(0.0);
     let mut out = Output::new(settings, dialect.comment_style());
     out.set_stream_commands(dialect.stream_commands());
+    out.set_comment_commands(dialect.comment_commands());
+    out.set_absolute_arc_centres(dialect.absolute_arc_centres());
     dialect.start(&mut out);
     for line in EXPERIMENTAL_NOTICE {
         out.notice(line);
