@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Create manufacturing model</title>
+  <path d="M4.45 28.43L28.7 42.42L28.7 56.42L4.45 42.42Z" fill="#b8c3cf"/>
+  <path d="M52.95 28.43L28.7 42.42L28.7 56.42L52.95 42.42Z" fill="#8e9faf"/>
+  <path d="M28.7 14.43L52.95 28.43L28.7 42.42L4.45 28.43Z" fill="#e2e8ef"/>
+  <path d="M28.7 14.43L52.95 28.43L52.95 42.42L28.7 56.42L4.45 42.42L4.45 28.43Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4.45 28.43L28.7 42.42L52.95 28.43" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M28.7 42.42L28.7 56.42" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M50.7 8.43L50.7 24.43M42.7 16.43L58.7 16.43" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

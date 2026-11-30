@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Blend</title>
+  <path d="M4.29 27L32 43L32 53L4.29 37Z" fill="#b8c3cf"/>
+  <path d="M59.71 27L32 43L32 53L59.71 37Z" fill="#8e9faf"/>
+  <path d="M32 11L59.71 27L32 43L4.29 27Z" fill="#e2e8ef"/>
+  <path d="M32 11L59.71 27L59.71 37L32 53L4.29 37L4.29 27Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4.29 27L32 43L59.71 27" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 43L32 53" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M31.13 14.5L29.4 15.5L27.67 16.5L25.94 17.5L24.21 18.5L22.47 19.5L20.74 20.5L19.01 21.5L17.28 22.5L15.55 23.5L13.81 24.5L12.08 25.5L10.35 26.5" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M53.65 27.5L51.02 29.02L48.45 30.5L46 31.91L43.72 33.23L41.64 34.43L39.79 35.5L38.18 36.43L36.79 37.23L35.61 37.91L34.6 38.5L33.7 39.02L32.87 39.5" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M38.56 18.79L36.54 19.96L34.53 21.12L32.56 22.26L30.65 23.36L28.8 24.43L27.03 25.45L25.34 26.43L23.72 27.36L22.17 28.26L20.67 29.12L19.22 29.96L17.78 30.79" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M45.99 23.08L43.67 24.42L41.39 25.74L39.18 27.01L37.09 28.22L35.13 29.36L33.32 30.4L31.66 31.36L30.16 32.22L28.79 33.01L27.53 33.74L26.35 34.42L25.21 35.08" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

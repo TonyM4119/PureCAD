@@ -173,6 +173,7 @@ pub mod log_file;
 mod look_at_tests;
 #[cfg(test)]
 mod manage_dialogs_tests;
+pub(crate) mod manufacture_workspace;
 mod material_card_review;
 mod material_editor;
 

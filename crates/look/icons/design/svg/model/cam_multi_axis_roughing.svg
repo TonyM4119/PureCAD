@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Multi-axis roughing</title>
+  <path d="M4.29 38.91L32 54.91L32 60.91L4.29 44.91Z" fill="#b8c3cf"/>
+  <path d="M59.71 38.91L32 54.91L32 60.91L59.71 44.91Z" fill="#8e9faf"/>
+  <path d="M32 22.91L59.71 38.91L32 54.91L4.29 38.91Z" fill="#e2e8ef"/>
+  <path d="M32 22.91L59.71 38.91L59.71 44.91L32 60.91L4.29 44.91L4.29 38.91Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4.29 38.91L32 54.91L59.71 38.91" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 54.91L32 60.91" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M16.08 38.91A15.92 9.19 0 0 0 47.92 38.91C47.92 26.31 40.76 24.91 32 24.91C23.24 24.91 16.08 26.31 16.08 38.91Z" fill="#e2e8ef"/>
+  <path d="M35.98 25.91C43.15 26.91 47.92 29.11 47.92 38.91C39.96 44.43 38.37 34.71 35.98 25.91Z" fill="#8e9faf"/>
+  <path d="M16.08 38.91A15.92 9.19 0 0 0 47.92 38.91C47.92 26.31 40.76 24.91 32 24.91C23.24 24.91 16.08 26.31 16.08 38.91Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M17.12 34.71A14.88 8.59 0 1 0 46.88 34.71A14.88 8.59 0 1 0 17.12 34.71Z" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M36.4 24.39L51.31 3.09L58.52 8.14L43.6 29.43Z" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M38.63 23.19L45.84 24.24" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M40.87 20L48.08 21.04" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M43.11 16.8L50.32 17.85" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

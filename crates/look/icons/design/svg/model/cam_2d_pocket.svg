@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>2D pocket</title>
+  <path d="M4.29 27L32 43L32 53L4.29 37Z" fill="#b8c3cf"/>
+  <path d="M59.71 27L32 43L32 53L59.71 37Z" fill="#8e9faf"/>
+  <path d="M32 11L59.71 27L32 43L4.29 27Z" fill="#e2e8ef"/>
+  <path d="M32 11L59.71 27L59.71 37L32 53L4.29 37L4.29 27Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4.29 27L32 43L59.71 27" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 43L32 53" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 22L51.05 33L32 44L12.95 33Z" fill="#e2e8ef"/>
+  <path d="M32 16L12.95 27L12.95 33L32 22Z" fill="#8e9faf"/>
+  <path d="M32 16L51.05 27L51.05 33L32 22Z" fill="#b8c3cf"/>
+  <path d="M32 16L12.95 27L12.95 33L32 22Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 16L51.05 27L51.05 33L32 22Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 16L51.05 27L32 38L12.95 27Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 24.5L46.72 33L32 41.5L17.28 33L32 24.5" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 28L40.66 33L32 38L23.34 33L32 28" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 31L35.46 33L32 35L28.54 33L32 31" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Trace</title>
+  <path d="M4.29 27L32 43L32 53L4.29 37Z" fill="#b8c3cf"/>
+  <path d="M59.71 27L32 43L32 53L59.71 37Z" fill="#8e9faf"/>
+  <path d="M32 11L59.71 27L32 43L4.29 27Z" fill="#e2e8ef"/>
+  <path d="M32 11L59.71 27L59.71 37L32 53L4.29 37L4.29 27Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4.29 27L32 43L59.71 27" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 43L32 53" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M20.74 20.5L19.96 21.6L19.23 22.67L18.57 23.7L18.03 24.67L17.63 25.55L17.41 26.32L17.39 26.98L17.59 27.52L18.01 27.92L18.67 28.19L19.56 28.33L20.67 28.34L21.98 28.24L23.47 28.03L25.11 27.73L26.88 27.36L28.73 26.94L30.63 26.49L32.54 26.04L34.41 25.61L36.21 25.22L37.9 24.89L39.45 24.65L40.83 24.5L42.02 24.47L42.98 24.56L43.73 24.78L44.24 25.14L44.52 25.62L44.57 26.24L44.43 26.98L44.09 27.82L43.6 28.75L42.98 29.76L42.26 30.82L41.5 31.92L40.71 33.02L39.96 34.11L39.27 35.15L38.68 36.15" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

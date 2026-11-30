@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Generate</title>
+  <path d="M21.23 23.95L41.23 23.95L41.23 31.95L21.23 31.95L21.23 39.95L41.23 39.95" fill="none" stroke="#236ead" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M49.73 21.95A21 21 0 1 0 52.23 37.95" fill="none" stroke="#34465b" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M53.23 7.95L55.23 25.95L39.23 21.95Z" fill="#34465b"/>
+</svg>

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Solid holder</title>
+  <path d="M20 3.84L44 3.84L44 11.84L50 17.84L50 27.84L40 35.84L40 43.84L24 43.84L24 35.84L14 27.84L14 17.84L20 11.84Z" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M14 19.84L50 19.84" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M28 41.84L28 57.84A4 2.31 0 0 0 36 57.84L36 41.84Z" fill="#b8c3cf"/>
+  <path d="M33.4 41.84L33.4 49.84L36 49.84L36 41.84Z" fill="#8e9faf"/>
+  <path d="M28 41.84L28 57.84A4 2.31 0 0 0 36 57.84L36 41.84Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M28 41.84A4 2.31 0 1 0 36 41.84A4 2.31 0 1 0 28 41.84Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M28 51.66L36 47.96" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M28 54.06L36 50.37" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M28 56.46L36 52.77" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

@@ -371,9 +371,9 @@ impl TabsRig {
         let accent = solidcraft_theme::TabAccent::for_ramp(&t, solidcraft_theme::AccentRamp::Main);
         let row = Tabs {
             tabs: vec![
-                Tab { id: "ONE", label: "One", accent, contextual: false, aliases: &[] },
-                Tab { id: "TWO", label: "Two", accent, contextual: false, aliases: &[] },
-                Tab { id: "EDIT", label: "Edit", accent, contextual: true, aliases: &["OLD"] },
+                Tab { id: "ONE", label: "One", accent, contextual: false, aliases: &[], unavailable: None },
+                Tab { id: "TWO", label: "Two", accent, contextual: false, aliases: &[], unavailable: None },
+                Tab { id: "EDIT", label: "Edit", accent, contextual: true, aliases: &["OLD"], unavailable: None },
             ],
             active: "ONE",
             add: Some("Tabs"),

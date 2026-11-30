@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Machine library</title>
+  <path d="M9 10L55 10A3 3 0 0 1 58 13L58 51A3 3 0 0 1 55 54L9 54A3 3 0 0 1 6 51L6 13A3 3 0 0 1 9 10Z" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M11 15L41.36 15L41.36 48L11 48Z" fill="#b9ddf8" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M45.52 15L54 15L54 48L45.52 48Z" fill="#8e9faf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="49.76" cy="21" r="2.2" fill="#236ead"/>
+  <path d="M20.2 20L20.2 42A3.8 2.19 0 0 0 27.8 42L27.8 20Z" fill="#b8c3cf"/>
+  <path d="M25.33 20L25.33 31L27.8 31L27.8 20Z" fill="#8e9faf"/>
+  <path d="M20.2 20L20.2 42A3.8 2.19 0 0 0 27.8 42L27.8 20Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M20.2 20A3.8 2.19 0 1 0 27.8 20A3.8 2.19 0 1 0 20.2 20Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M20.2 32.94L27.8 29.24" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M20.2 36.24L27.8 32.54" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M20.2 39.54L27.8 35.84" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

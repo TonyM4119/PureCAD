@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Insert manufacturing data</title>
+  <path d="M41.92 12L41.92 52A5 2.89 0 0 0 51.92 52L51.92 12Z" fill="#b8c3cf"/>
+  <path d="M48.67 12L48.67 32L51.92 32L51.92 12Z" fill="#8e9faf"/>
+  <path d="M41.92 12L41.92 52A5 2.89 0 0 0 51.92 52L51.92 12Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M41.92 12A5 2.89 0 1 0 51.92 12A5 2.89 0 1 0 41.92 12Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M41.92 34.3L51.92 30.6" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M41.92 40.3L51.92 36.6" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M41.92 46.3L51.92 42.6" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M12.93 20L32.92 20" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32.92 13L41.92 20L32.92 27Z" fill="#236ead"/>
+</svg>

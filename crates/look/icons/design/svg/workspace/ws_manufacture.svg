@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Manufacture</title>
+  <path d="M6.02 37.95L32 52.95L32 59.95L6.02 44.95Z" fill="#b8c3cf"/>
+  <path d="M57.98 37.95L32 52.95L32 59.95L57.98 44.95Z" fill="#8e9faf"/>
+  <path d="M32 22.95L57.98 37.95L32 52.95L6.02 37.95Z" fill="#e2e8ef"/>
+  <path d="M32 22.95L57.98 37.95L57.98 44.95L32 59.95L6.02 44.95L6.02 37.95Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M6.02 37.95L32 52.95L57.98 37.95" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 52.95L32 59.95" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M31.13 27.45L50.19 38.45L44.41 41.77L25.36 30.77L19.59 34.12L38.64 45.12L32.87 48.45L13.81 37.45" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M27 6.95L27 34.95A5 2.89 0 0 0 37 34.95L37 6.95Z" fill="#b8c3cf"/>
+  <path d="M33.75 6.95L33.75 20.95L37 20.95L37 6.95Z" fill="#8e9faf"/>
+  <path d="M27 6.95L27 34.95A5 2.89 0 0 0 37 34.95L37 6.95Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M27 6.95A5 2.89 0 1 0 37 6.95A5 2.89 0 1 0 27 6.95Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M27 23L37 19.3" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M27 27.21L37 23.5" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M27 31.41L37 27.71" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

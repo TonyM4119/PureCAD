@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Swarf</title>
+  <path d="M4.15 36L31.86 52L31.86 58L4.15 42Z" fill="#b8c3cf"/>
+  <path d="M59.56 36L31.86 52L31.86 58L59.56 42Z" fill="#8e9faf"/>
+  <path d="M31.86 20L59.56 36L31.86 52L4.15 36Z" fill="#e2e8ef"/>
+  <path d="M31.86 20L59.56 36L59.56 42L31.86 58L4.15 42L4.15 36Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4.15 36L31.86 52L59.56 36" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M31.86 52L31.86 58" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M16.27 35L33.59 45L38.78 28L21.46 18Z" fill="#b9ddf8"/>
+  <path d="M16.27 35L33.59 45L38.78 28L21.46 18Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M47.86 6L59.86 12L47.86 36L37.86 30Z" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M14.96 35.75L32.28 45.75" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

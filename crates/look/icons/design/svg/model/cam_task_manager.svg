@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Task manager</title>
+  <path d="M8 10L56 10L56 54L8 54Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M8 20L56 20" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M14 30L50 30" fill="none" stroke="#6f879c" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M14 30L50 30" fill="none" stroke="#236ead" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M14 40L50 40" fill="none" stroke="#6f879c" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M14 40L38 40" fill="none" stroke="#236ead" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M14 48L50 48" fill="none" stroke="#6f879c" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M14 48L44 48" fill="none" stroke="#236ead" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

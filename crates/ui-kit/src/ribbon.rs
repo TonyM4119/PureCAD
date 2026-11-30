@@ -1002,6 +1002,8 @@ pub struct Tab<'a> {
     pub contextual: bool,
     /// Other names it is published under (tabs it took over).
     pub aliases: &'a [&'a str],
+    /// Why it can't be opened yet (shown on hover): the tab is drawn greyed out and ignores clicks.
+    pub unavailable: Option<&'a str>,
 }
 
 /// A button after the search field, with its label; `ready` says why it can't run now.
@@ -1148,11 +1150,17 @@ pub fn tabs(ui: &mut egui::Ui, row_data: &Tabs, row: Rect) -> TabsOut {
                     if active && changed {
                         ui.scroll_to_rect(tr, Some(egui::Align::Center));
                     }
-                    let response = ui.interact(tr, ui.scope_id().with(("tab", tab.id)), Sense::click());
-                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tab.label));
-                    let style = tab_style(&t, tab.accent, tab.contextual, active, response.hovered());
+                    let sense = if tab.unavailable.is_some() { Sense::hover() } else { Sense::click() };
+                    let response = ui.interact(tr, ui.scope_id().with(("tab", tab.id)), sense);
+                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, tab.unavailable.is_none(), tab.label));
+                    let style = tab_style(&t, tab.accent, tab.contextual, active, response.hovered() && tab.unavailable.is_none());
                     ui.painter().rect(tr, corner, style.fill, Stroke::new(1.0, style.outline), egui::StrokeKind::Inside);
-                    text(ui, tr.center(), tab.label, t.font_button, style.ink, active || tab.contextual);
+                    let ink = if tab.unavailable.is_some() { t.text_dim } else { style.ink };
+                    text(ui, tr.center(), tab.label, t.font_button, ink, active || tab.contextual);
+                    let response = match tab.unavailable {
+                        Some(reason) => response.backing_on_hover_text(reason),
+                        None => response,
+                    };
                     if ui.clip_rect().contains(tr.center()) {
                         // The rectangle published for picking is the strip the clip actually shows:
                         // the last partial tab stops at the clip's edge rather than reaching under

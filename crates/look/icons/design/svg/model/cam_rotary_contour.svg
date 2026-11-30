@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Rotary contour</title>
+  <path d="M9.64 19L47.64 19A5 13 0 0 1 47.64 45L9.64 45A5 13 0 0 1 9.64 19Z" fill="#b8c3cf" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M9.64 36.55L47.64 36.55A5 13 0 0 1 47.64 45L9.64 45Z" fill="#8e9faf"/>
+  <path d="M9.64 19L47.64 19A5 13 0 0 1 47.64 45L9.64 45A5 13 0 0 1 9.64 19Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M42.64 32A5 13 0 1 0 52.64 32A5 13 0 1 0 42.64 32Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M23.64 19C27.64 25 27.64 39 23.64 45M33.64 19C37.64 25 37.64 39 33.64 45" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M56.64 24A8 13 0 0 1 56.64 40" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M51.64 38L60.64 38L55.64 45Z" fill="#236ead"/>
+</svg>

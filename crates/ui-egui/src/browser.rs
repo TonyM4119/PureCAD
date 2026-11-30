@@ -1886,12 +1886,66 @@ fn rows_scrolling(app: &mut SolveApp, ui: &mut egui::Ui, acts: &mut Actions, shr
                 component_rows(app, rows, 0, 1, acts, &mut cache);
             }
             crate::render_workspace::scene::output(app, rows);
+        } else if crate::manufacture_workspace::active(app) && !app.tree.search.on() {
+            manufacture_rows(app, rows, acts, &mut cache);
         } else {
             component_rows(app, rows, 0, 0, acts, &mut cache);
         }
     });
     crate::panel_runtime::report_content_extent(ui, top, output.content_height, true);
     app.tree.cache = Some(cache);
+}
+
+/// PureCAD's Manufacture workspace: the CAM root over the design's units, named views, origin,
+/// its models (the design's own tree) and its setups, as Fusion lays it out. Setups are empty
+/// until the CAM engine arrives.
+fn manufacture_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions, cache: &mut cache::Cache) {
+    let key = "manufacture:root";
+    let open = is_open(app, key, true);
+    let root = tr!(app, "manufacture.browser.root").to_string();
+    let r = node_row(
+        rows,
+        Spec { key, ..Default::default() },
+        Row { depth: 0, fold: Some(open), icon: "ws_manufacture", label: &root, ..Default::default() },
+    );
+    if r.fold || r.double {
+        toggle(app, key, true);
+    }
+    if !open {
+        return;
+    }
+    let units = tr!(app, "manufacture.browser.units", units = app.session.doc.units.as_str()).to_string();
+    let r = node_row(
+        rows,
+        Spec { key: "manufacture:units", ..Default::default() },
+        Row { depth: 1, icon: "settings", label: &units, ..Default::default() },
+    );
+    if let Some(p) = r.secondary {
+        crate::context_menu::open_for(app, p, Target::Units);
+    } else if r.clicked
+        && let Some(rect) = r.rect
+    {
+        crate::context_menu::toggle_for(app, rect, rect.left_bottom(), Target::Units);
+    }
+    named_view_rows(app, rows, 1, acts);
+    origin_rows(app, rows, 1, acts);
+    let key = "manufacture:models";
+    let open = is_open(app, key, false);
+    let models = tr!(app, "manufacture.browser.models").to_string();
+    let r =
+        node_row(rows, Spec { key, ..Default::default() }, Row { depth: 1, fold: Some(open), icon: "folder", label: &models, ..Default::default() });
+    if r.fold || r.clicked {
+        toggle(app, key, false);
+    }
+    if open {
+        component_rows(app, rows, 0, 2, acts, cache);
+    }
+    let setups = tr!(app, "manufacture.browser.setups").to_string();
+    node_row(
+        rows,
+        Spec { key: "manufacture:setups", ..Default::default() },
+        Row { depth: 1, icon: "cam_setup", label: &setups, ..Default::default() },
+    );
 }
 
 /// Existing semantic rows, reusable by either presentation without a panel host.

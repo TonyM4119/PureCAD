@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Post library</title>
+  <path d="M21 4L48 4L55 11L55 48L21 48Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M48 4L48 11L55 11" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M15 10L15 54L47 54" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M9 16L9 60L41 60" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M26 17L31 17" fill="none" stroke="#236ead" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M35 17L49 17" fill="none" stroke="#6f879c" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M26 24L31 24" fill="none" stroke="#236ead" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M35 24L45 24" fill="none" stroke="#6f879c" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M26 31L31 31" fill="none" stroke="#236ead" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M35 31L41 31" fill="none" stroke="#6f879c" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M26 38L31 38" fill="none" stroke="#236ead" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M35 38L49 38" fill="none" stroke="#6f879c" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

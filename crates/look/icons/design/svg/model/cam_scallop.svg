@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Scallop</title>
+  <path d="M4.29 30.18L32 46.18L32 52.18L4.29 36.18Z" fill="#b8c3cf"/>
+  <path d="M59.71 30.18L32 46.18L32 52.18L59.71 36.18Z" fill="#8e9faf"/>
+  <path d="M32 14.18L59.71 30.18L32 46.18L4.29 30.18Z" fill="#e2e8ef"/>
+  <path d="M32 14.18L59.71 30.18L59.71 36.18L32 52.18L4.29 36.18L4.29 30.18Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4.29 30.18L32 46.18L59.71 30.18" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 46.18L32 52.18" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M16.08 30.18A15.92 9.19 0 0 0 47.92 30.18C47.92 15.78 40.76 14.18 32 14.18C23.24 14.18 16.08 15.78 16.08 30.18Z" fill="#e2e8ef"/>
+  <path d="M35.98 15.18C43.15 16.18 47.92 18.98 47.92 30.18C39.96 35.7 38.37 25.38 35.98 15.18Z" fill="#8e9faf"/>
+  <path d="M16.08 30.18A15.92 9.19 0 0 0 47.92 30.18C47.92 15.78 40.76 14.18 32 14.18C23.24 14.18 16.08 15.78 16.08 30.18Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M17.12 25.38A14.88 8.59 0 1 0 46.88 25.38A14.88 8.59 0 1 0 17.12 25.38Z" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M19.52 20.58A12.48 7.21 0 1 0 44.48 20.58A12.48 7.21 0 1 0 19.52 20.58Z" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M24.04 16.42A7.96 4.6 0 1 0 39.96 16.42A7.96 4.6 0 1 0 24.04 16.42Z" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

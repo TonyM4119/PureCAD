@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Thread</title>
+  <path d="M9.48 21L32 34L32 56L9.48 43Z" fill="#b8c3cf"/>
+  <path d="M54.52 21L32 34L32 56L54.52 43Z" fill="#8e9faf"/>
+  <path d="M32 8L54.52 21L32 34L9.48 21Z" fill="#e2e8ef"/>
+  <path d="M32 8L54.52 21L54.52 43L32 56L9.48 43L9.48 21Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M9.48 21L32 34L54.52 21" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 34L32 56" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M22.2 21A9.8 5.66 0 1 0 41.8 21A9.8 5.66 0 1 0 22.2 21Z" fill="#8e9faf"/>
+  <path d="M24.75 22.7A7.25 3.51 0 1 0 39.25 22.7A7.25 3.51 0 1 0 24.75 22.7Z" fill="#b8c3cf"/>
+  <path d="M22.2 21A9.8 5.66 0 1 0 41.8 21A9.8 5.66 0 1 0 22.2 21Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M38.06 24.5L36.92 25.17L35.62 25.71L34.22 26.11L32.75 26.38L31.25 26.49L29.78 26.45L28.38 26.26L27.08 25.94L25.94 25.5L24.98 24.95L24.23 24.31L23.72 23.61L23.46 22.88L23.46 22.12L23.72 21.39L24.23 20.69L24.98 20.05L25.94 19.5L27.08 19.06L28.38 18.74L29.78 18.55L31.25 18.51L32.75 18.62L34.22 18.89L35.62 19.29L36.92 19.83L38.06 20.5L39.02 21.27L39.77 22.13L40.28 23.05L40.54 24.01L40.54 24.99L40.28 25.95L39.77 26.87L39.02 27.73L38.06 28.5L36.92 29.17L35.62 29.71L34.22 30.11L32.75 30.38L31.25 30.49L29.78 30.45L28.38 30.26L27.08 29.94L25.94 29.5L24.98 28.95L24.23 28.31L23.72 27.61L23.46 26.88L23.46 26.12L23.72 25.39L24.23 24.69L24.98 24.05L25.94 23.5L27.08 23.06L28.38 22.74L29.78 22.55L31.25 22.51L32.75 22.62L34.22 22.89L35.62 23.29L36.92 23.83L38.06 24.5L39.02 25.27L39.77 26.13L40.28 27.05L40.54 28.01L40.54 28.99L40.28 29.95L39.77 30.87L39.02 31.73L38.06 32.5" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

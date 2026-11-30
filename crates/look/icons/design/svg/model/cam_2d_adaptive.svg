@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>2D adaptive roughing</title>
+  <path d="M4.29 27L32 43L32 53L4.29 37Z" fill="#b8c3cf"/>
+  <path d="M59.71 27L32 43L32 53L59.71 37Z" fill="#8e9faf"/>
+  <path d="M32 11L59.71 27L32 43L4.29 27Z" fill="#e2e8ef"/>
+  <path d="M32 11L59.71 27L59.71 37L32 53L4.29 37L4.29 27Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4.29 27L32 43L59.71 27" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 43L32 53" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 22L51.05 33L32 44L12.95 33Z" fill="#e2e8ef"/>
+  <path d="M32 16L12.95 27L12.95 33L32 22Z" fill="#8e9faf"/>
+  <path d="M32 16L51.05 27L51.05 33L32 22Z" fill="#b8c3cf"/>
+  <path d="M32 16L12.95 27L12.95 33L32 22Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 16L51.05 27L51.05 33L32 22Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 16L51.05 27L32 38L12.95 27Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M29.92 30.8L29.01 31.2L27.95 31.46L26.8 31.55L25.66 31.46L24.6 31.2L23.69 30.8L22.99 30.27L22.55 29.66L22.39 29L22.55 28.34L22.99 27.73L23.69 27.2L24.6 26.8L25.66 26.54L26.8 26.45L27.95 26.54L29.01 26.8L29.92 27.2L30.62 27.73L31.06 28.34L31.21 29L31.06 29.66L30.62 30.27L29.92 30.8L32.87 32.5L31.95 32.9L30.89 33.16L29.75 33.25L28.61 33.16L27.54 32.9L26.63 32.5L25.93 31.97L25.49 31.36L25.34 30.7L25.49 30.04L25.93 29.43L26.63 28.9L27.54 28.5L28.61 28.24L29.75 28.15L30.89 28.24L31.95 28.5L32.87 28.9L33.57 29.43L34.01 30.04L34.16 30.7L34.01 31.36L33.57 31.97L32.87 32.5L35.81 34.2L34.9 34.6L33.83 34.86L32.69 34.95L31.55 34.86L30.49 34.6L29.58 34.2L28.87 33.67L28.43 33.06L28.28 32.4L28.43 31.74L28.87 31.13L29.58 30.6L30.49 30.2L31.55 29.94L32.69 29.85L33.83 29.94L34.9 30.2L35.81 30.6L36.51 31.13L36.95 31.74L37.1 32.4L36.95 33.06L36.51 33.67L35.81 34.2L38.75 35.9L37.84 36.3L36.78 36.56L35.64 36.65L34.5 36.56L33.43 36.3L32.52 35.9L31.82 35.37L31.38 34.76L31.23 34.1L31.38 33.44L31.82 32.83L32.52 32.3L33.43 31.9L34.5 31.64L35.64 31.55L36.78 31.64L37.84 31.9L38.75 32.3L39.46 32.83L39.9 33.44L40.05 34.1L39.9 34.76L39.46 35.37L38.75 35.9L41.7 37.6L40.79 38L39.72 38.26L38.58 38.35L37.44 38.26L36.38 38L35.46 37.6L34.76 37.07L34.32 36.46L34.17 35.8L34.32 35.14L34.76 34.53L35.46 34L36.38 33.6L37.44 33.34L38.58 33.25L39.72 33.34L40.79 33.6L41.7 34L42.4 34.53L42.84 35.14L42.99 35.8L42.84 36.46L42.4 37.07L41.7 37.6" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Drill</title>
+  <path d="M6.02 37.71L32 52.71L32 60.71L6.02 45.71Z" fill="#b8c3cf"/>
+  <path d="M57.98 37.71L32 52.71L32 60.71L57.98 45.71Z" fill="#8e9faf"/>
+  <path d="M32 22.71L57.98 37.71L32 52.71L6.02 37.71Z" fill="#e2e8ef"/>
+  <path d="M32 22.71L57.98 37.71L57.98 45.71L32 60.71L6.02 45.71L6.02 37.71Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M6.02 37.71L32 52.71L57.98 37.71" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 52.71L32 60.71" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M24.65 37.71A7.35 4.24 0 1 0 39.35 37.71A7.35 4.24 0 1 0 24.65 37.71Z" fill="#236ead"/>
+  <path d="M26.56 38.98A5.44 2.63 0 1 0 37.44 38.98A5.44 2.63 0 1 0 26.56 38.98Z" fill="#328bd3"/>
+  <path d="M24.65 37.71A7.35 4.24 0 1 0 39.35 37.71A7.35 4.24 0 1 0 24.65 37.71Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M27.8 5.71L27.8 29.71L32 35.71L36.2 29.71L36.2 5.71Z" fill="#b8c3cf"/>
+  <path d="M27.8 5.71L27.8 29.71L32 35.71L36.2 29.71L36.2 5.71Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M27.8 5.71A4.2 2.42 0 1 0 36.2 5.71A4.2 2.42 0 1 0 27.8 5.71Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M27.8 14.21L36.2 10.51" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M27.8 19.71L36.2 16.01" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M27.8 25.21L36.2 21.51" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

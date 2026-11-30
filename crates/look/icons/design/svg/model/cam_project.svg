@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Project</title>
+  <path d="M4.29 39.42L32 55.42L32 61.42L4.29 45.42Z" fill="#b8c3cf"/>
+  <path d="M59.71 39.42L32 55.42L32 61.42L59.71 45.42Z" fill="#8e9faf"/>
+  <path d="M32 23.42L59.71 39.42L32 55.42L4.29 39.42Z" fill="#e2e8ef"/>
+  <path d="M32 23.42L59.71 39.42L59.71 45.42L32 61.42L4.29 45.42L4.29 39.42Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4.29 39.42L32 55.42L59.71 39.42" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 55.42L32 61.42" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M16.08 39.42A15.92 9.19 0 0 0 47.92 39.42C47.92 28.62 40.76 27.42 32 27.42C23.24 27.42 16.08 28.62 16.08 39.42Z" fill="#e2e8ef"/>
+  <path d="M35.98 28.42C43.15 29.42 47.92 31.02 47.92 39.42C39.96 44.95 38.37 35.82 35.98 28.42Z" fill="#8e9faf"/>
+  <path d="M16.08 39.42A15.92 9.19 0 0 0 47.92 39.42C47.92 28.62 40.76 27.42 32 27.42C23.24 27.42 16.08 28.62 16.08 39.42Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M23 7.42L23 35.42" fill="none" stroke="#6f879c" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="3 4"/>
+  <path d="M41 7.42L41 35.42" fill="none" stroke="#6f879c" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="3 4"/>
+  <path d="M19 9.42L28 3.42L36 10.42L45 4.42" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M23 33.42L29 30.42L35 32.42L41 32.42" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>
