@@ -1325,6 +1325,116 @@ pub struct CamPasses {
     /// The last depth cut on its own, this thick (mm), after the others.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finishing_step_down: Option<f64>,
+    /// The rest of Fusion's Passes tab.
+    #[serde(default, skip_serializing_if = "CamMorePasses::is_empty")]
+    pub more: CamMorePasses,
+}
+
+/// How a contour's path goes round an outer corner.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CornerMode {
+    #[default]
+    Roll,
+    Sharp,
+    SharpLoop,
+}
+
+/// How each depth is come to on a wall.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApproachMode {
+    #[default]
+    AlongWall,
+    Perpendicular,
+}
+
+/// The feed slowed where the tool turns sharply (Fusion's Feed Optimization).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CamFeedOptimization {
+    /// A turn sharper than this is slowed (degrees).
+    pub max_angle: f64,
+    /// An arc tighter than this is slowed (mm).
+    pub radius: f64,
+    /// How far before and after a sharp turn (mm).
+    pub distance: f64,
+    /// The slower feed (mm/min).
+    pub feed: f64,
+    /// Only corners that turn into the material.
+    #[serde(default)]
+    pub inner_only: bool,
+}
+
+/// Fusion's Passes tab beyond what [`CamPasses`] holds. Every one is left out when unset.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CamMorePasses {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_cutting_radius: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finishing_smoothing: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finishing_overlap: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead_end_distance: Option<f64>,
+    #[serde(default, skip_serializing_if = "is_roll")]
+    pub outer_corner: CornerMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tangential_extension: Option<f64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub preserve_order: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub both_ways: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roughing_smoothing: Option<f64>,
+    /// How many finishing depths of `finishing_step_down` (none: one).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finishing_step_downs: Option<u32>,
+    /// Degrees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wall_taper: Option<f64>,
+    #[serde(default, skip_serializing_if = "is_along_wall")]
+    pub approach: ApproachMode,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub finish_final_only: bool,
+    /// Fusion's Rough Final turned off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_rough_final: bool,
+    /// Fusion's Use Even Stepdowns turned off: whole step downs, the rest at the bottom.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub uneven_step_downs: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub order_by_depth: bool,
+    /// Fusion's Order by Islands turned off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_order_by_islands: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stock_on_islands: Option<f64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub order_by_step: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub thin_wall: bool,
+    /// Stock left on the floor (mm).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub axial_stock: Option<f64>,
+    /// Smoothing's tolerance (mm); none: off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smoothing: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feed_optimization: Option<CamFeedOptimization>,
+}
+
+fn is_roll(c: &CornerMode) -> bool {
+    *c == CornerMode::Roll
+}
+
+fn is_along_wall(a: &ApproachMode) -> bool {
+    *a == ApproachMode::AlongWall
+}
+
+impl CamMorePasses {
+    pub fn is_empty(&self) -> bool {
+        *self == CamMorePasses::default()
+    }
 }
 
 fn is_in_computer(c: &Compensation) -> bool {

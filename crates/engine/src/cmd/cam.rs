@@ -1399,6 +1399,51 @@ fn apply_linking(cmd: &str, op: &mut CamOperation, r: &OperationParams) -> Resul
     Ok(())
 }
 
+/// The rest of the Passes tab as given, each length and count in range.
+fn more_passes(cmd: &str, v: &Value) -> Result<solidcraft_doc::cam::CamMorePasses> {
+    let known = [
+        "min_cutting_radius", "finishing_smoothing", "finishing_overlap", "lead_end_distance", "outer_corner", "tangential_extension",
+        "preserve_order", "both_ways", "roughing_smoothing", "finishing_step_downs", "wall_taper", "approach", "finish_final_only",
+        "no_rough_final", "uneven_step_downs", "order_by_depth", "no_order_by_islands", "stock_on_islands", "order_by_step", "thin_wall",
+        "axial_stock", "smoothing", "feed_optimization",
+    ];
+    let obj = v.as_object().ok_or_else(|| bad(cmd, "`more_passes` must be an object"))?;
+    if let Some(k) = obj.keys().find(|k| !known.contains(&k.as_str())) {
+        return Err(bad(cmd, format!("`more_passes.{k}` is not a setting")));
+    }
+    let m: solidcraft_doc::cam::CamMorePasses = serde_json::from_value(v.clone()).map_err(|e| bad(cmd, format!("`more_passes`: {e}")))?;
+    for (value, what, hi) in [
+        (m.min_cutting_radius, "min_cutting_radius", 1000.0),
+        (m.finishing_smoothing, "finishing_smoothing", 10.0),
+        (m.finishing_overlap, "finishing_overlap", 1000.0),
+        (m.lead_end_distance, "lead_end_distance", 1000.0),
+        (m.tangential_extension, "tangential_extension", 1000.0),
+        (m.roughing_smoothing, "roughing_smoothing", 10.0),
+        (m.stock_on_islands, "stock_on_islands", 1000.0),
+        (m.axial_stock, "axial_stock", 1000.0),
+        (m.smoothing, "smoothing", 10.0),
+    ] {
+        if let Some(v) = value {
+            length(cmd, &format!("more_passes.{what}"), v, 0.0, hi)?;
+        }
+    }
+    if m.wall_taper.is_some_and(|a| !(0.0..=89.0).contains(&a)) {
+        return Err(bad(cmd, "`more_passes.wall_taper` must be 0 to 89 degrees"));
+    }
+    if m.finishing_step_downs.is_some_and(|n| n > 50) {
+        return Err(bad(cmd, "`more_passes.finishing_step_downs` must be at most 50"));
+    }
+    if let Some(f) = m.feed_optimization {
+        if !(0.0..=180.0).contains(&f.max_angle) {
+            return Err(bad(cmd, "`more_passes.feed_optimization.max_angle` must be 0 to 180 degrees"));
+        }
+        length(cmd, "more_passes.feed_optimization.radius", f.radius, 0.0, 1000.0)?;
+        length(cmd, "more_passes.feed_optimization.distance", f.distance, 0.0, 1000.0)?;
+        length(cmd, "more_passes.feed_optimization.feed", f.feed, 1.0, 1_000_000.0)?;
+    }
+    Ok(m)
+}
+
 /// The Passes tab's settings, the rest of the Linking tab's and the tool's extra feeds.
 fn apply_passes(cmd: &str, op: &mut CamOperation, r: &OperationParams) -> Result<()> {
     // 0 turns a length off.
@@ -1446,6 +1491,9 @@ fn apply_passes(cmd: &str, op: &mut CamOperation, r: &OperationParams) -> Result
     }
     if let Some(v) = r.repeat_finishing {
         p.repeat_finishing = v;
+    }
+    if let Some(v) = &r.more_passes {
+        p.more = more_passes(cmd, v)?;
     }
     let l = &mut op.linking;
     if let Some(kind) = &r.lead_out {
@@ -2359,45 +2407,170 @@ fn down_to_feed(mut path: cam::Toolpath, retract: f64, feed: f64) -> cam::Toolpa
 fn contour_passes(base: &cam::ops::ContourOp, passes: &CamPasses, tool: &cam::Tool) -> std::result::Result<cam::Toolpath, cam::CamError> {
     let finish_feed = passes.finish_feed.unwrap_or(base.cutting.feed);
     let finishing = passes.finishing.unwrap_or(CamRadialPasses { count: 1, stepover: 0.0 });
-    // (stock left on the wall, feed), from the farthest pass to the wall.
-    let mut walls: Vec<(f64, f64)> = Vec::new();
+    // (stock left on the wall, feed, a finishing pass), from the farthest pass to the wall.
+    let mut walls: Vec<(f64, f64, bool)> = Vec::new();
     let finish_band = finishing.stepover * finishing.count.saturating_sub(1) as f64;
     if let Some(r) = passes.roughing {
         for k in (1..=r.count).rev() {
-            walls.push((base.stock_to_leave + finish_band + r.stepover * k as f64, base.cutting.feed));
+            walls.push((base.stock_to_leave + finish_band + r.stepover * k as f64, base.cutting.feed, false));
         }
     }
     for k in (0..finishing.count.max(1)).rev() {
-        walls.push((base.stock_to_leave + finishing.stepover * k as f64, finish_feed));
+        walls.push((base.stock_to_leave + finishing.stepover * k as f64, finish_feed, true));
     }
     if passes.repeat_finishing {
-        walls.push((base.stock_to_leave, finish_feed));
+        walls.push((base.stock_to_leave, finish_feed, true));
     }
+    let more = &passes.more;
     // A pass with the feeds untouched where nothing was asked, so a plain contour is cut as before.
-    if walls.len() == 1 && passes.finishing_step_down.is_none() && passes.finish_feed.is_none() {
+    if walls.len() == 1 && passes.finishing_step_down.is_none() && passes.finish_feed.is_none() && !more.uneven_step_downs {
         return cam::ops::contour(base, tool);
     }
+    // Finishing only at the final depth: the finishing passes cut one level, at the bottom, once
+    // there are passes before them to take the rest.
+    let final_only = more.finish_final_only && walls.iter().any(|w| !w.2);
     let mut out = cam::Toolpath::default();
-    for (wall, feed) in walls {
+    for (wall, feed, finish) in walls {
         let mut op = base.clone();
         op.stock_to_leave = wall;
         op.cutting.feed = feed;
-        match passes.finishing_step_down {
-            Some(fin) if fin < base.depths.top - base.depths.bottom - 1e-9 => {
-                // Down to the finishing step, then the last depth on its own.
-                let mut rough = op.clone();
-                rough.depths.bottom = base.depths.bottom + fin;
-                out.moves.extend(cam::ops::contour(&rough, tool)?.moves);
-                let mut last = op;
-                last.depths.top = base.depths.bottom + fin;
-                last.depths.step_down = fin;
-                last.tabs = last.tabs.filter(|t| t.height < fin);
-                out.moves.extend(cam::ops::contour(&last, tool)?.moves);
+        let bands = if final_only && finish {
+            let d = base.depths;
+            vec![cam::ops::Depths { top: d.bottom + d.step_down.min(d.top - d.bottom), bottom: d.bottom, step_down: d.step_down }]
+        } else {
+            depth_bands(base.depths, passes)
+        };
+        for (k, band) in bands.iter().enumerate() {
+            let mut cut = op.clone();
+            cut.depths = *band;
+            // Holding tabs only on the depths they stand in.
+            if k > 0 {
+                cut.tabs = cut.tabs.filter(|t| t.height < band.top - base.depths.bottom);
             }
-            _ => out.moves.extend(cam::ops::contour(&op, tool)?.moves),
+            out.moves.extend(cam::ops::contour(&cut, tool)?.moves);
         }
     }
     Ok(out)
+}
+
+/// The depths of a cut as bands cut one after another: the rough depths (whole step downs from
+/// the top with the rest at the bottom, when the step downs are not even), then the finishing
+/// step downs at the bottom, each `finishing_step_down` thick.
+fn depth_bands(d: cam::ops::Depths, passes: &CamPasses) -> Vec<cam::ops::Depths> {
+    let total = d.top - d.bottom;
+    let fin = passes.finishing_step_down.filter(|f| *f > 0.0);
+    let count = passes.more.finishing_step_downs.unwrap_or(1).max(1) as f64;
+    let finish = fin.map_or(0.0, |f| (f * count).min(total));
+    let rough_bottom = d.bottom + finish;
+    let mut out = Vec::new();
+    if rough_bottom < d.top - 1e-9 {
+        let rough = d.top - rough_bottom;
+        if passes.more.uneven_step_downs && d.step_down < rough - 1e-9 {
+            let whole = (rough / d.step_down - 1e-9).floor();
+            let mid = d.top - whole * d.step_down;
+            out.push(cam::ops::Depths { top: d.top, bottom: mid, step_down: d.step_down });
+            if mid > rough_bottom + 1e-9 {
+                out.push(cam::ops::Depths { top: mid, bottom: rough_bottom, step_down: mid - rough_bottom });
+            }
+        } else {
+            out.push(cam::ops::Depths { top: d.top, bottom: rough_bottom, step_down: d.step_down });
+        }
+    }
+    if let Some(f) = fin
+        && finish > 1e-9
+    {
+        out.push(cam::ops::Depths { top: rough_bottom, bottom: d.bottom, step_down: f.min(finish) });
+    }
+    if out.is_empty() {
+        out.push(d);
+    }
+    out
+}
+
+/// Fusion's Feed Optimization: the feed slowed for `distance` before and after a turn sharper
+/// than `max_angle`, and on arcs tighter than `radius`. Inner corners only: turns away from the
+/// material side (the material is on the right climbing, on the left conventional).
+fn optimize_feed(path: &mut cam::Toolpath, f: &solidcraft_doc::cam::CamFeedOptimization, climb: bool) {
+    let xy = |p: [f64; 3]| [p[0], p[1]];
+    let mut out: Vec<cam::Move> = Vec::with_capacity(path.moves.len());
+    let mut at = [0.0f64; 3];
+    // Each move with its start, kept to look at the turns between neighbours.
+    let mut moves: Vec<([f64; 3], cam::Move)> = Vec::with_capacity(path.moves.len());
+    for m in &path.moves {
+        moves.push((at, *m));
+        at = m.to();
+    }
+    let flat = |from: [f64; 3], m: &cam::Move| match m {
+        cam::Move::Line { to, .. } => (to[2] - from[2]).abs() < 1e-9 && (to[0] - from[0]).hypot(to[1] - from[1]) > 1e-9,
+        cam::Move::Arc { to, .. } => (to[2] - from[2]).abs() < 1e-9,
+        cam::Move::Rapid { .. } => false,
+    };
+    // The unit direction a move leaves `from` along, and arrives at its end along.
+    let tangents = |from: [f64; 3], m: &cam::Move| -> Option<([f64; 2], [f64; 2])> {
+        let unit = |v: [f64; 2]| {
+            let l = v[0].hypot(v[1]);
+            (l > 1e-12).then(|| [v[0] / l, v[1] / l])
+        };
+        match *m {
+            cam::Move::Line { to, .. } => {
+                let d = unit([to[0] - from[0], to[1] - from[1]])?;
+                Some((d, d))
+            }
+            cam::Move::Arc { to, center, ccw, .. } => {
+                let perp = |p: [f64; 2]| {
+                    let r = [p[0] - center[0], p[1] - center[1]];
+                    if ccw { [-r[1], r[0]] } else { [r[1], -r[0]] }
+                };
+                Some((unit(perp(xy(from)))?, unit(perp(xy(to)))?))
+            }
+            cam::Move::Rapid { .. } => None,
+        }
+    };
+    // Whether the turn from move k into move k + 1 is sharp (and, inner only, away from the material).
+    let sharp = |k: usize| -> bool {
+        let (Some((fa, ma)), Some((fb, mb))) = (moves.get(k), moves.get(k + 1)) else { return false };
+        if !flat(*fa, ma) || !flat(*fb, mb) {
+            return false;
+        }
+        let (Some((_, a)), Some((b, _))) = (tangents(*fa, ma), tangents(*fb, mb)) else { return false };
+        let angle = (a[0] * b[0] + a[1] * b[1]).clamp(-1.0, 1.0).acos().to_degrees();
+        let left = a[0] * b[1] - a[1] * b[0] > 0.0;
+        angle > f.max_angle && (!f.inner_only || left == climb)
+    };
+    let slow = f.feed;
+    for (k, &(from, m)) in moves.iter().enumerate() {
+        let before = k > 0 && sharp(k - 1);
+        let after = sharp(k);
+        match m {
+            cam::Move::Line { to, feed } if flat(from, &m) && (before || after) => {
+                let len = (to[0] - from[0]).hypot(to[1] - from[1]);
+                let point = |t: f64| std::array::from_fn(|i| from[i] + (to[i] - from[i]) * t);
+                let d = (f.distance / len).min(1.0);
+                // Up to three pieces: slow, as it was, slow.
+                let (a, b) = (if before { d } else { 0.0 }, if after { 1.0 - d } else { 1.0 });
+                if a >= b {
+                    out.push(cam::Move::Line { to, feed: feed.min(slow) });
+                    continue;
+                }
+                if a > 0.0 {
+                    out.push(cam::Move::Line { to: point(a), feed: feed.min(slow) });
+                }
+                out.push(cam::Move::Line { to: point(b), feed });
+                if b < 1.0 {
+                    out.push(cam::Move::Line { to, feed: feed.min(slow) });
+                }
+            }
+            cam::Move::Arc { to, center, ccw, feed } if flat(from, &m) => {
+                let r = (from[0] - center[0]).hypot(from[1] - center[1]);
+                // A tight arc turning into the material is no inner corner.
+                let tight = r < f.radius && (!f.inner_only || ccw == climb);
+                let slowed = if tight || before || after { feed.min(slow) } else { feed };
+                out.push(cam::Move::Arc { to, center, ccw, feed: slowed });
+            }
+            other => out.push(other),
+        }
+    }
+    path.moves = out;
 }
 
 /// One operation's toolpath, or why it could not be made.
@@ -2415,6 +2588,15 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
         CamEntry::Helix { radius, angle } => cam::ops::Entry::Helix { radius, angle },
     };
     let tolerance = op.passes.tolerance.unwrap_or(0.01);
+    // Stock left on the floor raises the bottom of a contour, pocket or adaptive.
+    let axial = match op.kind {
+        CamOperationKind::Contour { .. } | CamOperationKind::Pocket { .. } | CamOperationKind::Adaptive { .. } => op.passes.more.axial_stock.unwrap_or(0.0),
+        _ => 0.0,
+    };
+    if axial > 0.0 && bottom + axial >= top - 1e-9 {
+        return Err(bad(cmd, format!("{}: the axial stock to leave is the whole depth", op.name)));
+    }
+    let bottom = bottom + axial;
     let depths = || -> Result<cam::ops::Depths> {
         let total = top - bottom;
         let pass = op.step_down.unwrap_or(total).min(tool.flute_length);
@@ -2518,26 +2700,29 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
         CamOperationKind::Pocket { geometry, stepover, .. } | CamOperationKind::Adaptive { geometry, stepover, .. } => {
             let adaptive = matches!(op.kind, CamOperationKind::Adaptive { .. });
             let mut out = cam::Toolpath::default();
+            let bands = depth_bands(depths()?, &op.passes);
             for region in regions(s, cmd, frame, geometry, tolerance)? {
-                let pocket = cam::ops::PocketOp {
-                    region,
-                    stepover: *stepover,
-                    direction,
-                    depths: depths()?,
-                    heights,
-                    stock_to_leave: op.stock_to_leave,
-                    cutting,
-                    entry,
-                    adaptive: None,
-                };
-                let path = if adaptive {
-                    cam::ops::adaptive_pocket(&pocket, &tool, &cam::ops::Adaptive::default())
-                } else {
-                    cam::ops::pocket(&pocket, &tool)
+                for band in &bands {
+                    let pocket = cam::ops::PocketOp {
+                        region: region.clone(),
+                        stepover: *stepover,
+                        direction,
+                        depths: *band,
+                        heights,
+                        stock_to_leave: op.stock_to_leave,
+                        cutting,
+                        entry,
+                        adaptive: None,
+                    };
+                    let path = if adaptive {
+                        cam::ops::adaptive_pocket(&pocket, &tool, &cam::ops::Adaptive::default())
+                    } else {
+                        cam::ops::pocket(&pocket, &tool)
+                    }
+                    .map_err(fail)?;
+                    out.moves.extend(path.moves);
+                    out.cycles.extend(path.cycles);
                 }
-                .map_err(fail)?;
-                out.moves.extend(path.moves);
-                out.cycles.extend(path.cycles);
             }
             Ok(out)
         }
@@ -2556,7 +2741,15 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
     };
     // Rapids down end at the feed height: the tool comes down fast to it and feeds in from there
     // (a drill's cycle keeps its own retract plane).
-    if matches!(op.kind, CamOperationKind::Drill { .. }) { path } else { path.map(|p| down_to_feed(p, heights.retract, feed)) }
+    let path = if matches!(op.kind, CamOperationKind::Drill { .. }) { path } else { path.map(|p| down_to_feed(p, heights.retract, feed)) };
+    // The feed slowed at sharp inner corners, as asked.
+    match (op.passes.more.feed_optimization, &op.kind) {
+        (Some(f), CamOperationKind::Contour { .. } | CamOperationKind::Pocket { .. } | CamOperationKind::Adaptive { .. }) => path.map(|mut p| {
+            optimize_feed(&mut p, &f, op.linking.direction == CutDirection::Climb);
+            p
+        }),
+        _ => path,
+    }
 }
 
 /// A rapid rate for times, where the machine doesn't say (mm/min).

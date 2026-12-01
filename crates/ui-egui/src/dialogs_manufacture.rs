@@ -270,6 +270,90 @@ pub struct OperationForm {
     pub chains: crate::dialogs_cam_chains::Chains,
     /// The arguments the heights shown in the view were last worked out from.
     pub heights_key: String,
+    /// The rest of Fusion's Passes tab.
+    pub more: MorePasses,
+}
+
+/// Fusion's Passes tab beyond the fields above, as typed.
+#[derive(Clone, Debug, Default)]
+pub struct MorePasses {
+    pub min_cutting_radius: String,
+    pub finishing_smoothing: String,
+    pub finishing_overlap: String,
+    pub lead_end_distance: String,
+    pub outer_corner: usize,
+    pub tangential_extension: String,
+    pub preserve_order: bool,
+    pub both_ways: bool,
+    pub roughing_smoothing: String,
+    pub finishing_step_downs: String,
+    pub wall_taper: String,
+    pub approach: usize,
+    pub finish_final_only: bool,
+    pub rough_final: bool,
+    pub even_step_downs: bool,
+    pub order_by_depth: bool,
+    pub order_by_islands: bool,
+    pub stock_on_islands: String,
+    pub order_by_step: bool,
+    pub thin_wall: bool,
+    pub stock_to_leave: bool,
+    pub axial_stock: String,
+    pub smoothing: bool,
+    pub smoothing_tolerance: String,
+    pub feed_optimization: bool,
+    pub max_angle: String,
+    pub reduced_radius: String,
+    pub reduced_distance: String,
+    pub reduced_feed: String,
+    pub inner_only: bool,
+}
+
+const COMPENSATIONS: [(&str, &str); 5] =
+    [("in_computer", "In computer"), ("in_control", "In control"), ("wear", "Wear"), ("inverse_wear", "Inverse wear"), ("off", "Off")];
+const CORNERS: [(&str, &str); 3] = [("roll", "Roll around corner"), ("sharp", "Keep sharp corner"), ("sharp_loop", "Keep sharp corner with loop")];
+const APPROACHES: [(&str, &str); 2] = [("along_wall", "Along wall"), ("perpendicular", "Perpendicular")];
+
+fn more_passes_form(app: &SolveApp, m: &solidcraft_engine::doc::cam::CamMorePasses, tool_d: f64, stock_to_leave: f64, feed: f64) -> MorePasses {
+    use solidcraft_engine::doc::cam::{ApproachMode, CornerMode};
+    let len = |v: Option<f64>, d: f64| shown(app, v.unwrap_or(d));
+    let f = m.feed_optimization;
+    MorePasses {
+        min_cutting_radius: len(m.min_cutting_radius, 0.0),
+        finishing_smoothing: len(m.finishing_smoothing, 0.0),
+        finishing_overlap: len(m.finishing_overlap, 0.0),
+        lead_end_distance: len(m.lead_end_distance, 0.0),
+        outer_corner: match m.outer_corner {
+            CornerMode::Roll => 0,
+            CornerMode::Sharp => 1,
+            CornerMode::SharpLoop => 2,
+        },
+        tangential_extension: len(m.tangential_extension, 0.0),
+        preserve_order: m.preserve_order,
+        both_ways: m.both_ways,
+        roughing_smoothing: len(m.roughing_smoothing, 0.1),
+        finishing_step_downs: m.finishing_step_downs.unwrap_or(0).to_string(),
+        wall_taper: format!("{}", m.wall_taper.unwrap_or(0.0)),
+        approach: usize::from(m.approach == ApproachMode::Perpendicular),
+        finish_final_only: m.finish_final_only,
+        rough_final: !m.no_rough_final,
+        even_step_downs: !m.uneven_step_downs,
+        order_by_depth: m.order_by_depth,
+        order_by_islands: !m.no_order_by_islands,
+        stock_on_islands: len(m.stock_on_islands, 0.0),
+        order_by_step: m.order_by_step,
+        thin_wall: m.thin_wall,
+        stock_to_leave: stock_to_leave > 0.0 || m.axial_stock.is_some(),
+        axial_stock: len(m.axial_stock, 0.0),
+        smoothing: m.smoothing.is_some(),
+        smoothing_tolerance: len(m.smoothing, 0.01),
+        feed_optimization: f.is_some(),
+        max_angle: format!("{}", f.map_or(25.0, |f| f.max_angle)),
+        reduced_radius: len(f.map(|f| f.radius), tool_d / 4.0),
+        reduced_distance: len(f.map(|f| f.distance), tool_d),
+        reduced_feed: shown_feed(app, f.map_or(feed / 4.0, |f| f.feed)),
+        inner_only: f.is_none_or(|f| f.inner_only),
+    }
 }
 
 /// An operation dialog's tabs.
@@ -706,7 +790,7 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         lift_height: shown(app, linking.lift_height.unwrap_or(0.0)),
         safe_distance: shown(app, linking.safe_distance.unwrap_or(1.0)),
         tolerance: shown(app, passes.tolerance.unwrap_or(0.01)),
-        compensation: usize::from(passes.compensation == Compensation::Off),
+        compensation: if passes.compensation == Compensation::Off { 4 } else { 0 },
         multiple_depths: existing.is_none_or(|o| o.step_down.is_some()),
         finishing_step_down: passes.finishing_step_down.map(|v| shown(app, v)).unwrap_or_default(),
         finishing_on: passes.finishing.is_some(),
@@ -744,6 +828,7 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
             _ => Default::default(),
         },
         heights_key: String::new(),
+        more: more_passes_form(app, &passes.more, tool.diameter, existing.map_or(0.0, |o| o.stock_to_leave), tool.feed),
     }
 }
 
@@ -1184,58 +1269,109 @@ fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm, 
             height_row(app, ui, "Bottom Height", "bottom", op, &mut f.bottom, &mut enter);
         }
         OpTab::Passes => {
-            crate::ui_kit::section(ui, "cam_op_passes", "Passes", true, |ui| {
-                if f.op == Op::Contour {
-                    choice_row(ui, "Side", "cam_side", &mut f.side, &[app.tr_label("Outside"), app.tr_label("Inside"), app.tr_label("On")]);
-                }
-                if f.op != Op::Drill {
-                    choice_row(ui, "Direction", "cam_direction", &mut f.direction, &[app.tr_label("Climb"), app.tr_label("Conventional")]);
-                }
-                if f.op == Op::Contour {
-                    enter |= expr_row(ui, "Tolerance", &mut f.tolerance);
-                    choice_row(ui, "Compensation Type", "cam_compensation", &mut f.compensation, &[app.tr_label("In computer"), app.tr_label("Off")]);
-                }
-                if matches!(f.op, Op::Face | Op::Pocket | Op::Adaptive) {
-                    enter |= expr_row(ui, "Stepover", &mut f.stepover);
-                }
-                if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive) {
-                    enter |= expr_row(ui, "Stock to Leave", &mut f.stock_to_leave);
-                }
-                if f.op == Op::Drill {
-                    choice_row(ui, "Cycle", "cam_cycle", &mut f.peck, &[app.tr_label("Drilling"), app.tr_label("Peck drilling")]);
-                }
-            });
+            let tr = |l: &str| app.tr_label(l).to_string();
             let check = |ui: &mut egui::Ui, label: &str, on: &mut bool| {
                 crate::ui_kit::row(ui, app.tr_label(label), |ui| ui.checkbox(on, ""));
             };
-            if f.op == Op::Contour {
-                crate::ui_kit::section(ui, "cam_op_finishing", "Finishing Passes", true, |ui| {
+            // A section with a checkbox in its heading, as Fusion's Roughing Passes, Multiple
+            // Depths, Stock to Leave, Smoothing and Feed Optimization: its rows show when on.
+            let switched = |ui: &mut egui::Ui, label: &str, on: &mut bool| {
+                ui.add_space(4.0);
+                ui.checkbox(on, egui::RichText::new(app.tr_label(label)).strong());
+            };
+            let contour = f.op == Op::Contour;
+            let m = &mut f.more;
+            crate::ui_kit::section(ui, "cam_op_passes", "Passes", true, |ui| {
+                if contour {
+                    enter |= expr_row(ui, "Tolerance", &mut f.tolerance);
+                    choice_row(ui, "Sideways Compensation", "cam_sideways", &mut f.direction, &[app.tr_label("Left"), app.tr_label("Right")]);
+                    let comps: Vec<String> = COMPENSATIONS.iter().map(|c| tr(c.1)).collect();
+                    let comps: Vec<&str> = comps.iter().map(String::as_str).collect();
+                    choice_row(ui, "Compensation Type", "cam_compensation", &mut f.compensation, &comps);
+                    choice_row(ui, "Side", "cam_side", &mut f.side, &[app.tr_label("Outside"), app.tr_label("Inside"), app.tr_label("On")]);
+                    enter |= expr_row(ui, "Minimum Cutting Radius", &mut m.min_cutting_radius);
+                    enter |= expr_row(ui, "Finishing Smoothing Deviation", &mut m.finishing_smoothing);
                     check(ui, "Multiple Finishing Passes", &mut f.finishing_on);
                     if f.finishing_on {
                         enter |= text_row(ui, "Number of Finishing Passes", &mut f.finishing_count, "2").0;
                         enter |= expr_row(ui, "Finishing Stepover", &mut f.finishing_stepover);
                     }
-                    enter |= expr_row(ui, "Finish Feedrate (empty: cutting feed)", &mut f.finish_feed);
+                    enter |= text_row(ui, "Finish Feedrate", &mut f.finish_feed, &f.tool.feed.clone()).0;
                     check(ui, "Repeat Finishing Pass", &mut f.repeat_finishing);
-                });
-                crate::ui_kit::section(ui, "cam_op_roughing", "Roughing Passes", true, |ui| {
-                    check(ui, "Roughing Passes", &mut f.roughing_on);
-                    if f.roughing_on {
-                        enter |= text_row(ui, "Number of Stepovers", &mut f.roughing_count, "1").0;
-                        enter |= expr_row(ui, "Maximum Roughing Stepover", &mut f.roughing_stepover);
-                    }
-                });
+                    enter |= expr_row(ui, "Finishing Overlap", &mut m.finishing_overlap);
+                    enter |= expr_row(ui, "Lead End Distance", &mut m.lead_end_distance);
+                    let corners: Vec<String> = CORNERS.iter().map(|c| tr(c.1)).collect();
+                    let corners: Vec<&str> = corners.iter().map(String::as_str).collect();
+                    choice_row(ui, "Outer Corner Mode", "cam_corner", &mut m.outer_corner, &corners);
+                    enter |= expr_row(ui, "Tangential Extension Distance", &mut m.tangential_extension);
+                    check(ui, "Preserve Order", &mut m.preserve_order);
+                    check(ui, "Both Ways", &mut m.both_ways);
+                } else if f.op != Op::Drill {
+                    choice_row(ui, "Direction", "cam_direction", &mut f.direction, &[app.tr_label("Climb"), app.tr_label("Conventional")]);
+                }
+                if matches!(f.op, Op::Face | Op::Pocket | Op::Adaptive) {
+                    enter |= expr_row(ui, "Stepover", &mut f.stepover);
+                }
+                if f.op == Op::Drill {
+                    choice_row(ui, "Cycle", "cam_cycle", &mut f.peck, &[app.tr_label("Drilling"), app.tr_label("Peck drilling")]);
+                }
+            });
+            if contour {
+                switched(ui, "Roughing Passes", &mut f.roughing_on);
+                if f.roughing_on {
+                    enter |= expr_row(ui, "Maximum Stepover", &mut f.roughing_stepover);
+                    enter |= expr_row(ui, "Smoothing Deviation", &mut m.roughing_smoothing);
+                    enter |= text_row(ui, "Number of Stepovers", &mut f.roughing_count, "1").0;
+                }
             }
             if f.op != Op::Drill {
-                crate::ui_kit::section(ui, "cam_op_depths", "Multiple Depths", true, |ui| {
-                    check(ui, "Multiple Depths", &mut f.multiple_depths);
-                    if f.multiple_depths {
-                        enter |= expr_row(ui, "Maximum Step Down", &mut f.step_down);
-                        if f.op == Op::Contour {
-                            enter |= expr_row(ui, "Finishing Step Down (empty: none)", &mut f.finishing_step_down);
-                        }
+                switched(ui, "Multiple Depths", &mut f.multiple_depths);
+                if f.multiple_depths {
+                    enter |= expr_row(ui, "Maximum Roughing Stepdown", &mut f.step_down);
+                    if f.op != Op::Face {
+                        enter |= text_row(ui, "Finishing Stepdowns", &mut m.finishing_step_downs, "0").0;
+                        enter |= expr_row(ui, "Finishing Stepdown", &mut f.finishing_step_down);
                     }
-                });
+                    if contour {
+                        enter |= text_row(ui, "Wall Taper Angle (deg)", &mut m.wall_taper, "0").0;
+                        let approaches: Vec<String> = APPROACHES.iter().map(|a| tr(a.1)).collect();
+                        let approaches: Vec<&str> = approaches.iter().map(String::as_str).collect();
+                        choice_row(ui, "Approach Mode", "cam_approach", &mut m.approach, &approaches);
+                        check(ui, "Finish Only at Final Depth", &mut m.finish_final_only);
+                        check(ui, "Rough Final", &mut m.rough_final);
+                    }
+                    check(ui, "Use Even Stepdowns", &mut m.even_step_downs);
+                    if contour {
+                        check(ui, "Order by Depth", &mut m.order_by_depth);
+                        check(ui, "Order by Islands", &mut m.order_by_islands);
+                        if m.order_by_islands {
+                            enter |= expr_row(ui, "Stock On Islands", &mut m.stock_on_islands);
+                        }
+                        if f.roughing_on {
+                            check(ui, "Order by Step", &mut m.order_by_step);
+                        }
+                        check(ui, "Use Thin Wall", &mut m.thin_wall);
+                    }
+                }
+            }
+            if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive) {
+                switched(ui, "Stock to Leave", &mut m.stock_to_leave);
+                if m.stock_to_leave {
+                    enter |= expr_row(ui, "Radial Stock to Leave", &mut f.stock_to_leave);
+                    enter |= expr_row(ui, "Axial Stock to Leave", &mut m.axial_stock);
+                }
+                switched(ui, "Smoothing", &mut m.smoothing);
+                if m.smoothing {
+                    enter |= expr_row(ui, "Smoothing Tolerance", &mut m.smoothing_tolerance);
+                }
+                switched(ui, "Feed Optimization", &mut m.feed_optimization);
+                if m.feed_optimization {
+                    enter |= text_row(ui, "Maximum Directional Change", &mut m.max_angle, "25").0;
+                    enter |= expr_row(ui, "Reduced Feed Radius", &mut m.reduced_radius);
+                    enter |= expr_row(ui, "Reduced Feed Distance", &mut m.reduced_distance);
+                    enter |= text_row(ui, "Reduced Feedrate", &mut m.reduced_feed, "").0;
+                    check(ui, "Only Inner Corners", &mut m.inner_only);
+                }
             }
         }
         OpTab::Linking => {
@@ -1492,6 +1628,78 @@ fn tool_args(app: &SolveApp, t: &ToolFields, args: &mut Map<String, Value>, pref
     Ok(())
 }
 
+/// The rest of the Passes tab as `more_passes` (a length left empty or 0 is unset).
+fn more_passes_args(app: &SolveApp, f: &OperationForm) -> Result<Value, String> {
+    let m = &f.more;
+    let mut out = Map::new();
+    let mut len = |key: &str, label: &str, text: &str, on: bool| -> Result<(), String> {
+        if !on || text.trim().is_empty() {
+            return Ok(());
+        }
+        let v = mm(app, text).ok_or_else(|| format!("{}: {text}", app.tr_label(label)))?;
+        if v > 0.0 {
+            out.insert(key.into(), json!(v));
+        }
+        Ok(())
+    };
+    let contour = f.op == Op::Contour;
+    let depths = f.multiple_depths;
+    len("min_cutting_radius", "Minimum Cutting Radius", &m.min_cutting_radius, contour)?;
+    len("finishing_smoothing", "Finishing Smoothing Deviation", &m.finishing_smoothing, contour)?;
+    len("finishing_overlap", "Finishing Overlap", &m.finishing_overlap, contour)?;
+    len("lead_end_distance", "Lead End Distance", &m.lead_end_distance, contour)?;
+    len("tangential_extension", "Tangential Extension Distance", &m.tangential_extension, contour)?;
+    len("roughing_smoothing", "Smoothing Deviation", &m.roughing_smoothing, contour && f.roughing_on)?;
+    len("stock_on_islands", "Stock On Islands", &m.stock_on_islands, contour && depths && m.order_by_islands)?;
+    len("axial_stock", "Axial Stock to Leave", &m.axial_stock, m.stock_to_leave)?;
+    len("smoothing", "Smoothing Tolerance", &m.smoothing_tolerance, m.smoothing)?;
+    if contour {
+        out.insert("outer_corner".into(), json!(CORNERS.get(m.outer_corner).map_or("roll", |c| c.0)));
+        out.insert("preserve_order".into(), json!(m.preserve_order));
+        out.insert("both_ways".into(), json!(m.both_ways));
+    }
+    if depths {
+        let n: u32 = if m.finishing_step_downs.trim().is_empty() {
+            0
+        } else {
+            m.finishing_step_downs.trim().parse().map_err(|_| format!("{}: {}", app.tr_label("Finishing Stepdowns"), m.finishing_step_downs))?
+        };
+        if n > 0 {
+            out.insert("finishing_step_downs".into(), json!(n));
+        }
+        out.insert("uneven_step_downs".into(), json!(!m.even_step_downs));
+        if contour {
+            let taper: f64 = m.wall_taper.trim().parse().unwrap_or(0.0);
+            if taper > 0.0 {
+                out.insert("wall_taper".into(), json!(taper));
+            }
+            out.insert("approach".into(), json!(APPROACHES.get(m.approach).map_or("along_wall", |a| a.0)));
+            out.insert("finish_final_only".into(), json!(m.finish_final_only));
+            out.insert("no_rough_final".into(), json!(!m.rough_final));
+            out.insert("order_by_depth".into(), json!(m.order_by_depth));
+            out.insert("no_order_by_islands".into(), json!(!m.order_by_islands));
+            out.insert("order_by_step".into(), json!(m.order_by_step && f.roughing_on));
+            out.insert("thin_wall".into(), json!(m.thin_wall));
+        }
+    }
+    if m.feed_optimization {
+        let angle: f64 = m.max_angle.trim().parse().map_err(|_| format!("{}: {}", app.tr_label("Maximum Directional Change"), m.max_angle))?;
+        let length = |label: &str, text: &str| mm(app, text).ok_or_else(|| format!("{}: {text}", app.tr_label(label)));
+        let feed = crate::dialogs_tool_library::feed_mm(app, &m.reduced_feed).ok_or_else(|| format!("{}: {}", app.tr_label("Reduced Feedrate"), m.reduced_feed))?;
+        out.insert(
+            "feed_optimization".into(),
+            json!({
+                "max_angle": angle,
+                "radius": length("Reduced Feed Radius", &m.reduced_radius)?,
+                "distance": length("Reduced Feed Distance", &m.reduced_distance)?,
+                "feed": feed,
+                "inner_only": m.inner_only,
+            }),
+        );
+    }
+    Ok(Value::Object(out))
+}
+
 fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], extra: &Map<String, Value>) -> Result<Vec<(String, Value)>, String> {
     let mut args = Map::new();
     if !f.name.trim().is_empty() {
@@ -1536,7 +1744,11 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
         length_arg(app, &mut args, "stepover", "Stepover", &f.stepover)?;
     }
     if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive) {
-        length_arg(app, &mut args, "stock_to_leave", "Stock to Leave", &f.stock_to_leave)?;
+        if f.more.stock_to_leave {
+            length_arg(app, &mut args, "stock_to_leave", "Radial Stock to Leave", &f.stock_to_leave)?;
+        } else {
+            args.insert("stock_to_leave".into(), json!(0.0));
+        }
     }
     if f.op == Op::Contour {
         args.insert("side".into(), json!(["outside", "inside", "on"].get(f.side).copied().unwrap_or("outside")));
@@ -1589,7 +1801,7 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
             length_arg(app, &mut args, "safe_distance", "Safe Distance", &f.safe_distance)?;
         }
         length_arg(app, &mut args, "tolerance", "Tolerance", &f.tolerance)?;
-        args.insert("compensation".into(), json!(if f.compensation == 1 { "off" } else { "in_computer" }));
+        args.insert("compensation".into(), json!(COMPENSATIONS.get(f.compensation).map_or("in_computer", |c| c.0)));
         let count = |text: &str, label: &str| -> Result<u32, String> { text.trim().parse().map_err(|_| format!("{}: {text}", app.tr_label(label))) };
         if f.finishing_on {
             args.insert("finishing_passes".into(), json!(count(&f.finishing_count, "Number of Finishing Passes")?));
@@ -1605,7 +1817,15 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
         } else {
             args.insert("roughing_passes".into(), json!(0));
         }
-        or_zero(&mut args, "finishing_step_down", "Finishing Step Down (empty: none)", if f.multiple_depths { &f.finishing_step_down } else { "" })?;
+    }
+    if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive) {
+        let text = if f.multiple_depths { f.finishing_step_down.trim() } else { "" };
+        if text.is_empty() {
+            args.insert("finishing_step_down".into(), json!(0.0));
+        } else {
+            length_arg(app, &mut args, "finishing_step_down", "Finishing Stepdown", text)?;
+        }
+        args.insert("more_passes".into(), more_passes_args(app, f)?);
     }
     if f.op != Op::Drill {
         args.insert("multiple_depths".into(), json!(f.multiple_depths));

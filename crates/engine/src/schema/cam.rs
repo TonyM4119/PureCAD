@@ -303,6 +303,17 @@ pub struct OperationParams {
     pub finish_feed: Option<f64>,
     #[serde(default)]
     pub repeat_finishing: Option<bool>,
+    /// The rest of Fusion's Passes tab, replacing what the operation had: an object with any of
+    /// min_cutting_radius, finishing_smoothing, finishing_overlap, lead_end_distance (mm),
+    /// outer_corner (roll|sharp|sharp_loop), tangential_extension (mm), preserve_order,
+    /// both_ways, roughing_smoothing (mm), finishing_step_downs (count), wall_taper (degrees),
+    /// approach (along_wall|perpendicular), finish_final_only, no_rough_final,
+    /// uneven_step_downs, order_by_depth, no_order_by_islands, stock_on_islands (mm),
+    /// order_by_step, thin_wall, axial_stock (mm), smoothing (mm) and feed_optimization
+    /// {max_angle (degrees), radius, distance (mm), feed (mm/min), inner_only}.
+    #[serde(default)]
+    #[schemars(with = "Option<serde_json::Map<String, Value>>")]
+    pub more_passes: Option<Value>,
     /// Linking: same (the lead in mirrored, default), off, or own (`lead_out_radius`,
     /// `lead_out_length`).
     #[serde(default)]

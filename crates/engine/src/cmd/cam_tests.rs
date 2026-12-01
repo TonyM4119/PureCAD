@@ -606,3 +606,37 @@ fn the_heights_preview_places_each_height_over_the_stock_without_keeping_anythin
     assert!(s.execute("cam.operation.heights", &json!({"kind": "spiral"})).is_err());
     assert!(s.execute("cam.2d.contour", &json!({"kind": "contour", "sketch": sketch})).is_err(), "kind is the preview's alone");
 }
+
+#[test]
+fn the_rest_of_the_passes_tab_sets_depths_floor_stock_and_slower_corners() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 0}));
+    let rect = rect_profile(&s, sketch);
+    let levels = |s: &mut Session, op: &Value| -> Vec<f64> {
+        let g = run(s, "cam.generate", json!({}));
+        let mut z: Vec<f64> = cut_points(&g, op, -0.01).iter().map(|p| (p[2] * 1e6).round() / 1e6).collect();
+        z.sort_by(|a, b| b.total_cmp(a));
+        z.dedup();
+        z
+    };
+    // Even step downs: 7 mm in passes of at most 3 is three of 7/3.
+    let op = run(&mut s, "cam.2d.contour", json!({"sketch": sketch, "profiles": [rect], "depth": 7, "step_down": 3}))["operation"].clone();
+    assert_eq!(levels(&mut s, &op).len(), 3);
+    // Uneven: 3, 6, then 7.
+    run(&mut s, "cam.operation.edit", json!({"operation": op, "more_passes": {"uneven_step_downs": true}}));
+    assert_eq!(levels(&mut s, &op), [-3.0, -6.0, -7.0]);
+    // Two finishing step downs of 0.5 at the bottom.
+    run(&mut s, "cam.operation.edit", json!({"operation": op, "finishing_step_down": 0.5, "more_passes": {"finishing_step_downs": 2}}));
+    let z = levels(&mut s, &op);
+    assert!(z.ends_with(&[-6.5, -7.0]), "{z:?}");
+    // Axial stock leaves the floor 0.25 up.
+    run(&mut s, "cam.operation.edit", json!({"operation": op, "finishing_step_down": 0, "more_passes": {"axial_stock": 0.25}}));
+    assert!((levels(&mut s, &op).last().copied().unwrap_or(0.0) + 6.75).abs() < 1e-6);
+    // Feed optimization slows some of the cut.
+    run(&mut s, "cam.operation.edit", json!({"operation": op, "more_passes": {"feed_optimization": {"max_angle": 25, "radius": 1, "distance": 2, "feed": 50, "inner_only": false}}}));
+    let posted = run(&mut s, "cam.post", json!({}))["gcode"].as_str().unwrap().to_string();
+    assert!(posted.contains("F50"), "the slower feed is written");
+    for bad in [json!({"spiral": true}), json!({"wall_taper": 95}), json!({"axial_stock": -1}), json!({"feed_optimization": {"max_angle": 25, "radius": 1, "distance": 2, "feed": 0}})] {
+        assert!(s.execute("cam.operation.edit", &json!({"operation": op, "more_passes": bad})).is_err(), "{bad}");
+    }
+}
