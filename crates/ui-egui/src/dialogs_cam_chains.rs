@@ -284,7 +284,7 @@ fn chain_window(app: &SolveApp, ctx: &egui::Context, c: &mut Chains, input: &mut
     let at = beside.map_or(egui::pos2(t.space_24 * 20.0, t.space_24 * 10.0), |r| egui::pos2(r.left() - t.space_12, r.top() + r.height() * 0.45));
     let loops: Vec<&str> = ["All loops", "Outer loops", "Inner loops"].iter().map(|l| app.tr_label(l)).collect();
     let sides: Vec<&str> = SIDES.iter().map(|s| app.tr_label(s)).collect();
-    let (open, action) = crate::ui_kit::Window::new(egui::Id::unique("sc_cam_chain_window"), "cam_2d_contour", &title)
+    let (closed, action) = crate::ui_kit::Window::new(egui::Id::unique("sc_cam_chain_window"), "cam_2d_contour", &title)
         .placed(egui::Align2::RIGHT_TOP, at)
         .fields()
         .actions(app.tr_label("OK"), app.tr_label("Cancel"), None)
@@ -350,7 +350,8 @@ fn chain_window(app: &SolveApp, ctx: &egui::Context, c: &mut Chains, input: &mut
                 }
             }
         });
-    let cancelled = action == crate::ui_kit::Action::Cancel || (!open && action != crate::ui_kit::Action::Ok);
+    // The header's × closes it as Cancel does.
+    let cancelled = action == crate::ui_kit::Action::Cancel || (closed && action != crate::ui_kit::Action::Ok);
     if action == crate::ui_kit::Action::Ok {
         c.editing = None;
         // A chain made here with nothing picked is no chain (a silhouette of the setup model is).
@@ -426,4 +427,27 @@ pub fn args(app: &SolveApp, c: &Chains) -> Result<Vec<Value>, String> {
         out.push(v);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scenario::Harness;
+
+    /// A chain's window stays open frame after frame until OK or Cancel (it once shut on its
+    /// first frame).
+    #[test]
+    fn a_chain_window_stays_open_until_ok_or_cancel() {
+        let h = Harness::new();
+        let mut c = Chains::default();
+        c.list.push(ChainForm { kind: ChainKind::Silhouette, picked: true, ..Default::default() });
+        c.editing = Some((0, None));
+        let mut input = SelInput::new("ui.cam.geometry", crate::selection::PROFILES, true);
+        let ctx = egui::Context::default();
+        for _ in 0..3 {
+            let _ = ctx.run_ui(Default::default(), |ui| chain_window(&h.app, ui.ctx(), &mut c, &mut input, true, None));
+        }
+        assert!(c.editing.is_some());
+        assert_eq!(c.list.len(), 1);
+    }
 }

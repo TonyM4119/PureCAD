@@ -2497,4 +2497,20 @@ mod field_menu_tests {
             assert_eq!(f.lead_sweep, fresh);
         }
     }
+
+    /// Every setup field the ⋮ menu offers is one of the setup form's (the flips follow the
+    /// orientation, so Z and X are checked).
+    #[test]
+    fn every_setup_menu_parameter_names_a_field() {
+        let h = Harness::new();
+        let mut f = setup_form(&h.app, None);
+        f.wcs_mode = WcsMode::ALL.iter().position(|m| *m == WcsMode::ZX).unwrap_or(0);
+        for (label, param) in SETUP_PARAMS {
+            assert_eq!(setup_param(label), Some(*param));
+            if *param == "wcs_flip_y" {
+                continue;
+            }
+            assert!(setup_field(&mut f, param).is_some(), "{param}");
+        }
+    }
 }
