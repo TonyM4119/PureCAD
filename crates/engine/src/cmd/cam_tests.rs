@@ -737,3 +737,21 @@ fn simulate_gives_each_move_its_time_and_the_stock_box() {
     let max: [f64; 3] = serde_json::from_value(sim["stock"]["max"].clone()).unwrap();
     assert!((0..3).all(|k| max[k] > min[k]));
 }
+
+#[test]
+fn post_takes_the_nc_program_windows_choices_for_one_run() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({}));
+    let a = run(&mut s, "cam.2d.contour", json!({"sketch": sketch, "depth": 2}))["operation"].clone();
+    run(&mut s, "cam.2d.contour", json!({"sketch": sketch, "depth": 3}));
+    let both = run(&mut s, "cam.post", json!({}))["lines"].as_u64().unwrap();
+    let one = run(&mut s, "cam.post", json!({"operations": [a], "settings": {"units": "inches", "line_numbers": true}, "program": "2002", "comment": "Plate"}));
+    let gcode = one["gcode"].as_str().unwrap();
+    assert!(one["lines"].as_u64().unwrap() < both, "one operation posts fewer lines");
+    assert!(gcode.contains("G20"), "inches for this run");
+    assert!(gcode.contains("2002 Plate"));
+    assert!(gcode.lines().any(|l| l.starts_with('N')), "line numbers for this run");
+    assert_eq!(s.doc.cam.setups[0].post.units, solidcraft_cam::Units::Millimetres, "the setup keeps its own");
+    assert!(s.execute("cam.post", &json!({"settings": {"arc_tolerance": 0}})).is_err());
+    assert!(s.execute("cam.post", &json!({"settings": 3})).is_err());
+}

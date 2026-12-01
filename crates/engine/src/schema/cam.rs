@@ -513,6 +513,18 @@ pub struct PostParams {
     /// Another post-processor than the setup's, for this run.
     #[serde(default)]
     pub dialect: Option<String>,
+    /// The operations to post, by id, in the setup's order; none: all that are not suppressed.
+    #[serde(default)]
+    pub operations: Option<Vec<u64>>,
+    /// The post settings for this run over the setup's own (`units`, `arcs`, `arc_tolerance`,
+    /// `line_numbers`, `comments`, `tool_length_offset`, `canned_cycles`, `probe_work_zero`).
+    #[serde(default)]
+    pub settings: Option<Value>,
+    /// The program's name or number and comment for this run.
+    #[serde(default)]
+    pub program: Option<String>,
+    #[serde(default)]
+    pub comment: Option<String>,
 }
 
 /// No parameters.

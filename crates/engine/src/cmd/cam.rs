@@ -257,7 +257,11 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&POST)
         .noundo()
         .read_only()
-        .params("setup?: id; path?: the file to write; dialect?: another post than the setup's → gcode, lines, path?"),
+        .params(
+            "setup?: id; path?: the file to write; dialect?: another post than the setup's; operations?: [id] (the ones to post); \
+             settings?: {units?, arcs?, arc_tolerance?, line_numbers?, comments?, tool_length_offset?, canned_cycles?, probe_work_zero?} \
+             (this run's, over the setup's); program?: name/number; comment? → gcode, lines, path?",
+        ),
 ];
 
 // --- setups -----------------------------------------------------------------------------------
@@ -3207,7 +3211,8 @@ fn post(s: &mut Session, p: &Value) -> Result<Value> {
     let dialect = cam::dialect(&dialect_id).ok_or_else(|| bad(CMD, format!("`dialect` must be one of {}", dialect_ids().join(", "))))?;
     let frame = frame(s, CMD, &setup)?;
     let mut operations = Vec::new();
-    for op in setup.operations.iter().filter(|o| !o.suppressed) {
+    let chosen = |id: u64| r.operations.as_ref().is_none_or(|list| list.contains(&id));
+    for op in setup.operations.iter().filter(|o| !o.suppressed && chosen(o.id)) {
         let toolpath = toolpath(s, CMD, &setup, &frame, op)?;
         operations.push(cam::ProgramOp {
             name: op.name.clone(),
@@ -3227,8 +3232,30 @@ fn post(s: &mut Session, p: &Value) -> Result<Value> {
     if operations.is_empty() {
         return Err(bad(CMD, "the setup has no operation to post"));
     }
-    let name =
-        if setup.program.comment.is_empty() { setup.program.number.clone() } else { format!("{} {}", setup.program.number, setup.program.comment) };
+    let number = r.program.as_deref().map(str::trim).filter(|n| !n.is_empty()).unwrap_or(&setup.program.number).to_string();
+    let comment = r.comment.clone().unwrap_or_else(|| setup.program.comment.clone());
+    if number.chars().count() > 120 || comment.chars().count() > 400 {
+        return Err(bad(CMD, "`program` is at most 120 characters and `comment` 400"));
+    }
+    let name = if comment.trim().is_empty() { number } else { format!("{number} {}", comment.trim()) };
+    // This run's settings over the setup's.
+    let settings = match &r.settings {
+        Some(Value::Object(over)) => {
+            let mut base = serde_json::to_value(&setup.post).map_err(|e| bad(CMD, e.to_string()))?;
+            if let Value::Object(b) = &mut base {
+                for (k, v) in over {
+                    b.insert(k.clone(), v.clone());
+                }
+            }
+            let parsed: cam::PostSettings = serde_json::from_value(base).map_err(|e| bad(CMD, format!("`settings`: {e}")))?;
+            if !(parsed.arc_tolerance.is_finite() && parsed.arc_tolerance > 0.0 && parsed.arc_tolerance <= 10.0) {
+                return Err(bad(CMD, "`settings.arc_tolerance` must be more than 0 and at most 10 mm"));
+            }
+            parsed
+        }
+        Some(_) => return Err(bad(CMD, "`settings` must be an object")),
+        None => setup.post.clone(),
+    };
     // Several work offsets: the operations again in each, by operation or by offset.
     let first = setup.program.work_offset.max(1);
     let count = setup.program.work_offsets.max(1);
@@ -3244,7 +3271,7 @@ fn post(s: &mut Session, p: &Value) -> Result<Value> {
         (pairs.iter().map(|(_, op)| (*op).clone()).collect(), pairs.iter().map(|(n, _)| *n).collect())
     };
     let program = cam::Program { name, work_offset: first, safe_z: frame.stock_top() + setup.clearance, operations, op_offsets };
-    let gcode = cam::post(&program, dialect.as_ref(), &setup.post, None).map_err(|e| bad(CMD, e.to_string()))?;
+    let gcode = cam::post(&program, dialect.as_ref(), &settings, None).map_err(|e| bad(CMD, e.to_string()))?;
     let mut reply = json!({ "gcode": gcode, "lines": gcode.lines().count(), "dialect": dialect_id });
     if let Some(path) = r.path {
         std::fs::write(&path, &gcode).map_err(|e| bad(CMD, format!("{path}: {e}")))?;
