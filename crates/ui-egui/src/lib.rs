@@ -38,6 +38,7 @@ pub mod browser_search;
 #[cfg(test)]
 mod browser_search_tests;
 mod brush_3d;
+pub mod cam_field_menu;
 pub mod canvas;
 mod card_resize;
 pub mod cli_link;

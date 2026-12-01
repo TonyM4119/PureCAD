@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use solidcraft_engine::doc::cam::{CamTool, CamToolExtra, CamToolShape};
 
 use crate::SolveApp;
-use crate::ui_kit::{choice_row, expr_row, text_row};
+use crate::cam_field_menu::{choice_row, expr_row, text_row};
 
 /// The Tool Library's state.
 #[derive(Clone, Debug, Default)]
@@ -838,7 +838,7 @@ fn editor(app: &SolveApp, ui: &mut egui::Ui, tab: usize, f: &mut ToolFields) -> 
         2 => section(ui, "cam_tool_shaft", "Shaft", &mut |ui| {
             enter |= expr_row(ui, "Shaft Diameter", &mut f.shaft_diameter);
         }),
-        3 => cutting_data(app, ui, f),
+        3 => cutting_data(app, ui, f, false),
         _ => section(ui, "cam_tool_post", "Post processor", &mut |ui| {
             enter |= text_row(ui, "Tool Number", &mut f.number, "").0;
             enter |= text_row(ui, "Length Offset", &mut f.length_offset, "").0;
@@ -866,7 +866,7 @@ fn follow_row(ui: &mut egui::Ui, label: &str, text: &mut String, follows: &mut b
 /// coolant. Surface speed, feed per tooth and plunge feed per revolution are worked out from the
 /// others; typing one sets the spindle speed, cutting feed or plunge feed it comes from. A
 /// feedrate left empty follows the one its hint names.
-pub fn cutting_data(app: &SolveApp, ui: &mut egui::Ui, f: &mut ToolFields) {
+pub fn cutting_data(app: &SolveApp, ui: &mut egui::Ui, f: &mut ToolFields, in_operation: bool) {
     // A speed, feed, diameter or flute count changed elsewhere (or below last frame).
     if f.base != base_of(f) {
         derive(app, f, "");
@@ -913,6 +913,15 @@ pub fn cutting_data(app: &SolveApp, ui: &mut egui::Ui, f: &mut ToolFields) {
             derive(app, f, "plunge_per_rev");
         }
     });
+    // An operation sets its own passes (its Passes tab); the library keeps the tool's.
+    if !in_operation {
+        passes_and_linking(app, ui, f);
+    }
+    let coolants: Vec<&str> = COOLANTS.iter().map(|c| app.tr_label(c.1)).collect();
+    choice_row(ui, "Coolant", "cam_tool_coolant", &mut f.coolant, &coolants);
+}
+
+fn passes_and_linking(app: &SolveApp, ui: &mut egui::Ui, f: &mut ToolFields) {
     crate::ui_kit::section(ui, "cam_tool_passes", "Passes and linking", true, |ui| {
         crate::ui_kit::row(ui, app.tr_label("Use stepdown"), |ui| ui.checkbox(&mut f.use_stepdown, ""));
         if f.use_stepdown {
@@ -923,6 +932,4 @@ pub fn cutting_data(app: &SolveApp, ui: &mut egui::Ui, f: &mut ToolFields) {
             expr_row(ui, "Stepover", &mut f.stepover);
         }
     });
-    let coolants: Vec<&str> = COOLANTS.iter().map(|c| app.tr_label(c.1)).collect();
-    choice_row(ui, "Coolant", "cam_tool_coolant", &mut f.coolant, &coolants);
 }

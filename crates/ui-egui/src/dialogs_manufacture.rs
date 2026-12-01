@@ -15,7 +15,7 @@ use crate::{
     SolveApp,
     dialogs::{Dialog, Kind},
     selection::{AXIS_PICKS, BODIES, EDGES, FACES, OCCURRENCES, ORIGIN, PROFILES, SelInput, VERTICES},
-    ui_kit::{choice_row, expr_row, text_row},
+    cam_field_menu::{choice_row, expr_row, text_row},
 };
 
 /// The dialog's state: a setup's fields, an operation's, or the tool library's.
@@ -278,6 +278,291 @@ pub struct OperationForm {
     pub heights_key: String,
     /// The rest of Fusion's Passes tab.
     pub more: MorePasses,
+    /// The ⋮ menu's Edit Expression: the row (its English label) and the text being edited.
+    pub expression: Option<(String, String)>,
+    /// A new operation's user defaults have been put in its fields.
+    pub defaults_applied: bool,
+}
+
+/// Each field the ⋮ menu offers, by the English label its row is drawn with: the parameter it
+/// sets (the name Copy Parameter Name copies, and its user default's key).
+const OP_PARAMS: &[(&str, &str)] = &[
+    ("Tool Number", "tool_number"),
+    ("Tool Name", "tool_name"),
+    ("Type", "tool_shape"),
+    ("Tool Diameter", "tool_diameter"),
+    ("Flute Length", "flute_length"),
+    ("Flutes", "flutes"),
+    ("Name", "name"),
+    ("Spindle speed (rpm)", "rpm"),
+    ("Ramp spindle speed (rpm)", "ramp_spindle_speed"),
+    ("Feed per tooth", "feed_per_tooth"),
+    ("Lead-In Feed (per minute)", "lead_in_feed"),
+    ("Lead-Out Feed (per minute)", "lead_out_feed"),
+    ("Transition feedrate", "transition_feed"),
+    ("Ramp Feed (per minute)", "ramp_feed"),
+    ("Ramp Angle (degrees)", "tool_ramp_angle"),
+    ("Plunge feed per revolution", "plunge_per_rev"),
+    ("Coolant", "coolant"),
+    ("Clearance Height From", "clearance_height_from"),
+    ("Clearance Height Offset", "clearance_height_offset"),
+    ("Retract Height From", "retract_height_from"),
+    ("Retract Height Offset", "retract_height_offset"),
+    ("Feed Height From", "feed_height_from"),
+    ("Feed Height Offset", "feed_height_offset"),
+    ("Top Height From", "top_height_from"),
+    ("Top Height Offset", "top_height_offset"),
+    ("Bottom Height From", "bottom_height_from"),
+    ("Bottom Height Offset", "bottom_height_offset"),
+    ("Tolerance", "tolerance"),
+    ("Sideways Compensation", "direction"),
+    ("Direction", "direction"),
+    ("Compensation Type", "compensation"),
+    ("Side", "side"),
+    ("Minimum Cutting Radius", "min_cutting_radius"),
+    ("Finishing Smoothing Deviation", "finishing_smoothing"),
+    ("Multiple Finishing Passes", "finishing_passes_on"),
+    ("Number of Finishing Passes", "finishing_passes"),
+    ("Finishing Stepover", "finishing_stepover"),
+    ("Finish Feedrate", "finish_feed"),
+    ("Repeat Finishing Pass", "repeat_finishing"),
+    ("Finishing Overlap", "finishing_overlap"),
+    ("Lead End Distance", "lead_end_distance"),
+    ("Outer Corner Mode", "outer_corner"),
+    ("Tangential Extension Distance", "tangential_extension"),
+    ("Preserve Order", "preserve_order"),
+    ("Both Ways", "both_ways"),
+    ("Stepover", "stepover"),
+    ("Cycle", "peck"),
+    ("Maximum Stepover", "roughing_stepover"),
+    ("Smoothing Deviation", "roughing_smoothing"),
+    ("Number of Stepovers", "roughing_passes"),
+    ("Maximum Roughing Stepdown", "step_down"),
+    ("Finishing Stepdowns", "finishing_step_downs"),
+    ("Finishing Stepdown", "finishing_step_down"),
+    ("Wall Taper Angle (deg)", "wall_taper"),
+    ("Approach Mode", "approach"),
+    ("Finish Only at Final Depth", "finish_final_only"),
+    ("Rough Final", "rough_final"),
+    ("Use Even Stepdowns", "even_step_downs"),
+    ("Order by Depth", "order_by_depth"),
+    ("Order by Islands", "order_by_islands"),
+    ("Stock On Islands", "stock_on_islands"),
+    ("Order by Step", "order_by_step"),
+    ("Use Thin Wall", "thin_wall"),
+    ("Radial Stock to Leave", "stock_to_leave"),
+    ("Axial Stock to Leave", "axial_stock"),
+    ("Smoothing Tolerance", "smoothing"),
+    ("Maximum Directional Change", "max_angle"),
+    ("Reduced Feed Radius", "reduced_radius"),
+    ("Reduced Feed Distance", "reduced_distance"),
+    ("Reduced Feedrate", "reduced_feed"),
+    ("Only Inner Corners", "inner_only"),
+    ("High Feedrate Mode", "high_feed_mode"),
+    ("Allow Rapid Retract", "allow_rapid_retract"),
+    ("Safe Distance", "safe_distance"),
+    ("Keep Tool Down", "keep_tool_down"),
+    ("Lift Height", "lift_height"),
+    ("Lead-In (Entry)", "lead_in"),
+    ("Horizontal Lead-In Radius", "lead_radius"),
+    ("Lead-In Sweep Angle", "lead_sweep"),
+    ("Linear Lead-In Distance", "lead_length"),
+    ("Perpendicular", "lead_perpendicular"),
+    ("Vertical Lead-In Radius", "vertical_lead_radius"),
+    ("Lead-Out (Exit)", "lead_out"),
+    ("Same as Lead-In", "lead_out_same"),
+    ("Lead-Out Radius", "lead_out_radius"),
+    ("Linear Lead-Out Distance", "lead_out_length"),
+    ("Ramp Type", "entry"),
+    ("Ramping Angle (deg)", "ramp_angle"),
+    ("Helix Radius", "helix_radius"),
+];
+
+/// The parameter of the row drawn with English `label`: its name in [`OP_PARAMS`], and for the
+/// tool's feeds and speeds whose label carries a unit, by its start.
+fn op_param(label: &str) -> Option<&'static str> {
+    if let Some((_, p)) = OP_PARAMS.iter().find(|(l, _)| *l == label) {
+        return Some(p);
+    }
+    let tr = |s: &str| solidcraft_ui_text::tr_label(s).to_string();
+    [("Surface speed", "surface_speed"), ("Cutting feedrate", "feed"), ("Plunge feedrate", "plunge_feed")]
+        .into_iter()
+        .find(|(l, _)| label.starts_with(&tr(l)) || label.starts_with(l))
+        .map(|(_, p)| p)
+}
+
+/// The field of `f` that parameter `param` is.
+fn op_field<'a>(f: &'a mut OperationForm, param: &str) -> Option<crate::cam_field_menu::FieldRef<'a>> {
+    use crate::cam_field_menu::FieldRef::{Choice, Flag, From, Text};
+    let m = &mut f.more;
+    let t = &mut f.tool;
+    Some(match param {
+        "tool_number" => Text(&mut t.number),
+        "tool_name" => Text(&mut t.name),
+        "tool_shape" => Choice(&mut t.shape),
+        "tool_diameter" => Text(&mut t.diameter),
+        "flute_length" => Text(&mut t.flute_length),
+        "flutes" => Text(&mut t.flutes),
+        "name" => Text(&mut f.name),
+        "rpm" => Text(&mut t.rpm),
+        "surface_speed" => Text(&mut t.surface_speed),
+        "ramp_spindle_speed" => Text(&mut t.ramp_spindle),
+        "feed" => Text(&mut t.feed),
+        "feed_per_tooth" => Text(&mut t.feed_per_tooth),
+        "lead_in_feed" => Text(&mut t.lead_in_feed),
+        "lead_out_feed" => Text(&mut t.lead_out_feed),
+        "transition_feed" => Text(&mut t.transition_feed),
+        "ramp_feed" => Text(&mut t.ramp_feed),
+        "tool_ramp_angle" => Text(&mut t.ramp_angle),
+        "plunge_feed" => Text(&mut t.plunge_feed),
+        "plunge_per_rev" => Text(&mut t.plunge_per_rev),
+        "coolant" => Choice(&mut t.coolant),
+        "clearance_height_from" => From(&mut f.clearance.from),
+        "clearance_height_offset" => Text(&mut f.clearance.offset),
+        "retract_height_from" => From(&mut f.retract.from),
+        "retract_height_offset" => Text(&mut f.retract.offset),
+        "feed_height_from" => From(&mut f.feed.from),
+        "feed_height_offset" => Text(&mut f.feed.offset),
+        "top_height_from" => From(&mut f.top.from),
+        "top_height_offset" => Text(&mut f.top.offset),
+        "bottom_height_from" => From(&mut f.bottom.from),
+        "bottom_height_offset" => Text(&mut f.bottom.offset),
+        "tolerance" => Text(&mut f.tolerance),
+        "direction" => Choice(&mut f.direction),
+        "compensation" => Choice(&mut f.compensation),
+        "side" => Choice(&mut f.side),
+        "min_cutting_radius" => Text(&mut m.min_cutting_radius),
+        "finishing_smoothing" => Text(&mut m.finishing_smoothing),
+        "finishing_passes_on" => Flag(&mut f.finishing_on),
+        "finishing_passes" => Text(&mut f.finishing_count),
+        "finishing_stepover" => Text(&mut f.finishing_stepover),
+        "finish_feed" => Text(&mut f.finish_feed),
+        "repeat_finishing" => Flag(&mut f.repeat_finishing),
+        "finishing_overlap" => Text(&mut m.finishing_overlap),
+        "lead_end_distance" => Text(&mut m.lead_end_distance),
+        "outer_corner" => Choice(&mut m.outer_corner),
+        "tangential_extension" => Text(&mut m.tangential_extension),
+        "preserve_order" => Flag(&mut m.preserve_order),
+        "both_ways" => Flag(&mut m.both_ways),
+        "stepover" => Text(&mut f.stepover),
+        "peck" => Choice(&mut f.peck),
+        "roughing_stepover" => Text(&mut f.roughing_stepover),
+        "roughing_smoothing" => Text(&mut m.roughing_smoothing),
+        "roughing_passes" => Text(&mut f.roughing_count),
+        "step_down" => Text(&mut f.step_down),
+        "finishing_step_downs" => Text(&mut m.finishing_step_downs),
+        "finishing_step_down" => Text(&mut f.finishing_step_down),
+        "wall_taper" => Text(&mut m.wall_taper),
+        "approach" => Choice(&mut m.approach),
+        "finish_final_only" => Flag(&mut m.finish_final_only),
+        "rough_final" => Flag(&mut m.rough_final),
+        "even_step_downs" => Flag(&mut m.even_step_downs),
+        "order_by_depth" => Flag(&mut m.order_by_depth),
+        "order_by_islands" => Flag(&mut m.order_by_islands),
+        "stock_on_islands" => Text(&mut m.stock_on_islands),
+        "order_by_step" => Flag(&mut m.order_by_step),
+        "thin_wall" => Flag(&mut m.thin_wall),
+        "stock_to_leave" => Text(&mut f.stock_to_leave),
+        "axial_stock" => Text(&mut m.axial_stock),
+        "smoothing" => Text(&mut m.smoothing_tolerance),
+        "max_angle" => Text(&mut m.max_angle),
+        "reduced_radius" => Text(&mut m.reduced_radius),
+        "reduced_distance" => Text(&mut m.reduced_distance),
+        "reduced_feed" => Text(&mut m.reduced_feed),
+        "inner_only" => Flag(&mut m.inner_only),
+        "high_feed_mode" => Choice(&mut f.high_feed),
+        "allow_rapid_retract" => Flag(&mut f.allow_rapid_retract),
+        "safe_distance" => Text(&mut f.safe_distance),
+        "keep_tool_down" => Flag(&mut f.keep_tool_down),
+        "lift_height" => Text(&mut f.lift_height),
+        "lead_in" => Flag(&mut f.lead_in),
+        "lead_radius" => Text(&mut f.lead_radius),
+        "lead_sweep" => Text(&mut f.lead_sweep),
+        "lead_length" => Text(&mut f.lead_length),
+        "lead_perpendicular" => Flag(&mut f.lead_perpendicular),
+        "vertical_lead_radius" => Text(&mut f.vertical_radius),
+        "lead_out" => Flag(&mut f.lead_out_on),
+        "lead_out_same" => Flag(&mut f.lead_out_same),
+        "lead_out_radius" => Text(&mut f.lead_out_radius),
+        "lead_out_length" => Text(&mut f.lead_out_length),
+        "entry" => Choice(&mut f.entry),
+        "ramp_angle" => Text(&mut f.ramp_angle),
+        "helix_radius" => Text(&mut f.helix_radius),
+        _ => return None,
+    })
+}
+
+/// The ⋮ menus' work after the rows: a user default saved or put back, the system default put
+/// back, the expression editor opened, or the parameter's name copied.
+fn field_menus(app: &SolveApp, ui: &mut egui::Ui, f: &mut OperationForm) {
+    use crate::cam_field_menu::Action;
+    let kind = f.op.kind_id();
+    let mut asked: Vec<(String, &'static str, Action)> = Vec::new();
+    crate::cam_field_menu::finish(ui, op_param, |label, param, action| asked.push((label.to_string(), param, action)));
+    for (label, param, action) in asked {
+        match action {
+            Action::SaveUser => {
+                if let Some(v) = op_field(f, param).map(|r| r.get()) {
+                    crate::cam_field_menu::save_user_default(ui.ctx(), kind, param, v);
+                }
+            }
+            Action::ResetUser => {
+                if let (Some(v), Some(mut r)) = (crate::cam_field_menu::user_default(ui.ctx(), kind, param), op_field(f, param)) {
+                    r.set(&v);
+                }
+            }
+            Action::ResetSystem => {
+                let mut fresh = operation_form(app, f.op, None);
+                if let (Some(v), Some(mut r)) = (op_field(&mut fresh, param).map(|r| r.get()), op_field(f, param)) {
+                    r.set(&v);
+                }
+            }
+            Action::Expression => {
+                if let Some(v) = op_field(f, param).map(|r| r.get()) {
+                    f.expression = Some((label, v));
+                }
+            }
+            Action::CopyName => ui.ctx().copy_text(param.to_string()),
+        }
+    }
+    // Edit Expression: the field's text in a box of its own, put back on Enter or OK.
+    if let Some((label, mut text)) = f.expression.take() {
+        let title = format!("{}: {}", app.tr_label("Edit Expression"), app.tr_label(&label));
+        let mut keep = true;
+        crate::ui_kit::section(ui, "cam_op_expression", &title, true, |ui| {
+            let enter = crate::ui_kit::text_row(ui, "Expression", &mut text, "").0;
+            ui.horizontal(|ui| {
+                let ok = crate::ui_kit::button(ui, app.tr_label("OK"), crate::ui_kit::Button::Primary).clicked();
+                if ok || enter {
+                    if let Some(mut r) = op_param(&label).and_then(|p| op_field(f, p)) {
+                        r.set(text.trim());
+                    }
+                    keep = false;
+                }
+                if crate::ui_kit::button(ui, app.tr_label("Cancel"), crate::ui_kit::Button::Enabled(true)).clicked() {
+                    keep = false;
+                }
+            });
+        });
+        if keep {
+            f.expression = Some((label, text));
+        }
+    }
+}
+
+/// A new operation's fields filled from the user defaults saved with the ⋮ menus.
+fn apply_user_defaults(ctx: &egui::Context, f: &mut OperationForm) {
+    let kind = f.op.kind_id();
+    for (_, param) in OP_PARAMS {
+        if let (Some(v), Some(mut r)) = (crate::cam_field_menu::user_default(ctx, kind, param), op_field(f, param)) {
+            r.set(&v);
+        }
+    }
+    for param in ["surface_speed", "feed", "plunge_feed"] {
+        if let (Some(v), Some(mut r)) = (crate::cam_field_menu::user_default(ctx, kind, param), op_field(f, param)) {
+            r.set(&v);
+        }
+    }
 }
 
 /// Fusion's Passes tab beyond the fields above, as typed.
@@ -847,6 +1132,8 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
             _ => Default::default(),
         },
         heights_key: String::new(),
+        expression: None,
+        defaults_applied: existing.is_some(),
         more: more_passes_form(app, &passes.more, tool.diameter, existing.map_or(0.0, |o| o.stock_to_leave), tool.feed),
     }
 }
@@ -1223,14 +1510,31 @@ fn height_row(app: &SolveApp, ui: &mut egui::Ui, label: &str, which: &str, op: O
     // Each height has From and Offset rows: its own id scope keeps the five apart.
     ui.push_id(&id, |ui| {
         crate::ui_kit::section(ui, &id, label, true, |ui| {
-            choice_row(ui, "From", &format!("{id}_from"), &mut index, &labels);
-            *enter |= expr_row(ui, "Offset", &mut h.offset);
+            crate::cam_field_menu::choice_row_as(ui, "From", &format!("{label} From"), &format!("{id}_from"), &mut index, &labels);
+            *enter |= crate::cam_field_menu::expr_row_as(ui, "Offset", &format!("{label} Offset"), &mut h.offset);
         });
     });
     h.from = choices.get(index).copied().unwrap_or(h.from);
 }
 
 fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm, inputs: &mut [SelInput]) -> bool {
+    if !f.defaults_applied {
+        f.defaults_applied = true;
+        apply_user_defaults(ui.ctx(), f);
+    }
+    // Every field but the Geometry tab's has its ⋮ menu (Fusion's).
+    let menus = f.shown() != OpTab::Geometry;
+    if menus {
+        crate::cam_field_menu::begin(ui);
+    }
+    let enter = operation_tab_rows(app, ui, f, inputs);
+    if menus {
+        field_menus(app, ui, f);
+    }
+    enter
+}
+
+fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm, inputs: &mut [SelInput]) -> bool {
     let mut enter = false;
     match f.shown() {
         OpTab::Tool => {
@@ -1259,7 +1563,7 @@ fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm, 
             });
             // Fusion's Feed & Speed and Coolant: the picked tool's, changed here for this
             // operation only.
-            crate::dialogs_tool_library::cutting_data(app, ui, &mut f.tool);
+            crate::dialogs_tool_library::cutting_data(app, ui, &mut f.tool, true);
             enter |= text_row(ui, "Name", &mut f.name, "").0;
         }
         OpTab::Geometry => {
@@ -1289,9 +1593,7 @@ fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm, 
         }
         OpTab::Passes => {
             let tr = |l: &str| app.tr_label(l).to_string();
-            let check = |ui: &mut egui::Ui, label: &str, on: &mut bool| {
-                crate::ui_kit::row(ui, app.tr_label(label), |ui| ui.checkbox(on, ""));
-            };
+            let check = |ui: &mut egui::Ui, label: &str, on: &mut bool| crate::cam_field_menu::check(ui, app.tr_label(label), label, on);
             // A section with a checkbox in its heading, as Fusion's Roughing Passes, Multiple
             // Depths, Stock to Leave, Smoothing and Feed Optimization: its rows show when on.
             let switched = |ui: &mut egui::Ui, label: &str, on: &mut bool| {
@@ -1394,9 +1696,7 @@ fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm, 
             }
         }
         OpTab::Linking => {
-            let check = |ui: &mut egui::Ui, label: &str, on: &mut bool| {
-                crate::ui_kit::row(ui, app.tr_label(label), |ui| ui.checkbox(on, ""));
-            };
+            let check = |ui: &mut egui::Ui, label: &str, on: &mut bool| crate::cam_field_menu::check(ui, app.tr_label(label), label, on);
             if f.op != Op::Drill {
                 crate::ui_kit::section(ui, "cam_op_linking", "Linking", true, |ui| {
                     let modes = [
@@ -1966,4 +2266,35 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
     };
     first.push((cmd, Value::Object(args)));
     Ok(first)
+}
+
+#[cfg(test)]
+mod field_menu_tests {
+    use super::*;
+    use crate::scenario::Harness;
+
+    /// Every field the ⋮ menu offers is one of the form's, and a system default put back is the
+    /// new operation's value.
+    #[test]
+    fn every_menu_parameter_names_a_field_that_resets_to_its_default() {
+        let h = Harness::new();
+        for op in [Op::Face, Op::Contour, Op::Pocket, Op::Adaptive, Op::Drill] {
+            let mut f = operation_form(&h.app, op, None);
+            for (label, param) in OP_PARAMS {
+                assert_eq!(op_param(label), Some(*param));
+                assert!(op_field(&mut f, param).is_some(), "{param}");
+            }
+            for param in ["surface_speed", "feed", "plunge_feed"] {
+                assert!(op_field(&mut f, param).is_some(), "{param}");
+            }
+            let fresh = operation_form(&h.app, op, None).lead_sweep;
+            f.lead_sweep = "45".into();
+            let mut system = operation_form(&h.app, op, None);
+            let v = op_field(&mut system, "lead_sweep").map(|r| r.get()).unwrap_or_default();
+            if let Some(mut r) = op_field(&mut f, "lead_sweep") {
+                r.set(&v);
+            }
+            assert_eq!(f.lead_sweep, fresh);
+        }
+    }
 }
