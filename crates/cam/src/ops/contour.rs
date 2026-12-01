@@ -313,7 +313,10 @@ pub fn contour(op: &ContourOp, tool: &Tool) -> Result<Toolpath, CamError> {
             let prefer = op.starts.iter().copied().map(|p| (p, distance_to(&c, p))).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(p, _)| p);
             c.started_near(prefer.unwrap_or(at))
         } else {
-            nearer_end_first(c, at)
+            // An open outline keeps its own way, as Fusion's chain does: its side (and so its
+            // leads) and its climbing depend on it, so it is never turned round to start at the
+            // nearer end.
+            c
         };
         let lead_out = match op.links.lead_out {
             LeadOut::Same => op.lead,
@@ -574,11 +577,6 @@ fn distance_to(c: &Contour, at: [f64; 2]) -> f64 {
     }
 }
 
-fn nearer_end_first(c: Contour, at: [f64; 2]) -> Contour {
-    let a = c.vertices[0].pos();
-    let b = c.vertices[c.vertices.len() - 1].pos();
-    if (b[0] - at[0]).hypot(b[1] - at[1]) < (a[0] - at[0]).hypot(a[1] - at[1]) { c.reversed() } else { c }
-}
 
 #[cfg(test)]
 mod tests {
@@ -880,6 +878,9 @@ mod tests {
         assert!(ups >= 2, "up to the retract height between the depths");
         o.both_ways = true;
         assert_eq!(cuts(&o), vec![[30.0, 0.0, -3.0], [0.0, 0.0, -6.0]]);
+        // Its own way even when the tool starts nearer its end, as Fusion's chain.
+        let back = Contour::open(vec![crate::geom::Vertex::line(30.0, 0.0), crate::geom::Vertex::line(0.0, 0.0)]);
+        assert_eq!(cuts(&op(vec![back], Side::On)), vec![[0.0, 0.0, -3.0], [0.0, 0.0, -6.0]]);
         // Leads at both ends of an open outline, on each depth.
         o.both_ways = false;
         o.lead = Some(Lead::new(1.0, 1.0));
