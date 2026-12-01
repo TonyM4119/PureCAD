@@ -353,6 +353,9 @@ pub struct OperationParams {
     pub keep_tool_down: Option<bool>,
     #[serde(default)]
     pub lift_height: Option<f64>,
+    /// With keep_tool_down, the longest way back the tool stays down for (mm; default 50.8).
+    #[serde(default)]
+    pub stay_down_distance: Option<f64>,
     #[serde(default)]
     pub safe_distance: Option<f64>,
     /// Tool feeds (mm/min): the ramps, the lead in and the lead out.

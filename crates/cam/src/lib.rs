@@ -111,6 +111,7 @@ mod tests {
             lead: None,
             links: Default::default(),
             starts: Vec::new(),
+            both_ways: false,
         };
         let mut program = Program::new("Plate", 15.0);
         for (name, path) in [("Pocket 1", ops::pocket(&pocket, &tool).unwrap()), ("Contour 1", ops::contour(&outline, &tool).unwrap())] {

@@ -261,6 +261,7 @@ pub struct OperationForm {
     pub lead_out_length: String,
     pub vertical_radius: String,
     pub keep_tool_down: bool,
+    pub stay_down_distance: String,
     pub lift_height: String,
     pub safe_distance: String,
     pub tolerance: String,
@@ -370,6 +371,7 @@ const OP_PARAMS: &[(&str, &str)] = &[
     ("Allow Rapid Retract", "allow_rapid_retract"),
     ("Safe Distance", "safe_distance"),
     ("Keep Tool Down", "keep_tool_down"),
+    ("Maximum Stay-Down Distance", "stay_down_distance"),
     ("Lift Height", "lift_height"),
     ("Lead-In (Entry)", "lead_in"),
     ("Horizontal Lead-In Radius", "lead_radius"),
@@ -482,6 +484,7 @@ fn op_field<'a>(f: &'a mut OperationForm, param: &str) -> Option<crate::cam_fiel
         "allow_rapid_retract" => Flag(&mut f.allow_rapid_retract),
         "safe_distance" => Text(&mut f.safe_distance),
         "keep_tool_down" => Flag(&mut f.keep_tool_down),
+        "stay_down_distance" => Text(&mut f.stay_down_distance),
         "lift_height" => Text(&mut f.lift_height),
         "lead_in" => Flag(&mut f.lead_in),
         "lead_radius" => Text(&mut f.lead_radius),
@@ -1193,6 +1196,7 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         lead_out_length: shown_len(app, lead_out.1),
         vertical_radius: linking.vertical_radius.map(|v| shown_len(app, v)).unwrap_or_default(),
         keep_tool_down: linking.keep_tool_down,
+        stay_down_distance: shown_len(app, linking.stay_down_distance.unwrap_or(50.8)),
         lift_height: shown_len(app, linking.lift_height.unwrap_or(0.0)),
         safe_distance: shown_len(app, linking.safe_distance.unwrap_or(1.0)),
         tolerance: shown_len(app, passes.tolerance.unwrap_or(0.01)),
@@ -1949,6 +1953,10 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                     if f.op == Op::Contour {
                         enter |= expr_row(ui, "Safe Distance", &mut f.safe_distance);
                         check(ui, "Keep Tool Down", &mut f.keep_tool_down);
+                        // Fusion's: only while the tool stays down.
+                        if f.keep_tool_down {
+                            enter |= expr_row(ui, "Maximum Stay-Down Distance", &mut f.stay_down_distance);
+                        }
                         enter |= expr_row(ui, "Lift Height", &mut f.lift_height);
                     }
                 });
@@ -2386,6 +2394,7 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
         length_arg(app, &mut args, "safe_distance", "Safe Distance", &f.safe_distance)?;
         if f.keep_tool_down {
             length_arg(app, &mut args, "lift_height", "Lift Height", &f.lift_height)?;
+            length_arg(app, &mut args, "stay_down_distance", "Maximum Stay-Down Distance", &f.stay_down_distance)?;
         }
         length_arg(app, &mut args, "tolerance", "Tolerance", &f.tolerance)?;
         args.insert("compensation".into(), json!(COMPENSATIONS.get(f.compensation).map_or("in_computer", |c| c.0)));

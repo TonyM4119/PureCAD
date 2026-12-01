@@ -1742,6 +1742,9 @@ fn apply_passes(cmd: &str, op: &mut CamOperation, r: &OperationParams) -> Result
     if let Some(v) = r.keep_tool_down {
         l.keep_tool_down = v;
     }
+    if let Some(v) = r.stay_down_distance {
+        l.stay_down_distance = Some(length(cmd, "stay_down_distance", v, 0.0, 100_000.0)?);
+    }
     for (value, slot, what) in [(r.lift_height, &mut l.lift_height, "lift_height"), (r.safe_distance, &mut l.safe_distance, "safe_distance")] {
         if let Some(v) = value {
             *slot = Some(length(cmd, what, v, 0.0, 1000.0)?);
@@ -2934,6 +2937,7 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
                 lead_out_feed: op.tool.extra.lead_out_feed,
                 ramp_feed: op.tool.extra.ramp_feed,
                 keep_down: l.keep_tool_down.then(|| l.lift_height.unwrap_or(0.0).max(l.safe_distance.unwrap_or(1.0))),
+                stay_down_max: l.keep_tool_down.then(|| l.stay_down_distance.unwrap_or(50.8)),
             };
             let base = cam::ops::ContourOp {
                 contours: Vec::new(),
@@ -2955,6 +2959,7 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
                     .map(|g| position_point(s, cmd, g).map(|p| frame.to_work(p)).map(|w| [w[0], w[1]]))
                     .collect::<Result<_>>()
                     .map_err(|e| bad(cmd, format!("{}: a preferred lead-in position: {e}", op.name)))?,
+                both_ways: op.passes.more.both_ways,
             };
             let mut out = cam::Toolpath::default();
             for (side, contours) in groups {

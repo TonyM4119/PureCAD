@@ -1337,6 +1337,10 @@ pub struct CamLinking {
     pub keep_tool_down: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lift_height: Option<f64>,
+    /// Fusion's Maximum Stay-Down Distance: the tool stays down only when the way back to the
+    /// next pass is no longer than this (mm; default 50.8, 2 in).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stay_down_distance: Option<f64>,
     /// The least the tool lifts over the cut when it stays down (mm; default 1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub safe_distance: Option<f64>,
