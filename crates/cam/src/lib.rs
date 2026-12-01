@@ -19,6 +19,7 @@
 pub mod geom;
 pub mod machine;
 pub mod ops;
+pub mod plane;
 pub mod post;
 pub mod program;
 pub mod tool;

@@ -588,7 +588,7 @@ fn setup_preview(s: &mut Session, p: &Value) -> Result<Value> {
             "outline": frame.stock_outline(),
             "faces": frame.stock_faces(),
         },
-        "model": { "size": size(&frame.model), "diameter": (mhi[i] - mlo[i]).hypot(mhi[j] - mlo[j]), "length": mhi[axis] - mlo[axis] },
+        "model": { "size": size(&frame.model), "diameter": cam::plane::length(mhi[i] - mlo[i], mhi[j] - mlo[j]), "length": mhi[axis] - mlo[axis] },
         "origin": frame.origin,
         "axes": frame.axes,
     }))
@@ -1313,7 +1313,7 @@ fn operation_chains(s: &mut Session, p: &Value) -> Result<Value> {
             let tip = frame.to_world([at[0] + dir[0], at[1] + dir[1], z]);
             // The tool's side, where Fusion draws the arrow: left of the way it runs when
             // climbing (the part on its right), right when conventional.
-            let len = dir[0].hypot(dir[1]).max(1e-12);
+            let len = cam::plane::length(dir[0], dir[1]).max(1e-12);
             let k = if climb { 1.0 } else { -1.0 };
             let side = frame.to_world([at[0] - k * dir[1] / len, at[1] + k * dir[0] / len, z]);
             let at = world(at);
@@ -1335,15 +1335,15 @@ fn operation_chains(s: &mut Session, p: &Value) -> Result<Value> {
 /// A segment's start and points along it (an arc's every few degrees), not its end.
 fn sampled(seg: &cam::geom::Segment) -> Vec<[f64; 2]> {
     let Some((c, ccw)) = seg.arc else { return vec![seg.start] };
-    let a0 = (seg.start[1] - c[1]).atan2(seg.start[0] - c[0]);
-    let a1 = (seg.end[1] - c[1]).atan2(seg.end[0] - c[0]);
+    let a0 = cam::plane::angle(seg.start[1] - c[1], seg.start[0] - c[0]);
+    let a1 = cam::plane::angle(seg.end[1] - c[1], seg.end[0] - c[0]);
     let mut sweep = a1 - a0;
     if ccw && sweep <= 1e-12 {
         sweep += std::f64::consts::TAU;
     } else if !ccw && sweep >= -1e-12 {
         sweep -= std::f64::consts::TAU;
     }
-    let r = (seg.start[0] - c[0]).hypot(seg.start[1] - c[1]);
+    let r = cam::plane::length(seg.start[0] - c[0], seg.start[1] - c[1]);
     let steps = ((sweep.abs() / 0.1).ceil() as usize).clamp(2, 128);
     (0..steps)
         .map(|k| {
@@ -1356,7 +1356,7 @@ fn sampled(seg: &cam::geom::Segment) -> Vec<[f64; 2]> {
 /// The middle of a segment and the unit way along it there.
 fn midway(seg: &cam::geom::Segment) -> ([f64; 2], [f64; 2]) {
     let unit = |v: [f64; 2]| {
-        let n = v[0].hypot(v[1]);
+        let n = cam::plane::length(v[0], v[1]);
         if n > 1e-12 { [v[0] / n, v[1] / n] } else { [1.0, 0.0] }
     };
     match seg.arc {
@@ -2186,7 +2186,7 @@ fn frame_at(s: &Session, cmd: &str, setup: &CamSetup, depth: usize) -> Result<Fr
             };
             let (i, j) = Round::across(axis);
             let centre = [(mlo[i] + mhi[i]) / 2.0, (mlo[j] + mhi[j]) / 2.0];
-            let fitted = (mhi[i] - mlo[i]).hypot(mhi[j] - mlo[j]) / 2.0;
+            let fitted = cam::plane::length(mhi[i] - mlo[i], mhi[j] - mlo[j]) / 2.0;
             let model_length = mhi[axis] - mlo[axis];
             let relative = matches!(mode, StockMode::RelativeCylinder | StockMode::RelativeTube);
             let r = match (relative, sp.diameter) {
@@ -2477,7 +2477,7 @@ pub(super) fn contour_in<S: Seg2Geom + Seg2ArcFit>(plane: &Plane, frame: &Frame,
     // The bulge of the arc through a, m (its middle) and b: positive counter-clockwise seen from +Z.
     let bulge = |a: [f64; 2], m: [f64; 2], b: [f64; 2]| {
         let (cx, cy) = (b[0] - a[0], b[1] - a[1]);
-        let c = cx.hypot(cy);
+        let c = cam::plane::length(cx, cy);
         if c < 1e-12 {
             return 0.0;
         }
@@ -2489,7 +2489,7 @@ pub(super) fn contour_in<S: Seg2Geom + Seg2ArcFit>(plane: &Plane, frame: &Frame,
     for seg in segs {
         if seg.is_line_or_arc() {
             let (a, m, b) = (xy(seg, 0.0), xy(seg, 0.5), xy(seg, 1.0));
-            let closed = (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-9;
+            let closed = cam::plane::length(a[0] - b[0], a[1] - b[1]) < 1e-9;
             if !closed && bulge(a, m, b).abs() < 1e-12 {
                 vertices.push(cam::Vertex::new(a[0], a[1], 0.0));
                 continue;
@@ -2509,9 +2509,9 @@ pub(super) fn contour_in<S: Seg2Geom + Seg2ArcFit>(plane: &Plane, frame: &Frame,
                 for w in ts.windows(2) {
                     let (a, b) = (xy(seg, w[0]), xy(seg, w[1]));
                     let m = xy(seg, (w[0] + w[1]) / 2.0);
-                    let chord = (b[0] - a[0]).hypot(b[1] - a[1]);
+                    let chord = cam::plane::length(b[0] - a[0], b[1] - a[1]);
                     let off = if chord < 1e-12 {
-                        (m[0] - a[0]).hypot(m[1] - a[1])
+                        cam::plane::length(m[0] - a[0], m[1] - a[1])
                     } else {
                         ((m[0] - a[0]) * (b[1] - a[1]) - (m[1] - a[1]) * (b[0] - a[0])).abs() / chord
                     };
@@ -2548,11 +2548,11 @@ fn circle_centres(s: &Session, cmd: &str, frame: &Frame, sketch: u64) -> Result<
         {
             let (a, h) = (seg.point_at(0.0), seg.point_at(0.5));
             let e = seg.point_at(1.0);
-            if (a.x - e.x).hypot(a.y - e.y) > 1e-9 {
+            if cam::plane::length(a.x - e.x, a.y - e.y) > 1e-9 {
                 continue;
             }
             let p = work_xy(&ss.plane, frame, (a.x + h.x) / 2.0, (a.y + h.y) / 2.0);
-            if !out.iter().any(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < 1e-6) {
+            if !out.iter().any(|q| cam::plane::length(q[0] - p[0], q[1] - p[1]) < 1e-6) {
                 out.push(p);
             }
         }
@@ -2798,14 +2798,14 @@ fn optimize_feed(path: &mut cam::Toolpath, f: &solidcraft_doc::cam::CamFeedOptim
         at = m.to();
     }
     let flat = |from: [f64; 3], m: &cam::Move| match m {
-        cam::Move::Line { to, .. } => (to[2] - from[2]).abs() < 1e-9 && (to[0] - from[0]).hypot(to[1] - from[1]) > 1e-9,
+        cam::Move::Line { to, .. } => (to[2] - from[2]).abs() < 1e-9 && cam::plane::length(to[0] - from[0], to[1] - from[1]) > 1e-9,
         cam::Move::Arc { to, .. } => (to[2] - from[2]).abs() < 1e-9,
         cam::Move::Rapid { .. } => false,
     };
     // The unit direction a move leaves `from` along, and arrives at its end along.
     let tangents = |from: [f64; 3], m: &cam::Move| -> Option<([f64; 2], [f64; 2])> {
         let unit = |v: [f64; 2]| {
-            let l = v[0].hypot(v[1]);
+            let l = cam::plane::length(v[0], v[1]);
             (l > 1e-12).then(|| [v[0] / l, v[1] / l])
         };
         match *m {
@@ -2840,7 +2840,7 @@ fn optimize_feed(path: &mut cam::Toolpath, f: &solidcraft_doc::cam::CamFeedOptim
         let after = sharp(k);
         match m {
             cam::Move::Line { to, feed } if flat(from, &m) && (before || after) => {
-                let len = (to[0] - from[0]).hypot(to[1] - from[1]);
+                let len = cam::plane::length(to[0] - from[0], to[1] - from[1]);
                 let point = |t: f64| std::array::from_fn(|i| from[i] + (to[i] - from[i]) * t);
                 let d = (f.distance / len).min(1.0);
                 // Up to three pieces: slow, as it was, slow.
@@ -2858,7 +2858,7 @@ fn optimize_feed(path: &mut cam::Toolpath, f: &solidcraft_doc::cam::CamFeedOptim
                 }
             }
             cam::Move::Arc { to, center, ccw, feed } if flat(from, &m) => {
-                let r = (from[0] - center[0]).hypot(from[1] - center[1]);
+                let r = cam::plane::length(from[0] - center[0], from[1] - center[1]);
                 // A tight arc turning into the material is no inner corner.
                 let tight = r < f.radius && (!f.inner_only || ccw == climb);
                 let slowed = if tight || before || after { feed.min(slow) } else { feed };

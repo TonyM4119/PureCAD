@@ -347,7 +347,7 @@ impl Sim {
         let mut top = self.map.bottom;
         for j in j0..=j1 {
             for i in i0..=i1 {
-                if (g.x(i) - p[0]).hypot(g.y(j) - p[1]) <= radius {
+                if cam::plane::length(g.x(i) - p[0], g.y(j) - p[1]) <= radius {
                     top = top.max(self.map.at(i, j));
                 }
             }
@@ -686,10 +686,10 @@ fn part_map(app: &SolveApp, sim: &Sim) -> HeightMap {
         if !part || sim.not_part.contains(&name) {
             continue;
         }
+        // Handed to the CAM crate whole: it reads the triangles (`HeightMap::top_of_mesh`).
         let m = body.mesh();
-        let base = u32::try_from(mesh.vertices.len()).unwrap_or(u32::MAX);
-        mesh.vertices.extend(m.positions.iter().map(|p| to_work([p.x, p.y, p.z])));
-        mesh.triangles.extend(m.triangles.iter().map(|t| [t[0] + base, t[1] + base, t[2] + base]));
+        let solidcraft_engine::geom::Mesh { positions, triangles: corners, .. } = &*m;
+        mesh.append(positions.iter().map(|p| to_work([p.x, p.y, p.z])), corners);
     }
     HeightMap::top_of_mesh(sim.map.grid, sim.map.bottom, &mesh)
 }
@@ -990,7 +990,7 @@ fn paint_spindle(sim: &Sim, tool: &Tool, tip: P3, painter: &egui::Painter, proj:
     let stroke = Stroke::new(2.0, t.error);
     painter.add(egui::Shape::line(points.clone(), stroke));
     let (a, b) = (points[points.len() - 2], points[points.len() - 1]);
-    let way = (b - a).normalized();
+    let way = egui::Vec2::from(cam::plane::unit_f32((b - a).into()));
     if way.x.is_finite() && way.y.is_finite() {
         let side = vec2(-way.y, way.x) * 5.0;
         painter.add(egui::Shape::convex_polygon(vec![b + way * 8.0, b - side, b + side], t.error, Stroke::NONE));

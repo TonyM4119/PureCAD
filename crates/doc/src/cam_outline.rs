@@ -6,7 +6,7 @@
 //! (`Body::planar_edges`); only a free-form edge is followed as short lines along its exact
 //! curve. Nothing here reads a display mesh.
 
-use solidcraft_geom::{Seg2Geom, Vec2Geom, Vec3Geom};
+use solidcraft_geom::{Seg2Geom, Vec2Geom};
 use solidcraft_kernel::api::{Plane, Seg2, Vec2, Vec3};
 
 use crate::ModelBody;
@@ -77,7 +77,10 @@ pub fn edge_pieces(body: &ModelBody, plane: &WorkPlane, ids: &[usize], max: usiz
 fn along(plane: &WorkPlane, points: &[Vec3]) -> Vec<Piece> {
     let uv = |p: &Vec3| {
         let d = *p - plane.origin;
-        Vec2::new(d.dot(plane.x), d.dot(plane.y))
+        Vec2::new(
+            solidcraft_cam::plane::dot3([d.x, d.y, d.z], [plane.x.x, plane.x.y, plane.x.z]),
+            solidcraft_cam::plane::dot3([d.x, d.y, d.z], [plane.y.x, plane.y.y, plane.y.z]),
+        )
     };
     points.windows(2).map(|w| Seg2::Line { a: uv(&w[0]), b: uv(&w[1]) }).filter(|s| s.start().dist(s.end()) > 1e-12).collect()
 }

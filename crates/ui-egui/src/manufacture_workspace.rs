@@ -7,6 +7,7 @@
 //! are coming soon.
 
 use crate::SolveApp;
+use solidcraft_engine::cam::plane as cam_plane;
 
 /// Whether the Manufacture workspace is shown.
 pub fn active(app: &SolveApp) -> bool {
@@ -455,7 +456,7 @@ fn box_point_at(app: &SolveApp, proj: &crate::viewport::Proj, pos: egui::Pos2) -
     points
         .iter()
         .enumerate()
-        .filter_map(|(k, p)| proj.to_screen_xyz(*p).map(|s| (k, s.distance(pos))))
+        .filter_map(|(k, p)| proj.to_screen_xyz(*p).map(|s| (k, cam_plane::distance_f32(s.into(), pos.into()))))
         .filter(|(_, d)| *d <= BOX_POINT_REACH)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(k, _)| k)
@@ -621,7 +622,7 @@ fn paint_chains(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport:
         let (Some(at), Some(dir)) = (at, dir) else { continue };
         let tip = [at[0] + dir[0], at[1] + dir[1], at[2] + dir[2]];
         let (Some(a), Some(b)) = (proj.to_screen_xyz(at), proj.to_screen_xyz(tip)) else { continue };
-        let way = (b - a).normalized();
+        let way = egui::Vec2::from(cam_plane::unit_f32((b - a).into()));
         if !way.x.is_finite() || !way.y.is_finite() {
             continue;
         }
@@ -631,7 +632,7 @@ fn paint_chains(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport:
         let out: Option<[f64; 3]> = serde_json::from_value(l["arrow"]["out"].clone()).ok();
         let off = out
             .and_then(|o| proj.to_screen_xyz([at[0] + o[0], at[1] + o[1], at[2] + o[2]]))
-            .map(|p| (p - a).normalized())
+            .map(|p| egui::Vec2::from(cam_plane::unit_f32((p - a).into())))
             .filter(|v| v.x.is_finite() && v.y.is_finite())
             .unwrap_or(egui::Vec2::ZERO);
         let a = a + off * size * 0.6;

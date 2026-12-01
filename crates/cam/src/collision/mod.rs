@@ -91,6 +91,13 @@ pub struct TriMesh {
 }
 
 impl TriMesh {
+    /// Adds a mesh: its `vertices` and its `triangles`' corners, indices into those vertices.
+    pub fn append(&mut self, vertices: impl IntoIterator<Item = P3>, triangles: &[[u32; 3]]) {
+        let base = u32::try_from(self.vertices.len()).unwrap_or(u32::MAX);
+        self.vertices.extend(vertices);
+        self.triangles.extend(triangles.iter().map(|t| [t[0].saturating_add(base), t[1].saturating_add(base), t[2].saturating_add(base)]));
+    }
+
     fn faces(&self) -> Vec<[P3; 3]> {
         self.triangles
             .iter()

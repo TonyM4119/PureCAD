@@ -53,7 +53,7 @@ fn part_on_left(
     let Some(seg) = path.segments().into_iter().next() else { return false };
     let (d, len) = {
         let d = [seg.end[0] - seg.start[0], seg.end[1] - seg.start[1]];
-        let len = d[0].hypot(d[1]);
+        let len = cam::plane::length(d[0], d[1]);
         (d, len)
     };
     if len <= 1e-9 {
@@ -297,7 +297,7 @@ fn merged_lines(mut path: cam::Contour) -> cam::Contour {
     while i + 1 < path.vertices.len() {
         let (a, m, b) = (path.vertices[i - 1], path.vertices[i], path.vertices[i + 1]);
         let (u, v) = ([m.x - a.x, m.y - a.y], [b.x - m.x, b.y - m.y]);
-        let (lu, lv) = (u[0].hypot(u[1]), v[0].hypot(v[1]));
+        let (lu, lv) = (cam::plane::length(u[0], u[1]), cam::plane::length(v[0], v[1]));
         let straight = a.bulge.abs() < 1e-12 && m.bulge.abs() < 1e-12;
         let on = lu > 1e-12 && lv > 1e-12 && (u[0] * v[1] - u[1] * v[0]).abs() <= 1e-9 * lu * lv && u[0] * v[0] + u[1] * v[1] > 0.0;
         if straight && on {
