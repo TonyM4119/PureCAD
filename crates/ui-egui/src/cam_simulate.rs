@@ -156,7 +156,14 @@ impl Sim {
                 continue;
             }
             let samples = samples(&moves, &times);
-            ops.push(SimOp { id: op["id"].as_u64().unwrap_or_default(), name: op["name"].as_str().unwrap_or_default().to_string(), tool, moves, times, samples });
+            ops.push(SimOp {
+                id: op["id"].as_u64().unwrap_or_default(),
+                name: op["name"].as_str().unwrap_or_default().to_string(),
+                tool,
+                moves,
+                times,
+                samples,
+            });
         }
         let stats = ops.iter().map(op_stats).collect();
         let min = v3(&reply["stock"]["min"])?;
@@ -505,7 +512,8 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
 /// The Simulate card: Display and Info tabs, and Exit Simulation. Whether it stays open.
 fn card(app: &SolveApp, ctx: &egui::Context, sim: &mut Sim) -> bool {
     let t = solidcraft_theme::Tokens::get();
-    let at = app.viewport.rect.map_or(egui::pos2(t.space_24 * 40.0, t.space_24 * 4.0), |r| egui::pos2(r.right() - t.space_12, r.top() + t.space_24 * 3.0));
+    let at =
+        app.viewport.rect.map_or(egui::pos2(t.space_24 * 40.0, t.space_24 * 4.0), |r| egui::pos2(r.right() - t.space_12, r.top() + t.space_24 * 3.0));
     let title = app.tr_label("Simulate").to_uppercase();
     let (closed, action) = crate::ui_kit::Window::new(egui::Id::unique("sc_cam_simulate"), "cam_simulate", &title)
         .placed(egui::Align2::RIGHT_TOP, at)
@@ -573,7 +581,9 @@ fn info_tab(app: &SolveApp, ui: &mut egui::Ui, sim: &Sim) {
             line(ui, "Tool", format!("T{} {} (Ø{})", op.tool.number, op.tool.name, len(op.tool.diameter)));
             let (kind, feed) = match op.moves[mi] {
                 Move::Rapid { .. } => (app.tr_label("Rapid").to_string(), String::new()),
-                Move::Line { feed, .. } | Move::Arc { feed, .. } => (app.tr_label("Feed").to_string(), crate::dialogs_tool_library::shown_feed(app, feed)),
+                Move::Line { feed, .. } | Move::Arc { feed, .. } => {
+                    (app.tr_label("Feed").to_string(), crate::dialogs_tool_library::shown_feed(app, feed))
+                }
             };
             line(ui, "Move", if feed.is_empty() { kind } else { format!("{kind} {feed}") });
             line(ui, "X", len(tip[0]));
@@ -691,7 +701,10 @@ fn playback_bar(app: &SolveApp, ctx: &egui::Context, sim: &mut Sim, view: Rect) 
     let button = t.space_24;
     let width = button * 7.0 + t.space_4 * 6.0 + t.space_12 * 2.0;
     let height = button * 2.0 + t.space_12 * 2.0;
-    let rect = Rect::from_center_size(egui::pos2(view.center().x, view.bottom() - t.space_24 * 3.0 - height / 2.0), vec2(width.max(t.space_24 * 12.0), height));
+    let rect = Rect::from_center_size(
+        egui::pos2(view.center().x, view.bottom() - t.space_24 * 3.0 - height / 2.0),
+        vec2(width.max(t.space_24 * 12.0), height),
+    );
     let container = crate::ui_kit::Container::new(ctx, crate::ui_kit::Surface::Navigation);
     let frame = container.frame(ctx, t.overlay, crate::frame::Side::Right);
     container.area(egui::Id::unique("sc_cam_sim_bar")).order(egui::Order::Middle).fixed_pos(rect.min).fade_in(false).show(ctx, |ui| {
@@ -737,7 +750,10 @@ fn playback_bar(app: &SolveApp, ctx: &egui::Context, sim: &mut Sim, view: Rect) 
                 }
             }
         }
-        let slider = Rect::from_min_max(egui::pos2(outer.left() + t.space_12, outer.top() + t.space_12 * 1.5 + button), egui::pos2(outer.right() - t.space_12, outer.bottom() - t.space_4));
+        let slider = Rect::from_min_max(
+            egui::pos2(outer.left() + t.space_12, outer.top() + t.space_12 * 1.5 + button),
+            egui::pos2(outer.right() - t.space_12, outer.bottom() - t.space_4),
+        );
         ui.scope_builder(egui::UiBuilder::new().max_rect(slider), |ui| {
             ui.spacing_mut().slider_width = slider.width() - t.space_12;
             let mut at = sim.time;
@@ -1014,7 +1030,16 @@ mod tests {
     use super::*;
 
     fn reply() -> Value {
-        let tool = Tool { number: 1, name: "6 mm".into(), shape: cam::tool::ToolShape::FlatEndMill, diameter: 6.0, flute_length: 20.0, length: 30.0, flutes: 2, cutting: None };
+        let tool = Tool {
+            number: 1,
+            name: "6 mm".into(),
+            shape: cam::tool::ToolShape::FlatEndMill,
+            diameter: 6.0,
+            flute_length: 20.0,
+            length: 30.0,
+            flutes: 2,
+            cutting: None,
+        };
         serde_json::json!({
             "setup": 1, "origin": [0.0, 0.0, 0.0], "axes": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
             "stock": { "min": [0.0, 0.0, -10.0], "max": [40.0, 20.0, 0.0] }, "seconds": 3.0,

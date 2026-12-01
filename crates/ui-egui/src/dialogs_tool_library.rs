@@ -119,7 +119,8 @@ pub fn shown_len(app: &SolveApp, mm: f64) -> String {
     let v = mm * k;
     let places = (2..=4).find(|&p| (format!("{v:.p$}").parse::<f64>().unwrap_or(v) - v).abs() < 1e-9).unwrap_or(4);
     let text = format!("{v:.places$}");
-    let text = if text.trim_start_matches('-').trim_matches(|c| c == '0' || c == '.').is_empty() { text.trim_start_matches('-').to_string() } else { text };
+    let text =
+        if text.trim_start_matches('-').trim_matches(|c| c == '0' || c == '.').is_empty() { text.trim_start_matches('-').to_string() } else { text };
     format!("{text} {unit}")
 }
 
@@ -285,7 +286,11 @@ pub fn tool_from_fields(app: &SolveApp, f: &ToolFields) -> Result<CamTool, Strin
             ramp_feed: if f.follows.ramp_feed { None } else { optional_feed("Ramp Feed (per minute)", &f.ramp_feed)? },
             lead_in_feed: if f.follows.lead_in { None } else { optional_feed("Lead-In Feed (per minute)", &f.lead_in_feed)? },
             lead_out_feed: if f.follows.lead_out { None } else { optional_feed("Lead-Out Feed (per minute)", &f.lead_out_feed)? },
-            ramp_angle: if f.ramp_angle.trim().is_empty() { None } else { Some(plain(&f.ramp_angle).ok_or_else(|| bad("Ramp Angle (degrees)", &f.ramp_angle))?) },
+            ramp_angle: if f.ramp_angle.trim().is_empty() {
+                None
+            } else {
+                Some(plain(&f.ramp_angle).ok_or_else(|| bad("Ramp Angle (degrees)", &f.ramp_angle))?)
+            },
             stepover: if f.use_stepover { optional("Stepover", &f.stepover)? } else { None },
             stepdown: if f.use_stepdown { optional("Stepdown", &f.stepdown)? } else { None },
             ramp_spindle_speed: if f.follows.ramp_spindle || f.ramp_spindle.trim().is_empty() {
@@ -484,7 +489,11 @@ fn paint_glyph(painter: &egui::Painter, rect: egui::Rect, shape: CamToolShape, i
             painter.circle_filled(egui::pos2(c, body_end), w, ink);
         }
         CamToolShape::VBit | CamToolShape::Drill => {
-            painter.add(egui::Shape::convex_polygon(vec![egui::pos2(c - w, body_end), egui::pos2(c + w, body_end), egui::pos2(c, bottom)], ink, egui::Stroke::NONE));
+            painter.add(egui::Shape::convex_polygon(
+                vec![egui::pos2(c - w, body_end), egui::pos2(c + w, body_end), egui::pos2(c, bottom)],
+                ink,
+                egui::Stroke::NONE,
+            ));
         }
         CamToolShape::FlatEndMill | CamToolShape::BullNose => {}
     }
@@ -560,7 +569,11 @@ fn tools_pane(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut LibraryForm, height
                         let tool = serde_json::to_value(&tool).unwrap_or(Value::Null);
                         ok &= app.run("cam.library.put", json!({ "library": name, "tool": tool, "replace": null })).is_ok();
                     }
-                    f.note = Some(if ok { Ok(app.tr_label("Starter tools added").to_string()) } else { Err(app.tr_label("Some tools could not be added").to_string()) });
+                    f.note = Some(if ok {
+                        Ok(app.tr_label("Starter tools added").to_string())
+                    } else {
+                        Err(app.tr_label("Some tools could not be added").to_string())
+                    });
                     reload(app, f);
                     ok
                 }
@@ -590,62 +603,87 @@ fn tools_pane(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut LibraryForm, height
     let font = egui::TextStyle::Body.resolve(ui.style());
     let (head, _) = ui.allocate_exact_size(egui::vec2(width, row_h), egui::Sense::hover());
     for (x, h) in cols.iter().zip(heads) {
-        ui.painter().text(egui::pos2(head.left() + width * x + 4.0, head.center().y), egui::Align2::LEFT_CENTER, app.tr_label(h), font.clone(), ui.visuals().weak_text_color());
+        ui.painter().text(
+            egui::pos2(head.left() + width * x + 4.0, head.center().y),
+            egui::Align2::LEFT_CENTER,
+            app.tr_label(h),
+            font.clone(),
+            ui.visuals().weak_text_color(),
+        );
     }
     let table_height = (height * 0.55).max(row_h * 4.0);
-    egui::ScrollArea::vertical().id_salt("cam_lib_table").max_height(table_height).min_scrolled_height(table_height).auto_shrink([false, false]).show(ui, |ui| {
-        let group = match &local {
-            Some(name) => name.clone(),
-            None => app.tr_label("Document").to_string(),
-        };
-        let (band, _) = ui.allocate_exact_size(egui::vec2(width, row_h), egui::Sense::hover());
-        ui.painter().rect_filled(band, 0.0, ui.visuals().faint_bg_color);
-        ui.painter().text(egui::pos2(band.left() + 4.0, band.center().y), egui::Align2::LEFT_CENTER, &group, font.clone(), text_colour);
-        if tools.is_empty() {
-            let text = if all.is_empty() { app.tr_label("No tools yet: add one with New Tool.") } else { app.tr_label("No tool matches the filters.") };
-            ui.label(text);
-        }
-        for tool in &tools {
-            let (rect, response) = ui.allocate_exact_size(egui::vec2(width, row_h), egui::Sense::click());
-            let picked = f.selected == Some(tool.number);
-            if picked {
-                ui.painter().rect_filled(rect, 2.0, ui.visuals().selection.bg_fill);
-            } else if response.hovered() {
-                ui.painter().rect_filled(rect, 2.0, ui.visuals().widgets.hovered.weak_bg_fill);
+    egui::ScrollArea::vertical()
+        .id_salt("cam_lib_table")
+        .max_height(table_height)
+        .min_scrolled_height(table_height)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            let group = match &local {
+                Some(name) => name.clone(),
+                None => app.tr_label("Document").to_string(),
+            };
+            let (band, _) = ui.allocate_exact_size(egui::vec2(width, row_h), egui::Sense::hover());
+            ui.painter().rect_filled(band, 0.0, ui.visuals().faint_bg_color);
+            ui.painter().text(egui::pos2(band.left() + 4.0, band.center().y), egui::Align2::LEFT_CENTER, &group, font.clone(), text_colour);
+            if tools.is_empty() {
+                let text =
+                    if all.is_empty() { app.tr_label("No tools yet: add one with New Tool.") } else { app.tr_label("No tool matches the filters.") };
+                ui.label(text);
             }
-            let glyph = egui::Rect::from_center_size(egui::pos2(rect.left() + width * 0.025, rect.center().y), egui::vec2(row_h * 0.5, row_h * 0.8));
-            paint_glyph(ui.painter(), glyph, tool.shape, text_colour);
-            let cells = [
-                row_name(app, tool),
-                tool.extra.corner_radius.filter(|r| *r > 0.0).map(|r| crate::prefs::show_mm(app, r, 1)).unwrap_or_default(),
-                crate::prefs::show_mm(app, tool.diameter, 1),
-                crate::prefs::show_mm(app, tool.flute_length, 1),
-                tool.extra.overall_length.map(|v| crate::prefs::show_mm(app, v, 1)).unwrap_or_default(),
-                app.tr_label(tool.shape.label()).to_string(),
-            ];
-            for (k, cell) in cells.iter().enumerate() {
-                let x = rect.left() + width * cols[k + 1] + 4.0;
-                let w = width * (cols.get(k + 2).copied().unwrap_or(1.0) - cols[k + 1]) - 8.0;
-                let clip = egui::Rect::from_min_max(egui::pos2(x, rect.top()), egui::pos2(x + w.max(1.0), rect.bottom()));
-                ui.painter().with_clip_rect(clip).text(egui::pos2(x, rect.center().y), egui::Align2::LEFT_CENTER, cell, font.clone(), text_colour);
+            for tool in &tools {
+                let (rect, response) = ui.allocate_exact_size(egui::vec2(width, row_h), egui::Sense::click());
+                let picked = f.selected == Some(tool.number);
+                if picked {
+                    ui.painter().rect_filled(rect, 2.0, ui.visuals().selection.bg_fill);
+                } else if response.hovered() {
+                    ui.painter().rect_filled(rect, 2.0, ui.visuals().widgets.hovered.weak_bg_fill);
+                }
+                let glyph =
+                    egui::Rect::from_center_size(egui::pos2(rect.left() + width * 0.025, rect.center().y), egui::vec2(row_h * 0.5, row_h * 0.8));
+                paint_glyph(ui.painter(), glyph, tool.shape, text_colour);
+                let cells = [
+                    row_name(app, tool),
+                    tool.extra.corner_radius.filter(|r| *r > 0.0).map(|r| crate::prefs::show_mm(app, r, 1)).unwrap_or_default(),
+                    crate::prefs::show_mm(app, tool.diameter, 1),
+                    crate::prefs::show_mm(app, tool.flute_length, 1),
+                    tool.extra.overall_length.map(|v| crate::prefs::show_mm(app, v, 1)).unwrap_or_default(),
+                    app.tr_label(tool.shape.label()).to_string(),
+                ];
+                for (k, cell) in cells.iter().enumerate() {
+                    let x = rect.left() + width * cols[k + 1] + 4.0;
+                    let w = width * (cols.get(k + 2).copied().unwrap_or(1.0) - cols[k + 1]) - 8.0;
+                    let clip = egui::Rect::from_min_max(egui::pos2(x, rect.top()), egui::pos2(x + w.max(1.0), rect.bottom()));
+                    ui.painter().with_clip_rect(clip).text(
+                        egui::pos2(x, rect.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        cell,
+                        font.clone(),
+                        text_colour,
+                    );
+                }
+                if response.clicked() {
+                    f.selected = Some(tool.number);
+                }
+                // A double click opens the tool, as Fusion's Edit does.
+                if response.double_clicked() {
+                    f.selected = Some(tool.number);
+                    f.edit = Some((Some(tool.number), tool_fields(app, tool)));
+                    f.tab = 0;
+                }
             }
-            if response.clicked() {
-                f.selected = Some(tool.number);
-            }
-            // A double click opens the tool, as Fusion's Edit does.
-            if response.double_clicked() {
-                f.selected = Some(tool.number);
-                f.edit = Some((Some(tool.number), tool_fields(app, tool)));
-                f.tab = 0;
-            }
-        }
-    });
+        });
     ui.separator();
     // The picked tool's cutting data, or what to do.
     let picked = f.selected.and_then(|n| tools.iter().find(|t| t.number == n)).cloned();
     let Some(tool) = picked else {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(width, (height - table_height).max(row_h * 3.0) * 0.6), egui::Sense::hover());
-        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, app.tr_label("Select a tool"), egui::TextStyle::Heading.resolve(ui.style()), ui.visuals().weak_text_color());
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            app.tr_label("Select a tool"),
+            egui::TextStyle::Heading.resolve(ui.style()),
+            ui.visuals().weak_text_color(),
+        );
         return enter;
     };
     ui.horizontal(|ui| {
@@ -689,12 +727,21 @@ fn tool_editor(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut LibraryForm, heigh
                 Err(_) => fields.name.clone(),
             };
             ui.label(egui::RichText::new(format!("{library}  /  {title}")).weak());
-            let labels = [app.tr_label("General"), app.tr_label("Cutter"), app.tr_label("Shaft"), app.tr_label("Cutting data"), app.tr_label("Post processor")];
+            let labels = [
+                app.tr_label("General"),
+                app.tr_label("Cutter"),
+                app.tr_label("Shaft"),
+                app.tr_label("Cutting data"),
+                app.tr_label("Post processor"),
+            ];
             f.tab = f.tab.min(labels.len() - 1);
             crate::ui_kit::segmented(ui, &mut f.tab, &labels, crate::ui_kit::Segments { page_switch: true, compact: true, ..Default::default() });
-            egui::ScrollArea::vertical().id_salt("cam_lib_editor").max_height((height - t.control_height * 3.5).max(t.control_height * 4.0)).show(ui, |ui| {
-                save |= editor(app, ui, f.tab, &mut fields);
-            });
+            egui::ScrollArea::vertical().id_salt("cam_lib_editor").max_height((height - t.control_height * 3.5).max(t.control_height * 4.0)).show(
+                ui,
+                |ui| {
+                    save |= editor(app, ui, f.tab, &mut fields);
+                },
+            );
             ui.horizontal(|ui| {
                 save |= crate::ui_kit::button(ui, app.tr_label("Save Tool"), crate::ui_kit::Button::Primary).clicked();
                 cancel |= crate::ui_kit::button(ui, app.tr_label("Cancel"), crate::ui_kit::Button::Enabled(true)).clicked();
@@ -812,7 +859,13 @@ fn paint_tool_picture(app: &SolveApp, ui: &egui::Ui, rect: egui::Rect, f: &ToolF
     p.circle_filled(tip, 3.5, visuals.text_color());
     // The grid's size.
     let label = if inches(app) && (step - 6.35).abs() < 1e-9 { "1/4 in".to_string() } else { crate::prefs::show_mm(app, step, 1) };
-    p.text(rect.right_bottom() + egui::vec2(-8.0, -6.0), egui::Align2::RIGHT_BOTTOM, label, egui::TextStyle::Small.resolve(ui.style()), visuals.weak_text_color());
+    p.text(
+        rect.right_bottom() + egui::vec2(-8.0, -6.0),
+        egui::Align2::RIGHT_BOTTOM,
+        label,
+        egui::TextStyle::Small.resolve(ui.style()),
+        visuals.weak_text_color(),
+    );
 }
 
 fn editor(app: &SolveApp, ui: &mut egui::Ui, tab: usize, f: &mut ToolFields) -> bool {

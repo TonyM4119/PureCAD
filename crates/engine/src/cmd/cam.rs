@@ -9,12 +9,12 @@
 use serde_json::{Value, json};
 use solidcraft_cam as cam;
 use solidcraft_doc::cam::{
-    AxisDir, CamChain, CamChainKind, CamEntry, HighFeedMode, ChainExtension, ChainLoops, ChainSide, CamLead, CamLeadOut, CamOperation, CamOperationKind, CamPasses, CamPoint, CamProfiles, CamRadialPasses, CamSetup, CamTabs,
-    CamTool, CamToolShape, Compensation, ContourSide, CutDirection, Height, HeightFrom, OriginOn, StockMode, StockOffsetMode, StockPoint,
-    StockPosition, WcsMode,
+    AxisDir, CamChain, CamChainKind, CamEntry, CamLead, CamLeadOut, CamOperation, CamOperationKind, CamPasses, CamPoint, CamProfiles,
+    CamRadialPasses, CamSetup, CamTabs, CamTool, CamToolShape, ChainExtension, ChainLoops, ChainSide, Compensation, ContourSide, CutDirection,
+    Height, HeightFrom, HighFeedMode, OriginOn, StockMode, StockOffsetMode, StockPoint, StockPosition, WcsMode,
 };
-use solidcraft_doc::construct::GeoRef;
 use solidcraft_doc::cam_outline::WorkPlane as Plane;
+use solidcraft_doc::construct::GeoRef;
 use solidcraft_doc::{ProfileSel, SolvedSketch};
 use solidcraft_geom::{Seg2ArcFit, Seg2Geom};
 
@@ -22,8 +22,8 @@ use super::CommandSpec;
 use crate::params::bad;
 use crate::schema::TypedContract;
 use crate::schema::cam::{
-    HeightParams, LibraryCopy, LibraryRef, LibraryTool, OperationParams, OperationRef, PostParams, SetupParams, SetupRef, SimulateParams, ToolFile, ToolParams,
-    ToolPut, ToolRef,
+    HeightParams, LibraryCopy, LibraryRef, LibraryTool, OperationParams, OperationRef, PostParams, SetupParams, SetupRef, SimulateParams, ToolFile,
+    ToolParams, ToolPut, ToolRef,
 };
 use crate::{Result, Session};
 
@@ -1360,10 +1360,9 @@ fn midway(seg: &cam::geom::Segment) -> ([f64; 2], [f64; 2]) {
         if n > 1e-12 { [v[0] / n, v[1] / n] } else { [1.0, 0.0] }
     };
     match seg.arc {
-        None => (
-            [(seg.start[0] + seg.end[0]) / 2.0, (seg.start[1] + seg.end[1]) / 2.0],
-            unit([seg.end[0] - seg.start[0], seg.end[1] - seg.start[1]]),
-        ),
+        None => {
+            ([(seg.start[0] + seg.end[0]) / 2.0, (seg.start[1] + seg.end[1]) / 2.0], unit([seg.end[0] - seg.start[0], seg.end[1] - seg.start[1]]))
+        }
         Some((c, ccw)) => {
             let points = sampled(seg);
             let at = points.get(points.len() / 2).copied().unwrap_or(seg.start);
@@ -1635,10 +1634,29 @@ fn apply_linking(s: &Session, cmd: &str, op: &mut CamOperation, r: &OperationPar
 /// The rest of the Passes tab as given, each length and count in range.
 fn more_passes(cmd: &str, v: &Value) -> Result<solidcraft_doc::cam::CamMorePasses> {
     let known = [
-        "min_cutting_radius", "finishing_smoothing", "finishing_overlap", "lead_end_distance", "outer_corner", "tangential_extension",
-        "preserve_order", "both_ways", "roughing_smoothing", "finishing_step_downs", "wall_taper", "approach", "finish_final_only",
-        "no_rough_final", "uneven_step_downs", "order_by_depth", "no_order_by_islands", "stock_on_islands", "order_by_step", "thin_wall",
-        "axial_stock", "smoothing", "feed_optimization",
+        "min_cutting_radius",
+        "finishing_smoothing",
+        "finishing_overlap",
+        "lead_end_distance",
+        "outer_corner",
+        "tangential_extension",
+        "preserve_order",
+        "both_ways",
+        "roughing_smoothing",
+        "finishing_step_downs",
+        "wall_taper",
+        "approach",
+        "finish_final_only",
+        "no_rough_final",
+        "uneven_step_downs",
+        "order_by_depth",
+        "no_order_by_islands",
+        "stock_on_islands",
+        "order_by_step",
+        "thin_wall",
+        "axial_stock",
+        "smoothing",
+        "feed_optimization",
     ];
     let obj = v.as_object().ok_or_else(|| bad(cmd, "`more_passes` must be an object"))?;
     if let Some(k) = obj.keys().find(|k| !known.contains(&k.as_str())) {
@@ -2889,7 +2907,9 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
     let tolerance = op.passes.tolerance.unwrap_or(0.01);
     // Stock left on the floor raises the bottom of a contour, pocket or adaptive.
     let axial = match op.kind {
-        CamOperationKind::Contour { .. } | CamOperationKind::Pocket { .. } | CamOperationKind::Adaptive { .. } => op.passes.more.axial_stock.unwrap_or(0.0),
+        CamOperationKind::Contour { .. } | CamOperationKind::Pocket { .. } | CamOperationKind::Adaptive { .. } => {
+            op.passes.more.axial_stock.unwrap_or(0.0)
+        }
         _ => 0.0,
     };
     if axial > 0.0 && bottom + axial >= top - 1e-9 {
@@ -3015,7 +3035,12 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
                 cutting,
                 entry,
                 tabs: tabs.map(|t| cam::ops::Tabs { layout: cam::ops::TabLayout::Count { count: t.count }, width: t.width, height: t.height }),
-                lead: op.linking.lead.map(|l| cam::ops::Lead { radius: l.radius, length: l.length, sweep: l.sweep.unwrap_or(90.0), perpendicular: l.perpendicular }),
+                lead: op.linking.lead.map(|l| cam::ops::Lead {
+                    radius: l.radius,
+                    length: l.length,
+                    sweep: l.sweep.unwrap_or(90.0),
+                    perpendicular: l.perpendicular,
+                }),
                 links,
                 // Preferred lead-in positions, in work X and Y; none picked: where the arrows are.
                 starts: if op.positions.lead_in.is_empty() {

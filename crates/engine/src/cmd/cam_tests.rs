@@ -43,12 +43,10 @@ fn face_pocket_contour_and_drill_make_toolpaths_and_g_code() {
     run(&mut s, "cam.setup.new", json!({"stock_top": 1, "dialect": "grbl"}));
     run(&mut s, "cam.2d.face", json!({"tool_diameter": 12}));
     // The sketch's profiles: the rectangle, the two circles and nothing else (no outer frame).
-    let pocket = run(&mut s, "cam.2d.pocket", json!({"sketch": sketch, "profiles": [rect_profile(&s, sketch)], "depth": 4, "step_down": 2}));
-    run(
-        &mut s,
-        "cam.2d.contour",
-        json!({"sketch": sketch, "profiles": [rect_profile(&s, sketch)], "side": "inside", "depth": 4, "tool_diameter": 3}),
-    );
+    let profile = rect_profile(&s, sketch);
+    let pocket = run(&mut s, "cam.2d.pocket", json!({"sketch": sketch, "profiles": [profile], "depth": 4, "step_down": 2}));
+    let profile = rect_profile(&s, sketch);
+    run(&mut s, "cam.2d.contour", json!({"sketch": sketch, "profiles": [profile], "side": "inside", "depth": 4, "tool_diameter": 3}));
     run(&mut s, "cam.drill", json!({"sketch": sketch, "depth": 10, "peck": true}));
     let setup = &s.doc.cam.setups[0];
     assert_eq!(setup.operations.iter().map(|o| o.name.as_str()).collect::<Vec<_>>(), ["Face1", "2D Pocket1", "2D Contour1", "Drill1"]);
@@ -107,7 +105,8 @@ fn rect_profile(s: &Session, sketch: u64) -> usize {
 fn every_post_processor_writes_the_setup() {
     let (mut s, sketch) = plate();
     run(&mut s, "cam.setup.new", json!({}));
-    run(&mut s, "cam.2d.contour", json!({"sketch": sketch, "profiles": [rect_profile(&s, sketch)], "depth": 2}));
+    let profile = rect_profile(&s, sketch);
+    run(&mut s, "cam.2d.contour", json!({"sketch": sketch, "profiles": [profile], "depth": 2}));
     for dialect in solidcraft_cam::dialects() {
         let posted = s.execute("cam.post", &json!({"dialect": dialect.id()}));
         assert!(posted.is_ok_and(|p| p["lines"].as_u64().unwrap_or(0) > 5), "{}", dialect.id());
@@ -120,8 +119,8 @@ fn operations_edit_and_delete_and_bad_input_is_refused() {
     assert!(s.execute("cam.2d.pocket", &json!({"sketch": sketch})).is_err(), "no setup yet");
     run(&mut s, "cam.setup.new", json!({"origin": "top_center", "work_offset": 2, "program": "O42"}));
     assert_eq!(s.doc.cam.setups[0].program.work_offset, 2);
-    let op =
-        run(&mut s, "cam.2d.pocket", json!({"sketch": sketch, "profiles": [rect_profile(&s, sketch)], "depth": 3}))["operation"].as_u64().unwrap();
+    let profile = rect_profile(&s, sketch);
+    let op = run(&mut s, "cam.2d.pocket", json!({"sketch": sketch, "profiles": [profile], "depth": 3}))["operation"].as_u64().unwrap();
     run(&mut s, "cam.operation.edit", json!({"operation": op, "depth": 5, "tool_diameter": 4, "name": "Rough"}));
     let edited = &s.doc.cam.setups[0].operations[0];
     assert_eq!(edited.name, "Rough");
@@ -147,9 +146,10 @@ fn operations_edit_and_delete_and_bad_input_is_refused() {
 fn a_design_keeps_its_setups_through_a_save() {
     let (mut s, sketch) = plate();
     run(&mut s, "cam.setup.new", json!({"name": "Top side"}));
-    run(&mut s, "cam.2d.pocket", json!({"sketch": sketch, "profiles": [rect_profile(&s, sketch)], "depth": 3}));
-    let json = solidcraft_io::write_design(&s.doc).unwrap();
-    let back = solidcraft_doc::Document::from_json(&json).unwrap();
+    let profile = rect_profile(&s, sketch);
+    run(&mut s, "cam.2d.pocket", json!({"sketch": sketch, "profiles": [profile], "depth": 3}));
+    let bytes = solidcraft_io::write_design(&s.doc).unwrap();
+    let back = solidcraft_io::read_design(&bytes).unwrap();
     assert_eq!(back.cam, s.doc.cam);
 }
 
@@ -166,10 +166,9 @@ fn the_tool_library_feeds_operations_and_round_trips_through_a_file() {
     run(&mut s, "cam.tool.edit", json!({"number": n, "new_number": 20, "plunge_feed": 500}));
     assert_eq!(s.doc.cam.tool(20).map(|t| t.plunge_feed), Some(500.0));
     assert!(s.execute("cam.tool.new", &json!({"number": 20})).is_err(), "the number is taken");
+    let profile = rect_profile(&s, sketch);
     let op =
-        run(&mut s, "cam.2d.pocket", json!({"sketch": sketch, "profiles": [rect_profile(&s, sketch)], "depth": 3, "library_tool": 20}))["operation"]
-            .as_u64()
-            .unwrap();
+        run(&mut s, "cam.2d.pocket", json!({"sketch": sketch, "profiles": [profile], "depth": 3, "library_tool": 20}))["operation"].as_u64().unwrap();
     let tool = &s.doc.cam.setups[0].operations.iter().find(|o| o.id == op).unwrap().tool;
     assert_eq!((tool.number, tool.name.as_str(), tool.spindle_rpm), (20, "Compression 6 mm", 16000.0));
     // Changing the library leaves the operation's copy alone.
@@ -348,10 +347,11 @@ fn a_program_can_cut_in_several_work_offsets() {
 fn heights_set_where_an_operation_starts_and_stops() {
     let (mut s, sketch) = plate();
     run(&mut s, "cam.setup.new", json!({"stock_top": 1}));
+    let profile = rect_profile(&s, sketch);
     let op = run(
         &mut s,
         "cam.2d.pocket",
-        json!({"sketch": sketch, "profiles": [rect_profile(&s, sketch)], "depth": 3,
+        json!({"sketch": sketch, "profiles": [profile], "depth": 3,
                "bottom_height": {"from": "model_top", "offset": -5}, "clearance_height": {"from": "retract", "offset": 20}}),
     )["operation"]
         .as_u64()
@@ -377,10 +377,11 @@ fn heights_set_where_an_operation_starts_and_stops() {
 fn linking_sets_direction_entry_and_lead_and_the_dialogs_exact_regions_flag_is_accepted() {
     let (mut s, sketch) = plate();
     run(&mut s, "cam.setup.new", json!({}));
+    let profile = rect_profile(&s, sketch);
     let op = run(
         &mut s,
         "cam.2d.contour",
-        json!({"sketch": sketch, "profiles": [rect_profile(&s, sketch)], "depth": 3, "exact_regions": true,
+        json!({"sketch": sketch, "profiles": [profile], "depth": 3, "exact_regions": true,
                "direction": "conventional", "entry": "ramp", "ramp_angle": 3, "lead_in": true, "lead_radius": 2}),
     )["operation"]
         .as_u64()
@@ -441,10 +442,11 @@ fn libraries_on_this_computer_keep_whole_tools_and_trade_them_with_the_design() 
 fn the_feed_height_is_where_rapids_down_stop() {
     let (mut s, sketch) = plate();
     run(&mut s, "cam.setup.new", json!({"stock_top": 1}));
+    let profile = rect_profile(&s, sketch);
     run(
         &mut s,
         "cam.2d.contour",
-        json!({"sketch": sketch, "profiles": [rect_profile(&s, sketch)], "depth": 3,
+        json!({"sketch": sketch, "profiles": [profile], "depth": 3,
                "clearance_height": {"from": "retract", "offset": 5}, "retract_height": {"from": "stock_top", "offset": 20}, "feed_height": {"from": "top_height", "offset": 2}}),
     );
     let generated = run(&mut s, "cam.generate", json!({}));
@@ -458,11 +460,8 @@ fn the_feed_height_is_where_rapids_down_stop() {
     assert!(points.iter().any(|p| (p[2] - 25.0).abs() < 1e-6), "it starts and ends at the clearance height");
     // Several depths with a retract between them: after each retract the tool rapids on down
     // to the feed height before feeding, as Fusion's, not from the retract height (20).
-    run(
-        &mut s,
-        "cam.operation.edit",
-        json!({"operation": s.doc.cam.setups[0].operations[0].id, "depth": 6, "step_down": 2, "lead_radius": 2, "vertical_lead_radius": 1}),
-    );
+    let first = s.doc.cam.setups[0].operations[0].id;
+    run(&mut s, "cam.operation.edit", json!({"operation": first, "depth": 6, "step_down": 2, "lead_radius": 2, "vertical_lead_radius": 1}));
     let generated = run(&mut s, "cam.generate", json!({}));
     let op = &generated["operations"][0];
     let points: Vec<[f64; 3]> = serde_json::from_value(op["points"].clone()).unwrap();
@@ -478,10 +477,11 @@ fn the_feed_height_is_where_rapids_down_stop() {
 fn passes_rough_toward_the_wall_finish_at_it_and_link_as_asked() {
     let (mut s, sketch) = plate();
     run(&mut s, "cam.setup.new", json!({}));
+    let profile = rect_profile(&s, sketch);
     let op = run(
         &mut s,
         "cam.2d.contour",
-        json!({"sketch": sketch, "profiles": [rect_profile(&s, sketch)], "depth": 4, "step_down": 2,
+        json!({"sketch": sketch, "profiles": [profile], "depth": 4, "step_down": 2,
                "roughing_passes": 2, "roughing_stepover": 2, "finishing_passes": 2, "finishing_stepover": 0.5,
                "finish_feed": 600, "repeat_finishing": true, "finishing_step_down": 0.5, "tolerance": 0.005,
                "lead_in": true, "lead_radius": 2, "lead_out": "off", "vertical_lead_radius": 1,
@@ -571,7 +571,11 @@ fn outlines_picked_on_the_model_are_cut_as_faces_chains_and_silhouettes() {
     let back: solidcraft_doc::cam::CamOperation = serde_json::from_str(&text).unwrap();
     assert_eq!(&back, op);
     // Edit swaps the chains.
-    run(&mut s, "cam.operation.edit", json!({"operation": face["operation"], "chains": [{"chain": "face_contours", "faces": [{"face": [50, 30, 10]}], "side": "always_inside"}]}));
+    run(
+        &mut s,
+        "cam.operation.edit",
+        json!({"operation": face["operation"], "chains": [{"chain": "face_contours", "faces": [{"face": [50, 30, 10]}], "side": "always_inside"}]}),
+    );
     let generated = run(&mut s, "cam.generate", json!({}));
     let (lo, hi) = reach(&cut_points(&generated, &face["operation"], -0.5));
     assert!(near(lo[0], 3.0) && near(hi[0], 97.0), "inside now: {lo:?} {hi:?}");
@@ -620,7 +624,8 @@ fn the_chains_preview_shows_each_loop_the_way_the_tool_runs_it() {
     assert!((dir[0].hypot(dir[1]) - 1.0).abs() < 1e-6);
     // The arrow is set off on the tool's side, as Fusion's: outside the plate.
     let arrow = &climb["chains"][0]["loops"][0]["arrow"];
-    let (at, out): ([f64; 3], [f64; 3]) = (serde_json::from_value(arrow["at"].clone()).unwrap(), serde_json::from_value(arrow["out"].clone()).unwrap());
+    let (at, out): ([f64; 3], [f64; 3]) =
+        (serde_json::from_value(arrow["at"].clone()).unwrap(), serde_json::from_value(arrow["out"].clone()).unwrap());
     let off = [at[0] + out[0] * 2.0, at[1] + out[1] * 2.0];
     assert!(off[0] < 0.0 || off[0] > 100.0 || off[1] < 0.0 || off[1] > 60.0, "outside the plate: {arrow}");
     let conventional = run(&mut s, "cam.operation.chains", json!({"kind": "contour", "chains": chains, "depth": 2, "direction": "conventional"}));
@@ -682,10 +687,19 @@ fn the_rest_of_the_passes_tab_sets_depths_floor_stock_and_slower_corners() {
     run(&mut s, "cam.operation.edit", json!({"operation": op, "finishing_step_down": 0, "more_passes": {"axial_stock": 0.25}}));
     assert!((levels(&mut s, &op).last().copied().unwrap_or(0.0) + 6.75).abs() < 1e-6);
     // Feed optimization slows some of the cut.
-    run(&mut s, "cam.operation.edit", json!({"operation": op, "more_passes": {"feed_optimization": {"max_angle": 25, "radius": 1, "distance": 2, "feed": 50, "inner_only": false}}}));
+    run(
+        &mut s,
+        "cam.operation.edit",
+        json!({"operation": op, "more_passes": {"feed_optimization": {"max_angle": 25, "radius": 1, "distance": 2, "feed": 50, "inner_only": false}}}),
+    );
     let posted = run(&mut s, "cam.post", json!({}))["gcode"].as_str().unwrap().to_string();
     assert!(posted.contains("F50"), "the slower feed is written");
-    for bad in [json!({"spiral": true}), json!({"wall_taper": 95}), json!({"axial_stock": -1}), json!({"feed_optimization": {"max_angle": 25, "radius": 1, "distance": 2, "feed": 0}})] {
+    for bad in [
+        json!({"spiral": true}),
+        json!({"wall_taper": 95}),
+        json!({"axial_stock": -1}),
+        json!({"feed_optimization": {"max_angle": 25, "radius": 1, "distance": 2, "feed": 0}}),
+    ] {
         assert!(s.execute("cam.operation.edit", &json!({"operation": op, "more_passes": bad})).is_err(), "{bad}");
     }
 }
@@ -695,7 +709,11 @@ fn linking_sweeps_the_lead_keeps_rapids_as_asked_and_holds_positions() {
     let (mut s, sketch) = plate();
     run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 0}));
     let rect = rect_profile(&s, sketch);
-    let op = run(&mut s, "cam.2d.contour", json!({"sketch": sketch, "profiles": [rect], "depth": 2, "lead_in": true, "lead_radius": 2, "lead_sweep": 45, "lead_perpendicular": true}))["operation"]
+    let op = run(
+        &mut s,
+        "cam.2d.contour",
+        json!({"sketch": sketch, "profiles": [rect], "depth": 2, "lead_in": true, "lead_radius": 2, "lead_sweep": 45, "lead_perpendicular": true}),
+    )["operation"]
         .clone();
     let saved = s.doc.cam.setups[0].operations.iter().find(|o| json!(o.id) == op).unwrap().linking.lead.unwrap();
     assert_eq!((saved.sweep, saved.perpendicular), (Some(45.0), true));
@@ -787,7 +805,11 @@ fn post_takes_the_nc_program_windows_choices_for_one_run() {
     let a = run(&mut s, "cam.2d.contour", json!({"sketch": sketch, "depth": 2}))["operation"].clone();
     run(&mut s, "cam.2d.contour", json!({"sketch": sketch, "depth": 3}));
     let both = run(&mut s, "cam.post", json!({}))["lines"].as_u64().unwrap();
-    let one = run(&mut s, "cam.post", json!({"operations": [a], "settings": {"units": "inches", "line_numbers": true}, "program": "2002", "comment": "Plate"}));
+    let one = run(
+        &mut s,
+        "cam.post",
+        json!({"operations": [a], "settings": {"units": "inches", "line_numbers": true}, "program": "2002", "comment": "Plate"}),
+    );
     let gcode = one["gcode"].as_str().unwrap();
     assert!(one["lines"].as_u64().unwrap() < both, "one operation posts fewer lines");
     assert!(gcode.contains("G20"), "inches for this run");
@@ -822,10 +844,11 @@ fn no_finishing_stepdowns_cuts_even_depths_to_the_bottom_whatever_the_finishing_
     // depth, the step downs even all the way to the bottom.
     let (mut s, sketch) = plate();
     run(&mut s, "cam.setup.new", json!({}));
+    let profile = rect_profile(&s, sketch);
     let op = run(
         &mut s,
         "cam.2d.contour",
-        json!({"sketch": sketch, "profiles": [rect_profile(&s, sketch)], "depth": 9, "step_down": 3, "finish_feed": 500,
+        json!({"sketch": sketch, "profiles": [profile], "depth": 9, "step_down": 3, "finish_feed": 500,
                "finishing_step_down": 0.2, "more_passes": {"finishing_step_downs": 0}}),
     )["operation"]
         .clone();

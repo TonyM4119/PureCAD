@@ -216,12 +216,9 @@ pub fn rows(app: &SolveApp, ui: &mut egui::Ui, c: &mut Chains, input: &mut SelIn
                 c.open = if selected { None } else { Some(i) };
             }
             let editable = c.list.get(i).is_some_and(|ch| ch.kind != ChainKind::Sketch);
-            for (glyph, tip, enabled, step) in [
-                ("↑", "Move up", i > 0, -1),
-                ("↓", "Move down", i + 1 < c.list.len(), 1),
-                ("×", "Remove", true, 0),
-                ("⚙", "Edit", editable, 2),
-            ] {
+            for (glyph, tip, enabled, step) in
+                [("↑", "Move up", i > 0, -1), ("↓", "Move down", i + 1 < c.list.len(), 1), ("×", "Remove", true, 0), ("⚙", "Edit", editable, 2)]
+            {
                 let pressed = crate::ui_kit::button(ui, glyph, crate::ui_kit::Button::Enabled(enabled && c.editing.is_none()));
                 crate::ui_kit::Container::tooltip(&pressed, app.tr_label(tip));
                 if pressed.clicked() {
@@ -395,7 +392,8 @@ pub fn args(app: &SolveApp, c: &Chains) -> Result<Vec<Value>, String> {
         if text.trim().is_empty() {
             return Ok(0.0);
         }
-        crate::prefs::parse_length_mm(text, crate::prefs::unit_scale(&app.session.doc.units).0).ok_or_else(|| format!("{}: {text}", app.tr_label(label)))
+        crate::prefs::parse_length_mm(text, crate::prefs::unit_scale(&app.session.doc.units).0)
+            .ok_or_else(|| format!("{}: {text}", app.tr_label(label)))
     };
     let mut out = Vec::new();
     for ch in &c.list {
@@ -410,7 +408,9 @@ pub fn args(app: &SolveApp, c: &Chains) -> Result<Vec<Value>, String> {
         let name = ch.name.trim();
         let v = match ch.kind {
             ChainKind::Sketch => continue,
-            ChainKind::Faces => json!({"chain": "face_contours", "name": name, "faces": refs, "same_plane": ch.same_plane, "loops": loops, "side": side}),
+            ChainKind::Faces => {
+                json!({"chain": "face_contours", "name": name, "faces": refs, "same_plane": ch.same_plane, "loops": loops, "side": side})
+            }
             ChainKind::Edges => {
                 let extension = ["tangent", "closest_boundary", "parallel"].get(ch.extension).copied().unwrap_or("tangent");
                 let (start, end) = (mm("Start extension", &ch.start_extension)?, mm("End extension", &ch.end_extension)?);

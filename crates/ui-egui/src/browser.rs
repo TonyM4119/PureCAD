@@ -2110,9 +2110,8 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
             if !open_op {
                 continue;
             }
-            let toolpath = made.map(|(moves, seconds)| {
-                format!("{} {} · {}", moves, app.tr_label("moves"), crate::manufacture_workspace::clock(seconds))
-            });
+            let toolpath =
+                made.map(|(moves, seconds)| format!("{} {} · {}", moves, app.tr_label("moves"), crate::manufacture_workspace::clock(seconds)));
             let selection_label = app.tr_label("Contour Selection").to_string();
             let children = [
                 Some(("tool", "cam_tool_library", tool)),

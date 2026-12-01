@@ -1588,7 +1588,11 @@ mod tests {
             },
             passes: CamPasses { tolerance: Some(0.005), roughing: Some(CamRadialPasses { count: 2, stepover: 3.0 }), ..Default::default() },
             positions: CamPositions::default(),
-            kind: CamOperationKind::Pocket { geometry: CamProfiles { sketch: 2, profiles: ProfileSel::All, chains: Vec::new() }, depth: 5.0, stepover: None },
+            kind: CamOperationKind::Pocket {
+                geometry: CamProfiles { sketch: 2, profiles: ProfileSel::All, chains: Vec::new() },
+                depth: 5.0,
+                stepover: None,
+            },
         });
         let plan = CamPlan { setups: vec![setup], tools: CamTool::starter_set() };
         let json = serde_json::to_value(&plan).unwrap();

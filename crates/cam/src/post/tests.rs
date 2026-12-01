@@ -886,7 +886,10 @@ fn techno_hds_parks_at_the_end_when_asked_and_no_other_post_reads_it() {
     assert!(plain.ends_with("\nM48\nG79 Z0\nM30\n%\n"), "{plain}");
     assert_eq!(TechnoHds.extension(), "ncd");
     // Another dialect writes the same program with or without it.
-    assert_eq!(post(&p, &crate::post::Grbl, &settings, None).unwrap(), post(&p, &crate::post::Grbl, &PostSettings { units: Units::Inches, ..PostSettings::default() }, None).unwrap());
+    assert_eq!(
+        post(&p, &crate::post::Grbl, &settings, None).unwrap(),
+        post(&p, &crate::post::Grbl, &PostSettings { units: Units::Inches, ..PostSettings::default() }, None).unwrap()
+    );
     let bad = PostSettings { techno: crate::TechnoSettings { park: [f64::NAN, 0.0, 0.0], ..park }, ..PostSettings::default() };
     assert!(post(&p, &TechnoHds, &bad, None).is_err());
 }

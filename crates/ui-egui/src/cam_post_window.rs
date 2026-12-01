@@ -266,7 +266,15 @@ fn operations_tab(app: &SolveApp, ui: &mut egui::Ui, w: &mut PostWindow, setup: 
             let tool = format!("T{} {}", op.tool.number, op.tool.name);
             ui.horizontal(|ui| {
                 ui.add_space(t.space_16 * 2.5);
-                let text = format!("{}: {} · {}: {} · {}: {}", app.tr_label("Setup"), setup.name, app.tr_label("Work Offset"), offset, app.tr_label("Tool"), tool);
+                let text = format!(
+                    "{}: {} · {}: {} · {}: {}",
+                    app.tr_label("Setup"),
+                    setup.name,
+                    app.tr_label("Work Offset"),
+                    offset,
+                    app.tr_label("Tool"),
+                    tool
+                );
                 ui.label(egui::RichText::new(text).size(t.font_small).color(t.text_dim));
             });
         }

@@ -41,7 +41,15 @@ pub(crate) struct ChainLoop {
 /// Whether the part lies on the left of open chain `path`: probed a little to either side of
 /// its first piece's middle, inside the outer loop of a face flat to the tool next to a picked
 /// edge (a box's bottom face for its bottom edge). False when no such face says.
-fn part_on_left(cmd: &str, picked: &[(&ModelBody, usize)], plane: &WorkPlane, frame: &Frame, z: [f64; 3], path: &cam::Contour, tolerance: f64) -> bool {
+fn part_on_left(
+    cmd: &str,
+    picked: &[(&ModelBody, usize)],
+    plane: &WorkPlane,
+    frame: &Frame,
+    z: [f64; 3],
+    path: &cam::Contour,
+    tolerance: f64,
+) -> bool {
     let Some(seg) = path.segments().into_iter().next() else { return false };
     let (d, len) = {
         let d = [seg.end[0] - seg.start[0], seg.end[1] - seg.start[1]];
@@ -100,7 +108,8 @@ fn open_contour(plane: &WorkPlane, frame: &Frame, run: &[Piece], tolerance: f64)
 fn face_loops(cmd: &str, body: &ModelBody, fi: usize, plane: &WorkPlane, frame: &Frame, tolerance: f64) -> Result<Vec<(cam::Contour, bool)>> {
     let ids = outline::face_edges(body, fi);
     let runs = outline::join(pieces(cmd, body, plane, &ids)?, outline::join_tolerance(body));
-    let mut loops: Vec<cam::Contour> = runs.into_iter().filter(|(_, closed)| *closed).map(|(run, _)| contour_in(plane, frame, &run, tolerance)).collect();
+    let mut loops: Vec<cam::Contour> =
+        runs.into_iter().filter(|(_, closed)| *closed).map(|(run, _)| contour_in(plane, frame, &run, tolerance)).collect();
     loops.sort_by(|a, b| b.area().abs().total_cmp(&a.area().abs()));
     Ok(loops.into_iter().enumerate().map(|(i, c)| (c, i == 0)).collect())
 }
@@ -143,7 +152,11 @@ pub(crate) fn chain_loops(s: &Session, cmd: &str, frame: &Frame, chain: &CamChai
                     let reach = outline::join_tolerance(body).max(1e-4);
                     for other in 0..body.body.face_count() {
                         let seen = |list: &[(&ModelBody, usize)]| list.iter().any(|(b, f)| b.name == body.name && *f == other);
-                        if !seen(&picked) && !seen(&more) && outline::flat_to(body, other, z) && level(body, other).is_some_and(|o| (o - h).abs() <= reach) {
+                        if !seen(&picked)
+                            && !seen(&more)
+                            && outline::flat_to(body, other, z)
+                            && level(body, other).is_some_and(|o| (o - h).abs() <= reach)
+                        {
                             more.push((body, other));
                         }
                     }
@@ -180,12 +193,18 @@ pub(crate) fn chain_loops(s: &Session, cmd: &str, frame: &Frame, chain: &CamChai
                     for fi in outline::edge_faces(body, first).into_iter().filter(|&fi| outline::flat_to(body, fi, z)) {
                         let face_runs = outline::join(pieces(cmd, body, &plane, &outline::face_edges(body, fi))?, tol);
                         // The loop holding the picked edge's middle.
-                        if let Some(run) = face_runs.into_iter().filter(|(_, c)| *c).find(|(run, _)| mid.is_some_and(|m| outline::passes_near(run, m, tol * 10.0 + 1e-6))) {
+                        if let Some(run) = face_runs
+                            .into_iter()
+                            .filter(|(_, c)| *c)
+                            .find(|(run, _)| mid.is_some_and(|m| outline::passes_near(run, m, tol * 10.0 + 1e-6)))
+                        {
                             found = Some(run);
                             break;
                         }
                     }
-                    runs = vec![found.ok_or_else(|| bad(cmd, "the picked edges make no closed loop and bound no face flat to the tool: pick more edges, or make the chain open"))?];
+                    runs = vec![found.ok_or_else(|| {
+                        bad(cmd, "the picked edges make no closed loop and bound no face flat to the tool: pick more edges, or make the chain open")
+                    })?];
                 }
                 let (run, _) = &runs[0];
                 out.push(ChainLoop { contour: contour_in(&plane, frame, run, tolerance), cut: Cut::Operation(*reverse) });
@@ -212,12 +231,8 @@ pub(crate) fn chain_loops(s: &Session, cmd: &str, frame: &Frame, chain: &CamChai
         }
         CamChainKind::Silhouette { bodies, loops, side, tolerance: own } => {
             let tolerance = tolerance.min(own.max(1e-4));
-            let chosen: Vec<&ModelBody> = st
-                .bodies
-                .iter()
-                .filter(|b| !b.body.is_mesh())
-                .filter(|b| bodies.is_empty() || bodies.contains(&b.name))
-                .collect();
+            let chosen: Vec<&ModelBody> =
+                st.bodies.iter().filter(|b| !b.body.is_mesh()).filter(|b| bodies.is_empty() || bodies.contains(&b.name)).collect();
             if chosen.is_empty() {
                 return Err(bad(cmd, "the silhouette has no solid body to outline"));
             }
@@ -255,7 +270,10 @@ pub(crate) fn chain_loops(s: &Session, cmd: &str, frame: &Frame, chain: &CamChai
         }
     }
     if out.is_empty() {
-        return Err(bad(cmd, format!("{}: no outline to cut (check the loops it keeps)", if chain.name.is_empty() { "a chain" } else { &chain.name })));
+        return Err(bad(
+            cmd,
+            format!("{}: no outline to cut (check the loops it keeps)", if chain.name.is_empty() { "a chain" } else { &chain.name }),
+        ));
     }
     Ok(out)
 }
@@ -320,14 +338,13 @@ fn extend(frame: &Frame, path: &cam::Contour, how: ChainExtension, start: f64, e
 /// number of others bounds a region, and the outlines just inside it are its islands.
 pub(crate) fn regions_of(loops: &[ChainLoop]) -> Vec<cam::Region> {
     let closed: Vec<&cam::Contour> = loops.iter().map(|l| &l.contour).filter(|c| c.closed).collect();
-    let inside = |i: usize, j: usize| i != j && closed[i].inner_point().is_some_and(|p| closed[j].contains(p)) && closed[j].area().abs() > closed[i].area().abs();
+    let inside = |i: usize, j: usize| {
+        i != j && closed[i].inner_point().is_some_and(|p| closed[j].contains(p)) && closed[j].area().abs() > closed[i].area().abs()
+    };
     let depth: Vec<usize> = (0..closed.len()).map(|i| (0..closed.len()).filter(|&j| inside(i, j)).count()).collect();
     let mut out = Vec::new();
     for i in (0..closed.len()).filter(|&i| depth[i].is_multiple_of(2)) {
-        let islands = (0..closed.len())
-            .filter(|&k| depth[k] == depth[i] + 1 && inside(k, i))
-            .map(|k| closed[k].oriented(false))
-            .collect();
+        let islands = (0..closed.len()).filter(|&k| depth[k] == depth[i] + 1 && inside(k, i)).map(|k| closed[k].oriented(false)).collect();
         out.push(cam::Region::new(closed[i].oriented(true), islands));
     }
     out

@@ -13,9 +13,9 @@ use solidcraft_engine::doc::construct::GeoRef;
 use crate::dialogs_tool_library::{ToolFields, shown_feed, shown_len, tool_fields};
 use crate::{
     SolveApp,
+    cam_field_menu::{choice_row, expr_row, text_row},
     dialogs::{Dialog, Kind},
     selection::{AXIS_PICKS, BODIES, EDGES, FACES, OCCURRENCES, ORIGIN, POINTS, POINTS_ON_MODEL, PROFILES, SelInput, VERTICES},
-    cam_field_menu::{choice_row, expr_row, text_row},
 };
 
 /// The dialog's state: a setup's fields, an operation's, or the tool library's.
@@ -738,7 +738,14 @@ const APPROACHES: [(&str, &str); 2] = [("along_wall", "Along wall"), ("perpendic
 
 /// `finishing`: a finishing step down is set, so a count left unset (a design from before it
 /// was kept) is one finishing depth.
-fn more_passes_form(app: &SolveApp, m: &solidcraft_engine::doc::cam::CamMorePasses, tool_d: f64, stock_to_leave: f64, feed: f64, finishing: bool) -> MorePasses {
+fn more_passes_form(
+    app: &SolveApp,
+    m: &solidcraft_engine::doc::cam::CamMorePasses,
+    tool_d: f64,
+    stock_to_leave: f64,
+    feed: f64,
+    finishing: bool,
+) -> MorePasses {
     use solidcraft_engine::doc::cam::{ApproachMode, CornerMode};
     let len = |v: Option<f64>, d: f64| shown_len(app, v.unwrap_or(d));
     let f = m.feed_optimization;
@@ -1239,9 +1246,9 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         top: height_field(app, heights.top, h(HeightFrom::StockTop, 0.0)),
         bottom: height_field(app, heights.bottom, bottom_default),
         chains: match existing.map(|o| &o.kind) {
-            Some(CamOperationKind::Contour { geometry, .. } | CamOperationKind::Pocket { geometry, .. } | CamOperationKind::Adaptive { geometry, .. }) => {
-                crate::dialogs_cam_chains::from_saved(app, &geometry.chains)
-            }
+            Some(
+                CamOperationKind::Contour { geometry, .. } | CamOperationKind::Pocket { geometry, .. } | CamOperationKind::Adaptive { geometry, .. },
+            ) => crate::dialogs_cam_chains::from_saved(app, &geometry.chains),
             _ => Default::default(),
         },
         heights_key: String::new(),
@@ -1249,7 +1256,14 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         expression: None,
         defaults_applied: existing.is_some(),
         leads_follow: None,
-        more: more_passes_form(app, &passes.more, tool.diameter, existing.map_or(0.0, |o| o.stock_to_leave), tool.feed, passes.finishing_step_down.is_some()),
+        more: more_passes_form(
+            app,
+            &passes.more,
+            tool.diameter,
+            existing.map_or(0.0, |o| o.stock_to_leave),
+            tool.feed,
+            passes.finishing_step_down.is_some(),
+        ),
     }
 }
 
@@ -1735,7 +1749,13 @@ fn heights_args(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], extra: &
         }
     }
     length_arg(app, &mut args, "depth", "Depth", &f.depth).ok()?;
-    for (key, h) in [("clearance_height", &f.clearance), ("retract_height", &f.retract), ("feed_height", &f.feed), ("top_height", &f.top), ("bottom_height", &f.bottom)] {
+    for (key, h) in [
+        ("clearance_height", &f.clearance),
+        ("retract_height", &f.retract),
+        ("feed_height", &f.feed),
+        ("top_height", &f.top),
+        ("bottom_height", &f.bottom),
+    ] {
         let offset = if h.offset.trim().is_empty() { 0.0 } else { mm(app, &h.offset)? };
         args.insert(key.into(), json!({ "from": h.from.id(), "offset": offset }));
     }
@@ -1799,11 +1819,8 @@ fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm, 
     follow_tool(app, f);
     // Every field but the Geometry tab's has its ⋮ menu (Fusion's).
     let menus = f.shown() != OpTab::Geometry;
-    let enter = if menus {
-        crate::cam_field_menu::rows(ui, |ui| operation_tab_rows(app, ui, f, inputs))
-    } else {
-        operation_tab_rows(app, ui, f, inputs)
-    };
+    let enter =
+        if menus { crate::cam_field_menu::rows(ui, |ui| operation_tab_rows(app, ui, f, inputs)) } else { operation_tab_rows(app, ui, f, inputs) };
     if menus {
         field_menus(app, ui, f);
     }
@@ -2311,7 +2328,8 @@ fn more_passes_args(app: &SolveApp, f: &OperationForm) -> Result<Value, String> 
     if m.feed_optimization {
         let angle: f64 = m.max_angle.trim().parse().map_err(|_| format!("{}: {}", app.tr_label("Maximum Directional Change"), m.max_angle))?;
         let length = |label: &str, text: &str| mm(app, text).ok_or_else(|| format!("{}: {text}", app.tr_label(label)));
-        let feed = crate::dialogs_tool_library::feed_mm(app, &m.reduced_feed).ok_or_else(|| format!("{}: {}", app.tr_label("Reduced Feedrate"), m.reduced_feed))?;
+        let feed = crate::dialogs_tool_library::feed_mm(app, &m.reduced_feed)
+            .ok_or_else(|| format!("{}: {}", app.tr_label("Reduced Feedrate"), m.reduced_feed))?;
         out.insert(
             "feed_optimization".into(),
             json!({
@@ -2346,7 +2364,8 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
     number_arg::<u32>(app, &mut args, "flutes", "Flutes", &f.tool.flutes)?;
     length_arg(app, &mut args, "flute_length", "Flute Length", &f.tool.flute_length)?;
     number_arg::<f64>(app, &mut args, "rpm", "Spindle Speed (rpm)", f.tool.rpm.trim_end_matches("rpm").trim())?;
-    for (key, label, text) in [("feed", "Cutting Feed (per minute)", &f.tool.feed), ("plunge_feed", "Plunge Feed (per minute)", &f.tool.plunge_feed)] {
+    for (key, label, text) in [("feed", "Cutting Feed (per minute)", &f.tool.feed), ("plunge_feed", "Plunge Feed (per minute)", &f.tool.plunge_feed)]
+    {
         let v = crate::dialogs_tool_library::feed_mm(app, text).ok_or_else(|| format!("{}: {text}", app.tr_label(label)))?;
         args.insert(key.into(), json!(v));
     }
@@ -2400,7 +2419,13 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
         if f.lead_in {
             length_arg(app, &mut args, "lead_radius", "Horizontal Lead-In Radius", &f.lead_radius)?;
             length_arg(app, &mut args, "lead_length", "Linear Lead-In Distance", &f.lead_length)?;
-            let sweep: f64 = f.lead_sweep.trim().trim_end_matches("deg").trim().parse().map_err(|_| format!("{}: {}", app.tr_label("Lead-In Sweep Angle"), f.lead_sweep))?;
+            let sweep: f64 = f
+                .lead_sweep
+                .trim()
+                .trim_end_matches("deg")
+                .trim()
+                .parse()
+                .map_err(|_| format!("{}: {}", app.tr_label("Lead-In Sweep Angle"), f.lead_sweep))?;
             args.insert("lead_sweep".into(), json!(sweep));
             args.insert("lead_perpendicular".into(), json!(f.lead_perpendicular));
         }

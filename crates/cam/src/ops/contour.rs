@@ -645,7 +645,6 @@ fn distance_to(c: &Contour, at: [f64; 2]) -> f64 {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

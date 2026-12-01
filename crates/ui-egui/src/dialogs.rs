@@ -926,7 +926,8 @@ fn generate_cam(app: &mut SolveApp, d: &Dialog, replies: &[(String, Value)]) {
     if !matches!(d.kind, Kind::Cam(crate::dialogs_manufacture::Cam::Operation(_))) {
         return;
     }
-    let Some(op) = replies.iter().find_map(|(_, r)| r.get("operation").and_then(Value::as_u64)).or_else(|| d.extra.get("operation").and_then(Value::as_u64))
+    let Some(op) =
+        replies.iter().find_map(|(_, r)| r.get("operation").and_then(Value::as_u64)).or_else(|| d.extra.get("operation").and_then(Value::as_u64))
     else {
         return;
     };

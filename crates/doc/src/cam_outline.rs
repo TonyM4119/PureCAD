@@ -6,8 +6,8 @@
 //! (`Body::planar_edges`); only a free-form edge is followed as short lines along its exact
 //! curve. Nothing here reads a display mesh.
 
-use solidcraft_kernel::api::{Plane, Seg2, Vec2, Vec3};
 use solidcraft_geom::{Seg2Geom, Vec2Geom, Vec3Geom};
+use solidcraft_kernel::api::{Plane, Seg2, Vec2, Vec3};
 
 use crate::ModelBody;
 
