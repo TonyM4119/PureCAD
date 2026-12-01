@@ -2867,6 +2867,14 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
                 tabs: tabs.map(|t| cam::ops::Tabs { layout: cam::ops::TabLayout::Count { count: t.count }, width: t.width, height: t.height }),
                 lead: op.linking.lead.map(|l| cam::ops::Lead { radius: l.radius, length: l.length, sweep: l.sweep.unwrap_or(90.0), perpendicular: l.perpendicular }),
                 links,
+                // Preferred lead-in positions, in work X and Y.
+                starts: op
+                    .positions
+                    .lead_in
+                    .iter()
+                    .map(|g| picked_origin(s, cmd, g).map(|p| frame.to_work(p)).map(|w| [w[0], w[1]]))
+                    .collect::<Result<_>>()
+                    .map_err(|e| bad(cmd, format!("{}: a preferred lead-in position: {e}", op.name)))?,
             };
             let mut out = cam::Toolpath::default();
             for (side, contours) in groups {

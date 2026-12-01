@@ -681,6 +681,17 @@ fn linking_sweeps_the_lead_keeps_rapids_as_asked_and_holds_positions() {
     // Positions are kept as references.
     run(&mut s, "cam.operation.edit", json!({"operation": op, "lead_in_positions": [{"point": [10, 10, 10]}]}));
     assert_eq!(s.doc.cam.setups[0].operations[0].positions.lead_in.len(), 1);
+    // ...and the cut starts at the outline's point nearest the preferred lead-in position.
+    let first_cut = |s: &mut Session, at: [f64; 3]| -> [f64; 3] {
+        run(s, "cam.operation.edit", json!({"operation": op, "lead_in_positions": [{"point": at}], "lead_in": false}));
+        let g = run(s, "cam.generate", json!({}));
+        let pts: Vec<[f64; 3]> = serde_json::from_value(g["operations"][0]["points"].clone()).unwrap();
+        let low = pts.iter().map(|p| p[2]).fold(f64::INFINITY, f64::min);
+        *pts.iter().find(|p| p[2] <= low + 1e-6).unwrap()
+    };
+    let a = first_cut(&mut s, [-1000.0, -1000.0, 0.0]);
+    let b = first_cut(&mut s, [1000.0, 1000.0, 0.0]);
+    assert!(a[0] < b[0] && a[1] < b[1], "{a:?} {b:?}");
     for bad in [json!({"lead_sweep": 0}), json!({"lead_sweep": 270}), json!({"high_feed_mode": "warp"})] {
         let mut p = bad.clone();
         p["operation"] = op.clone();

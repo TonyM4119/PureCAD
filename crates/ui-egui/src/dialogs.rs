@@ -10013,7 +10013,7 @@ pub(crate) fn angle_axis(app: &SolveApp, d: &Dialog) -> Option<(Vec3, Vec3)> {
 }
 
 /// A stored point reference back into a dialog pick: a body vertex, sketch point or construction point.
-fn point_sel(s: &Session, g: &solidcraft_engine::doc::construct::GeoRef) -> Option<Sel> {
+pub(crate) fn point_sel(s: &Session, g: &solidcraft_engine::doc::construct::GeoRef) -> Option<Sel> {
     use solidcraft_engine::doc::construct::GeoRef;
     match g {
         GeoRef::Vertex { at, .. } => match face_sel(s, *at)? {

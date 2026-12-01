@@ -14,7 +14,7 @@ use crate::dialogs_tool_library::{ToolFields, shown, shown_feed, tool_fields};
 use crate::{
     SolveApp,
     dialogs::{Dialog, Kind},
-    selection::{AXIS_PICKS, BODIES, EDGES, FACES, OCCURRENCES, ORIGIN, PROFILES, SelInput, VERTICES},
+    selection::{AXIS_PICKS, BODIES, EDGES, FACES, OCCURRENCES, ORIGIN, POINTS, PROFILES, SelInput, VERTICES},
     cam_field_menu::{choice_row, expr_row, text_row},
 };
 
@@ -915,9 +915,9 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
 fn inputs(op: Op) -> Vec<SelInput> {
     let positions = || {
         [
-            SelInput::new("ui.cam.predrill_positions", VERTICES, true),
-            SelInput::new("ui.cam.lead_in_positions", VERTICES, true),
-            SelInput::new("ui.cam.exit_positions", VERTICES, true),
+            SelInput::new("ui.cam.predrill_positions", VERTICES | POINTS, true),
+            SelInput::new("ui.cam.lead_in_positions", VERTICES | POINTS, true),
+            SelInput::new("ui.cam.exit_positions", VERTICES | POINTS, true),
         ]
     };
     match op {
@@ -1246,7 +1246,14 @@ pub fn for_setup(app: &SolveApp, id: u64) -> Option<Dialog> {
 pub fn for_operation(app: &SolveApp, id: u64) -> Option<Dialog> {
     let op = app.session.doc.cam.setups.iter().flat_map(|s| &s.operations).find(|o| o.id == id)?;
     let kind = Op::of(&op.kind);
-    let mut d = Dialog::new(Kind::Cam(Cam::Operation(Box::new(operation_form(app, kind, Some(op))))), inputs(kind));
+    let mut picks = inputs(kind);
+    // The positions picked on the Linking tab, shown again.
+    if picks.len() == 4 {
+        for (k, saved) in [(1, &op.positions.predrill), (2, &op.positions.lead_in), (3, &op.positions.exit)] {
+            picks[k].items = saved.iter().filter_map(|g| crate::dialogs::point_sel(&app.session, g)).collect();
+        }
+    }
+    let mut d = Dialog::new(Kind::Cam(Cam::Operation(Box::new(operation_form(app, kind, Some(op))))), picks);
     d.extra.insert("operation".into(), json!(id));
     Some(d)
 }
@@ -2386,10 +2393,10 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
         args.insert("high_feed_mode".into(), json!(mode.id()));
         args.insert("allow_rapid_retract".into(), json!(f.allow_rapid_retract));
     }
-    // Positions picked on the Linking tab (left as they were when none are picked).
+    // Positions picked on the Linking tab (an edit sends them even when all were taken out).
     for (k, key) in [(1usize, "predrill_positions"), (2, "lead_in_positions"), (3, "exit_positions")] {
         let picked = crate::selection::items(inputs, k);
-        if !picked.is_empty() {
+        if inputs.len() > k && (extra.contains_key("operation") || !picked.is_empty()) {
             let refs: Vec<Value> = picked.iter().map(|sel| crate::dialogs::construct_ref(app, sel)).collect::<Result<_, _>>()?;
             args.insert(key.into(), json!(refs));
         }

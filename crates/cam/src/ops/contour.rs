@@ -59,6 +59,10 @@ pub struct ContourOp {
     /// their feeds and staying down between passes.
     #[serde(default)]
     pub links: ContourLinks,
+    /// Preferred lead-in positions (Fusion's): a closed outline starts at its point closest to
+    /// the nearest of these. None: each outline starts where it is nearest the tool.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub starts: Vec<[f64; 2]>,
 }
 
 /// The lead out of a contour.
@@ -293,7 +297,13 @@ pub fn contour(op: &ContourOp, tool: &Tool) -> Result<Toolpath, CamError> {
             .map(|(i, c)| (i, distance_to(c, at)))
             .fold((0, f64::INFINITY), |best, x| if x.1 < best.1 { x } else { best });
         let c = remaining.remove(i);
-        let c = if c.closed { c.started_near(at) } else { nearer_end_first(c, at) };
+        let c = if c.closed {
+            // The preferred lead-in position nearest this outline, else where the tool is.
+            let prefer = op.starts.iter().copied().map(|p| (p, distance_to(&c, p))).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(p, _)| p);
+            c.started_near(prefer.unwrap_or(at))
+        } else {
+            nearer_end_first(c, at)
+        };
         let lead_out = match op.links.lead_out {
             LeadOut::Same => op.lead,
             LeadOut::Off => None,
@@ -544,6 +554,7 @@ mod tests {
 
     fn op(contours: Vec<Contour>, side: Side) -> ContourOp {
         ContourOp {
+            starts: Vec::new(),
             contours,
             side,
             direction: Direction::Climb,
@@ -556,6 +567,19 @@ mod tests {
             lead: None,
             links: ContourLinks::default(),
         }
+    }
+
+    /// A preferred lead-in position starts each closed outline at its point nearest it.
+    #[test]
+    fn a_preferred_lead_in_position_starts_the_outline_there() {
+        let tool = Tool::flat_end_mill(1, 6.0);
+        let mut o = op(vec![Contour::rectangle([0.0, 0.0], [40.0, 20.0])], Side::Outside);
+        o.starts = vec![[20.0, 30.0]];
+        let first = cut_points(&contour(&o, &tool).unwrap(), -0.5)[0];
+        assert!((first[0] - 20.0).abs() < 1e-6 && (first[1] - 23.0).abs() < 1e-6, "{first:?}");
+        o.starts = vec![[50.0, 10.0]];
+        let first = cut_points(&contour(&o, &tool).unwrap(), -0.5)[0];
+        assert!((first[0] - 43.0).abs() < 1e-6 && (first[1] - 10.0).abs() < 1e-6, "{first:?}");
     }
 
     /// Points along every move below `z_above`, arcs and lines sampled
