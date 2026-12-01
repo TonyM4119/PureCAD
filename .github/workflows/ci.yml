@@ -467,7 +467,7 @@ jobs:
           # it depends on, is selected.
           oracle=$native
           if [ "$EVENT_NAME" = pull_request ] && [ "$full" != true ]; then
-            case " $packages " in *" solidcraft-cli "*) ;; *) oracle=false ;; esac
+            case " $packages " in *" purecad-cli "*) ;; *) oracle=false ;; esac
           fi
           # The pull request fast lane: Windows, the reference tests and the doc tests run on main
           # (and the nightly), not on every pull request push; a break there is fixed forward on
@@ -1028,14 +1028,14 @@ jobs:
           PACKAGES: ${{ needs.changes.outputs.packages }}
           WARM_DISK: ${{ steps.target.outputs.warm }}
         run: |
-          cli="${CARGO_TARGET_DIR:-target}/ci/solidcraft-cli"
+          cli="${CARGO_TARGET_DIR:-target}/ci/purecad-cli"
           if [ "$FULL" != true ] && [ "$WARM_DISK" != true ]; then
             case " $PACKAGES " in
-              *" solidcraft-cli "*|*" solidcraft-ui-egui "*|*" xtask "*) ;;
+              *" purecad-cli "*|*" solidcraft-ui-egui "*|*" xtask "*) ;;
               *) echo "No package that feeds the command table changed."; exit 0 ;;
             esac
             case " $PACKAGES " in
-              *" solidcraft-cli "*) ;;
+              *" purecad-cli "*) ;;
               *) cargo build -p purecad-cli --profile ci --locked ;;
             esac
           fi
@@ -1045,7 +1045,7 @@ jobs:
       - name: Python client tests
         if: needs.changes.outputs.warm != 'true' && needs.changes.outputs.python == 'true'
         run: |
-          cli="${CARGO_TARGET_DIR:-target}/ci/solidcraft-cli"
+          cli="${CARGO_TARGET_DIR:-target}/ci/purecad-cli"
           [ -x "$cli" ] || cargo build -p purecad-cli --profile ci --locked
           scripts/ci/python-client.sh "$cli"
       # The TypeScript client's bindings, type check and tests (Select checks' `typescript`),
@@ -1058,7 +1058,7 @@ jobs:
       - name: TypeScript client tests
         if: needs.changes.outputs.warm != 'true' && needs.changes.outputs.typescript == 'true'
         run: |
-          cli="${CARGO_TARGET_DIR:-target}/ci/solidcraft-cli"
+          cli="${CARGO_TARGET_DIR:-target}/ci/purecad-cli"
           [ -x "$cli" ] || cargo build -p purecad-cli --profile ci --locked
           scripts/ci/typescript-client.sh "$cli"
       - name: Compiler cache statistics
@@ -1370,10 +1370,10 @@ jobs:
         run: cargo build -p purecad-cli --profile ci --locked
       - name: Replay tests/oracle and compare with expected.json
         if: needs.changes.outputs.oracle == 'true'
-        run: cargo xtask oracle --cli "${CARGO_TARGET_DIR:-target}/ci/solidcraft-cli"
+        run: cargo xtask oracle --cli "${CARGO_TARGET_DIR:-target}/ci/purecad-cli"
       - name: Python client tests
         if: needs.changes.outputs.python == 'true' && needs.changes.outputs.native != 'true'
-        run: scripts/ci/python-client.sh "${CARGO_TARGET_DIR:-target}/ci/solidcraft-cli"
+        run: scripts/ci/python-client.sh "${CARGO_TARGET_DIR:-target}/ci/purecad-cli"
       - name: Set up bun for the TypeScript client
         if: needs.changes.outputs.typescript == 'true' && needs.changes.outputs.native != 'true'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -1381,7 +1381,7 @@ jobs:
           bun-version: 1.4.2
       - name: TypeScript client tests
         if: needs.changes.outputs.typescript == 'true' && needs.changes.outputs.native != 'true'
-        run: scripts/ci/typescript-client.sh "${CARGO_TARGET_DIR:-target}/ci/solidcraft-cli"
+        run: scripts/ci/typescript-client.sh "${CARGO_TARGET_DIR:-target}/ci/purecad-cli"
       - name: Upload the report
         if: always() && needs.changes.outputs.oracle == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
