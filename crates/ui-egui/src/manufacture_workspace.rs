@@ -398,7 +398,7 @@ fn paint_heights(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport
         let stroke = egui::Stroke::new(1.5, colour);
         painter.add(egui::Shape::closed_line(screen.clone(), stroke));
         let z = level["z"].as_f64().unwrap_or_default();
-        let text = format!("{} {}", app.tr_label(label), crate::prefs::show_mm(app, z, 3));
+        let text = format!("{} {}", app.tr_label(label), crate::prefs::show_mm(app, z, 1));
         let at = screen[k % 4];
         let galley = painter.layout_no_wrap(text, font.clone(), t.panel);
         let rect = egui::Rect::from_min_size(at, galley.size() + egui::vec2(8.0, 4.0));

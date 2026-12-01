@@ -800,7 +800,7 @@ fn paint_tool_picture(app: &SolveApp, ui: &egui::Ui, rect: egui::Rect, f: &ToolF
     }
     p.circle_filled(tip, 3.5, visuals.text_color());
     // The grid's size.
-    let label = if inches(app) && (step - 6.35).abs() < 1e-9 { "1/4 in".to_string() } else { crate::prefs::show_mm(app, step, 2) };
+    let label = if inches(app) && (step - 6.35).abs() < 1e-9 { "1/4 in".to_string() } else { crate::prefs::show_mm(app, step, 1) };
     p.text(rect.right_bottom() + egui::vec2(-8.0, -6.0), egui::Align2::RIGHT_BOTTOM, label, egui::TextStyle::Small.resolve(ui.style()), visuals.weak_text_color());
 }
 
