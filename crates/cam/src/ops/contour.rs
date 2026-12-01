@@ -539,7 +539,22 @@ fn overlapped(c: &Contour, overlap: f64) -> Path {
         return p;
     }
     let more = p.slice(0.0, overlap.min(p.length()));
-    p.joined(&more)
+    let mut out = p.joined(&more);
+    // The overlap carried on along the straight piece it ends on: one move, not two.
+    let k = p.segs.len();
+    if k >= 1 && out.segs.len() > k {
+        let (a, b) = (out.segs[k - 1], out.segs[k]);
+        let (u, v) = ([a.end[0] - a.start[0], a.end[1] - a.start[1]], [b.end[0] - b.start[0], b.end[1] - b.start[1]]);
+        let (lu, lv) = (u[0].hypot(u[1]), v[0].hypot(v[1]));
+        let in_line = a.arc.is_none() && b.arc.is_none() && (u[0] * v[1] - u[1] * v[0]).abs() <= 1e-9 * lu * lv && u[0] * v[0] + u[1] * v[1] > 0.0;
+        if in_line {
+            out.segs[k - 1].end = b.end;
+            out.lens[k - 1] += out.lens[k];
+            out.segs.remove(k);
+            out.lens.remove(k);
+        }
+    }
+    out
 }
 
 fn leads(cut: &Path, lead: &Lead, conventional: bool) -> (Path, Path) {

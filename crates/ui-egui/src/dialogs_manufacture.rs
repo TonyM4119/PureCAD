@@ -508,7 +508,7 @@ fn op_field<'a>(f: &'a mut OperationForm, param: &str) -> Option<crate::cam_fiel
 }
 
 /// The field of a form that a parameter is.
-type FieldOf<F> = for<'a> fn(&'a mut F, &str) -> Option<crate::cam_field_menu::FieldRef<'a>>;
+pub(crate) type FieldOf<F> = for<'a> fn(&'a mut F, &str) -> Option<crate::cam_field_menu::FieldRef<'a>>;
 
 /// The rows with no ⋮ menu, as Fusion's: the Tool section's and Name. Their user defaults still
 /// come from [`OP_PARAMS`].
@@ -528,7 +528,7 @@ fn field_menus(app: &SolveApp, ui: &mut egui::Ui, f: &mut OperationForm) {
 /// The ⋮ menus' work after the rows: a user default saved or put back, the system default put
 /// back (from `fresh`, a new form), the expression editor opened, or the parameter's name copied.
 /// User defaults are kept for each `kind` (an operation's, or "setup").
-fn run_field_menus<F>(
+pub(crate) fn run_field_menus<F>(
     app: &SolveApp,
     ui: &mut egui::Ui,
     kind: &str,

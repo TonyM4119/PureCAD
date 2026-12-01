@@ -14,6 +14,7 @@ use serde_json::{Map, Value, json};
 use crate::SolveApp;
 
 /// What the window shows and the choices made in it.
+#[derive(Clone)]
 pub struct PostWindow {
     pub setup: u64,
     /// 0 Settings, 1 Operations.
@@ -40,6 +41,10 @@ pub struct PostWindow {
     park: [String; 3],
     /// Fusion's Save in the document: these choices kept in the setup for next time.
     keep: bool,
+    /// The setup has never had Techno settings: the user defaults fill them on first show.
+    fresh_park: bool,
+    /// The ⋮ menu's Edit Expression box, while open.
+    expression: Option<(String, String)>,
     /// The operations to post, by id.
     ticked: BTreeSet<u64>,
     /// Why Post cannot go ahead, shown under the rows.
@@ -85,6 +90,8 @@ pub fn open(app: &mut SolveApp, setup: Option<u64>, operation: Option<u64>) {
         park_machine: p.techno.park_machine_coordinates,
         park: p.techno.park.map(|v| crate::dialogs_tool_library::shown_len(app, v)),
         keep: true,
+        fresh_park: p.techno == solidcraft_engine::cam::TechnoSettings::default(),
+        expression: None,
         ticked,
         error: None,
     };
@@ -98,6 +105,14 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let Some(setup) = app.session.doc.cam.setup(w.setup).cloned() else { return };
     let title = app.tr_label("NC Program").to_string();
     let (post, cancel) = (app.tr_label("Post").to_string(), app.tr_label("Cancel").to_string());
+    // A setup never given Techno settings starts from the user defaults (the ⋮ menus).
+    if std::mem::take(&mut w.fresh_park) {
+        for p in ["park_at_end", "park_machine_coordinates", "park_x", "park_y", "park_z"] {
+            if let (Some(v), Some(mut r)) = (crate::cam_field_menu::user_default(ctx, KIND, p), park_field(&mut w, p)) {
+                r.set(&v);
+            }
+        }
+    }
     let valid = !w.ticked.is_empty();
     let (closed, action) = crate::ui_kit::Window::new(egui::Id::unique("sc_cam_nc_program"), "cam_post", &title)
         .fields()
@@ -162,14 +177,24 @@ fn settings_tab(app: &SolveApp, ui: &mut egui::Ui, w: &mut PostWindow) {
     // The Techno router's own properties: the other posts have none of them.
     if dialects.get(w.dialect).is_some_and(|d| d.id() == "techno_hds") {
         crate::ui_kit::section(ui, "cam_nc_techno", "Preferences", true, |ui| {
-            crate::ui_kit::row(ui, app.tr_label("Park at end of program"), |ui| ui.checkbox(&mut w.park_at_end, ""));
-            if w.park_at_end {
-                crate::ui_kit::row(ui, app.tr_label("End park uses machine coordinates (UAO,1)"), |ui| ui.checkbox(&mut w.park_machine, ""));
-                let [x, y, z] = &mut w.park;
-                crate::ui_kit::expr_row(ui, "End park X", x);
-                crate::ui_kit::expr_row(ui, "End park Y", y);
-                crate::ui_kit::expr_row(ui, "End park Z", z);
-            }
+            // Each with the ⋮ menu (Save as User Default and the rest), as an operation's fields.
+            crate::cam_field_menu::rows(ui, |ui| {
+                let label = "Park at end of program";
+                crate::cam_field_menu::check(ui, app.tr_label(label), label, &mut w.park_at_end);
+                if w.park_at_end {
+                    let label = "End park uses machine coordinates (UAO,1)";
+                    crate::cam_field_menu::check(ui, app.tr_label(label), label, &mut w.park_machine);
+                    let [x, y, z] = &mut w.park;
+                    crate::cam_field_menu::expr_row(ui, "End park X", x);
+                    crate::cam_field_menu::expr_row(ui, "End park Y", y);
+                    crate::cam_field_menu::expr_row(ui, "End park Z", z);
+                }
+            });
+            let mut system = w.clone();
+            system.park_at_end = false;
+            system.park_machine = true;
+            system.park = std::array::from_fn(|_| crate::dialogs_tool_library::shown_len(app, 0.0));
+            crate::dialogs_manufacture::run_field_menus(app, ui, KIND, w, park_param, park_field, move || system.clone(), |w| &mut w.expression);
         });
     }
     crate::ui_kit::section(ui, "cam_nc_properties", "Post properties", true, |ui| {
@@ -185,6 +210,34 @@ fn settings_tab(app: &SolveApp, ui: &mut egui::Ui, w: &mut PostWindow) {
         check(ui, "Use canned cycles", &mut w.canned_cycles);
         check(ui, "Probe work zero", &mut w.probe_work_zero);
     });
+}
+
+/// Where the park rows' user defaults are kept: the Techno post's, whatever the setup.
+const KIND: &str = "nc_program.techno_hds";
+
+/// The parameter of each park row, by its English label.
+fn park_param(label: &str) -> Option<&'static str> {
+    match label {
+        "Park at end of program" => Some("park_at_end"),
+        "End park uses machine coordinates (UAO,1)" => Some("park_machine_coordinates"),
+        "End park X" => Some("park_x"),
+        "End park Y" => Some("park_y"),
+        "End park Z" => Some("park_z"),
+        _ => None,
+    }
+}
+
+fn park_field<'a>(w: &'a mut PostWindow, param: &str) -> Option<crate::cam_field_menu::FieldRef<'a>> {
+    use crate::cam_field_menu::FieldRef::{Flag, Text};
+    let [x, y, z] = &mut w.park;
+    Some(match param {
+        "park_at_end" => Flag(&mut w.park_at_end),
+        "park_machine_coordinates" => Flag(&mut w.park_machine),
+        "park_x" => Text(x),
+        "park_y" => Text(y),
+        "park_z" => Text(z),
+        _ => return None,
+    })
 }
 
 /// The setup and its operations, each with a tick, and what Fusion's table lists for them:
