@@ -3307,7 +3307,7 @@ mod card_tests {
         h.app.keymap.filter = "there-is-no-such-shortcut".into();
         h.frames(3);
         assert!(scenario::handle_at(capture).is_none());
-        assert!(h.widget(solidcraft_ui_text::tr("keymap.empty")).is_some());
+        assert!(h.widget(tr!("keymap.empty")).is_some());
     }
 
     #[test]
@@ -3403,7 +3403,7 @@ mod card_tests {
             h.step(&json!({"click":{"handle":"keymap:capture:solid.extrude"}})).unwrap();
             assert_eq!(h.app.keymap.capturing.as_deref(), Some("solid.extrude"), "{open}");
             assert_eq!(scenario::count_of("shortcut_recording"), Some(1.0));
-            assert!(h.widget(solidcraft_ui_text::tr("prefs.shortcuts_press")).is_some(), "{open}: recording is visible before any key is pressed");
+            assert!(h.widget(tr!("prefs.shortcuts_press")).is_some(), "{open}: recording is visible before any key is pressed");
             h.step(&json!({"key":"Escape"})).unwrap();
             assert!(h.app.prefs_window.shell.open && h.app.keymap.capturing.is_none());
         }

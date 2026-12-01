@@ -148,11 +148,11 @@ pub enum Action {
 pub fn finish(ui: &mut egui::Ui, param: impl Fn(&str) -> Option<&'static str>, mut act: impl FnMut(&str, &'static str, Action)) {
     let t = solidcraft_theme::Tokens::get();
     let rows: Vec<(String, Rect)> = ui.ctx().data_mut(|d| d.remove_temp(rows_id())).unwrap_or_default();
-    let tr = |s: &str| solidcraft_ui_text::tr_label(s).to_string();
+    let text_of = |s: &str| solidcraft_ui_text::tr_label(s).to_string();
     for (label, rect) in rows {
         let Some(name) = param(&label) else { continue };
         let at = Rect::from_center_size(egui::pos2(rect.right() + strip(&t) / 2.0, rect.center().y), egui::vec2(strip(&t), t.control_height * 0.8));
-        let tip = tr("More");
+        let tip = text_of("More");
         // A child of its own: the buttons sit beside rows already drawn and must not move the
         // cursor back up over the rows that follow (Ramp, Positions).
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(at).id_salt(("cam_field_more", &label)));
@@ -169,7 +169,7 @@ pub fn finish(ui: &mut egui::Ui, param: impl Fn(&str) -> Option<&'static str>, m
                     ("Edit Expression", Action::Expression),
                     ("Copy Parameter Name", Action::CopyName),
                 ] {
-                    if crate::ui_kit::menu::button(ui, &tr(text), "").clicked() {
+                    if crate::ui_kit::menu::button(ui, &text_of(text), "").clicked() {
                         chosen = Some(action);
                         ui.close();
                     }

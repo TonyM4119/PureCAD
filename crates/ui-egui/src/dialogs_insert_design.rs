@@ -32,18 +32,18 @@ pub fn title() -> &'static str {
 
 pub fn rows(ui: &mut egui::Ui, f: &mut InsertDesign) {
     let name = std::path::Path::new(&f.path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| f.path.clone());
-    form_row(ui, solidcraft_ui_text::tr("ui.file"), |ui| {
+    form_row(ui, tr!("ui.file"), |ui| {
         ui.label(name).backing_on_hover_text(&f.path);
     });
-    let r = crate::ui_kit::checkbox(ui, solidcraft_ui_text::tr("insert_design.keep_components"), &mut f.keep);
+    let r = crate::ui_kit::checkbox(ui, tr!("insert_design.keep_components"), &mut f.keep);
     crate::scenario::publish_handle("dialog:insert_design:keep", r.rect.center());
     // One component brings no joints, so Flexible waits for the components, greyed and saying why.
     if !f.keep {
         f.flexible = false;
     }
     ui.add_enabled_ui(f.keep, |ui| {
-        let help = solidcraft_ui_text::tr("insert_design.flexible_help");
-        let r = crate::ui_kit::checkbox(ui, solidcraft_ui_text::tr("insert_design.flexible"), &mut f.flexible)
+        let help = tr!("insert_design.flexible_help");
+        let r = crate::ui_kit::checkbox(ui, tr!("insert_design.flexible"), &mut f.flexible)
             .backing_on_hover_text(help)
             .backing_on_disabled_hover_text(help);
         crate::scenario::publish_handle("dialog:insert_design:flexible", r.rect.center());
