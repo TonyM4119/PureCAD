@@ -779,7 +779,13 @@ fn paint_stock(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj,
         return;
     }
     let alpha = if sim.display.stock_clear { 0.35 } else { 1.0 };
-    let uncut = t.panel.gamma_multiply(alpha);
+    // The uncut stock in a warm wood tone (between the panel and the warning colour), so it
+    // stands out from the background as Fusion's does; cut faces take their operation's colour.
+    let mix = |a: Color32, b: Color32, f: f32| -> Color32 {
+        let m = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * f).round().clamp(0.0, 255.0) as u8;
+        Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
+    };
+    let uncut = mix(t.panel, t.warning, 0.35).gamma_multiply(alpha);
     let part = sim.part.as_ref().filter(|(made, _)| sim.display.colour == 3 && *made == sim.display.accuracy).map(|(_, p)| p);
     let colour_of = |k: usize| -> Color32 {
         // Comparison: on the part green, stock left over it blue, cut into it red.
