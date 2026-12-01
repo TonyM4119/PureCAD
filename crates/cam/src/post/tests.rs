@@ -873,3 +873,29 @@ fn techno_hds_writes_absolute_arc_centres_and_guards_its_comment_commands() {
     ccw.operations[0].spindle = SpindleDirection::Ccw;
     assert!(post(&ccw, &TechnoHds, &PostSettings::default(), None).is_err());
 }
+
+#[test]
+fn techno_hds_parks_at_the_end_when_asked_and_no_other_post_reads_it() {
+    let p = program();
+    let park = crate::TechnoSettings { park_at_end: true, park_machine_coordinates: true, park: [520.7, 2489.2, 0.0] };
+    let settings = PostSettings { units: Units::Inches, techno: park, ..PostSettings::default() };
+    let g = post(&p, &TechnoHds, &settings, None).unwrap();
+    assert!(g.ends_with("
+M48
+G79 Z0
+(UAO,1)
+G0 X20.5 Y98
+M30
+"), "{g}");
+    // Off: no park, as before.
+    let plain = post(&p, &TechnoHds, &PostSettings { units: Units::Inches, ..PostSettings::default() }, None).unwrap();
+    assert!(plain.ends_with("
+M48
+G79 Z0
+M30
+"), "{plain}");
+    // Another dialect writes the same program with or without it.
+    assert_eq!(post(&p, &crate::post::Grbl, &settings, None).unwrap(), post(&p, &crate::post::Grbl, &PostSettings { units: Units::Inches, ..PostSettings::default() }, None).unwrap());
+    let bad = PostSettings { techno: crate::TechnoSettings { park: [f64::NAN, 0.0, 0.0], ..park }, ..PostSettings::default() };
+    assert!(post(&p, &TechnoHds, &bad, None).is_err());
+}

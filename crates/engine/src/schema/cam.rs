@@ -87,6 +87,13 @@ pub struct SetupParams {
     /// Write the program in inches (G20) rather than millimetres.
     #[serde(default)]
     pub inches: Option<bool>,
+    /// Post settings kept in the setup, over its own (the NC Program window's): any of `units`,
+    /// `arcs`, `arc_tolerance`, `line_numbers`, `comments`, `tool_length_offset`,
+    /// `canned_cycles`, `probe_work_zero` and, for Techno HDS only, `techno: {park_at_end,
+    /// park_machine_coordinates, park: [x, y, z] (mm)}`.
+    #[serde(default)]
+    #[schemars(with = "Option<serde_json::Map<String, Value>>")]
+    pub post_settings: Option<Value>,
     /// Clearance and retract heights over the stock's top (mm).
     #[serde(default)]
     pub clearance: Option<f64>,

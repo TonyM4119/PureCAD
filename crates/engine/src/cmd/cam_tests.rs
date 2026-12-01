@@ -786,6 +786,24 @@ fn post_takes_the_nc_program_windows_choices_for_one_run() {
 }
 
 #[test]
+fn a_setup_keeps_the_nc_program_windows_settings_and_techno_parks_at_the_end() {
+    let (mut s, sketch) = plate();
+    let setup = run(&mut s, "cam.setup.new", json!({}))["setup"].clone();
+    run(&mut s, "cam.2d.contour", json!({"sketch": sketch, "depth": 2}));
+    let park = json!({"park_at_end": true, "park_machine_coordinates": true, "park": [520.7, 2489.2, 0]});
+    run(&mut s, "cam.setup.edit", json!({"setup": setup, "dialect": "techno_hds", "post_settings": {"units": "inches", "techno": park}}));
+    let kept = &s.doc.cam.setups[0].post;
+    assert_eq!(kept.units, solidcraft_cam::Units::Inches);
+    assert!(kept.techno.park_at_end);
+    let gcode = run(&mut s, "cam.post", json!({}))["gcode"].as_str().unwrap().to_string();
+    assert!(gcode.ends_with("G79 Z0\n(UAO,1)\nG0 X20.5 Y98\nM30\n"), "{gcode}");
+    // Another post ignores it.
+    let grbl = run(&mut s, "cam.post", json!({"dialect": "grbl"}))["gcode"].as_str().unwrap().to_string();
+    assert!(!grbl.contains("X20.5 Y98"), "{grbl}");
+    assert!(s.execute("cam.setup.edit", &json!({"setup": setup, "post_settings": {"techno": {"park": [1e9, 0, 0]}}})).is_err());
+}
+
+#[test]
 fn multiple_depths_off_cuts_the_whole_depth_in_one_pass() {
     let (mut s, sketch) = plate();
     run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 0}));

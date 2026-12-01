@@ -31,7 +31,7 @@ pub mod spindle;
 
 pub use geom::{Contour, Region, Vertex};
 pub use machine::{Machine, Placement, ToolChanger, check};
-pub use post::{PostProcessor, PostSettings, Units, dialect, dialects, post};
+pub use post::{PostProcessor, PostSettings, TechnoSettings, Units, dialect, dialects, post};
 pub use program::{Coolant, Program, ProgramOp, SpindleDirection};
 pub use tool::{Cutting, Tool, ToolLibrary, ToolShape};
 pub use toolpath::{CycleKind, DrillCycle, Move, Toolpath};

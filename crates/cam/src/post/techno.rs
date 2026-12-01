@@ -55,10 +55,23 @@ impl PostProcessor for TechnoHds {
         out.line(format!("(UAO,{})", job.program.work_offset.max(1)));
         Ok(())
     }
-    fn footer(&self, out: &mut Output, _job: &Job) {
+    fn footer(&self, out: &mut Output, job: &Job) {
         // M5 is already written: the spindle stops before the end.
         out.line("M48");
         out.line("G79 Z0");
+        // The end park (the post's Preferences): in machine coordinates after (UAO,1) unless
+        // asked otherwise, X and Y together, then Z when it is not zero.
+        let t = &job.settings.techno;
+        if t.park_at_end {
+            if t.park_machine_coordinates {
+                out.line("(UAO,1)");
+            }
+            out.forget_position();
+            out.line(format!("G0 X{} Y{}", out.len(t.park[0]), out.len(t.park[1])));
+            if t.park[2].abs() > 1e-9 {
+                out.line(format!("G0 Z{}", out.len(t.park[2])));
+            }
+        }
         out.line("M30");
     }
     fn tool_change(&self, out: &mut Output, change: &ToolChange) -> Result<(), CamError> {

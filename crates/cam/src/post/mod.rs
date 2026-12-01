@@ -87,6 +87,35 @@ pub struct PostSettings {
     /// by the dialects that have no such command.
     #[serde(default)]
     pub probe_work_zero: bool,
+    /// Techno HDS only (the other dialects never read it): where the router parks at the end.
+    #[serde(default, skip_serializing_if = "TechnoSettings::is_default")]
+    pub techno: TechnoSettings,
+}
+
+/// The Techno HDS post's own properties (Fusion's Preferences for the Techno router).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TechnoSettings {
+    /// Move to the end park position after Z has gone home.
+    #[serde(default)]
+    pub park_at_end: bool,
+    /// The park position is in machine coordinates: `(UAO,1)` before the move.
+    #[serde(default = "yes")]
+    pub park_machine_coordinates: bool,
+    /// The end park position (mm); Z only moves when it is not zero.
+    #[serde(default)]
+    pub park: [f64; 3],
+}
+
+impl Default for TechnoSettings {
+    fn default() -> Self {
+        TechnoSettings { park_at_end: false, park_machine_coordinates: true, park: [0.0; 3] }
+    }
+}
+
+impl TechnoSettings {
+    fn is_default(&self) -> bool {
+        *self == TechnoSettings::default()
+    }
 }
 
 impl Default for PostSettings {
@@ -100,6 +129,7 @@ impl Default for PostSettings {
             tool_length_offset: None,
             canned_cycles: false,
             probe_work_zero: false,
+            techno: TechnoSettings::default(),
         }
     }
 }
@@ -768,6 +798,9 @@ fn write(program: &Program, dialect: &dyn PostProcessor, settings: &PostSettings
     program.validate()?;
     if !(settings.arc_tolerance.is_finite() && settings.arc_tolerance > 0.0) {
         return Err(CamError::new("The arc tolerance must be more than zero."));
+    }
+    if settings.techno.park.iter().any(|v| !(v.is_finite() && v.abs() <= 100_000.0)) {
+        return Err(CamError::new("The end park position must be numbers within 100 m."));
     }
     if settings.probe_work_zero && !dialect.probes_work_zero() {
         return Err(CamError::new(format!("{} has no command for probing the work zero.", dialect.label())));

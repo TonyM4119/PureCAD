@@ -33,6 +33,13 @@ pub struct PostWindow {
     tool_length_offset: usize,
     canned_cycles: bool,
     probe_work_zero: bool,
+    /// Techno HDS's Preferences (shown for that post only): park at the end, in machine
+    /// coordinates, and where.
+    park_at_end: bool,
+    park_machine: bool,
+    park: [String; 3],
+    /// Fusion's Save in the document: these choices kept in the setup for next time.
+    keep: bool,
     /// The operations to post, by id.
     ticked: BTreeSet<u64>,
     /// Why Post cannot go ahead, shown under the rows.
@@ -74,6 +81,10 @@ pub fn open(app: &mut SolveApp, setup: Option<u64>, operation: Option<u64>) {
         },
         canned_cycles: p.canned_cycles,
         probe_work_zero: p.probe_work_zero,
+        park_at_end: p.techno.park_at_end,
+        park_machine: p.techno.park_machine_coordinates,
+        park: p.techno.park.map(|v| crate::dialogs_tool_library::shown_len(app, v)),
+        keep: true,
         ticked,
         error: None,
     };
@@ -107,6 +118,15 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     if action == crate::ui_kit::Action::Ok {
         match args(app, &w, &setup) {
             Ok(params) => {
+                // Kept in the setup first, so the next NC Program window opens with them.
+                if w.keep {
+                    let keep = json!({ "setup": setup.id, "dialect": params["dialect"], "post_settings": params["settings"] });
+                    if let Err(e) = app.run("cam.setup.edit", keep) {
+                        w.error = Some(e);
+                        app.manufacture.post = Some(w);
+                        return;
+                    }
+                }
                 let ext = solidcraft_engine::cam::dialects().get(w.dialect).map_or("nc", |d| d.extension());
                 let stem = if w.file.trim().is_empty() { w.program.trim() } else { w.file.trim() };
                 let name = format!("{stem}.{ext}");
@@ -136,6 +156,22 @@ fn settings_tab(app: &SolveApp, ui: &mut egui::Ui, w: &mut PostWindow) {
         let units = [app.tr_label("Document units"), app.tr_label("Inches"), app.tr_label("Millimetres")];
         crate::ui_kit::choice_row(ui, "Unit", "cam_nc_units", &mut w.units, &units);
     });
+    crate::ui_kit::section(ui, "cam_nc_keep", "Save in the document", true, |ui| {
+        crate::ui_kit::row(ui, app.tr_label("Save in the setup"), |ui| ui.checkbox(&mut w.keep, ""));
+    });
+    // The Techno router's own properties: the other posts have none of them.
+    if dialects.get(w.dialect).is_some_and(|d| d.id() == "techno_hds") {
+        crate::ui_kit::section(ui, "cam_nc_techno", "Preferences", true, |ui| {
+            crate::ui_kit::row(ui, app.tr_label("Park at end of program"), |ui| ui.checkbox(&mut w.park_at_end, ""));
+            if w.park_at_end {
+                crate::ui_kit::row(ui, app.tr_label("End park uses machine coordinates (UAO,1)"), |ui| ui.checkbox(&mut w.park_machine, ""));
+                let [x, y, z] = &mut w.park;
+                crate::ui_kit::expr_row(ui, "End park X", x);
+                crate::ui_kit::expr_row(ui, "End park Y", y);
+                crate::ui_kit::expr_row(ui, "End park Z", z);
+            }
+        });
+    }
     crate::ui_kit::section(ui, "cam_nc_properties", "Post properties", true, |ui| {
         let check = |ui: &mut egui::Ui, label: &str, on: &mut bool| {
             crate::ui_kit::row(ui, app.tr_label(label), |ui| ui.checkbox(on, ""));
@@ -216,6 +252,12 @@ fn args(app: &SolveApp, w: &PostWindow, setup: &solidcraft_engine::doc::cam::Cam
     );
     settings.insert("canned_cycles".into(), json!(w.canned_cycles));
     settings.insert("probe_work_zero".into(), json!(w.probe_work_zero));
+    let mut park = [0.0; 3];
+    for (k, (text, label)) in w.park.iter().zip(["End park X", "End park Y", "End park Z"]).enumerate() {
+        let text = if text.trim().is_empty() { "0" } else { text.as_str() };
+        park[k] = crate::prefs::parse_length_mm(text, scale).ok_or_else(|| format!("{}: {text}", app.tr_label(label)))?;
+    }
+    settings.insert("techno".into(), json!({ "park_at_end": w.park_at_end, "park_machine_coordinates": w.park_machine, "park": park }));
     // In the setup's order.
     let operations: Vec<u64> = setup.operations.iter().map(|o| o.id).filter(|id| w.ticked.contains(id)).collect();
     if operations.is_empty() {

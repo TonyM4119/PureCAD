@@ -413,6 +413,9 @@ fn apply_setup(s: &Session, cmd: &str, setup: &mut CamSetup, r: &SetupParams) ->
     if u16::from(setup.program.work_offset) + u16::from(setup.program.work_offsets) > 7 {
         return Err(bad(cmd, "`work_offsets` runs past G59: at most 7 - `work_offset` offsets"));
     }
+    if let Some(over) = &r.post_settings {
+        setup.post = post_over(cmd, "post_settings", &setup.post, over)?;
+    }
     if let Some(inches) = r.inches {
         setup.post.units = if inches { cam::Units::Inches } else { cam::Units::Millimetres };
     }
@@ -2839,6 +2842,26 @@ fn optimize_feed(path: &mut cam::Toolpath, f: &solidcraft_doc::cam::CamFeedOptim
 }
 
 /// One operation's toolpath, or why it could not be made.
+/// Post settings `over` (an object of some of their fields) put over `base`, checked: the
+/// NC Program window's choices, for one run or kept in the setup.
+fn post_over(cmd: &str, what: &str, base: &cam::PostSettings, over: &Value) -> Result<cam::PostSettings> {
+    let Value::Object(over) = over else { return Err(bad(cmd, format!("`{what}` must be an object"))) };
+    let mut merged = serde_json::to_value(base).map_err(|e| bad(cmd, e.to_string()))?;
+    if let Value::Object(b) = &mut merged {
+        for (k, v) in over {
+            b.insert(k.clone(), v.clone());
+        }
+    }
+    let parsed: cam::PostSettings = serde_json::from_value(merged).map_err(|e| bad(cmd, format!("`{what}`: {e}")))?;
+    if !(parsed.arc_tolerance.is_finite() && parsed.arc_tolerance > 0.0 && parsed.arc_tolerance <= 10.0) {
+        return Err(bad(cmd, format!("`{what}.arc_tolerance` must be more than 0 and at most 10 mm")));
+    }
+    if parsed.techno.park.iter().any(|v| !(v.is_finite() && v.abs() <= 100_000.0)) {
+        return Err(bad(cmd, format!("`{what}.techno.park` must be numbers within 100 m")));
+    }
+    Ok(parsed)
+}
+
 pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, op: &CamOperation) -> Result<cam::Toolpath> {
     let tool = op.tool.as_cam();
     let cutting = op.tool.cutting();
@@ -3272,20 +3295,7 @@ fn post(s: &mut Session, p: &Value) -> Result<Value> {
     let name = if comment.trim().is_empty() { number } else { format!("{number} {}", comment.trim()) };
     // This run's settings over the setup's.
     let settings = match &r.settings {
-        Some(Value::Object(over)) => {
-            let mut base = serde_json::to_value(&setup.post).map_err(|e| bad(CMD, e.to_string()))?;
-            if let Value::Object(b) = &mut base {
-                for (k, v) in over {
-                    b.insert(k.clone(), v.clone());
-                }
-            }
-            let parsed: cam::PostSettings = serde_json::from_value(base).map_err(|e| bad(CMD, format!("`settings`: {e}")))?;
-            if !(parsed.arc_tolerance.is_finite() && parsed.arc_tolerance > 0.0 && parsed.arc_tolerance <= 10.0) {
-                return Err(bad(CMD, "`settings.arc_tolerance` must be more than 0 and at most 10 mm"));
-            }
-            parsed
-        }
-        Some(_) => return Err(bad(CMD, "`settings` must be an object")),
+        Some(over) => post_over(CMD, "settings", &setup.post, over)?,
         None => setup.post.clone(),
     };
     // Several work offsets: the operations again in each, by operation or by offset.
