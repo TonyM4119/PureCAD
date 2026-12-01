@@ -817,6 +817,34 @@ fn a_setup_keeps_the_nc_program_windows_settings_and_techno_parks_at_the_end() {
 }
 
 #[test]
+fn no_finishing_stepdowns_cuts_even_depths_to_the_bottom_whatever_the_finishing_stepdown() {
+    // Fusion's Finishing Stepdowns 0 with a Finishing Stepdown of 0.2 mm set: no thin last
+    // depth, the step downs even all the way to the bottom.
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({}));
+    let op = run(
+        &mut s,
+        "cam.2d.contour",
+        json!({"sketch": sketch, "profiles": [rect_profile(&s, sketch)], "depth": 9, "step_down": 3, "finish_feed": 500,
+               "finishing_step_down": 0.2, "more_passes": {"finishing_step_downs": 0}}),
+    )["operation"]
+        .clone();
+    let depths = |s: &mut Session| -> Vec<i64> {
+        let g = run(s, "cam.generate", json!({}));
+        let o = g["operations"].as_array().unwrap().iter().find(|x| x["id"] == op).unwrap().clone();
+        let points: Vec<[f64; 3]> = serde_json::from_value(o["points"].clone()).unwrap();
+        let mut zs: Vec<i64> = points.iter().map(|p| (p[2] * 1000.0).round() as i64).filter(|z| *z < 0).collect();
+        zs.sort_unstable();
+        zs.dedup();
+        zs
+    };
+    assert_eq!(depths(&mut s), vec![-9000, -6000, -3000]);
+    // One finishing step down: the last 0.2 mm on its own.
+    run(&mut s, "cam.operation.edit", json!({"operation": op, "more_passes": {"finishing_step_downs": 1}}));
+    assert!(depths(&mut s).contains(&-8800), "{:?}", depths(&mut s));
+}
+
+#[test]
 fn multiple_depths_off_cuts_the_whole_depth_in_one_pass() {
     let (mut s, sketch) = plate();
     run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 0}));

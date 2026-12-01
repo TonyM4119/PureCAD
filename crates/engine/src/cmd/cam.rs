@@ -2735,8 +2735,10 @@ fn contour_passes(base: &cam::ops::ContourOp, passes: &CamPasses, tool: &cam::To
 /// step downs at the bottom, each `finishing_step_down` thick.
 fn depth_bands(d: cam::ops::Depths, passes: &CamPasses) -> Vec<cam::ops::Depths> {
     let total = d.top - d.bottom;
-    let fin = passes.finishing_step_down.filter(|f| *f > 0.0);
-    let count = passes.more.finishing_step_downs.unwrap_or(1).max(1) as f64;
+    // Fusion's Finishing Stepdowns: 0 is none, whatever the finishing step down (a design from
+    // before the count was kept has one).
+    let count = f64::from(passes.more.finishing_step_downs.unwrap_or(1));
+    let fin = passes.finishing_step_down.filter(|f| *f > 0.0 && count > 0.0);
     let finish = fin.map_or(0.0, |f| (f * count).min(total));
     let rough_bottom = d.bottom + finish;
     let mut out = Vec::new();

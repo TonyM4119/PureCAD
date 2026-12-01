@@ -736,7 +736,9 @@ const COMPENSATIONS: [(&str, &str); 5] =
 const CORNERS: [(&str, &str); 3] = [("roll", "Roll around corner"), ("sharp", "Keep sharp corner"), ("sharp_loop", "Keep sharp corner with loop")];
 const APPROACHES: [(&str, &str); 2] = [("along_wall", "Along wall"), ("perpendicular", "Perpendicular")];
 
-fn more_passes_form(app: &SolveApp, m: &solidcraft_engine::doc::cam::CamMorePasses, tool_d: f64, stock_to_leave: f64, feed: f64) -> MorePasses {
+/// `finishing`: a finishing step down is set, so a count left unset (a design from before it
+/// was kept) is one finishing depth.
+fn more_passes_form(app: &SolveApp, m: &solidcraft_engine::doc::cam::CamMorePasses, tool_d: f64, stock_to_leave: f64, feed: f64, finishing: bool) -> MorePasses {
     use solidcraft_engine::doc::cam::{ApproachMode, CornerMode};
     let len = |v: Option<f64>, d: f64| shown_len(app, v.unwrap_or(d));
     let f = m.feed_optimization;
@@ -754,7 +756,7 @@ fn more_passes_form(app: &SolveApp, m: &solidcraft_engine::doc::cam::CamMorePass
         preserve_order: m.preserve_order,
         both_ways: m.both_ways,
         roughing_smoothing: len(m.roughing_smoothing, 0.1),
-        finishing_step_downs: m.finishing_step_downs.unwrap_or(0).to_string(),
+        finishing_step_downs: m.finishing_step_downs.unwrap_or(u32::from(finishing)).to_string(),
         wall_taper: format!("{}", m.wall_taper.unwrap_or(0.0)),
         approach: usize::from(m.approach == ApproachMode::Perpendicular),
         finish_final_only: m.finish_final_only,
@@ -1247,7 +1249,7 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         expression: None,
         defaults_applied: existing.is_some(),
         leads_follow: None,
-        more: more_passes_form(app, &passes.more, tool.diameter, existing.map_or(0.0, |o| o.stock_to_leave), tool.feed),
+        more: more_passes_form(app, &passes.more, tool.diameter, existing.map_or(0.0, |o| o.stock_to_leave), tool.feed, passes.finishing_step_down.is_some()),
     }
 }
 
@@ -2289,9 +2291,8 @@ fn more_passes_args(app: &SolveApp, f: &OperationForm) -> Result<Value, String> 
         } else {
             m.finishing_step_downs.trim().parse().map_err(|_| format!("{}: {}", app.tr_label("Finishing Stepdowns"), m.finishing_step_downs))?
         };
-        if n > 0 {
-            out.insert("finishing_step_downs".into(), json!(n));
-        }
+        // Sent even when 0: none, as Fusion's (the engine reads a missing count as one).
+        out.insert("finishing_step_downs".into(), json!(n));
         out.insert("uneven_step_downs".into(), json!(!m.even_step_downs));
         if contour {
             let taper: f64 = m.wall_taper.trim().parse().unwrap_or(0.0);
