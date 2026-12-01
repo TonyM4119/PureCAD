@@ -834,23 +834,22 @@ fn paint_stock(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj,
     order.sort_by(|a, b| b.0.total_cmp(&a.0));
     let mut mesh = egui::epaint::Mesh::default();
     let screen = |p: P3| proj.to_screen_xyz(sim.world(p));
-    let quad = |mesh: &mut egui::epaint::Mesh, corners: [P3; 4], colour: Color32, cull: bool| {
+    let quad = |mesh: &mut egui::epaint::Mesh, corners: [P3; 4], colour: Color32| {
         let pts: Option<Vec<Pos2>> = corners.iter().map(|c| screen(*c)).collect();
         let Some(pts) = pts else { return };
-        // Sides facing away are not drawn. Each side's corners go top-left, top-right,
-        // bottom-right, bottom-left as seen from outside, which is clockwise on screen (y down)
-        // and so a positive area: a side facing the camera. (This test was the wrong way round,
-        // which drew the far walls instead of the near ones and left the stock see-through.)
-        let area = cross2(pts[1] - pts[0], pts[2] - pts[0]) + cross2(pts[2] - pts[0], pts[3] - pts[0]);
-        if cull && area <= 0.0 {
-            return;
-        }
         let base = mesh.vertices.len() as u32;
         for p in pts {
             mesh.colored_vertex(p, colour);
         }
         mesh.add_triangle(base, base + 1, base + 2);
         mesh.add_triangle(base, base + 2, base + 3);
+    };
+    // Whether a wall at `c` with outward normal `n` (in X and Y) faces the camera: a point just
+    // outside it is nearer than the wall. Asked of the camera itself, not of the corners' turn
+    // on screen, which a mirrored view reverses (that drew the far walls and hid the near ones).
+    let facing = |c: P3, n: [f64; 2]| {
+        let e = hx.max(hy).max(1e-6);
+        depth(proj, sim.world([c[0] + n[0] * e, c[1] + n[1] * e, c[2]])) < depth(proj, sim.world(c))
     };
     for (_, i, j) in order {
         let k = g.index(i, j);
@@ -863,18 +862,19 @@ fn paint_stock(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj,
         let side = shade(colour, 0.7);
         // The four sides: down to the neighbour, or to the stock's bottom at the edge.
         let neighbours = [
-            (i.checked_sub(1).map(|i| g.index(i, j)), [[x - hx, y + hy], [x - hx, y - hy]]),
-            ((i + 1 < g.nx).then(|| g.index(i + 1, j)), [[x + hx, y - hy], [x + hx, y + hy]]),
-            (j.checked_sub(1).map(|j| g.index(i, j)), [[x - hx, y - hy], [x + hx, y - hy]]),
-            ((j + 1 < g.ny).then(|| g.index(i, j + 1)), [[x + hx, y + hy], [x - hx, y + hy]]),
+            (i.checked_sub(1).map(|i| g.index(i, j)), [[x - hx, y + hy], [x - hx, y - hy]], [-1.0, 0.0]),
+            ((i + 1 < g.nx).then(|| g.index(i + 1, j)), [[x + hx, y - hy], [x + hx, y + hy]], [1.0, 0.0]),
+            (j.checked_sub(1).map(|j| g.index(i, j)), [[x - hx, y - hy], [x + hx, y - hy]], [0.0, -1.0]),
+            ((j + 1 < g.ny).then(|| g.index(i, j + 1)), [[x + hx, y + hy], [x - hx, y + hy]], [0.0, 1.0]),
         ];
-        for (n, [a, b]) in neighbours {
+        for (n, [a, b], normal) in neighbours {
             let low = n.map_or(bottom, |n| sim.map.z[n]);
-            if low < z - 1e-6 {
-                quad(&mut mesh, [[a[0], a[1], z], [b[0], b[1], z], [b[0], b[1], low], [a[0], a[1], low]], side, true);
+            let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (z + low) / 2.0];
+            if low < z - 1e-6 && facing(mid, normal) {
+                quad(&mut mesh, [[a[0], a[1], z], [b[0], b[1], z], [b[0], b[1], low], [a[0], a[1], low]], side);
             }
         }
-        quad(&mut mesh, [[x - hx, y - hy, z], [x + hx, y - hy, z], [x + hx, y + hy, z], [x - hx, y + hy, z]], colour, false);
+        quad(&mut mesh, [[x - hx, y - hy, z], [x + hx, y - hy, z], [x + hx, y + hy, z], [x - hx, y + hy, z]], colour);
     }
     painter.add(egui::Shape::mesh(mesh));
 }
