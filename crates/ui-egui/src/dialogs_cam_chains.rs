@@ -12,7 +12,7 @@ use solidcraft_engine::doc::cam::{CamChain, CamChainKind, ChainExtension, ChainL
 
 use crate::SolveApp;
 use crate::selection::{BODIES, EDGES, FACES, PROFILES, SelInput};
-use crate::ui_kit::{choice_row, expr_row, text_row};
+use crate::ui_kit::{choice_row, expr_row};
 
 /// What a chain is picked as; `Sketch` is a sketch's profiles, as before.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -58,9 +58,11 @@ pub struct Chains {
     pub list: Vec<ChainForm>,
     pub open: Option<usize>,
     pub mode: ChainKind,
+    /// The chain open in its own window (Fusion's Face Contours, Chain and Silhouette), and the
+    /// chain as it was before (none: made in the window, so Cancel takes it out).
+    pub editing: Option<(usize, Option<ChainForm>)>,
 }
 
-const LOOPS: [&str; 3] = ["All loops", "Outer loops", "Inner loops"];
 const SIDES: [&str; 4] = ["Start outside", "Start inside", "Always outside", "Always inside"];
 const EXTENSIONS: [&str; 3] = ["Tangent", "Closest boundary", "Parallel"];
 
@@ -99,7 +101,7 @@ pub fn from_saved(app: &SolveApp, chains: &[CamChain]) -> Chains {
             f
         })
         .collect();
-    Chains { list, open: None, mode: ChainKind::Sketch }
+    Chains { list, open: None, mode: ChainKind::Sketch, editing: None }
 }
 
 fn kind_of(sel: &Sel) -> Option<ChainKind> {
@@ -130,7 +132,7 @@ pub fn sync(app: &SolveApp, c: &mut Chains, input: &mut SelInput) {
     for chain in &mut c.list {
         chain.items.retain(|s| input.items.contains(s));
     }
-    let open = c.open;
+    let open = c.editing.as_ref().map(|e| e.0).or(c.open);
     let new: Vec<Sel> = input.items.iter().filter(|s| !c.list.iter().any(|ch| ch.items.contains(s))).cloned().collect();
     for sel in new {
         let Some(kind) = kind_of(&sel) else { continue };
@@ -156,7 +158,9 @@ pub fn sync(app: &SolveApp, c: &mut Chains, input: &mut SelInput) {
         ch.bodies = ch.items.iter().filter_map(|s| if let Sel::Body { name } = s { Some(name.clone()) } else { None }).collect();
     }
     // A chain made of picks goes with its last pick; a saved one and an all-bodies silhouette stay.
-    let kept: Vec<bool> = c.list.iter().map(|ch| !(ch.picked && ch.items.is_empty())).collect();
+    let editing = c.editing.as_ref().map(|e| e.0);
+    let kept: Vec<bool> = c.list.iter().enumerate().map(|(i, ch)| Some(i) == editing || !(ch.picked && ch.items.is_empty())).collect();
+    c.editing = c.editing.take().filter(|(i, _)| kept.get(*i).copied().unwrap_or(false)).map(|(i, b)| (kept[..i].iter().filter(|k| **k).count(), b));
     c.open = c.open.filter(|&o| kept.get(o).copied().unwrap_or(false)).map(|o| kept[..o].iter().filter(|k| **k).count());
     let mut k = kept.into_iter();
     c.list.retain(|_| k.next().unwrap_or(true));
@@ -181,52 +185,44 @@ fn label(app: &SolveApp, list: &[ChainForm], i: usize) -> String {
     }
 }
 
-/// The contour selection's rows: what a click picks, the chains with their buttons, and the open
-/// chain's options. `open_chains`: whether a chain may be open (a contour; a pocket clears
-/// closed outlines only).
-pub fn rows(app: &SolveApp, ui: &mut egui::Ui, c: &mut Chains, input: &mut SelInput, open_chains: bool) -> bool {
-    let mut enter = false;
+/// The contour selection's rows: Fusion's Face contours, Chain and Silhouette buttons (each opens
+/// its window), the chains with their buttons, and the window of the chain being edited, beside
+/// the operation's card (`beside`, its rect).
+pub fn rows(app: &SolveApp, ui: &mut egui::Ui, c: &mut Chains, input: &mut SelInput, open_chains: bool, beside: Option<egui::Rect>) -> bool {
+    let enter = false;
     let t = solidcraft_theme::Tokens::get();
-    // What a click picks: Fusion's Face contours, Chain and Silhouette buttons. Pressed again,
-    // back to profiles, edges and faces.
     ui.horizontal_wrapped(|ui| {
         for (mode, text) in [(ChainKind::Faces, "Face contours"), (ChainKind::Edges, "Chain"), (ChainKind::Silhouette, "Silhouette")] {
-            let style = if c.mode == mode { crate::ui_kit::Button::SmallSelected } else { crate::ui_kit::Button::Small };
-            let pressed = crate::ui_kit::button(ui, app.tr_label(text), style);
+            let pressed = crate::ui_kit::button(ui, app.tr_label(text), crate::ui_kit::Button::Small);
             crate::ui_kit::Container::tooltip(&pressed, app.tr_label(mode_tip(mode)));
-            if pressed.clicked() {
-                c.mode = if c.mode == mode { ChainKind::Sketch } else { mode };
-                input.accept = accept(c.mode);
-                // A new kind of pick starts a new chain.
-                if c.open.is_some_and(|i| c.list.get(i).is_none_or(|ch| ch.kind != c.mode)) {
-                    c.open = None;
-                }
+            if pressed.clicked() && c.editing.is_none() {
+                let tolerance = crate::dialogs_tool_library::shown(app, 0.01);
+                c.list.push(ChainForm { kind: mode, picked: true, tolerance, ..Default::default() });
+                c.open = Some(c.list.len() - 1);
+                c.editing = Some((c.list.len() - 1, None));
             }
-        }
-        // Every body's silhouette, without picking any.
-        if c.mode == ChainKind::Silhouette
-            && !c.list.iter().any(|ch| ch.kind == ChainKind::Silhouette && ch.items.is_empty() && ch.bodies.is_empty())
-            && crate::ui_kit::button(ui, app.tr_label("All bodies"), crate::ui_kit::Button::Small).clicked()
-        {
-            c.list.push(ChainForm { kind: ChainKind::Silhouette, tolerance: crate::dialogs_tool_library::shown(app, 0.01), ..Default::default() });
-            c.open = Some(c.list.len() - 1);
         }
     });
     if c.list.is_empty() {
         crate::ui_kit::text(ui, app.tr_label("Pick profiles, edges or faces in the view"), crate::ui_kit::Text::Hint("cam_chains_empty"));
-        return enter;
     }
     let mut action: Option<(usize, i32)> = None;
     for i in 0..c.list.len() {
         let text = label(app, &c.list, i);
         let selected = c.open == Some(i);
         ui.horizontal(|ui| {
-            let row = egui::vec2((ui.available_width() - t.control_height * 4.5).max(t.control_height * 3.0), t.control_height);
+            let row = egui::vec2((ui.available_width() - t.control_height * 6.0).max(t.control_height * 3.0), t.control_height);
             if ui.add_sized(row, egui::Button::selectable(selected, text)).clicked() {
                 c.open = if selected { None } else { Some(i) };
             }
-            for (glyph, tip, enabled, step) in [("↑", "Move up", i > 0, -1), ("↓", "Move down", i + 1 < c.list.len(), 1), ("×", "Remove", true, 0)] {
-                let pressed = crate::ui_kit::button(ui, glyph, crate::ui_kit::Button::Enabled(enabled));
+            let editable = c.list.get(i).is_some_and(|ch| ch.kind != ChainKind::Sketch);
+            for (glyph, tip, enabled, step) in [
+                ("↑", "Move up", i > 0, -1),
+                ("↓", "Move down", i + 1 < c.list.len(), 1),
+                ("×", "Remove", true, 0),
+                ("⚙", "Edit", editable, 2),
+            ] {
+                let pressed = crate::ui_kit::button(ui, glyph, crate::ui_kit::Button::Enabled(enabled && c.editing.is_none()));
                 crate::ui_kit::Container::tooltip(&pressed, app.tr_label(tip));
                 if pressed.clicked() {
                     action = Some((i, step));
@@ -244,6 +240,10 @@ pub fn rows(app: &SolveApp, ui: &mut egui::Ui, c: &mut Chains, input: &mut SelIn
                 o => o,
             };
         }
+        Some((i, 2)) => {
+            c.open = Some(i);
+            c.editing = Some((i, c.list.get(i).cloned()));
+        }
         Some((i, d)) => {
             let j = if d < 0 { i.saturating_sub(1) } else { (i + 1).min(c.list.len() - 1) };
             c.list.swap(i, j);
@@ -255,58 +255,128 @@ pub fn rows(app: &SolveApp, ui: &mut egui::Ui, c: &mut Chains, input: &mut SelIn
         }
         None => {}
     }
-    // The open chain's options, as Fusion's Face Contours, Chain and Silhouette dialogs.
-    if let Some(ch) = c.open.and_then(|i| c.list.get_mut(i)) {
-        let title = match ch.kind {
-            ChainKind::Sketch => "Sketch profiles",
-            ChainKind::Faces => "Face contours",
-            ChainKind::Edges => "Chain",
-            ChainKind::Silhouette => "Silhouette",
-        };
-        crate::ui_kit::section(ui, "cam_chain_options", title, true, |ui| {
-            if ch.kind != ChainKind::Sketch {
-                enter |= text_row(ui, "Name", &mut ch.name, "").0;
-            }
-            let loops: Vec<&str> = LOOPS.iter().map(|l| app.tr_label(l)).collect();
-            let sides: Vec<&str> = SIDES.iter().map(|s| app.tr_label(s)).collect();
+    // What a click picks follows the chain being edited.
+    c.mode = c.editing.as_ref().and_then(|(i, _)| c.list.get(*i)).map_or(ChainKind::Sketch, |ch| ch.kind);
+    input.accept = accept(c.mode);
+    if c.editing.is_some() {
+        chain_window(app, ui.ctx(), c, input, open_chains, beside);
+    }
+    enter
+}
+
+/// The window of the chain being edited, as Fusion's Face Contours, Chain and Silhouette: its
+/// name, what is picked, and its options; OK keeps it, Cancel puts it back as it was.
+fn chain_window(app: &SolveApp, ctx: &egui::Context, c: &mut Chains, input: &mut SelInput, open_chains: bool, beside: Option<egui::Rect>) {
+    let Some((index, backup)) = c.editing.clone() else { return };
+    let Some(ch) = c.list.get_mut(index) else {
+        c.editing = None;
+        return;
+    };
+    let t = solidcraft_theme::Tokens::get();
+    let title = match ch.kind {
+        ChainKind::Sketch => "Sketch profiles",
+        ChainKind::Faces => "Face contours",
+        ChainKind::Edges => "Chain",
+        ChainKind::Silhouette => "Silhouette",
+    };
+    let title = app.tr_label(title).to_uppercase();
+    // Beside the operation's card, on its left and lower down, as Fusion opens it.
+    let at = beside.map_or(egui::pos2(t.space_24 * 20.0, t.space_24 * 10.0), |r| egui::pos2(r.left() - t.space_12, r.top() + r.height() * 0.45));
+    let loops: Vec<&str> = ["All loops", "Outer loops", "Inner loops"].iter().map(|l| app.tr_label(l)).collect();
+    let sides: Vec<&str> = SIDES.iter().map(|s| app.tr_label(s)).collect();
+    let (open, action) = crate::ui_kit::Window::new(egui::Id::unique("sc_cam_chain_window"), "cam_2d_contour", &title)
+        .placed(egui::Align2::RIGHT_TOP, at)
+        .fields()
+        .actions(app.tr_label("OK"), app.tr_label("Cancel"), None)
+        .show(ctx, true, |ui| {
+            crate::ui_kit::text_row(ui, "Name", &mut ch.name, "");
+            // What is picked: a click in the view adds to it; × takes it all out.
+            let picked = ch.items.len() + ch.saved.len();
+            let what = match (ch.kind, picked) {
+                (ChainKind::Silhouette, 0) if ch.bodies.is_empty() => app.tr_label("Setup model").to_string(),
+                (_, 0) => app.tr_label("Select").to_string(),
+                (ChainKind::Faces, n) => format!("{n} {}", app.tr_label(if n == 1 { "Face" } else { "Faces" })),
+                (ChainKind::Edges, n) => format!("{n} {}", app.tr_label(if n == 1 { "Edge" } else { "Edges" })),
+                (_, n) => format!("{n} {}", app.tr_label(if n == 1 { "Body" } else { "Bodies" })),
+            };
+            let label = if ch.kind == ChainKind::Silhouette { "Bodies" } else { "Selection" };
+            crate::ui_kit::row(ui, app.tr_label(label), |ui| {
+                ui.horizontal(|ui| {
+                    let _ = crate::ui_kit::button(ui, format!("↖ {what}"), crate::ui_kit::Button::SmallSelected);
+                    if picked > 0 && crate::ui_kit::button(ui, "×", crate::ui_kit::Button::Small).clicked() {
+                        input.items.retain(|s| !ch.items.contains(s));
+                        ch.items.clear();
+                        ch.saved.clear();
+                        ch.bodies.clear();
+                    }
+                });
+            });
+            let segments = crate::ui_kit::Segments { compact: true, ..Default::default() };
             match ch.kind {
                 ChainKind::Sketch => {}
                 ChainKind::Faces => {
-                    crate::ui_kit::row(ui, app.tr_label("Select same plane"), |ui| ui.checkbox(&mut ch.same_plane, ""));
-                    choice_row(ui, "Loops", "cam_chain_loops", &mut ch.loops, &loops);
+                    crate::ui_kit::row(ui, app.tr_label("Select same plane faces"), |ui| ui.checkbox(&mut ch.same_plane, ""));
+                    crate::ui_kit::row(ui, app.tr_label("Loops"), |ui| crate::ui_kit::segmented(ui, &mut ch.loops, &loops, segments));
                     choice_row(ui, "Side", "cam_chain_side", &mut ch.side, &sides);
                 }
                 ChainKind::Edges => {
-                    let modes = [app.tr_label("Closed"), app.tr_label("Open")];
+                    let modes = [app.tr_label("Closed chain"), app.tr_label("Open chain")];
                     let mut mode = usize::from(ch.open && open_chains);
                     if open_chains {
-                        choice_row(ui, "Mode", "cam_chain_mode", &mut mode, &modes);
+                        crate::ui_kit::row(ui, app.tr_label("Mode"), |ui| crate::ui_kit::segmented(ui, &mut mode, &modes, segments));
                     }
                     ch.open = mode == 1;
                     if ch.open {
                         let ext: Vec<&str> = EXTENSIONS.iter().map(|e| app.tr_label(e)).collect();
-                        choice_row(ui, "Extension type", "cam_chain_ext", &mut ch.extension, &ext);
-                        enter |= expr_row(ui, "Start extension", &mut ch.start_extension);
-                        enter |= expr_row(ui, "End extension", &mut ch.end_extension);
+                        choice_row(ui, "Extension Method", "cam_chain_ext", &mut ch.extension, &ext);
+                        let mut kind = 0;
+                        choice_row(ui, "Extension Type", "cam_chain_ext_kind", &mut kind, &[app.tr_label("Distance")]);
+                        expr_row(ui, "Start Extension Length", &mut ch.start_extension);
+                        expr_row(ui, "End Extension Length", &mut ch.end_extension);
                     }
                     crate::ui_kit::row(ui, app.tr_label("Reverse"), |ui| ui.checkbox(&mut ch.reverse, ""));
                 }
                 ChainKind::Silhouette => {
                     let mut all = ch.items.is_empty() && ch.bodies.is_empty();
-                    crate::ui_kit::row(ui, app.tr_label("Select all bodies"), |ui| ui.checkbox(&mut all, ""));
+                    crate::ui_kit::row(ui, app.tr_label("Select setup model"), |ui| ui.checkbox(&mut all, ""));
                     if all && !ch.items.is_empty() {
                         input.items.retain(|s| !ch.items.contains(s));
                         ch.items.clear();
                         ch.bodies.clear();
                     }
-                    enter |= expr_row(ui, "Tolerance", &mut ch.tolerance);
-                    choice_row(ui, "Loops", "cam_chain_loops", &mut ch.loops, &loops);
+                    expr_row(ui, "Tolerance", &mut ch.tolerance);
+                    crate::ui_kit::row(ui, app.tr_label("Loops"), |ui| crate::ui_kit::segmented(ui, &mut ch.loops, &loops, segments));
                     choice_row(ui, "Side", "cam_chain_side", &mut ch.side, &sides);
                 }
             }
         });
+    let cancelled = action == crate::ui_kit::Action::Cancel || (!open && action != crate::ui_kit::Action::Ok);
+    if action == crate::ui_kit::Action::Ok {
+        c.editing = None;
+        // A chain made here with nothing picked is no chain (a silhouette of the setup model is).
+        if c.list.get(index).is_some_and(|ch| ch.kind != ChainKind::Silhouette && ch.items.is_empty() && ch.saved.is_empty()) {
+            c.list.remove(index);
+            c.open = None;
+        }
+    } else if cancelled {
+        c.editing = None;
+        match backup {
+            // Made in the window: it goes, with its picks.
+            None => {
+                let gone = c.list.remove(index);
+                input.items.retain(|s| !gone.items.contains(s));
+                c.open = None;
+            }
+            // Edited: as it was, with its picks.
+            Some(before) => {
+                if let Some(ch) = c.list.get_mut(index) {
+                    input.items.retain(|s| !ch.items.contains(s));
+                    input.items.extend(before.items.iter().cloned());
+                    *ch = before;
+                }
+            }
+        }
     }
-    enter
 }
 
 fn mode_tip(mode: ChainKind) -> &'static str {

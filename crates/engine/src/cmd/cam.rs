@@ -1046,7 +1046,12 @@ fn new_operation(s: &mut Session, cmd: &str, kind: Kind, r: &OperationParams, pr
         None => tool_number_for(&setup, diameter, kind == Kind::Drill),
     };
     let tool = if kind == Kind::Drill { CamTool::drill(number, diameter) } else { CamTool::end_mill(number, diameter) };
-    let sketch = || r.sketch.ok_or_else(|| bad(cmd, "`sketch` is required: the sketch whose profiles it cuts"));
+    // A preview places heights before anything is picked: no sketch is then none.
+    let sketch = || match (r.sketch, preview) {
+        (Some(id), _) => Ok(id),
+        (None, true) => Ok(0),
+        (None, false) => Err(bad(cmd, "`sketch` is required: the sketch whose profiles it cuts")),
+    };
     let has_chains = r.chains.as_ref().is_some_and(|c| !c.is_empty());
     let geometry = |s: &Session| -> Result<CamProfiles> {
         let sketch = if has_chains { r.sketch.unwrap_or(0) } else { sketch()? };
@@ -2346,8 +2351,28 @@ pub(crate) fn resolve_heights(
         CamOperationKind::Contour { geometry, .. } | CamOperationKind::Pocket { geometry, .. } | CamOperationKind::Adaptive { geometry, .. } => {
             Some(geometry.sketch).filter(|id| *id != 0)
         }
-        CamOperationKind::Drill { sketch, .. } => Some(*sketch),
+        CamOperationKind::Drill { sketch, .. } => Some(*sketch).filter(|id| *id != 0),
         CamOperationKind::Face { .. } => None,
+    };
+    // Without a sketch, the selected contours' height: where the first chain's first pick is
+    // (a silhouette: the model's bottom), or the model's top while nothing is picked.
+    let contours_z = || -> f64 {
+        let chains = match &op.kind {
+            CamOperationKind::Contour { geometry, .. } | CamOperationKind::Pocket { geometry, .. } | CamOperationKind::Adaptive { geometry, .. } => {
+                geometry.chains.as_slice()
+            }
+            _ => &[],
+        };
+        let at = chains.first().and_then(|c| match &c.kind {
+            solidcraft_doc::cam::CamChainKind::FaceContours { faces: refs, .. } | solidcraft_doc::cam::CamChainKind::Chain { edges: refs, .. } => {
+                refs.first().and_then(|g| match g {
+                    GeoRef::Face { at, .. } | GeoRef::Edge { at, .. } => Some(frame.to_work([at.x, at.y, at.z])[2]),
+                    _ => None,
+                })
+            }
+            solidcraft_doc::cam::CamChainKind::Silhouette { .. } => Some(frame.model.0[2]),
+        });
+        at.unwrap_or(frame.model.1[2])
     };
     // `retract` and `top`: the heights a clearance or feed height may be measured from.
     let base = |from: HeightFrom, retract: f64, top: f64| -> Result<f64> {
@@ -2359,10 +2384,13 @@ pub(crate) fn resolve_heights(
             HeightFrom::Origin => 0.0,
             HeightFrom::Retract => retract,
             HeightFrom::TopHeight => top,
-            HeightFrom::Sketch => {
-                let id = sketch.ok_or_else(|| bad(cmd, format!("{}: a face cuts no sketch to measure a height from", op.name)))?;
-                sketch_z(s, cmd, frame, id)?
-            }
+            HeightFrom::Sketch => match sketch {
+                Some(id) => sketch_z(s, cmd, frame, id)?,
+                None if matches!(op.kind, CamOperationKind::Face { .. }) => {
+                    return Err(bad(cmd, format!("{}: a face cuts no sketch to measure a height from", op.name)));
+                }
+                None => contours_z(),
+            },
         })
     };
     let at = |h: Option<Height>, default: f64, retract: f64, top: f64| -> Result<f64> {

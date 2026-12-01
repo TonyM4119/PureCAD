@@ -1484,21 +1484,41 @@ fn heights_preview(app: &mut SolveApp, f: &mut OperationForm, inputs: &[SelInput
         app.manufacture.heights = None;
         return;
     }
-    let args = operation_command(app, f, inputs, extra).ok().and_then(|cmds| cmds.into_iter().last()).map(|(cmd, args)| {
-        let mut args = args.as_object().cloned().unwrap_or_default();
-        // A library tool not yet in the design is not needed to place the heights.
-        args.remove("library_tool");
-        if cmd != "cam.operation.edit" {
-            args.insert("kind".into(), json!(f.op.kind_id()));
-        }
-        Value::Object(args)
-    });
+    // Only what places the heights: they show before anything is picked, as Fusion's do.
+    let args = heights_args(app, f, inputs, extra);
     let key = args.as_ref().map_or_else(String::new, Value::to_string);
     if key == f.heights_key {
         return;
     }
     f.heights_key = key;
     app.manufacture.heights = args.and_then(|a| app.session.execute("cam.operation.heights", &a).ok());
+}
+
+/// The arguments `cam.operation.heights` needs: the operation (an edit) or its kind, the depth,
+/// the heights as typed and the sketch picked, if any.
+fn heights_args(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], extra: &Map<String, Value>) -> Option<Value> {
+    let mut args = Map::new();
+    match extra.get("operation") {
+        Some(id) => {
+            args.insert("operation".into(), id.clone());
+        }
+        None => {
+            args.insert("kind".into(), json!(f.op.kind_id()));
+        }
+    }
+    length_arg(app, &mut args, "depth", "Depth", &f.depth).ok()?;
+    for (key, h) in [("clearance_height", &f.clearance), ("retract_height", &f.retract), ("feed_height", &f.feed), ("top_height", &f.top), ("bottom_height", &f.bottom)] {
+        let offset = if h.offset.trim().is_empty() { 0.0 } else { mm(app, &h.offset)? };
+        args.insert(key.into(), json!({ "from": h.from.id(), "offset": offset }));
+    }
+    let sketch = crate::selection::items(inputs, 0).iter().find_map(|s| match s {
+        Sel::Profile { sketch, .. } => Some(*sketch),
+        _ => None,
+    });
+    if let Some(sketch) = sketch {
+        args.insert("sketch".into(), json!(sketch));
+    }
+    Some(Value::Object(args))
 }
 
 /// One height as Fusion lays it out: its own section with From and Offset.
@@ -1574,7 +1594,7 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
             {
                 crate::dialogs_cam_chains::sync(app, &mut f.chains, input);
                 crate::ui_kit::section(ui, "cam_op_chains", "Contour Selection", true, |ui| {
-                    enter |= crate::dialogs_cam_chains::rows(app, ui, &mut f.chains, input, f.op == Op::Contour);
+                    enter |= crate::dialogs_cam_chains::rows(app, ui, &mut f.chains, input, f.op == Op::Contour, app.viewport.dialog_rect);
                 });
             }
             if f.op == Op::Contour {
