@@ -778,21 +778,23 @@ fn paint_stock(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj,
     if g.nx == 0 || g.ny == 0 {
         return;
     }
-    let alpha = if sim.display.stock_clear { 0.35 } else { 1.0 };
+    // Solid unless Transparent is ticked: opaque even where a token colour has some alpha.
+    let clear = sim.display.stock_clear;
+    let look = |c: Color32| if clear { c.gamma_multiply(0.35) } else { c.to_opaque() };
     // The uncut stock in a warm wood tone (between the panel and the warning colour), so it
     // stands out from the background as Fusion's does; cut faces take their operation's colour.
     let mix = |a: Color32, b: Color32, f: f32| -> Color32 {
         let m = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * f).round().clamp(0.0, 255.0) as u8;
         Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
     };
-    let uncut = mix(t.panel, t.warning, 0.35).gamma_multiply(alpha);
+    let uncut = look(mix(t.panel, t.warning, 0.35));
     let part = sim.part.as_ref().filter(|(made, _)| sim.display.colour == 3 && *made == sim.display.accuracy).map(|(_, p)| p);
     let colour_of = |k: usize| -> Color32 {
         // Comparison: on the part green, stock left over it blue, cut into it red.
         if let Some(part) = part {
             let (z, p) = (sim.map.z.get(k).copied().unwrap_or(0.0), part.z.get(k).copied().unwrap_or(part.bottom));
             let colour = if p <= part.bottom + 1e-9 {
-                uncut
+                return uncut;
             } else if z < p - 0.01 {
                 t.error
             } else if z > p + 0.01 {
@@ -800,7 +802,7 @@ fn paint_stock(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj,
             } else {
                 t.form_success
             };
-            return colour.gamma_multiply(alpha);
+            return look(colour);
         }
         let by = sim.by.get(k).copied().unwrap_or(0);
         if by == 0 || sim.display.colour == 0 {
@@ -808,7 +810,7 @@ fn paint_stock(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj,
         }
         let oi = usize::from(by - 1);
         let index = if sim.display.colour == 2 { sim.ops.get(oi).map_or(oi, |op| op.tool.number as usize) } else { oi };
-        palette(t, index).gamma_multiply(alpha)
+        look(palette(t, index))
     };
     let (hx, hy) = (g.step[0] / 2.0, g.step[1] / 2.0);
     let bottom = sim.map.bottom;
@@ -846,7 +848,7 @@ fn paint_stock(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj,
         }
         let (x, y) = (g.x(i), g.y(j));
         let colour = colour_of(k);
-        let side = colour.linear_multiply(0.7);
+        let side = shade(colour, 0.7);
         // The four sides: down to the neighbour, or to the stock's bottom at the edge.
         let neighbours = [
             (i.checked_sub(1).map(|i| g.index(i, j)), [[x - hx, y + hy], [x - hx, y - hy]]),
@@ -904,7 +906,7 @@ fn paint_tool(sim: &Sim, tool: &Tool, tip: P3, painter: &egui::Painter, proj: &c
     if sim.display.tool_part >= 2 {
         let nut = r * 2.4;
         let body = r * 3.4;
-        parts.push((stick, stick + nut * 0.9, nut, t.accent.linear_multiply(0.8)));
+        parts.push((stick, stick + nut * 0.9, nut, shade(t.accent, 0.8)));
         parts.push((stick + nut * 0.9, stick + nut * 0.9 + body * 1.2, body, t.accent));
     }
     let [ax, ay, az] = sim.axes;
@@ -924,9 +926,16 @@ fn paint_tool(sim: &Sim, tool: &Tool, tip: P3, painter: &egui::Painter, proj: &c
             continue;
         }
         let hull = convex_hull(low.iter().chain(&high).copied().collect());
-        painter.add(egui::Shape::convex_polygon(hull, colour.gamma_multiply(alpha), Stroke::new(1.0, colour.linear_multiply(0.6).gamma_multiply(alpha))));
-        painter.add(egui::Shape::convex_polygon(convex_hull(high), colour.linear_multiply(1.15).gamma_multiply(alpha), Stroke::NONE));
+        painter.add(egui::Shape::convex_polygon(hull, colour.gamma_multiply(alpha), Stroke::new(1.0, shade(colour, 0.6).gamma_multiply(alpha))));
+        painter.add(egui::Shape::convex_polygon(convex_hull(high), shade(colour, 1.15).gamma_multiply(alpha), Stroke::NONE));
     }
+}
+
+/// `c` darker (or lighter, above 1) with its opacity kept: `linear_multiply` scales the alpha
+/// too, which left solid stock see-through.
+fn shade(c: Color32, f: f32) -> Color32 {
+    let m = |x: u8| (f32::from(x) * f).round().clamp(0.0, 255.0) as u8;
+    Color32::from_rgba_unmultiplied(m(c.r()), m(c.g()), m(c.b()), c.a())
 }
 
 fn cross2(a: egui::Vec2, b: egui::Vec2) -> f32 {
