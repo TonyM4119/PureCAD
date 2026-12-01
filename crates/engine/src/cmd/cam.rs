@@ -2936,8 +2936,31 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
             let reach = tool.diameter / 2.0 + op.stock_to_leave;
             let reach = if op.passes.compensation == Compensation::Off { 0.0 } else { reach };
             let reach = if direction == cam::ops::Direction::Conventional { -reach } else { reach };
+            // Where each closed chain's arrow is (cam.operation.chains draws it at the middle of
+            // the chain's first piece, the way it is cut): the cut starts there when no
+            // preferred lead-in position is picked.
+            let climb = op.linking.direction == CutDirection::Climb;
+            let mut arrows: Vec<[f64; 2]> = Vec::new();
             for chain in &geometry.chains {
                 let loops = super::cam_chains::chain_loops(s, cmd, frame, chain, tolerance, super::cam_chains::OpenCut { offset: reach })?;
+                for l in &loops {
+                    let outside = match l.cut {
+                        Cut::Open => None,
+                        Cut::Outside => Some(true),
+                        Cut::Inside => Some(false),
+                        Cut::Operation(flip) => match side {
+                            ContourSide::On => None,
+                            ContourSide::Outside => Some(!flip),
+                            ContourSide::Inside => Some(flip),
+                        },
+                    };
+                    if let Some(outside) = outside
+                        && l.contour.closed
+                        && let Some(first) = l.contour.oriented(!(outside == climb)).segments().first()
+                    {
+                        arrows.push(midway(first).0);
+                    }
+                }
                 cuts.extend(loops.into_iter().map(|l| (l.contour, l.cut)));
             }
             if cuts.is_empty() {
@@ -2994,15 +3017,19 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
                 tabs: tabs.map(|t| cam::ops::Tabs { layout: cam::ops::TabLayout::Count { count: t.count }, width: t.width, height: t.height }),
                 lead: op.linking.lead.map(|l| cam::ops::Lead { radius: l.radius, length: l.length, sweep: l.sweep.unwrap_or(90.0), perpendicular: l.perpendicular }),
                 links,
-                // Preferred lead-in positions, in work X and Y.
-                starts: op
-                    .positions
-                    .lead_in
-                    .iter()
-                    .map(|g| position_point(s, cmd, g).map(|p| frame.to_work(p)).map(|w| [w[0], w[1]]))
-                    .collect::<Result<_>>()
-                    .map_err(|e| bad(cmd, format!("{}: a preferred lead-in position: {e}", op.name)))?,
+                // Preferred lead-in positions, in work X and Y; none picked: where the arrows are.
+                starts: if op.positions.lead_in.is_empty() {
+                    arrows
+                } else {
+                    op.positions
+                        .lead_in
+                        .iter()
+                        .map(|g| position_point(s, cmd, g).map(|p| frame.to_work(p)).map(|w| [w[0], w[1]]))
+                        .collect::<Result<_>>()
+                        .map_err(|e| bad(cmd, format!("{}: a preferred lead-in position: {e}", op.name)))?
+                },
                 both_ways: op.passes.more.both_ways,
+                overlap: op.passes.more.finishing_overlap.unwrap_or(0.0),
             };
             let mut out = cam::Toolpath::default();
             for (side, contours) in groups {

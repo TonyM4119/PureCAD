@@ -67,6 +67,10 @@ pub struct ContourOp {
     /// always the same way, the tool going back through the air between depths.
     #[serde(default)]
     pub both_ways: bool,
+    /// Fusion's Finishing Overlap: a closed outline is cut on past its start by this much (mm)
+    /// before the lead out, so the mark where the tool came in is cut over.
+    #[serde(default)]
+    pub overlap: f64,
 }
 
 /// The lead out of a contour.
@@ -291,6 +295,9 @@ pub fn contour(op: &ContourOp, tool: &Tool) -> Result<Toolpath, CamError> {
         l.validate()?;
     }
     op.links.validate()?;
+    if !(op.overlap.is_finite() && op.overlap >= 0.0) {
+        return Err(CamError::new("The finishing overlap must be zero or more."));
+    }
     let d = tool.radius() + op.stock_to_leave;
     let feed = op.cutting.feed;
     let plunge = op.cutting.plunge_feed;
@@ -311,7 +318,10 @@ pub fn contour(op: &ContourOp, tool: &Tool) -> Result<Toolpath, CamError> {
         let c = if c.closed {
             // The preferred lead-in position nearest this outline, else where the tool is.
             let prefer = op.starts.iter().copied().map(|p| (p, distance_to(&c, p))).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(p, _)| p);
-            c.started_near(prefer.unwrap_or(at))
+            match prefer {
+                Some(p) => c.started_near(p),
+                None => started_at_corner(&c, at),
+            }
         } else {
             // An open outline keeps its own way, as Fusion's chain does: its side (and so its
             // leads) and its climbing depend on it, so it is never turned round to start at the
@@ -340,7 +350,7 @@ pub fn contour(op: &ContourOp, tool: &Tool) -> Result<Toolpath, CamError> {
             }
             middles.sort_by(|a, b| b.0.total_cmp(&a.0));
             let found = std::iter::once(c.clone()).chain(middles.iter().map(|(_, m)| c.started_near(*m))).find_map(|cand| {
-                let p = Path::of(&cand);
+                let p = overlapped(&cand, op.overlap);
                 let lead_in = op.lead.map(|l| leads(&p, &l, conventional).0);
                 let out = lead_out.map(|l| leads(&p, &l, conventional).1);
                 (clear(&lead_in) && clear(&out)).then_some((cand, lead_in, out))
@@ -360,7 +370,7 @@ pub fn contour(op: &ContourOp, tool: &Tool) -> Result<Toolpath, CamError> {
         };
         let mut lead_in = lead.as_ref().and_then(|l| l.0.clone());
         let mut lead_out_path = lead.as_ref().and_then(|l| l.1.clone());
-        let mut cut = Path::of(&c);
+        let mut cut = overlapped(&c, op.overlap);
         // Both Ways: an open outline turns round on each depth (its tabs lie the same both ways).
         let turns = !c.closed && op.both_ways;
         let mut conv = conventional;
@@ -504,6 +514,34 @@ fn clear_of_outlines(op: &ContourOp, d: f64, p: [f64; 2], radius: f64) -> bool {
 /// The lead in (ending at the start of `cut`) and the lead out (starting
 /// at its end), on the side away from the part: the left of the travel
 /// for climb milling, the right for conventional.
+/// A closed outline started at its corner (the join between two of its pieces) nearest `at`, as
+/// Fusion starts one: the tool comes in at the end of a piece, not partway round an arc. Of
+/// corners as near, the one an arc starts from (so the lead in meets the straight piece before
+/// it).
+fn started_at_corner(c: &Contour, at: [f64; 2]) -> Contour {
+    if !c.closed || c.vertices.len() < 2 {
+        return c.clone();
+    }
+    let d = |v: &crate::geom::Vertex| (v.x - at[0]).hypot(v.y - at[1]);
+    let best = c.vertices.iter().map(d).fold(f64::INFINITY, f64::min);
+    let near: Vec<usize> = (0..c.vertices.len()).filter(|&i| d(&c.vertices[i]) <= best + 1e-6).collect();
+    let k = near.iter().copied().find(|&i| c.vertices[i].bulge.abs() > 1e-12).or_else(|| near.first().copied()).unwrap_or(0);
+    let mut out = c.clone();
+    out.vertices.rotate_left(k);
+    out
+}
+
+/// The cut along `c`: a closed outline round to its start, then on by `overlap` (Fusion's
+/// Finishing Overlap, at most once more round).
+fn overlapped(c: &Contour, overlap: f64) -> Path {
+    let p = Path::of(c);
+    if !c.closed || overlap <= 1e-9 {
+        return p;
+    }
+    let more = p.slice(0.0, overlap.min(p.length()));
+    p.joined(&more)
+}
+
 fn leads(cut: &Path, lead: &Lead, conventional: bool) -> (Path, Path) {
     let waste = |t: [f64; 2]| {
         if conventional { [t[1], -t[0]] } else { [-t[1], t[0]] }
@@ -602,6 +640,7 @@ mod tests {
         ContourOp {
             starts: Vec::new(),
             both_ways: false,
+            overlap: 0.0,
             contours,
             side,
             direction: Direction::Climb,
@@ -949,6 +988,33 @@ mod tests {
         o.links.stay_down_max = None;
         o.links.lead_in_feed = Some(-1.0);
         assert!(contour(&o, &tool).is_err());
+    }
+
+    #[test]
+    fn a_closed_outline_starts_at_its_nearest_corner_and_overlaps_its_start() {
+        // A rounded corner at the origin, as an outside profile's tool path has: of the two
+        // joins as near the origin, the one the arc starts from, as Fusion picks.
+        use crate::geom::Vertex;
+        let t = (std::f64::consts::FRAC_PI_8).tan();
+        let c = Contour {
+            vertices: vec![
+                Vertex { x: 0.0, y: -3.0, bulge: -t },
+                Vertex { x: -3.0, y: 0.0, bulge: 0.0 },
+                Vertex { x: -3.0, y: 30.0, bulge: 0.0 },
+                Vertex { x: 40.0, y: 30.0, bulge: 0.0 },
+                Vertex { x: 40.0, y: -3.0, bulge: 0.0 },
+            ],
+            closed: true,
+        };
+        let mut turned = c.clone();
+        turned.vertices.rotate_left(2);
+        let s = started_at_corner(&turned, [0.0, 0.0]);
+        assert_eq!((s.vertices[0].x, s.vertices[0].y), (0.0, -3.0));
+        // Finishing Overlap: round to the start, then 5 mm more along the first pieces.
+        let whole = Path::of(&s).length();
+        let p = overlapped(&s, 5.0);
+        assert!((p.length() - whole - 5.0).abs() < 1e-9, "{} vs {}", p.length(), whole);
+        assert!((overlapped(&s, 0.0).length() - whole).abs() < 1e-9);
     }
 
     #[test]
