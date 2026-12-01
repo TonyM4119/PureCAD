@@ -9,7 +9,7 @@
 use serde_json::{Value, json};
 use solidcraft_cam as cam;
 use solidcraft_doc::cam::{
-    AxisDir, CamChain, CamChainKind, CamEntry, ChainExtension, ChainLoops, ChainSide, CamLead, CamLeadOut, CamOperation, CamOperationKind, CamPasses, CamPoint, CamProfiles, CamRadialPasses, CamSetup, CamTabs,
+    AxisDir, CamChain, CamChainKind, CamEntry, HighFeedMode, ChainExtension, ChainLoops, ChainSide, CamLead, CamLeadOut, CamOperation, CamOperationKind, CamPasses, CamPoint, CamProfiles, CamRadialPasses, CamSetup, CamTabs,
     CamTool, CamToolShape, Compensation, ContourSide, CutDirection, Height, HeightFrom, OriginOn, StockMode, StockOffsetMode, StockPoint,
     StockPosition, WcsMode,
 };
@@ -1077,6 +1077,7 @@ fn new_operation(s: &mut Session, cmd: &str, kind: Kind, r: &OperationParams, pr
         heights: Default::default(),
         linking: Default::default(),
         passes: Default::default(),
+        positions: Default::default(),
         kind: op_kind,
     };
     apply_operation(s, cmd, &mut op, r)?;
@@ -1235,7 +1236,7 @@ fn apply_operation(s: &Session, cmd: &str, op: &mut CamOperation, r: &OperationP
     if let Some(shape) = &r.tool_shape {
         op.tool.shape = tool_shape(cmd, shape)?;
     }
-    apply_linking(cmd, op, r)?;
+    apply_linking(s, cmd, op, r)?;
     apply_passes(cmd, op, r)?;
     if let Some(name) = &r.tool_name {
         if name.chars().count() > 120 {
@@ -1349,7 +1350,7 @@ fn apply_operation(s: &Session, cmd: &str, op: &mut CamOperation, r: &OperationP
 }
 
 /// Direction, entry and lead-in.
-fn apply_linking(cmd: &str, op: &mut CamOperation, r: &OperationParams) -> Result<()> {
+fn apply_linking(s: &Session, cmd: &str, op: &mut CamOperation, r: &OperationParams) -> Result<()> {
     let l = &mut op.linking;
     if let Some(d) = &r.direction {
         l.direction = match d.as_str() {
@@ -1386,16 +1387,43 @@ fn apply_linking(cmd: &str, op: &mut CamOperation, r: &OperationParams) -> Resul
     }
     let lead_on = r.lead_in.unwrap_or(l.lead.is_some() || r.lead_radius.is_some() || r.lead_length.is_some());
     l.lead = if lead_on {
-        let old = l.lead.unwrap_or(CamLead { radius: op.tool.diameter / 2.0, length: 0.0 });
+        let old = l.lead.unwrap_or(CamLead::new(op.tool.diameter / 2.0, 0.0));
         let radius = length(cmd, "lead_radius", r.lead_radius.unwrap_or(old.radius), 0.01, 1000.0)?;
         let len = r.lead_length.unwrap_or(old.length);
         if !(len.is_finite() && (0.0..=1000.0).contains(&len)) {
             return Err(bad(cmd, "`lead_length` must be 0 to 1000 mm"));
         }
-        Some(CamLead { radius, length: len })
+        let sweep = match r.lead_sweep {
+            None => old.sweep,
+            Some(a) if (a - 90.0).abs() < 1e-9 => None,
+            Some(a) if a.is_finite() && a > 0.0 && a <= 180.0 => Some(a),
+            Some(_) => return Err(bad(cmd, "`lead_sweep` must be more than 0 and at most 180 degrees")),
+        };
+        Some(CamLead { radius, length: len, sweep, perpendicular: r.lead_perpendicular.unwrap_or(old.perpendicular) })
     } else {
         None
     };
+    if let Some(m) = &r.high_feed_mode {
+        l.high_feed = HighFeedMode::from_id(m).ok_or_else(|| {
+            bad(cmd, "`high_feed_mode` must be preserve_rapid, preserve_axial_and_radial, preserve_axial, preserve_radial, preserve_single_axis or always_high_feed")
+        })?;
+    }
+    if let Some(v) = r.allow_rapid_retract {
+        l.no_rapid_retract = !v;
+    }
+    let st = s.world_state()?;
+    for (given, slot, what) in [
+        (&r.predrill_positions, &mut op.positions.predrill, "predrill_positions"),
+        (&r.lead_in_positions, &mut op.positions.lead_in, "lead_in_positions"),
+        (&r.exit_positions, &mut op.positions.exit, "exit_positions"),
+    ] {
+        if let Some(list) = given {
+            if list.len() > 100 {
+                return Err(bad(cmd, format!("too many `{what}`")));
+            }
+            *slot = list.iter().map(|v| super::construct::geo_in(s, Some(v), cmd, what, &st)).collect::<Result<_>>()?;
+        }
+    }
     Ok(())
 }
 
@@ -2669,7 +2697,7 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
                 lead_out: match l.lead_out {
                     CamLeadOut::Same => cam::ops::LeadOut::Same,
                     CamLeadOut::Off => cam::ops::LeadOut::Off,
-                    CamLeadOut::Own { radius, length } => cam::ops::LeadOut::Own(cam::ops::Lead { radius, length }),
+                    CamLeadOut::Own { radius, length } => cam::ops::LeadOut::Own(cam::ops::Lead::new(radius, length)),
                 },
                 vertical_radius: l.vertical_radius,
                 lead_in_feed: op.tool.extra.lead_in_feed,
@@ -2687,7 +2715,7 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
                 cutting,
                 entry,
                 tabs: tabs.map(|t| cam::ops::Tabs { layout: cam::ops::TabLayout::Count { count: t.count }, width: t.width, height: t.height }),
-                lead: op.linking.lead.map(|l| cam::ops::Lead { radius: l.radius, length: l.length }),
+                lead: op.linking.lead.map(|l| cam::ops::Lead { radius: l.radius, length: l.length, sweep: l.sweep.unwrap_or(90.0), perpendicular: l.perpendicular }),
                 links,
             };
             let mut out = cam::Toolpath::default();
@@ -2742,6 +2770,12 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
     // Rapids down end at the feed height: the tool comes down fast to it and feeds in from there
     // (a drill's cycle keeps its own retract plane).
     let path = if matches!(op.kind, CamOperationKind::Drill { .. }) { path } else { path.map(|p| down_to_feed(p, heights.retract, feed)) };
+    // Retracts at the plunge feed when rapid retracts are not allowed, and the rapids the high
+    // feedrate mode does not keep as rapids at the high feedrate.
+    let path = path.map(|mut p| {
+        link_rapids(&mut p, &op.linking, op.tool.plunge_feed);
+        p
+    });
     // The feed slowed at sharp inner corners, as asked.
     match (op.passes.more.feed_optimization, &op.kind) {
         (Some(f), CamOperationKind::Contour { .. } | CamOperationKind::Pocket { .. } | CamOperationKind::Adaptive { .. }) => path.map(|mut p| {
@@ -2752,8 +2786,42 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
     }
 }
 
-/// A rapid rate for times, where the machine doesn't say (mm/min).
+/// A rapid rate for times, where the machine doesn't say (mm/min); the high feedrate too.
 const RAPID: f64 = 5000.0;
+
+/// Fusion's High Feedrate Mode and Allow Rapid Retract on a toolpath: a rapid straight up is a
+/// feed move at `plunge` when rapid retracts are not allowed; any other rapid the mode does not
+/// keep goes at the high feedrate ([`RAPID`]).
+fn link_rapids(path: &mut cam::Toolpath, l: &solidcraft_doc::cam::CamLinking, plunge: f64) {
+    let mut at = [0.0f64; 3];
+    for (k, m) in path.moves.iter_mut().enumerate() {
+        let to = m.to();
+        if let cam::Move::Rapid { .. } = m
+            && k > 0
+        {
+            let moved: Vec<bool> = (0..3).map(|i| (to[i] - at[i]).abs() > 1e-9).collect();
+            let axial = !moved[0] && !moved[1] && moved[2];
+            let radial = !moved[2] && (moved[0] || moved[1]);
+            let single = moved.iter().filter(|m| **m).count() <= 1;
+            if axial && to[2] > at[2] && l.no_rapid_retract {
+                *m = cam::Move::Line { to, feed: plunge };
+            } else {
+                let keep = match l.high_feed {
+                    HighFeedMode::PreserveRapid => true,
+                    HighFeedMode::PreserveAxialAndRadial => axial || radial,
+                    HighFeedMode::PreserveAxial => axial,
+                    HighFeedMode::PreserveRadial => radial,
+                    HighFeedMode::PreserveSingleAxis => single,
+                    HighFeedMode::AlwaysHighFeed => false,
+                };
+                if !keep {
+                    *m = cam::Move::Line { to, feed: RAPID };
+                }
+            }
+        }
+        at = to;
+    }
+}
 
 fn generate(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "cam.generate";

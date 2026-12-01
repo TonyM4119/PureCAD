@@ -276,6 +276,30 @@ pub struct OperationParams {
     pub lead_radius: Option<f64>,
     #[serde(default)]
     pub lead_length: Option<f64>,
+    /// How far round the lead arc turns (degrees; default 90).
+    #[serde(default)]
+    pub lead_sweep: Option<f64>,
+    /// The lead's straight part square to the cut rather than along the arc.
+    #[serde(default)]
+    pub lead_perpendicular: Option<bool>,
+    /// Which rapids stay rapids: preserve_rapid (default), preserve_axial_and_radial,
+    /// preserve_axial, preserve_radial, preserve_single_axis or always_high_feed.
+    #[serde(default)]
+    pub high_feed_mode: Option<String>,
+    /// Retracts as rapids (default true; false: at the plunge feed).
+    #[serde(default)]
+    pub allow_rapid_retract: Option<bool>,
+    /// Positions: predrilled holes, where to start rather, where to leave (point, vertex or edge
+    /// references; `[]` clears).
+    #[serde(default)]
+    #[schemars(with = "Option<Vec<serde_json::Value>>")]
+    pub predrill_positions: Option<Vec<Value>>,
+    #[serde(default)]
+    #[schemars(with = "Option<Vec<serde_json::Value>>")]
+    pub lead_in_positions: Option<Vec<Value>>,
+    #[serde(default)]
+    #[schemars(with = "Option<Vec<serde_json::Value>>")]
+    pub exit_positions: Option<Vec<Value>>,
     /// Passes: how closely curves are followed (mm).
     #[serde(default)]
     pub tolerance: Option<f64>,

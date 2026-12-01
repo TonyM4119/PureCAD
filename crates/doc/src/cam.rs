@@ -1221,6 +1221,80 @@ pub struct CamLead {
     pub radius: f64,
     #[serde(default)]
     pub length: f64,
+    /// How far round the arc turns (degrees; none: a quarter circle).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sweep: Option<f64>,
+    /// The straight part square to the cut rather than along the arc.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub perpendicular: bool,
+}
+
+impl CamLead {
+    pub fn new(radius: f64, length: f64) -> CamLead {
+        CamLead { radius, length, sweep: None, perpendicular: false }
+    }
+}
+
+/// Which rapids the post writes as rapids (Fusion's High Feedrate Mode); the others go at the
+/// high feedrate.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HighFeedMode {
+    #[default]
+    PreserveRapid,
+    PreserveAxialAndRadial,
+    PreserveAxial,
+    PreserveRadial,
+    PreserveSingleAxis,
+    AlwaysHighFeed,
+}
+
+impl HighFeedMode {
+    pub const ALL: &[HighFeedMode] = &[
+        HighFeedMode::PreserveRapid,
+        HighFeedMode::PreserveAxialAndRadial,
+        HighFeedMode::PreserveAxial,
+        HighFeedMode::PreserveRadial,
+        HighFeedMode::PreserveSingleAxis,
+        HighFeedMode::AlwaysHighFeed,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            HighFeedMode::PreserveRapid => "preserve_rapid",
+            HighFeedMode::PreserveAxialAndRadial => "preserve_axial_and_radial",
+            HighFeedMode::PreserveAxial => "preserve_axial",
+            HighFeedMode::PreserveRadial => "preserve_radial",
+            HighFeedMode::PreserveSingleAxis => "preserve_single_axis",
+            HighFeedMode::AlwaysHighFeed => "always_high_feed",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<HighFeedMode> {
+        HighFeedMode::ALL.iter().copied().find(|m| m.id() == id)
+    }
+}
+
+fn is_preserve_rapid(m: &HighFeedMode) -> bool {
+    *m == HighFeedMode::PreserveRapid
+}
+
+/// Points an operation is told about (Fusion's Positions): where holes were drilled to plunge
+/// in, where it should rather start, and where it should leave.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CamPositions {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub predrill: Vec<crate::construct::GeoRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lead_in: Vec<crate::construct::GeoRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exit: Vec<crate::construct::GeoRef>,
+}
+
+impl CamPositions {
+    pub fn is_empty(&self) -> bool {
+        *self == CamPositions::default()
+    }
 }
 
 /// A contour's lead out.
@@ -1266,6 +1340,11 @@ pub struct CamLinking {
     /// The least the tool lifts over the cut when it stays down (mm; default 1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub safe_distance: Option<f64>,
+    #[serde(default, skip_serializing_if = "is_preserve_rapid")]
+    pub high_feed: HighFeedMode,
+    /// Fusion's Allow Rapid Retract turned off: retracts at the plunge feed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_rapid_retract: bool,
 }
 
 fn is_climb(d: &CutDirection) -> bool {
@@ -1467,6 +1546,8 @@ pub struct CamOperation {
     pub linking: CamLinking,
     #[serde(default, skip_serializing_if = "CamPasses::is_empty")]
     pub passes: CamPasses,
+    #[serde(default, skip_serializing_if = "CamPositions::is_empty")]
+    pub positions: CamPositions,
     #[serde(flatten)]
     pub kind: CamOperationKind,
 }
@@ -1493,14 +1574,16 @@ mod tests {
             linking: CamLinking {
                 direction: CutDirection::Conventional,
                 entry: CamEntry::Ramp { angle: 2.0 },
-                lead: Some(CamLead { radius: 2.0, length: 1.0 }),
+                lead: Some(CamLead::new(2.0, 1.0)),
                 lead_out: CamLeadOut::Off,
                 vertical_radius: Some(1.0),
                 keep_tool_down: true,
                 lift_height: Some(0.5),
                 safe_distance: None,
+                ..Default::default()
             },
             passes: CamPasses { tolerance: Some(0.005), roughing: Some(CamRadialPasses { count: 2, stepover: 3.0 }), ..Default::default() },
+            positions: CamPositions::default(),
             kind: CamOperationKind::Pocket { geometry: CamProfiles { sketch: 2, profiles: ProfileSel::All, chains: Vec::new() }, depth: 5.0, stepover: None },
         });
         let plan = CamPlan { setups: vec![setup], tools: CamTool::starter_set() };

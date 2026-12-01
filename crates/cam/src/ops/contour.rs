@@ -167,12 +167,32 @@ pub struct Lead {
     pub radius: f64,
     #[serde(default)]
     pub length: f64,
+    /// How far round the arc turns (degrees; PureCAD): a quarter circle by default.
+    #[serde(default = "quarter_turn")]
+    pub sweep: f64,
+    /// The straight part square to the cut rather than along the arc's end (PureCAD).
+    #[serde(default)]
+    pub perpendicular: bool,
+}
+
+fn quarter_turn() -> f64 {
+    90.0
+}
+
+impl Lead {
+    /// A quarter circle of `radius` after a straight `length`, along the arc.
+    pub fn new(radius: f64, length: f64) -> Lead {
+        Lead { radius, length, sweep: 90.0, perpendicular: false }
+    }
 }
 
 impl Lead {
     pub fn validate(&self) -> Result<(), CamError> {
         if !(self.radius.is_finite() && self.radius > 0.0) {
             return Err(CamError::new("The lead radius must be more than zero."));
+        }
+        if !(self.sweep.is_finite() && self.sweep > 0.0 && self.sweep <= 180.0) {
+            return Err(CamError::new("The lead's sweep angle must be more than 0 and at most 180 degrees."));
         }
         if !(self.length.is_finite() && self.length >= 0.0) {
             return Err(CamError::new("The lead length must be zero or more."));
@@ -434,9 +454,19 @@ fn leads(cut: &Path, lead: &Lead, conventional: bool) -> (Path, Path) {
     // The arc turns about a center on the waste side; it runs
     // counter-clockwise when the waste is on the left.
     let ccw = !conventional;
+    // `v` turned by `deg` degrees counter-clockwise.
+    let turn = |v: [f64; 2], deg: f64| {
+        let (sn, cs) = deg.to_radians().sin_cos();
+        [v[0] * cs - v[1] * sn, v[0] * sn + v[1] * cs]
+    };
+    // The arc's sweep, turned back from the cut's start (forward from its end for the lead out).
+    let back = if ccw { -lead.sweep } else { lead.sweep };
     let c = [start[0] + r * w[0], start[1] + r * w[1]];
-    let a = [c[0] - r * t[0], c[1] - r * t[1]];
-    let p0 = [a[0] + lead.length * w[0], a[1] + lead.length * w[1]];
+    let ra = turn([start[0] - c[0], start[1] - c[1]], back);
+    let a = [c[0] + ra[0], c[1] + ra[1]];
+    // The straight part runs into the arc along its end, or square to the cut.
+    let along_in = if lead.perpendicular { [-w[0], -w[1]] } else { turn(t, back) };
+    let p0 = [a[0] - lead.length * along_in[0], a[1] - lead.length * along_in[1]];
     let mut lead_in = Path::default();
     lead_in.line(p0, a);
     lead_in.arc(a, start, c, ccw);
@@ -444,8 +474,10 @@ fn leads(cut: &Path, lead: &Lead, conventional: bool) -> (Path, Path) {
     let te = cut.tangent_at(cut.length());
     let we = waste(te);
     let ce = [end[0] + r * we[0], end[1] + r * we[1]];
-    let bq = [ce[0] + r * te[0], ce[1] + r * te[1]];
-    let p1 = [bq[0] + lead.length * we[0], bq[1] + lead.length * we[1]];
+    let rb = turn([end[0] - ce[0], end[1] - ce[1]], -back);
+    let bq = [ce[0] + rb[0], ce[1] + rb[1]];
+    let along_out = if lead.perpendicular { we } else { turn(te, -back) };
+    let p1 = [bq[0] + lead.length * along_out[0], bq[1] + lead.length * along_out[1]];
     let mut lead_out = Path::default();
     lead_out.arc(end, bq, ce, ccw);
     lead_out.line(bq, p1);
@@ -634,7 +666,7 @@ mod tests {
             for direction in [Direction::Climb, Direction::Conventional] {
                 let mut o = op(vec![Contour::rectangle([0.0, 0.0], [40.0, 30.0])], side);
                 o.direction = direction;
-                o.lead = Some(Lead { radius: 2.0, length: 1.0 });
+                o.lead = Some(Lead::new(2.0, 1.0));
                 let loops = contour_loops(&o, &tool).unwrap();
                 let cut = Path::of(&loops[0].started_near([20.0, -10.0]));
                 let (lead_in, lead_out) = leads(&cut, o.lead.as_ref().unwrap(), direction == Direction::Conventional);
@@ -651,8 +683,17 @@ mod tests {
                 assert!((lead_in.length() - (std::f64::consts::PI + 1.0)).abs() < 1e-9);
                 let p = contour(&o, &tool).unwrap();
                 assert_no_gouge(&o, &tool, &p);
+                // Another sweep: the arc that much of a circle, still tangent to the cut.
+                let wide = Lead { sweep: 45.0, ..Lead::new(2.0, 1.0) };
+                let (lead_in, lead_out) = leads(&cut, &wide, direction == Direction::Conventional);
+                assert!((lead_in.length() - (std::f64::consts::PI / 2.0 + 1.0)).abs() < 1e-9);
+                assert!((lead_out.length() - (std::f64::consts::PI / 2.0 + 1.0)).abs() < 1e-9);
+                let t_in = lead_in.tangent_at(lead_in.length());
+                assert!((t_in[0] - t_cut[0]).abs() < 1e-9 && (t_in[1] - t_cut[1]).abs() < 1e-9);
             }
         }
+        assert!(Lead { sweep: 0.0, ..Lead::new(2.0, 1.0) }.validate().is_err());
+        assert!(Lead { sweep: 200.0, ..Lead::new(2.0, 1.0) }.validate().is_err());
     }
 
     #[test]
@@ -661,7 +702,7 @@ mod tests {
         // The tool center runs round a circle of radius 5: a lead arc of
         // radius 6 cannot stay inside it.
         let mut o = op(vec![Contour::circle([0.0, 0.0], 8.0)], Side::Inside);
-        o.lead = Some(Lead { radius: 6.0, length: 0.0 });
+        o.lead = Some(Lead::new(6.0, 0.0));
         assert!(contour(&o, &tool).unwrap_err().message.contains("lead"));
     }
 
@@ -782,7 +823,7 @@ mod tests {
     fn lead_feeds_lead_out_vertical_lead_and_staying_down() {
         let tool = Tool::flat_end_mill(1, 6.0);
         let mut o = op(vec![Contour::rectangle([0.0, 0.0], [40.0, 30.0])], Side::Outside);
-        o.lead = Some(Lead { radius: 3.0, length: 2.0 });
+        o.lead = Some(Lead::new(3.0, 2.0));
         o.links = ContourLinks {
             lead_out: LeadOut::Off,
             vertical_radius: Some(2.0),

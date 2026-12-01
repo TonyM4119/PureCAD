@@ -243,6 +243,12 @@ pub struct OperationForm {
     pub ramp_angle: String,
     pub helix_radius: String,
     pub lead_in: bool,
+    /// An index into [`HighFeedMode::ALL`].
+    pub high_feed: usize,
+    pub allow_rapid_retract: bool,
+    /// Degrees.
+    pub lead_sweep: String,
+    pub lead_perpendicular: bool,
     pub lead_out_on: bool,
     pub lead_out_same: bool,
     pub lead_out_radius: String,
@@ -507,10 +513,17 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
 }
 
 fn inputs(op: Op) -> Vec<SelInput> {
+    let positions = || {
+        [
+            SelInput::new("ui.cam.predrill_positions", VERTICES, true),
+            SelInput::new("ui.cam.lead_in_positions", VERTICES, true),
+            SelInput::new("ui.cam.exit_positions", VERTICES, true),
+        ]
+    };
     match op {
         Op::Face => Vec::new(),
         Op::Drill => vec![SelInput::new("ui.cam.circles", PROFILES, true)],
-        _ => vec![SelInput::new("ui.cam.geometry", PROFILES | EDGES | FACES, true)],
+        _ => std::iter::once(SelInput::new("ui.cam.geometry", PROFILES | EDGES | FACES, true)).chain(positions()).collect(),
     }
 }
 
@@ -627,7 +640,9 @@ pub fn shown_picks(c: &Cam, count: usize) -> Vec<std::ops::Range<usize>> {
             out.retain(|r| r.end <= count);
             out
         }
-        Cam::Operation(f) if f.shown() == OpTab::Geometry => std::iter::once(0..count).collect(),
+        Cam::Operation(f) if f.shown() == OpTab::Geometry => std::iter::once(0..count.min(1)).collect(),
+        // Fusion's Positions: picked on the Linking tab.
+        Cam::Operation(f) if f.shown() == OpTab::Linking && count > 1 => std::iter::once(1..count).collect(),
         Cam::Operation(_) => Vec::new(),
         Cam::Library(_) => Vec::new(),
     }
@@ -765,7 +780,7 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         CamEntry::Ramp { angle } => (1, angle, tool.diameter / 4.0),
         CamEntry::Helix { radius, angle } => (2, angle, radius),
     };
-    let lead = linking.lead.unwrap_or(CamLead { radius: tool.diameter / 2.0, length: 0.0 });
+    let lead = linking.lead.unwrap_or(CamLead::new(tool.diameter / 2.0, 0.0));
     let lead_out = match linking.lead_out {
         CamLeadOut::Own { radius, length } => (radius, length),
         _ => (lead.radius, lead.length),
@@ -780,6 +795,10 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         helix_radius: shown(app, helix_radius),
         lead_in: linking.lead.is_some(),
         lead_radius: shown(app, lead.radius),
+        high_feed: solidcraft_engine::doc::cam::HighFeedMode::ALL.iter().position(|m| *m == linking.high_feed).unwrap_or(0),
+        allow_rapid_retract: !linking.no_rapid_retract,
+        lead_sweep: format!("{}", lead.sweep.unwrap_or(90.0)),
+        lead_perpendicular: lead.perpendicular,
         lead_length: shown(app, lead.length),
         lead_out_on: linking.lead_out != CamLeadOut::Off,
         lead_out_same: matches!(linking.lead_out, CamLeadOut::Same),
@@ -1375,43 +1394,74 @@ fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm, 
             }
         }
         OpTab::Linking => {
-            if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive) {
-                crate::ui_kit::section(ui, "cam_op_entry", "Entry", true, |ui| {
-                    choice_row(ui, "Entry", "cam_entry", &mut f.entry, &[app.tr_label("Plunge"), app.tr_label("Ramp"), app.tr_label("Helix")]);
-                    if f.entry > 0 {
-                        enter |= text_row(ui, "Ramp Angle (degrees)", &mut f.ramp_angle, "2").0;
-                    }
-                    if f.entry == 2 {
-                        enter |= expr_row(ui, "Helix Radius", &mut f.helix_radius);
+            let check = |ui: &mut egui::Ui, label: &str, on: &mut bool| {
+                crate::ui_kit::row(ui, app.tr_label(label), |ui| ui.checkbox(on, ""));
+            };
+            if f.op != Op::Drill {
+                crate::ui_kit::section(ui, "cam_op_linking", "Linking", true, |ui| {
+                    let modes = [
+                        app.tr_label("Preserve rapid movement"),
+                        app.tr_label("Preserve axial and radial rapid movement"),
+                        app.tr_label("Preserve axial rapid movement"),
+                        app.tr_label("Preserve radial rapid movement"),
+                        app.tr_label("Preserve single axis rapid movement"),
+                        app.tr_label("Always use high feed"),
+                    ];
+                    choice_row(ui, "High Feedrate Mode", "cam_high_feed", &mut f.high_feed, &modes);
+                    check(ui, "Allow Rapid Retract", &mut f.allow_rapid_retract);
+                    if f.op == Op::Contour {
+                        enter |= expr_row(ui, "Safe Distance", &mut f.safe_distance);
+                        check(ui, "Keep Tool Down", &mut f.keep_tool_down);
+                        if f.keep_tool_down {
+                            enter |= expr_row(ui, "Lift Height", &mut f.lift_height);
+                        }
                     }
                 });
             }
             if f.op == Op::Contour {
                 crate::ui_kit::section(ui, "cam_op_leads", "Leads & Transitions", true, |ui| {
-                    crate::ui_kit::row(ui, app.tr_label("Lead-In (Entry)"), |ui| ui.checkbox(&mut f.lead_in, ""));
+                    check(ui, "Lead-In (Entry)", &mut f.lead_in);
                     if f.lead_in {
-                        enter |= expr_row(ui, "Lead-In Radius", &mut f.lead_radius);
+                        enter |= expr_row(ui, "Horizontal Lead-In Radius", &mut f.lead_radius);
+                        enter |= text_row(ui, "Lead-In Sweep Angle", &mut f.lead_sweep, "90").0;
                         enter |= expr_row(ui, "Linear Lead-In Distance", &mut f.lead_length);
-                        enter |= expr_row(ui, "Vertical Lead-In Radius (empty: none)", &mut f.vertical_radius);
+                        check(ui, "Perpendicular", &mut f.lead_perpendicular);
+                        enter |= expr_row(ui, "Vertical Lead-In Radius", &mut f.vertical_radius);
                     }
-                    crate::ui_kit::row(ui, app.tr_label("Lead-Out (Exit)"), |ui| ui.checkbox(&mut f.lead_out_on, ""));
+                    check(ui, "Lead-Out (Exit)", &mut f.lead_out_on);
                     if f.lead_out_on {
-                        crate::ui_kit::row(ui, app.tr_label("Same as Lead-In"), |ui| ui.checkbox(&mut f.lead_out_same, ""));
+                        check(ui, "Same as Lead-In", &mut f.lead_out_same);
                         if !f.lead_out_same {
                             enter |= expr_row(ui, "Lead-Out Radius", &mut f.lead_out_radius);
                             enter |= expr_row(ui, "Linear Lead-Out Distance", &mut f.lead_out_length);
                         }
                     }
                 });
-                crate::ui_kit::section(ui, "cam_op_linking", "Linking", true, |ui| {
-                    crate::ui_kit::row(ui, app.tr_label("Keep Tool Down"), |ui| ui.checkbox(&mut f.keep_tool_down, ""));
-                    if f.keep_tool_down {
-                        enter |= expr_row(ui, "Lift Height", &mut f.lift_height);
-                        enter |= expr_row(ui, "Safe Distance", &mut f.safe_distance);
-                    }
-                });
             }
-            if matches!(f.op, Op::Face | Op::Drill) {
+            if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive) {
+                // Fusion's Ramp: a switched section; off, the tool plunges.
+                let mut ramp = f.entry > 0;
+                ui.add_space(4.0);
+                ui.checkbox(&mut ramp, egui::RichText::new(app.tr_label("Ramp")).strong());
+                f.entry = match (ramp, f.entry) {
+                    (false, _) => 0,
+                    (true, 0) => 1,
+                    (true, e) => e,
+                };
+                if ramp {
+                    let mut kind = f.entry - 1;
+                    choice_row(ui, "Ramp Type", "cam_ramp_type", &mut kind, &[app.tr_label("Ramp"), app.tr_label("Helix")]);
+                    f.entry = kind.min(1) + 1;
+                    enter |= text_row(ui, "Ramping Angle (deg)", &mut f.ramp_angle, "2").0;
+                    if f.entry == 2 {
+                        enter |= expr_row(ui, "Helix Radius", &mut f.helix_radius);
+                    }
+                }
+            }
+            if f.op != Op::Drill {
+                // The three pick rows above: Predrill, Preferred Lead-In and Exit Positions.
+                crate::ui_kit::text(ui, app.tr_label("Positions: pick points above for predrilled holes, a preferred lead-in and the exit."), crate::ui_kit::Text::Hint("cam_op_positions"));
+            } else {
                 crate::ui_kit::text(ui, app.tr_label("This operation plunges straight in."), crate::ui_kit::Text::Hint("cam_op_linking_note"));
             }
         }
@@ -1772,8 +1822,11 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
     if f.op == Op::Contour {
         args.insert("lead_in".into(), json!(f.lead_in));
         if f.lead_in {
-            length_arg(app, &mut args, "lead_radius", "Lead-In Radius", &f.lead_radius)?;
+            length_arg(app, &mut args, "lead_radius", "Horizontal Lead-In Radius", &f.lead_radius)?;
             length_arg(app, &mut args, "lead_length", "Linear Lead-In Distance", &f.lead_length)?;
+            let sweep: f64 = f.lead_sweep.trim().trim_end_matches("deg").trim().parse().map_err(|_| format!("{}: {}", app.tr_label("Lead-In Sweep Angle"), f.lead_sweep))?;
+            args.insert("lead_sweep".into(), json!(sweep));
+            args.insert("lead_perpendicular".into(), json!(f.lead_perpendicular));
         }
         // Empty or 0: none.
         let or_zero = |args: &mut Map<String, Value>, key: &str, label: &str, text: &str| -> Result<(), String> {
@@ -1796,9 +1849,9 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
             length_arg(app, &mut args, "lead_out_length", "Linear Lead-Out Distance", &f.lead_out_length)?;
         }
         args.insert("keep_tool_down".into(), json!(f.keep_tool_down));
+        length_arg(app, &mut args, "safe_distance", "Safe Distance", &f.safe_distance)?;
         if f.keep_tool_down {
             length_arg(app, &mut args, "lift_height", "Lift Height", &f.lift_height)?;
-            length_arg(app, &mut args, "safe_distance", "Safe Distance", &f.safe_distance)?;
         }
         length_arg(app, &mut args, "tolerance", "Tolerance", &f.tolerance)?;
         args.insert("compensation".into(), json!(COMPENSATIONS.get(f.compensation).map_or("in_computer", |c| c.0)));
@@ -1829,6 +1882,17 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
     }
     if f.op != Op::Drill {
         args.insert("multiple_depths".into(), json!(f.multiple_depths));
+        let mode = solidcraft_engine::doc::cam::HighFeedMode::ALL.get(f.high_feed).copied().unwrap_or_default();
+        args.insert("high_feed_mode".into(), json!(mode.id()));
+        args.insert("allow_rapid_retract".into(), json!(f.allow_rapid_retract));
+    }
+    // Positions picked on the Linking tab (left as they were when none are picked).
+    for (k, key) in [(1usize, "predrill_positions"), (2, "lead_in_positions"), (3, "exit_positions")] {
+        let picked = crate::selection::items(inputs, k);
+        if !picked.is_empty() {
+            let refs: Vec<Value> = picked.iter().map(|sel| crate::dialogs::construct_ref(app, sel)).collect::<Result<_, _>>()?;
+            args.insert(key.into(), json!(refs));
+        }
     }
     // The tool's other feeds: 0 for one that follows the feed it comes from.
     let follows = f.tool.follows;

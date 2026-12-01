@@ -640,3 +640,30 @@ fn the_rest_of_the_passes_tab_sets_depths_floor_stock_and_slower_corners() {
         assert!(s.execute("cam.operation.edit", &json!({"operation": op, "more_passes": bad})).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn linking_sweeps_the_lead_keeps_rapids_as_asked_and_holds_positions() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 0}));
+    let rect = rect_profile(&s, sketch);
+    let op = run(&mut s, "cam.2d.contour", json!({"sketch": sketch, "profiles": [rect], "depth": 2, "lead_in": true, "lead_radius": 2, "lead_sweep": 45, "lead_perpendicular": true}))["operation"]
+        .clone();
+    let saved = s.doc.cam.setups[0].operations.iter().find(|o| json!(o.id) == op).unwrap().linking.lead.unwrap();
+    assert_eq!((saved.sweep, saved.perpendicular), (Some(45.0), true));
+    // Always high feed: no rapid is left after the first.
+    run(&mut s, "cam.operation.edit", json!({"operation": op, "high_feed_mode": "always_high_feed"}));
+    let g = run(&mut s, "cam.generate", json!({}));
+    let rapids = g["operations"][0]["rapid"].as_array().unwrap().iter().skip(1).filter(|r| r.as_bool() == Some(true)).count();
+    assert_eq!(rapids, 0);
+    run(&mut s, "cam.operation.edit", json!({"operation": op, "high_feed_mode": "preserve_rapid", "allow_rapid_retract": false}));
+    assert!(s.doc.cam.setups[0].operations[0].linking.no_rapid_retract);
+    // Positions are kept as references.
+    run(&mut s, "cam.operation.edit", json!({"operation": op, "lead_in_positions": [{"point": [10, 10, 10]}]}));
+    assert_eq!(s.doc.cam.setups[0].operations[0].positions.lead_in.len(), 1);
+    for bad in [json!({"lead_sweep": 0}), json!({"lead_sweep": 270}), json!({"high_feed_mode": "warp"})] {
+        let mut p = bad.clone();
+        p["operation"] = op.clone();
+        p["lead_in"] = json!(true);
+        assert!(s.execute("cam.operation.edit", &p).is_err(), "{bad}");
+    }
+}
