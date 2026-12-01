@@ -837,9 +837,12 @@ fn paint_stock(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj,
     let quad = |mesh: &mut egui::epaint::Mesh, corners: [P3; 4], colour: Color32, cull: bool| {
         let pts: Option<Vec<Pos2>> = corners.iter().map(|c| screen(*c)).collect();
         let Some(pts) = pts else { return };
-        // Sides facing away are not drawn.
+        // Sides facing away are not drawn. Each side's corners go top-left, top-right,
+        // bottom-right, bottom-left as seen from outside, which is clockwise on screen (y down)
+        // and so a positive area: a side facing the camera. (This test was the wrong way round,
+        // which drew the far walls instead of the near ones and left the stock see-through.)
         let area = cross2(pts[1] - pts[0], pts[2] - pts[0]) + cross2(pts[2] - pts[0], pts[3] - pts[0]);
-        if cull && area >= 0.0 {
+        if cull && area <= 0.0 {
             return;
         }
         let base = mesh.vertices.len() as u32;
