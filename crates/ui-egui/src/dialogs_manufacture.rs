@@ -291,6 +291,10 @@ pub struct OperationForm {
     pub expression: Option<(String, String)>,
     /// A new operation's user defaults have been put in its fields.
     pub defaults_applied: bool,
+    /// The lead radii that follow the tool, as Fusion's (10% of its diameter): for each of the
+    /// horizontal, vertical and lead-out radius, the text last written for it. A radius typed
+    /// by hand differs from it and stops following.
+    pub leads_follow: Option<[Option<String>; 3]>,
 }
 
 /// Each field the ⋮ menu offers, by the English label its row is drawn with: the parameter it
@@ -1170,7 +1174,8 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         CamEntry::Ramp { angle } => (1, angle, tool.diameter / 4.0),
         CamEntry::Helix { radius, angle } => (2, angle, radius),
     };
-    let lead = linking.lead.unwrap_or(CamLead::new(tool.diameter / 2.0, 0.0));
+    // Fusion's: a lead radius of 10% of the tool's diameter.
+    let lead = linking.lead.unwrap_or(CamLead::new(tool.diameter * 0.1, 0.0));
     let lead_out = match linking.lead_out {
         CamLeadOut::Own { radius, length } => (radius, length),
         _ => (lead.radius, lead.length),
@@ -1241,6 +1246,7 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         chains_key: String::new(),
         expression: None,
         defaults_applied: existing.is_some(),
+        leads_follow: None,
         more: more_passes_form(app, &passes.more, tool.diameter, existing.map_or(0.0, |o| o.stock_to_leave), tool.feed),
     }
 }
@@ -1757,11 +1763,38 @@ fn height_row(app: &SolveApp, ui: &mut egui::Ui, label: &str, which: &str, op: O
     h.from = choices.get(index).copied().unwrap_or(h.from);
 }
 
+/// Fusion's lead radii are 10% of the tool's diameter (`tool_diameter * 0.1`) and follow a
+/// change of tool. A radius at 10% of the diameter when the dialog opens follows the Tool
+/// Diameter field from then on, until a value is typed into it.
+fn follow_tool(app: &SolveApp, f: &mut OperationForm) {
+    let Some(d) = mm(app, &f.tool.diameter).filter(|d| *d > 0.0) else { return };
+    let want = shown_len(app, d * 0.1);
+    let follow = f.leads_follow.get_or_insert_with(|| {
+        let near = |text: &str| mm(app, text).is_some_and(|v| (v - d * 0.1).abs() < 1e-6);
+        let at = |text: &String| near(text).then(|| text.clone());
+        [at(&f.lead_radius), at(&f.vertical_radius), at(&f.lead_out_radius)]
+    });
+    let fields = [&mut f.lead_radius, &mut f.vertical_radius, &mut f.lead_out_radius];
+    for (slot, field) in follow.iter_mut().zip(fields) {
+        match slot {
+            Some(last) if last == field => {
+                if *field != want {
+                    *field = want.clone();
+                    *last = want.clone();
+                }
+            }
+            // Typed by hand: it keeps its value.
+            _ => *slot = None,
+        }
+    }
+}
+
 fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm, inputs: &mut [SelInput]) -> bool {
     if !f.defaults_applied {
         f.defaults_applied = true;
         apply_user_defaults(ui.ctx(), f);
     }
+    follow_tool(app, f);
     // Every field but the Geometry tab's has its ⋮ menu (Fusion's).
     let menus = f.shown() != OpTab::Geometry;
     let enter = if menus {
