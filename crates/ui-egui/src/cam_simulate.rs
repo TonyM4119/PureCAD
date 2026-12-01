@@ -16,8 +16,8 @@ use crate::ui_kit::BackingTooltipExt as _;
 
 type P3 = [f64; 3];
 
-/// Playback speeds offered, as multiples of the machine's own time.
-const SPEEDS: [f64; 7] = [1.0, 2.0, 5.0, 10.0, 25.0, 50.0, 100.0];
+/// The playback speed's slider: multiples of the machine's own time.
+const SPEEDS: std::ops::RangeInclusive<f64> = 1.0..=100.0;
 
 /// One operation as played.
 pub struct SimOp {
@@ -95,8 +95,8 @@ pub struct Sim {
     /// The playhead (seconds).
     pub time: f64,
     pub playing: bool,
-    /// An index into [`SPEEDS`].
-    pub speed: usize,
+    /// The playback speed: a multiple of the machine's own time, within [`SPEEDS`].
+    pub speed: f64,
     pub display: Display,
     /// 0 Display, 1 Info.
     pub tab: usize,
@@ -182,7 +182,7 @@ impl Sim {
             errors,
             time: 0.0,
             playing: false,
-            speed: 3,
+            speed: 10.0,
             display,
             tab: 0,
             seen: map.z.clone(),
@@ -479,7 +479,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     // Playing: the machine's time at the chosen speed.
     if sim.playing {
         let dt = ctx.input(|i| f64::from(i.stable_dt)).min(0.1);
-        sim.time = (sim.time + dt * SPEEDS[sim.speed.min(SPEEDS.len() - 1)]).min(sim.total);
+        sim.time = (sim.time + dt * sim.speed.clamp(*SPEEDS.start(), *SPEEDS.end())).min(sim.total);
         if sim.time >= sim.total {
             sim.playing = false;
         }
@@ -562,9 +562,11 @@ fn display_tab(app: &SolveApp, ui: &mut egui::Ui, sim: &mut Sim) {
         check(ui, "Show spindle direction", &mut d.spindle);
     });
     crate::ui_kit::section(ui, "cam_sim_playback", "Playback", true, |ui| {
-        let speeds: Vec<String> = SPEEDS.iter().map(|s| format!("{s}×")).collect();
-        let speeds: Vec<&str> = speeds.iter().map(String::as_str).collect();
-        crate::ui_kit::choice_row(ui, "Speed", "cam_sim_speed", &mut sim.speed, &speeds);
+        // A slider, logarithmic so the slow end has room: 1× to 100×.
+        crate::ui_kit::row(ui, app.tr_label("Speed"), |ui| {
+            let config = crate::ui_kit::Slider { logarithmic: true, format: |v| format!("{v:.0}×"), ..Default::default() };
+            crate::ui_kit::slider(ui, &mut sim.speed, SPEEDS, config)
+        });
     });
 }
 
@@ -871,7 +873,11 @@ fn paint_stock(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj,
         let e = hx.max(hy).max(1e-6);
         depth(proj, sim.world([c[0] + n[0] * e, c[1] + n[1] * e, c[2]])) < depth(proj, sim.world(c))
     };
-    for (_, i, j) in order {
+    // Above or below the stock: the tops face the eye only from above, the bottom only from
+    // below (a view from underneath drew every top through where the bottom belongs).
+    let mid = [(g.x(0) + g.x(g.nx - 1)) / 2.0, (g.y(0) + g.y(g.ny - 1)) / 2.0, bottom];
+    let from_below = depth(proj, sim.world([mid[0], mid[1], mid[2] - 1.0])) < depth(proj, sim.world(mid));
+    for &(_, i, j) in &order {
         let k = g.index(i, j);
         let z = sim.map.z[k];
         if z <= bottom + 1e-9 {
@@ -879,7 +885,6 @@ fn paint_stock(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj,
         }
         let (x, y) = (g.x(i), g.y(j));
         let colour = colour_of(k);
-        let side = shade(colour, 0.7);
         // The four sides: down to the neighbour, or to the stock's bottom at the edge.
         let neighbours = [
             (i.checked_sub(1).map(|i| g.index(i, j)), [[x - hx, y + hy], [x - hx, y - hy]], [-1.0, 0.0]),
@@ -891,10 +896,29 @@ fn paint_stock(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj,
             let low = n.map_or(bottom, |n| sim.map.z[n]);
             let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (z + low) / 2.0];
             if low < z - 1e-6 && facing(mid, normal) {
+                // A wall is made by the cut beside it, so it takes that cut's colour; the stock's
+                // own outside below a cut is uncut (it drew the first pass's colour down to the
+                // stock's bottom, as if cut right through).
+                let side = shade(n.map_or(uncut, &colour_of), 0.7);
                 quad(&mut mesh, [[a[0], a[1], z], [b[0], b[1], z], [b[0], b[1], low], [a[0], a[1], low]], side);
             }
         }
-        quad(&mut mesh, [[x - hx, y - hy, z], [x + hx, y - hy, z], [x + hx, y + hy, z], [x - hx, y + hy, z]], colour);
+        let up = depth(proj, sim.world([x, y, z + 1.0])) < depth(proj, sim.world([x, y, z]));
+        if up {
+            quad(&mut mesh, [[x - hx, y - hy, z], [x + hx, y - hy, z], [x + hx, y + hy, z], [x - hx, y + hy, z]], colour);
+        }
+    }
+    // Seen from below, the stock's flat bottom is nearest of all: drawn last, over the walls
+    // behind it, with holes where an operation cut right through.
+    if from_below {
+        let under = shade(uncut, 0.55);
+        for &(_, i, j) in &order {
+            if sim.map.z[g.index(i, j)] <= bottom + 1e-9 {
+                continue;
+            }
+            let (x, y) = (g.x(i), g.y(j));
+            quad(&mut mesh, [[x - hx, y - hy, bottom], [x - hx, y + hy, bottom], [x + hx, y + hy, bottom], [x + hx, y - hy, bottom]], under);
+        }
     }
     painter.add(egui::Shape::mesh(mesh));
 }

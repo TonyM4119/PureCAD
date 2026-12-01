@@ -50,6 +50,9 @@ pub struct PostWindow {
     folder: String,
     /// Browse was pressed: the folder picker opens after this frame.
     browse: bool,
+    /// Post found a file of that name in the Output folder: the path and the post's parameters,
+    /// waiting for Yes in the overwrite question.
+    overwrite: Option<(String, serde_json::Value)>,
     /// The operations to post, by id.
     ticked: BTreeSet<u64>,
     /// Why Post cannot go ahead, shown under the rows.
@@ -99,6 +102,7 @@ pub fn open(app: &mut SolveApp, setup: Option<u64>, operation: Option<u64>) {
         expression: None,
         folder: String::new(),
         browse: false,
+        overwrite: None,
         ticked,
         error: None,
     };
@@ -123,9 +127,33 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     if w.folder.is_empty() {
         w.folder = ctx.data_mut(|d| d.get_persisted::<String>(folder_id())).unwrap_or_else(desktop);
     }
+    // Post found the program already in the Output folder: ask first, as Fusion does.
+    if let Some((path, params)) = w.overwrite.clone() {
+        let ask = app.tr_label("Overwrite the following file?").to_string();
+        let (yes, no) = (app.tr_label("Yes").to_string(), app.tr_label("No").to_string());
+        let file = std::path::Path::new(&path).file_name().map_or(path.clone(), |f| f.to_string_lossy().into_owned());
+        let line = format!("- {} : {file}", w.program.trim());
+        let (closed, action) = crate::ui_kit::Confirm::new(egui::Id::unique("sc_cam_nc_overwrite"), "status_warning", &title)
+            .actions(&yes, &no, None)
+            .show(ctx, true, |ui| {
+                ui.label(&ask);
+                ui.label(&line);
+            });
+        if action == crate::ui_kit::Action::Ok {
+            w.overwrite = None;
+            if post_to(app, &path, params, &mut w) {
+                return;
+            }
+        } else if closed || action == crate::ui_kit::Action::Cancel {
+            w.overwrite = None;
+        }
+        app.manufacture.post = Some(w);
+        return;
+    }
     let valid = !w.ticked.is_empty();
     let (closed, action) = crate::ui_kit::Window::new(egui::Id::unique("sc_cam_nc_program"), "cam_post", &title)
         .cards(2.6)
+        .resizable()
         .fields()
         .actions(&post, &cancel, None)
         .show(ctx, valid, |ui| {
@@ -164,14 +192,10 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
                 // Straight into the Output folder, as Fusion's Post: no save dialog.
                 ctx.data_mut(|d| d.insert_persisted(folder_id(), folder.clone()));
                 let path = format!("{folder}{}{name}", std::path::MAIN_SEPARATOR);
-                let mut params = params;
-                params["path"] = json!(path);
-                match app.run("cam.post", params) {
-                    Ok(_) => {
-                        app.set_status(format!("{}: {path}", app.tr_label("Posted")), false);
-                        return;
-                    }
-                    Err(e) => w.error = Some(e),
+                if std::path::Path::new(&path).exists() {
+                    w.overwrite = Some((path, params));
+                } else if post_to(app, &path, params, &mut w) {
+                    return;
                 }
             }
             Err(why) => w.error = Some(why),
@@ -188,6 +212,21 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
                 w.folder = folder;
             }
         });
+    }
+}
+
+/// Posts into `path`; true when written, otherwise the error is shown in the window.
+fn post_to(app: &mut SolveApp, path: &str, mut params: serde_json::Value, w: &mut PostWindow) -> bool {
+    params["path"] = json!(path);
+    match app.run("cam.post", params) {
+        Ok(_) => {
+            app.set_status(format!("{}: {path}", app.tr_label("Posted")), false);
+            true
+        }
+        Err(e) => {
+            w.error = Some(e);
+            false
+        }
     }
 }
 

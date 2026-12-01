@@ -189,7 +189,8 @@ pub struct Lead {
     /// How far round the arc turns (degrees; PureCAD): a quarter circle by default.
     #[serde(default = "quarter_turn")]
     pub sweep: f64,
-    /// The straight part square to the cut rather than along the arc's end (PureCAD).
+    /// The straight part square to the arc where it starts (along the arc's radius, so at a
+    /// quarter turn it runs alongside the cut) rather than running on along the arc (PureCAD).
     #[serde(default)]
     pub perpendicular: bool,
 }
@@ -578,8 +579,8 @@ fn leads(cut: &Path, lead: &Lead, conventional: bool) -> (Path, Path) {
     let c = [start[0] + r * w[0], start[1] + r * w[1]];
     let ra = turn([start[0] - c[0], start[1] - c[1]], back);
     let a = [c[0] + ra[0], c[1] + ra[1]];
-    // The straight part runs into the arc along its end, or square to the cut.
-    let along_in = if lead.perpendicular { [-w[0], -w[1]] } else { turn(t, back) };
+    // The straight part runs into the arc along its end, or square to it: along its radius.
+    let along_in = if lead.perpendicular { [ra[0] / r, ra[1] / r] } else { turn(t, back) };
     let p0 = [a[0] - lead.length * along_in[0], a[1] - lead.length * along_in[1]];
     let mut lead_in = Path::default();
     lead_in.line(p0, a);
@@ -590,7 +591,7 @@ fn leads(cut: &Path, lead: &Lead, conventional: bool) -> (Path, Path) {
     let ce = [end[0] + r * we[0], end[1] + r * we[1]];
     let rb = turn([end[0] - ce[0], end[1] - ce[1]], -back);
     let bq = [ce[0] + rb[0], ce[1] + rb[1]];
-    let along_out = if lead.perpendicular { we } else { turn(te, -back) };
+    let along_out = if lead.perpendicular { [-rb[0] / r, -rb[1] / r] } else { turn(te, -back) };
     let p1 = [bq[0] + lead.length * along_out[0], bq[1] + lead.length * along_out[1]];
     let mut lead_out = Path::default();
     lead_out.arc(end, bq, ce, ccw);
@@ -1029,6 +1030,23 @@ mod tests {
         let p = overlapped(&s, 5.0);
         assert!((p.length() - whole - 5.0).abs() < 1e-9, "{} vs {}", p.length(), whole);
         assert!((overlapped(&s, 0.0).length() - whole).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_perpendicular_lead_runs_along_the_arc_radius() {
+        // A quarter-turn arc with the straight part square to it: the straight part runs
+        // alongside the cut, offset by the radius, as the lead is mirrored at the exit.
+        let mut cut = Path::default();
+        cut.line([10.0, 0.0], [0.0, 0.0]);
+        let lead = Lead { radius: 1.0, length: 5.0, sweep: 90.0, perpendicular: true };
+        let (lead_in, lead_out) = leads(&cut, &lead, false);
+        let (s, e) = (lead_in.start().unwrap_or_default(), lead_out.end().unwrap_or_default());
+        let a = lead_in.segs[0].end;
+        assert!((a[0] - 11.0).abs() < 1e-9 && (a[1] + 1.0).abs() < 1e-9, "{a:?}");
+        assert!((s[0] - 6.0).abs() < 1e-9 && (s[1] + 1.0).abs() < 1e-9, "{s:?}");
+        assert!((e[0] - 4.0).abs() < 1e-9 && (e[1] + 1.0).abs() < 1e-9, "{e:?}");
+        assert_eq!(lead_in.start(), Some(s));
+        assert_eq!(lead_out.start(), cut.end());
     }
 
     #[test]
