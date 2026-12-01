@@ -739,6 +739,20 @@ fn simulate_gives_each_move_its_time_and_the_stock_box() {
 }
 
 #[test]
+fn simulate_plays_a_setups_operations_or_only_one() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({}));
+    run(&mut s, "cam.2d.contour", json!({"sketch": sketch, "depth": 2}));
+    let b = run(&mut s, "cam.2d.contour", json!({"sketch": sketch, "depth": 3}))["operation"].clone();
+    assert_eq!(run(&mut s, "cam.simulate", json!({}))["operations"].as_array().unwrap().len(), 2);
+    let one = run(&mut s, "cam.simulate", json!({"operation": b}));
+    let ops = one["operations"].as_array().unwrap();
+    assert_eq!(ops.len(), 1);
+    assert_eq!(ops[0]["id"], b);
+    assert!(s.execute("cam.simulate", &json!({"operation": 999_999})).is_err());
+}
+
+#[test]
 fn post_takes_the_nc_program_windows_choices_for_one_run() {
     let (mut s, sketch) = plate();
     run(&mut s, "cam.setup.new", json!({}));

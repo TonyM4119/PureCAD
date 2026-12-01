@@ -56,16 +56,22 @@ pub struct State {
     pub picked: Option<(u64, serde_json::Value)>,
     /// The simulation being played (Simulate), drawn in place of the toolpaths.
     pub sim: Option<crate::cam_simulate::Sim>,
-    /// Setups and operations whose toolpaths the browser's eyes hide (by id), as Fusion's.
+    /// Setups whose eyes are off (by id): their stock and toolpaths are not drawn.
     pub hidden: std::collections::BTreeSet<u64>,
+    /// Operations whose eyes are on (by id). As Fusion's, an operation's eye starts off: its
+    /// toolpath shows while it is picked in the browser, or always once its eye is turned on.
+    pub shown: std::collections::BTreeSet<u64>,
+    /// The operation picked with one click in the browser: its toolpath shows until another
+    /// click on it, or in the view, lets it go.
+    pub picked_op: Option<u64>,
 }
 
-/// Whether the toolpath of operation `op` in setup `setup` is shown: it still exists, and
-/// neither it nor its setup is hidden.
+/// Whether the toolpath of operation `op` in setup `setup` is shown: it still exists, its
+/// setup's eye is on, and its own eye is on or it is picked.
 pub fn toolpath_shown(app: &SolveApp, setup: u64, op: u64) -> bool {
-    let h = &app.manufacture.hidden;
-    !h.contains(&setup)
-        && !h.contains(&op)
+    let m = &app.manufacture;
+    !m.hidden.contains(&setup)
+        && (m.shown.contains(&op) || m.picked_op == Some(op))
         && app.session.doc.cam.setup(setup).is_some_and(|s| s.operations.iter().any(|o| o.id == op && !o.suppressed))
 }
 
@@ -152,7 +158,10 @@ pub fn start_action(app: &mut SolveApp, id: &str) -> bool {
             true
         }
         "cam.simulate" => {
-            crate::cam_simulate::start(app, None);
+            // What is picked in the browser: an operation, or a setup's operations.
+            let setup = app.manufacture.picked.as_ref().map(|(id, _)| *id);
+            let operation = app.manufacture.picked_op;
+            crate::cam_simulate::start(app, setup.filter(|_| operation.is_none()), operation);
             true
         }
         "cam.machining_time" => {
@@ -269,7 +278,7 @@ pub fn operation_items(app: &SolveApp, id: u64) -> Vec<crate::ui_kit::Item> {
     let p = serde_json::json!({ "operation": id });
     let setup = app.session.doc.cam.setups.iter().find(|s| s.operations.iter().any(|o| o.id == id)).map(|s| s.id);
     let sp = serde_json::json!({ "setup": setup, "operation": id });
-    let hidden = app.manufacture.hidden.contains(&id);
+    let hidden = !app.manufacture.shown.contains(&id);
     vec![
         act("ui.camEdit", "Edit", "settings").with(p.clone()),
         act("ui.camEdit", "Edit Tool", "cam_tool_library").with(serde_json::json!({ "operation": id, "tab": "tool" })),
@@ -345,17 +354,30 @@ pub fn menu_action(app: &mut SolveApp, id: &str, p: &serde_json::Value) {
                 Err(why) => app.set_status(why, true),
             }
         }
+        // A setup's eye is kept as off (`hidden`), an operation's as on (`shown`).
         "ui.camShow" => {
             for i in covered {
-                app.manufacture.hidden.remove(&i);
+                if is_operation(app, i) {
+                    app.manufacture.shown.insert(i);
+                } else {
+                    app.manufacture.hidden.remove(&i);
+                }
             }
         }
-        "ui.camHide" => app.manufacture.hidden.extend(covered),
+        "ui.camHide" => {
+            for i in covered {
+                if is_operation(app, i) {
+                    app.manufacture.shown.remove(&i);
+                } else {
+                    app.manufacture.hidden.insert(i);
+                }
+            }
+        }
         "ui.camCollapse" => {
             let key = p.get("key").and_then(Value::as_str).unwrap_or_default().to_string();
             crate::browser::collapse_children(app, &key);
         }
-        "ui.camSimulate" => crate::cam_simulate::start(app, setup),
+        "ui.camSimulate" => crate::cam_simulate::start(app, setup, operation),
         "ui.camNewOperation" => {
             let Some(op) = p.get("op").and_then(Value::as_str) else { return };
             if let Some((kind, inputs)) = crate::dialogs_manufacture::start(app, op) {
@@ -633,10 +655,23 @@ pub fn pick_setup(app: &mut SolveApp, id: u64) {
     app.manufacture.picked = app.run("cam.setup.preview", serde_json::json!({ "setup": id })).ok().map(|reply| (id, reply));
 }
 
-/// A click in the view with nothing open lets go of the picked setup.
+/// One click on an operation in the browser shows its toolpath; another lets it go.
+pub fn pick_operation(app: &mut SolveApp, id: u64) {
+    let m = &mut app.manufacture;
+    m.picked_op = if m.picked_op == Some(id) { None } else { Some(id) };
+}
+
+/// Whether `id` is an operation's (not a setup's).
+fn is_operation(app: &SolveApp, id: u64) -> bool {
+    app.session.doc.cam.setups.iter().any(|s| s.operations.iter().any(|o| o.id == id))
+}
+
+/// A click in the view with nothing open lets go of the picked setup and operation.
 pub fn click_off(app: &mut SolveApp, ui: &egui::Ui) {
-    if app.manufacture.picked.is_some() && app.dialog.is_none() && ui.input(|i| i.pointer.primary_clicked()) && ui.ui_contains_pointer() {
+    let picked = app.manufacture.picked.is_some() || app.manufacture.picked_op.is_some();
+    if picked && app.dialog.is_none() && ui.input(|i| i.pointer.primary_clicked()) && ui.ui_contains_pointer() {
         app.manufacture.picked = None;
+        app.manufacture.picked_op = None;
     }
 }
 

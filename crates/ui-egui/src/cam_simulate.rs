@@ -429,8 +429,17 @@ fn stock_map(min: P3, max: P3, across: usize) -> HeightMap {
 }
 
 /// Starts Simulate for a setup (none: the last one).
-pub fn start(app: &mut SolveApp, setup: Option<u64>) {
-    let params = setup.map_or_else(|| serde_json::json!({}), |id| serde_json::json!({ "setup": id }));
+/// Simulates `setup`'s operations, or only `operation` when one is given (an operation's
+/// right-click), as Fusion's.
+pub fn start(app: &mut SolveApp, setup: Option<u64>, operation: Option<u64>) {
+    let mut params = serde_json::Map::new();
+    if let Some(id) = setup {
+        params.insert("setup".into(), id.into());
+    }
+    if let Some(id) = operation {
+        params.insert("operation".into(), id.into());
+    }
+    let params = serde_json::Value::Object(params);
     match app.run("cam.simulate", params) {
         Ok(reply) => match Sim::from_reply(&reply) {
             Some(sim) if !sim.ops.is_empty() => {

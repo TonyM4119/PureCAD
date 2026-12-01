@@ -22,7 +22,7 @@ use super::CommandSpec;
 use crate::params::bad;
 use crate::schema::TypedContract;
 use crate::schema::cam::{
-    HeightParams, LibraryCopy, LibraryRef, LibraryTool, OperationParams, OperationRef, PostParams, SetupParams, SetupRef, ToolFile, ToolParams,
+    HeightParams, LibraryCopy, LibraryRef, LibraryTool, OperationParams, OperationRef, PostParams, SetupParams, SetupRef, SimulateParams, ToolFile, ToolParams,
     ToolPut, ToolRef,
 };
 use crate::{Result, Session};
@@ -35,6 +35,7 @@ const MAX_OPERATIONS: usize = 500;
 const SETUP: TypedContract<SetupParams> = TypedContract::new();
 const OPERATION: TypedContract<OperationParams> = TypedContract::new();
 const SETUP_REF: TypedContract<SetupRef> = TypedContract::new();
+const SIMULATE: TypedContract<SimulateParams> = TypedContract::new();
 const OPERATION_REF: TypedContract<OperationRef> = TypedContract::new();
 const POST: TypedContract<PostParams> = TypedContract::new();
 const TOOL: TypedContract<ToolParams> = TypedContract::new();
@@ -236,11 +237,11 @@ pub static COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("cam.simulate", "Simulate", crate::checked!("cam.simulate", simulate))
         .at(MILLING, "ACTIONS")
         .icon("cam_simulate")
-        .contract(&SETUP_REF)
+        .contract(&SIMULATE)
         .noundo()
         .read_only()
         .params(
-            "setup?: id (default the last) → setup, origin, axes (the work frame in the world), stock: {min, max} (work mm), seconds, \
+            "setup?: id (default the last, or operation's), operation?: id (only it) → setup, origin, axes (the work frame in the world), stock: {min, max} (work mm), seconds, \
              operations: [{id, name, ok, error?, tool (its shape, diameter, flute_length, length), moves: [toolpath moves, work mm], \
              times: [seconds at the end of each move, from the program's start]}]",
         ),
@@ -3149,13 +3150,25 @@ fn segment_meets_box(a: [f64; 3], b: [f64; 3], lo: [f64; 3], hi: [f64; 3]) -> bo
 /// the stock box in the work frame. The view cuts the stock itself as it plays (display only).
 fn simulate(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "cam.simulate";
-    let r: SetupRef = crate::schema::read(CMD, p)?;
-    let id = setup_id(s, CMD, r.setup)?;
+    let r: SimulateParams = crate::schema::read(CMD, p)?;
+    // One operation: its own setup unless one is given.
+    let of_op = r.operation.and_then(|op| s.doc.cam.setups.iter().find(|x| x.operations.iter().any(|o| o.id == op)).map(|x| x.id));
+    if let Some(op) = r.operation
+        && of_op.is_none()
+    {
+        return Err(bad(CMD, format!("no operation {op}")));
+    }
+    let id = setup_id(s, CMD, r.setup.or(of_op))?;
     let setup = s.doc.cam.setup(id).cloned().ok_or_else(|| bad(CMD, format!("no setup {id}")))?;
+    if let Some(op) = r.operation
+        && !setup.operations.iter().any(|o| o.id == op)
+    {
+        return Err(bad(CMD, format!("operation {op} is not in setup {id}")));
+    }
     let frame = frame(s, CMD, &setup)?;
     let mut clock = 0.0;
     let mut ops = Vec::new();
-    for op in setup.operations.iter().filter(|o| !o.suppressed) {
+    for op in setup.operations.iter().filter(|o| !o.suppressed && r.operation.is_none_or(|only| o.id == only)) {
         match toolpath(s, CMD, &setup, &frame, op) {
             Ok(path) => {
                 let mut times = Vec::with_capacity(path.moves.len());

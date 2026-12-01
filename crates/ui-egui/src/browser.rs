@@ -2083,17 +2083,19 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
                 Row {
                     depth: 3,
                     fold: Some(open_op),
-                    eye: Some(!app.manufacture.hidden.contains(&op)),
+                    // Off by default, as Fusion's: one click on the row shows the toolpath.
+                    eye: Some(app.manufacture.shown.contains(&op)),
                     icon,
                     label: &label,
                     name: true,
                     dim: suppressed,
                     tip: failed.as_deref(),
+                    selected: app.manufacture.picked_op == Some(op),
                     ..Default::default()
                 },
             );
-            if r.eye && !app.manufacture.hidden.remove(&op) {
-                app.manufacture.hidden.insert(op);
+            if r.eye && !app.manufacture.shown.remove(&op) {
+                app.manufacture.shown.insert(op);
             }
             if r.fold {
                 toggle(app, &key, false);
@@ -2102,6 +2104,8 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
                 crate::manufacture_workspace::edit(app, &json!({ "operation": op }));
             } else if let Some(p) = r.secondary {
                 acts.menu = Some((p, Target::CamOperation { id: op }));
+            } else if r.clicked {
+                crate::manufacture_workspace::pick_operation(app, op);
             }
             if !open_op {
                 continue;

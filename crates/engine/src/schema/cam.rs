@@ -492,6 +492,17 @@ pub struct SetupRef {
     pub setup: Option<u64>,
 }
 
+/// What `cam.simulate` plays: a setup's operations, or one operation (and its setup).
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct SimulateParams {
+    #[serde(default)]
+    pub setup: Option<u64>,
+    #[serde(default)]
+    pub operation: Option<u64>,
+}
+
 /// An operation, by id.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
