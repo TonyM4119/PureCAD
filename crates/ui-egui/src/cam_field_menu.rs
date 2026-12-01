@@ -124,6 +124,13 @@ pub fn check(ui: &mut egui::Ui, text: &str, label: &str, on: &mut bool) {
     note(ui, label, top);
 }
 
+/// A checkbox with its whole label beside it, for a label too long for the label column.
+pub fn check_wide(ui: &mut egui::Ui, text: &str, label: &str, on: &mut bool) {
+    let top = ui.cursor().top();
+    ui.checkbox(on, text);
+    note(ui, label, top);
+}
+
 /// Where a user default is kept: one for each kind of operation and parameter.
 fn default_id(kind: &str, param: &str) -> Id {
     Id::unique("sc_cam_user_default").with(kind).with(param)

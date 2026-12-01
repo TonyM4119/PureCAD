@@ -45,6 +45,11 @@ pub struct PostWindow {
     fresh_park: bool,
     /// The ⋮ menu's Edit Expression box, while open.
     expression: Option<(String, String)>,
+    /// Fusion's Output folder: Post writes the program there, with no save dialog. Empty: Post
+    /// asks where to save.
+    folder: String,
+    /// Browse was pressed: the folder picker opens after this frame.
+    browse: bool,
     /// The operations to post, by id.
     ticked: BTreeSet<u64>,
     /// Why Post cannot go ahead, shown under the rows.
@@ -92,6 +97,8 @@ pub fn open(app: &mut SolveApp, setup: Option<u64>, operation: Option<u64>) {
         keep: true,
         fresh_park: p.techno == solidcraft_engine::cam::TechnoSettings::default(),
         expression: None,
+        folder: String::new(),
+        browse: false,
         ticked,
         error: None,
     };
@@ -113,8 +120,12 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
             }
         }
     }
+    if w.folder.is_empty() {
+        w.folder = ctx.data_mut(|d| d.get_persisted::<String>(folder_id())).unwrap_or_else(desktop);
+    }
     let valid = !w.ticked.is_empty();
     let (closed, action) = crate::ui_kit::Window::new(egui::Id::unique("sc_cam_nc_program"), "cam_post", &title)
+        .cards(2.6)
         .fields()
         .actions(&post, &cancel, None)
         .show(ctx, valid, |ui| {
@@ -145,18 +156,68 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
                 let ext = solidcraft_engine::cam::dialects().get(w.dialect).map_or("nc", |d| d.extension());
                 let stem = if w.file.trim().is_empty() { w.program.trim() } else { w.file.trim() };
                 let name = format!("{stem}.{ext}");
-                app.pick_save_command(&name, &[ext], "cam.post", params);
-                return;
+                let folder = w.folder.trim().trim_end_matches(['/', '\\']).to_string();
+                if folder.is_empty() {
+                    app.pick_save_command(&name, &[ext], "cam.post", params);
+                    return;
+                }
+                // Straight into the Output folder, as Fusion's Post: no save dialog.
+                ctx.data_mut(|d| d.insert_persisted(folder_id(), folder.clone()));
+                let path = format!("{folder}{}{name}", std::path::MAIN_SEPARATOR);
+                let mut params = params;
+                params["path"] = json!(path);
+                match app.run("cam.post", params) {
+                    Ok(_) => {
+                        app.set_status(format!("{}: {path}", app.tr_label("Posted")), false);
+                        return;
+                    }
+                    Err(e) => w.error = Some(e),
+                }
             }
             Err(why) => w.error = Some(why),
         }
     } else if closed || action == crate::ui_kit::Action::Cancel {
         return;
     }
+    let browse = std::mem::take(&mut w.browse);
+    let current = w.folder.clone();
     app.manufacture.post = Some(w);
+    if browse {
+        app.pick_folder(&current, |app, picked| {
+            if let (Some(folder), Some(w)) = (picked, app.manufacture.post.as_mut()) {
+                w.folder = folder;
+            }
+        });
+    }
+}
+
+/// Where the last Output folder is remembered between runs.
+fn folder_id() -> egui::Id {
+    egui::Id::unique("sc_cam_nc_output_folder")
+}
+
+/// The Desktop folder, Fusion's first Output folder, when there is one.
+fn desktop() -> String {
+    let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).unwrap_or_default();
+    if home.is_empty() {
+        return String::new();
+    }
+    let d = std::path::Path::new(&home).join("Desktop");
+    if d.is_dir() { d.to_string_lossy().into_owned() } else { home }
 }
 
 fn settings_tab(app: &SolveApp, ui: &mut egui::Ui, w: &mut PostWindow) {
+    // Two columns, as Fusion's: the post and the program on the left, the post's properties on
+    // the right.
+    ui.columns(2, |cols| {
+        if let [left, right] = cols {
+            left_column(app, left, w);
+            right_column(app, right, w);
+        }
+    });
+}
+
+fn left_column(app: &SolveApp, ui: &mut egui::Ui, w: &mut PostWindow) {
     let dialects = solidcraft_engine::cam::dialects();
     let names: Vec<&str> = dialects.iter().map(|d| d.label()).collect();
     crate::ui_kit::section(ui, "cam_nc_machine", "Machine and post", true, |ui| {
@@ -166,6 +227,12 @@ fn settings_tab(app: &SolveApp, ui: &mut egui::Ui, w: &mut PostWindow) {
         crate::ui_kit::text_row(ui, "Name/number", &mut w.program, "");
         crate::ui_kit::text_row(ui, "File name", &mut w.file, "");
         crate::ui_kit::text_row(ui, "Comment", &mut w.comment, "");
+        crate::ui_kit::text_row(ui, "Output folder", &mut w.folder, "");
+        crate::ui_kit::row(ui, "", |ui| {
+            if crate::ui_kit::button(ui, tr!(app, "prefs.folder_browse"), crate::ui_kit::Button::Enabled(true)).clicked() {
+                w.browse = true;
+            }
+        });
         let ext = dialects.get(w.dialect).map_or("nc", |d| d.extension());
         crate::ui_kit::value_row(ui, "NC extension", &format!(".{ext}"));
         let units = [app.tr_label("Document units"), app.tr_label("Inches"), app.tr_label("Millimetres")];
@@ -174,16 +241,21 @@ fn settings_tab(app: &SolveApp, ui: &mut egui::Ui, w: &mut PostWindow) {
     crate::ui_kit::section(ui, "cam_nc_keep", "Save in the document", true, |ui| {
         crate::ui_kit::row(ui, app.tr_label("Save in the setup"), |ui| ui.checkbox(&mut w.keep, ""));
     });
+}
+
+fn right_column(app: &SolveApp, ui: &mut egui::Ui, w: &mut PostWindow) {
+    let dialects = solidcraft_engine::cam::dialects();
     // The Techno router's own properties: the other posts have none of them.
     if dialects.get(w.dialect).is_some_and(|d| d.id() == "techno_hds") {
         crate::ui_kit::section(ui, "cam_nc_techno", "Preferences", true, |ui| {
-            // Each with the ⋮ menu (Save as User Default and the rest), as an operation's fields.
+            // Each with the ⋮ menu (Save as User Default and the rest), as an operation's fields;
+            // the checkboxes carry their whole label, which is long.
             crate::cam_field_menu::rows(ui, |ui| {
                 let label = "Park at end of program";
-                crate::cam_field_menu::check(ui, app.tr_label(label), label, &mut w.park_at_end);
+                crate::cam_field_menu::check_wide(ui, app.tr_label(label), label, &mut w.park_at_end);
                 if w.park_at_end {
                     let label = "End park uses machine coordinates (UAO,1)";
-                    crate::cam_field_menu::check(ui, app.tr_label(label), label, &mut w.park_machine);
+                    crate::cam_field_menu::check_wide(ui, app.tr_label(label), label, &mut w.park_machine);
                     let [x, y, z] = &mut w.park;
                     crate::cam_field_menu::expr_row(ui, "End park X", x);
                     crate::cam_field_menu::expr_row(ui, "End park Y", y);
@@ -197,12 +269,14 @@ fn settings_tab(app: &SolveApp, ui: &mut egui::Ui, w: &mut PostWindow) {
             crate::dialogs_manufacture::run_field_menus(app, ui, KIND, w, park_param, park_field, move || system.clone(), |w| &mut w.expression);
         });
     }
-    crate::ui_kit::section(ui, "cam_nc_properties", "Post properties", true, |ui| {
-        let check = |ui: &mut egui::Ui, label: &str, on: &mut bool| {
-            crate::ui_kit::row(ui, app.tr_label(label), |ui| ui.checkbox(on, ""));
-        };
+    let check = |ui: &mut egui::Ui, label: &str, on: &mut bool| {
+        crate::ui_kit::row(ui, app.tr_label(label), |ui| ui.checkbox(on, ""));
+    };
+    crate::ui_kit::section(ui, "cam_nc_formats", "Formats", true, |ui| {
         check(ui, "Use sequence numbers", &mut w.line_numbers);
         check(ui, "Show notes", &mut w.comments);
+    });
+    crate::ui_kit::section(ui, "cam_nc_builtin", "Built-in", true, |ui| {
         check(ui, "Output arcs", &mut w.arcs);
         crate::ui_kit::expr_row(ui, "Arc tolerance", &mut w.arc_tolerance);
         let offsets = [app.tr_label("Post default"), app.tr_label("Yes"), app.tr_label("No")];

@@ -792,8 +792,12 @@ fn palette(t: &solidcraft_theme::Tokens, k: usize) -> Color32 {
     list[k % list.len()]
 }
 
+/// How far `p` is from the eye along the view: larger is farther. Measured along the camera's
+/// own ray through the middle of the view, not by the projected depth, whose direction depends
+/// on the renderer (a reversed depth drew the far walls over the stock and hid the near ones).
 fn depth(proj: &crate::viewport::Proj, p: P3) -> f64 {
-    proj.depth_xyz(p)
+    let (o, d) = proj.ray(proj.rect.center());
+    cam::plane::dot3([p[0] - o.x, p[1] - o.y, p[2] - o.z], [d.x, d.y, d.z])
 }
 
 /// The stock as a field of columns, one per node, drawn far to near: each column's top in the
