@@ -755,3 +755,17 @@ fn post_takes_the_nc_program_windows_choices_for_one_run() {
     assert!(s.execute("cam.post", &json!({"settings": {"arc_tolerance": 0}})).is_err());
     assert!(s.execute("cam.post", &json!({"settings": 3})).is_err());
 }
+
+#[test]
+fn multiple_depths_off_cuts_the_whole_depth_in_one_pass() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 0}));
+    // Flutes shorter than the depth: still one pass when Multiple Depths is off.
+    run(&mut s, "cam.2d.contour", json!({"sketch": sketch, "depth": 4, "flute_length": 2, "multiple_depths": false}));
+    let g = run(&mut s, "cam.generate", json!({}));
+    let pts: Vec<[f64; 3]> = serde_json::from_value(g["operations"][0]["points"].clone()).unwrap();
+    let mut levels: Vec<i64> = pts.iter().filter(|p| p[2] < -0.5).map(|p| (p[2] * 1000.0).round() as i64).collect();
+    levels.sort_unstable();
+    levels.dedup();
+    assert_eq!(levels, vec![-4000], "{levels:?}");
+}

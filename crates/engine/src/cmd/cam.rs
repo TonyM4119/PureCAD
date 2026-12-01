@@ -2851,7 +2851,12 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
     let bottom = bottom + axial;
     let depths = || -> Result<cam::ops::Depths> {
         let total = top - bottom;
-        let pass = op.step_down.unwrap_or(total).min(tool.flute_length);
+        // Multiple Depths off: the whole depth in one pass, as asked (Simulate flags a cut
+        // deeper than the flutes); on: each step down at most the flutes' length.
+        let pass = match op.step_down {
+            Some(step) => step.min(tool.flute_length),
+            None => total,
+        };
         Ok(cam::ops::Depths { top, bottom, step_down: pass })
     };
     let fail = |e: cam::CamError| bad(cmd, format!("{}: {e}", op.name));
