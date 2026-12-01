@@ -4,7 +4,7 @@
 //! The operation's rows go through the wrappers here ([`text_row`], [`expr_row`],
 //! [`choice_row`], [`check`]), which note where each row was drawn under its English label. After
 //! the rows, [`finish`] puts a ⋮ button at the end of each noted row that has a parameter, in a
-//! strip [`begin`] keeps free at the card's right. User defaults are kept in the app's persisted
+//! strip [`rows`] keeps free at the card's right. User defaults are kept in the app's persisted
 //! memory, one for each kind of operation, and fill a new operation's fields.
 
 use egui::{Id, Rect};
@@ -58,11 +58,15 @@ impl FieldRef<'_> {
     }
 }
 
-/// Starts the rows: forgets the last frame's and keeps the strip for the ⋮ buttons free.
-pub fn begin(ui: &mut egui::Ui) {
+/// Draws the rows in `add`, in a child that keeps the strip for the ⋮ buttons free at the right,
+/// and forgets the last frame's rows. A child, not `set_max_width`: a scroll area's content has
+/// already used its whole width, and egui will not shrink a ui below what it has used.
+pub fn rows<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let t = solidcraft_theme::Tokens::get();
     ui.ctx().data_mut(|d| d.insert_temp::<Vec<(String, Rect)>>(rows_id(), Vec::new()));
-    ui.set_max_width((ui.available_width() - strip(&t)).max(t.control_height * 4.0));
+    let mut at = ui.available_rect_before_wrap();
+    at.max.x = (at.max.x - strip(&t)).max(at.min.x + t.control_height * 4.0);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(at), add).inner
 }
 
 /// Notes that the row `label` was drawn from `top` to where the cursor is now.
@@ -71,7 +75,7 @@ fn note(ui: &egui::Ui, label: &str, top: f32) {
     if rect.height() <= 0.0 {
         return;
     }
-    // Only between `begin` and `finish`: other dialogs' rows are not noted.
+    // Only between `rows` and `finish`: other dialogs' rows are not noted.
     ui.ctx().data_mut(|d| {
         if let Some(mut rows) = d.get_temp::<Vec<(String, Rect)>>(rows_id()) {
             rows.push((label.to_string(), rect));
@@ -139,7 +143,7 @@ pub enum Action {
     CopyName,
 }
 
-/// The ⋮ buttons for the rows noted since [`begin`]: `param` names a row's parameter (none: no
+/// The ⋮ buttons for the rows noted in [`rows`]: `param` names a row's parameter (none: no
 /// menu), and `act` does what its menu asked.
 pub fn finish(ui: &mut egui::Ui, param: impl Fn(&str) -> Option<&'static str>, mut act: impl FnMut(&str, &'static str, Action)) {
     let t = solidcraft_theme::Tokens::get();

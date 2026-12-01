@@ -503,10 +503,19 @@ fn op_field<'a>(f: &'a mut OperationForm, param: &str) -> Option<crate::cam_fiel
 /// The field of a form that a parameter is.
 type FieldOf<F> = for<'a> fn(&'a mut F, &str) -> Option<crate::cam_field_menu::FieldRef<'a>>;
 
+/// The rows with no ⋮ menu, as Fusion's: the Tool section's and Name. Their user defaults still
+/// come from [`OP_PARAMS`].
+const NO_MENU: &[&str] = &["Tool Number", "Tool Name", "Type", "Tool Diameter", "Flute Length", "Flutes", "Name"];
+
+/// [`op_param`] for the rows that have a ⋮ menu.
+fn op_menu_param(label: &str) -> Option<&'static str> {
+    if NO_MENU.contains(&label) { None } else { op_param(label) }
+}
+
 /// The ⋮ menus' work after an operation's rows (see [`run_field_menus`]).
 fn field_menus(app: &SolveApp, ui: &mut egui::Ui, f: &mut OperationForm) {
     let op = f.op;
-    run_field_menus(app, ui, op.kind_id(), f, op_param, op_field, || operation_form(app, op, None), |f| &mut f.expression);
+    run_field_menus(app, ui, op.kind_id(), f, op_menu_param, op_field, || operation_form(app, op, None), |f| &mut f.expression);
 }
 
 /// The ⋮ menus' work after the rows: a user default saved or put back, the system default put
@@ -1329,8 +1338,7 @@ fn setup_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut SetupForm, d: &mut 
         f.defaults_applied = true;
         apply_setup_defaults(ui.ctx(), f);
     }
-    crate::cam_field_menu::begin(ui);
-    let enter = setup_tab_rows(app, ui, f, d);
+    let enter = crate::cam_field_menu::rows(ui, |ui| setup_tab_rows(app, ui, f, d));
     run_field_menus(app, ui, "setup", f, setup_param, setup_field, || setup_form(app, None), |f| &mut f.expression);
     // Worked out on every tab, so the view shows the stock whichever tab is open; its sizes are
     // listed on the Stock tab.
@@ -1752,10 +1760,11 @@ fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm, 
     }
     // Every field but the Geometry tab's has its ⋮ menu (Fusion's).
     let menus = f.shown() != OpTab::Geometry;
-    if menus {
-        crate::cam_field_menu::begin(ui);
-    }
-    let enter = operation_tab_rows(app, ui, f, inputs);
+    let enter = if menus {
+        crate::cam_field_menu::rows(ui, |ui| operation_tab_rows(app, ui, f, inputs))
+    } else {
+        operation_tab_rows(app, ui, f, inputs)
+    };
     if menus {
         field_menus(app, ui, f);
     }
