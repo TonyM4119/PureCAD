@@ -52,16 +52,33 @@ pub struct Display {
     /// 0 all, 1 behind the tool, 2 ahead of it, 3 the operation's, 4 a tail.
     pub mode: usize,
     pub stock: bool,
-    /// 0 material, 1 operation, 2 tool.
+    /// 0 material, 1 operation, 2 tool, 3 comparison with the part.
     pub colour: usize,
     pub stock_clear: bool,
     /// Nodes across the stock's longer side.
     pub accuracy: usize,
+    /// Pause where the tool first collides (a rapid into the stock, or the shaft or holder
+    /// meeting it).
+    pub stop_on_collision: bool,
+    /// The spindle's turn drawn round the tool.
+    pub spindle: bool,
 }
 
 impl Default for Display {
     fn default() -> Self {
-        Display { tool: true, tool_part: 2, tool_clear: false, toolpath: true, mode: 0, stock: true, colour: 1, stock_clear: false, accuracy: 100 }
+        Display {
+            tool: true,
+            tool_part: 2,
+            tool_clear: false,
+            toolpath: true,
+            mode: 0,
+            stock: true,
+            colour: 1,
+            stock_clear: false,
+            accuracy: 100,
+            stop_on_collision: false,
+            spindle: false,
+        }
     }
 }
 
@@ -91,6 +108,30 @@ pub struct Sim {
     cursor: (usize, usize),
     /// The accuracy the map was made for.
     made_for: usize,
+    /// Collisions found so far: when, and what.
+    pub collisions: Vec<(f64, String)>,
+    /// The moves already reported, so each collides once.
+    reported: std::collections::BTreeSet<(usize, usize)>,
+    /// The part's top over each node, for Comparison (made when first asked for, for the map's
+    /// accuracy).
+    part: Option<(usize, HeightMap)>,
+    /// The bodies the setup machines, by name (none: every shown body), and those that are not
+    /// the part (its stock body and fixtures).
+    bodies: Vec<String>,
+    not_part: Vec<String>,
+    stats: Vec<OpStats>,
+}
+
+/// What an operation does, for the Statistics tab.
+#[derive(Clone, Debug, Default)]
+pub struct OpStats {
+    pub name: String,
+    pub tool: u32,
+    pub moves: usize,
+    pub cut_seconds: f64,
+    pub rapid_seconds: f64,
+    pub cut_length: f64,
+    pub rapid_length: f64,
 }
 
 impl Sim {
@@ -117,6 +158,7 @@ impl Sim {
             let samples = samples(&moves, &times);
             ops.push(SimOp { id: op["id"].as_u64().unwrap_or_default(), name: op["name"].as_str().unwrap_or_default().to_string(), tool, moves, times, samples });
         }
+        let stats = ops.iter().map(op_stats).collect();
         let min = v3(&reply["stock"]["min"])?;
         let max = v3(&reply["stock"]["max"])?;
         let display = Display::default();
@@ -141,7 +183,20 @@ impl Sim {
             by: vec![0; nodes],
             cursor: (0, 0),
             made_for: display.accuracy,
+            collisions: Vec::new(),
+            reported: std::collections::BTreeSet::new(),
+            part: None,
+            bodies: Vec::new(),
+            not_part: Vec::new(),
+            stats,
         })
+    }
+
+    /// The bodies the part is made of, from the setup (Comparison).
+    pub fn with_bodies(mut self, bodies: Vec<String>, not_part: Vec<String>) -> Sim {
+        self.bodies = bodies;
+        self.not_part = not_part;
+        self
     }
 
     /// A point in work coordinates, in the model.
@@ -182,7 +237,7 @@ impl Sim {
                 if m > 0 {
                     let from = op.moves[m - 1].to();
                     let mv = op.moves[m];
-                    self.cut(o, from, &mv);
+                    self.cut(o, from, &mv, Some(m));
                 }
                 self.cursor = (o, m + 1);
             } else {
@@ -212,7 +267,7 @@ impl Sim {
             };
             let feed = 1.0;
             for (a, b) in partial {
-                self.cut(oi, a, &Move::Line { to: b, feed });
+                self.cut(oi, a, &Move::Line { to: b, feed }, None);
             }
         }
     }
@@ -223,11 +278,30 @@ impl Sim {
         if t1 > t0 { ((self.time - t0) / (t1 - t0)).clamp(0.0, 1.0) } else { 1.0 }
     }
 
-    /// Cuts one move and colours the nodes it lowered with its operation.
-    fn cut(&mut self, oi: usize, from: P3, m: &Move) {
+    /// Cuts one move and colours the nodes it lowered with its operation; a rapid that takes
+    /// material off, or a shaft or holder that meets the stock, is a collision (`at`: the move,
+    /// when it is a whole one).
+    fn cut(&mut self, oi: usize, from: P3, m: &Move, at: Option<usize>) {
         let Some(op) = self.ops.get(oi) else { return };
         let cutter = Cutter::of(&op.tool);
+        let (radius, flutes) = (op.tool.diameter / 2.0, op.tool.flute_length);
+        let name = op.name.clone();
+        // Above the flutes, the shaft and holder take nothing off: stock there before the move
+        // is a hit.
+        let tip = m.to();
+        let shaft = at.is_some() && self.highest_within(tip, radius) > tip[2] + flutes + 1e-3;
         let removals = self.map.cut_move(&cutter, from, m);
+        if let Some(mi) = at
+            && !self.reported.contains(&(oi, mi))
+        {
+            let when = self.ops[oi].times.get(mi).copied().unwrap_or(self.time);
+            let rapid = matches!(m, Move::Rapid { .. }) && removals.iter().any(|r| r.cut(cam::stock::RAPID_TOLERANCE));
+            if rapid || shaft {
+                let what = if rapid { "a rapid move goes into the stock" } else { "the shaft or holder meets the stock" };
+                self.reported.insert((oi, mi));
+                self.collisions.push((when, format!("{name}: {}", solidcraft_ui_text::tr_label(what))));
+            }
+        }
         let mark = u16::try_from(oi + 1).unwrap_or(u16::MAX);
         for r in removals {
             let Some([i0, i1, j0, j1]) = r.nodes else { continue };
@@ -253,6 +327,31 @@ impl Sim {
         self.by = vec![0; self.map.z.len()];
         self.cursor = (0, 0);
         self.made_for = self.display.accuracy;
+        self.collisions.clear();
+        self.reported.clear();
+    }
+
+    /// The highest stock within `radius` of a point (work X and Y).
+    fn highest_within(&self, p: P3, radius: f64) -> f64 {
+        let g = self.map.grid;
+        let (Some((i0, i1)), Some((j0, j1))) = (g.span(0, p[0] - radius, p[0] + radius), g.span(1, p[1] - radius, p[1] + radius)) else {
+            return self.map.bottom;
+        };
+        let mut top = self.map.bottom;
+        for j in j0..=j1 {
+            for i in i0..=i1 {
+                if (g.x(i) - p[0]).hypot(g.y(j) - p[1]) <= radius {
+                    top = top.max(self.map.at(i, j));
+                }
+            }
+        }
+        top
+    }
+
+    /// The volume taken off so far (mm³).
+    pub fn removed(&self) -> f64 {
+        let area = self.map.grid.cell_area();
+        self.map.z.iter().map(|z| (self.max[2] - z).max(0.0) * area).sum()
     }
 
     /// The start of the operation before the playhead's (or this one's, when well into it).
@@ -338,7 +437,14 @@ pub fn start(app: &mut SolveApp, setup: Option<u64>) {
                 if let Some(why) = sim.errors.first() {
                     app.set_status(why.clone(), true);
                 }
-                app.manufacture.sim = Some(sim);
+                let (bodies, not_part) = app.session.doc.cam.setup(sim.setup).map_or_else(Default::default, |s| {
+                    let mut not_part = s.fixtures.clone();
+                    if !s.stock.body.is_empty() {
+                        not_part.push(s.stock.body.clone());
+                    }
+                    (s.bodies.clone(), not_part)
+                });
+                app.manufacture.sim = Some(sim.with_bodies(bodies, not_part));
             }
             Some(sim) => app.set_status(sim.errors.first().cloned().unwrap_or_else(|| app.tr_label("Nothing to simulate").to_string()), true),
             None => app.set_status(app.tr_label("Nothing to simulate").to_string(), true),
@@ -367,7 +473,21 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     if let Some(rect) = app.viewport.rect {
         playback_bar(app, ctx, &mut sim, rect);
     }
+    let found = sim.collisions.len();
     sim.cut_to_playhead();
+    // Stop on collision: the playhead goes back to the first new one and waits.
+    if sim.display.stop_on_collision
+        && sim.playing
+        && let Some((when, what)) = sim.collisions.get(found).cloned()
+    {
+        sim.playing = false;
+        sim.time = when;
+        app.set_status(what, true);
+    }
+    if sim.display.colour == 3 && sim.part.as_ref().is_none_or(|(made, _)| *made != sim.display.accuracy) {
+        let part = part_map(app, &sim);
+        sim.part = Some((sim.display.accuracy, part));
+    }
     if keep {
         app.manufacture.sim = Some(sim);
     }
@@ -383,13 +503,13 @@ fn card(app: &SolveApp, ctx: &egui::Context, sim: &mut Sim) -> bool {
         .fields()
         .actions("", app.tr_label("Exit Simulation"), None)
         .show(ctx, true, |ui| {
-            let tabs = [app.tr_label("Display"), app.tr_label("Info")];
+            let tabs = [app.tr_label("Display"), app.tr_label("Info"), app.tr_label("Statistics")];
             let config = crate::ui_kit::Segments { page_switch: true, compact: true, ..Default::default() };
             crate::ui_kit::segmented(ui, &mut sim.tab, &tabs, config);
-            if sim.tab == 0 {
-                display_tab(app, ui, sim);
-            } else {
-                info_tab(app, ui, sim);
+            match sim.tab {
+                0 => display_tab(app, ui, sim),
+                1 => info_tab(app, ui, sim),
+                _ => statistics_tab(app, ui, sim),
             }
         });
     !(closed || action == crate::ui_kit::Action::Cancel)
@@ -413,12 +533,16 @@ fn display_tab(app: &SolveApp, ui: &mut egui::Ui, sim: &mut Sim) {
     });
     crate::ui_kit::section(ui, "cam_sim_stock", "Stock", true, |ui| {
         check(ui, "Show stock", &mut d.stock);
-        let colours = [app.tr_label("Material"), app.tr_label("Operation"), app.tr_label("Tool")];
+        let colours = [app.tr_label("Material"), app.tr_label("Operation"), app.tr_label("Tool"), app.tr_label("Comparison")];
         crate::ui_kit::choice_row(ui, "Colour by", "cam_sim_colour", &mut d.colour, &colours);
         crate::ui_kit::row(ui, app.tr_label("Accuracy"), |ui| {
             crate::ui_kit::slider(ui, &mut d.accuracy, 40..=200, crate::ui_kit::Slider { integer: true, ..Default::default() })
         });
         check(ui, "Transparent", &mut d.stock_clear);
+        check(ui, "Stop on collision", &mut d.stop_on_collision);
+    });
+    crate::ui_kit::section(ui, "cam_sim_view", "View", true, |ui| {
+        check(ui, "Show spindle direction", &mut d.spindle);
     });
     crate::ui_kit::section(ui, "cam_sim_playback", "Playback", true, |ui| {
         let speeds: Vec<String> = SPEEDS.iter().map(|s| format!("{s}×")).collect();
@@ -452,9 +576,103 @@ fn info_tab(app: &SolveApp, ui: &mut egui::Ui, sim: &Sim) {
     line(ui, "Time", format!("{} / {}", clock(sim.time), clock(sim.total)));
     let done = if sim.total > 0.0 { sim.time / sim.total * 100.0 } else { 0.0 };
     line(ui, "Progress", format!("{done:.0}%"));
+    line(ui, "Collisions", sim.collisions.len().to_string());
     for why in &sim.errors {
         crate::ui_kit::text(ui, why, crate::ui_kit::Text::Hint("cam_sim_error"));
     }
+}
+
+/// The Statistics tab: each operation's moves, times and lengths, the program's totals, the
+/// material taken off so far and the collisions found.
+fn statistics_tab(app: &SolveApp, ui: &mut egui::Ui, sim: &Sim) {
+    let line = |ui: &mut egui::Ui, label: &str, value: String| {
+        crate::ui_kit::row(ui, app.tr_label(label), |ui| ui.label(value));
+    };
+    let len = |v: f64| crate::dialogs_tool_library::shown_len(app, v);
+    let clock = crate::manufacture_workspace::clock;
+    let (k, unit) = crate::prefs::unit_scale(&app.session.doc.units);
+    let volume = |mm3: f64| format!("{:.2} {unit}³", mm3 * k.powi(3));
+    let total = sim.stats.iter().fold(OpStats::default(), |a, s| OpStats {
+        moves: a.moves + s.moves,
+        cut_seconds: a.cut_seconds + s.cut_seconds,
+        rapid_seconds: a.rapid_seconds + s.rapid_seconds,
+        cut_length: a.cut_length + s.cut_length,
+        rapid_length: a.rapid_length + s.rapid_length,
+        ..a
+    });
+    let changes = sim.stats.windows(2).filter(|w| w[0].tool != w[1].tool).count();
+    crate::ui_kit::section(ui, "cam_sim_totals", "Program", true, |ui| {
+        line(ui, "Machining time", clock(total.cut_seconds + total.rapid_seconds));
+        line(ui, "Cutting time", clock(total.cut_seconds));
+        line(ui, "Rapid time", clock(total.rapid_seconds));
+        line(ui, "Cutting distance", len(total.cut_length));
+        line(ui, "Rapid distance", len(total.rapid_length));
+        line(ui, "Moves", total.moves.to_string());
+        line(ui, "Operations", sim.stats.len().to_string());
+        line(ui, "Tool changes", changes.to_string());
+        line(ui, "Material removed", volume(sim.removed()));
+        line(ui, "Collisions", sim.collisions.len().to_string());
+    });
+    if let Some((_, part)) = sim.part.as_ref().filter(|(made, _)| *made == sim.display.accuracy) {
+        let left = cam::stock::remaining(&sim.map, part, 0.01, 1.0);
+        crate::ui_kit::section(ui, "cam_sim_left", "Comparison", true, |ui| {
+            line(ui, "Most stock left", len(left.max));
+            line(ui, "Stock left beside the part", len(left.beside));
+            line(ui, "Deepest gouge", len(left.gouge));
+        });
+    }
+    for (i, s) in sim.stats.iter().enumerate() {
+        crate::ui_kit::section(ui, format!("cam_sim_op_{i}"), &s.name, false, |ui| {
+            line(ui, "Tool", format!("T{}", s.tool));
+            line(ui, "Machining time", clock(s.cut_seconds + s.rapid_seconds));
+            line(ui, "Cutting distance", len(s.cut_length));
+            line(ui, "Rapid distance", len(s.rapid_length));
+            line(ui, "Moves", s.moves.to_string());
+        });
+    }
+    for (when, what) in &sim.collisions {
+        crate::ui_kit::text(ui, &format!("{} {what}", clock(*when)), crate::ui_kit::Text::Hint("cam_sim_collision"));
+    }
+}
+
+/// An operation's moves, times and lengths.
+fn op_stats(op: &SimOp) -> OpStats {
+    let mut s = OpStats { name: op.name.clone(), tool: op.tool.number, moves: op.moves.len(), ..OpStats::default() };
+    for k in 1..op.moves.len() {
+        let length = cam::toolpath::move_length(op.moves[k - 1].to(), &op.moves[k]);
+        let seconds = op.times[k] - op.times[k - 1];
+        if matches!(op.moves[k], Move::Rapid { .. }) {
+            s.rapid_seconds += seconds;
+            s.rapid_length += length;
+        } else {
+            s.cut_seconds += seconds;
+            s.cut_length += length;
+        }
+    }
+    s
+}
+
+/// The part's top over each node of the stock's grid, from the display meshes of the bodies the
+/// setup machines (display only: Comparison colouring).
+fn part_map(app: &SolveApp, sim: &Sim) -> HeightMap {
+    let st = crate::open_meshing::shown_world(app);
+    let mut mesh = cam::collision::TriMesh { vertices: Vec::new(), triangles: Vec::new() };
+    let to_work = |p: [f64; 3]| -> P3 {
+        let d = [p[0] - sim.origin[0], p[1] - sim.origin[1], p[2] - sim.origin[2]];
+        std::array::from_fn(|k| d[0] * sim.axes[k][0] + d[1] * sim.axes[k][1] + d[2] * sim.axes[k][2])
+    };
+    for body in &st.bodies {
+        let name = body.name.to_string();
+        let part = if sim.bodies.is_empty() { app.session.body_visible(&name) } else { sim.bodies.contains(&name) };
+        if !part || sim.not_part.contains(&name) {
+            continue;
+        }
+        let m = body.mesh();
+        let base = u32::try_from(mesh.vertices.len()).unwrap_or(u32::MAX);
+        mesh.vertices.extend(m.positions.iter().map(|p| to_work([p.x, p.y, p.z])));
+        mesh.triangles.extend(m.triangles.iter().map(|t| [t[0] + base, t[1] + base, t[2] + base]));
+    }
+    HeightMap::top_of_mesh(sim.map.grid, sim.map.bottom, &mesh)
 }
 
 /// Fusion's playback bar over the view: to the start, the operation before, a move back,
@@ -537,6 +755,9 @@ pub fn paint(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Pr
         && let Some((oi, _, tip)) = sim.at(sim.time)
     {
         paint_tool(sim, &sim.ops[oi].tool, tip, painter, proj, &t);
+        if sim.display.spindle {
+            paint_spindle(sim, &sim.ops[oi].tool, tip, painter, proj, &t);
+        }
     }
 }
 
@@ -559,7 +780,22 @@ fn paint_stock(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj,
     }
     let alpha = if sim.display.stock_clear { 0.35 } else { 1.0 };
     let uncut = t.panel.gamma_multiply(alpha);
+    let part = sim.part.as_ref().filter(|(made, _)| sim.display.colour == 3 && *made == sim.display.accuracy).map(|(_, p)| p);
     let colour_of = |k: usize| -> Color32 {
+        // Comparison: on the part green, stock left over it blue, cut into it red.
+        if let Some(part) = part {
+            let (z, p) = (sim.map.z.get(k).copied().unwrap_or(0.0), part.z.get(k).copied().unwrap_or(part.bottom));
+            let colour = if p <= part.bottom + 1e-9 {
+                uncut
+            } else if z < p - 0.01 {
+                t.error
+            } else if z > p + 0.01 {
+                t.accent
+            } else {
+                t.form_success
+            };
+            return colour.gamma_multiply(alpha);
+        }
         let by = sim.by.get(k).copied().unwrap_or(0);
         if by == 0 || sim.display.colour == 0 {
             return uncut;
@@ -691,6 +927,33 @@ fn cross2(a: egui::Vec2, b: egui::Vec2) -> f32 {
     a.x * b.y - a.y * b.x
 }
 
+/// The spindle's turn (clockwise seen from above) as an arrow round the tool, above its flutes.
+fn paint_spindle(sim: &Sim, tool: &Tool, tip: P3, painter: &egui::Painter, proj: &crate::viewport::Proj, t: &solidcraft_theme::Tokens) {
+    let r = (tool.diameter / 2.0).max(0.1) * 2.0;
+    let h = tool.flute_length.max(r) * 1.05;
+    let [ax, ay, az] = sim.axes;
+    let at = sim.world(tip);
+    // Clockwise from above: the angle falls.
+    let points: Vec<Pos2> = (0..=20)
+        .filter_map(|k| {
+            let u = std::f64::consts::FRAC_PI_2 - k as f64 / 20.0 * std::f64::consts::PI * 1.5;
+            let p: P3 = std::array::from_fn(|i| at[i] + r * (u.cos() * ax[i] + u.sin() * ay[i]) + h * az[i]);
+            proj.to_screen_xyz(p)
+        })
+        .collect();
+    if points.len() < 3 {
+        return;
+    }
+    let stroke = Stroke::new(2.0, t.error);
+    painter.add(egui::Shape::line(points.clone(), stroke));
+    let (a, b) = (points[points.len() - 2], points[points.len() - 1]);
+    let way = (b - a).normalized();
+    if way.x.is_finite() && way.y.is_finite() {
+        let side = vec2(-way.y, way.x) * 5.0;
+        painter.add(egui::Shape::convex_polygon(vec![b + way * 8.0, b - side, b + side], t.error, Stroke::NONE));
+    }
+}
+
 /// The convex hull of points on the screen, counter-clockwise (monotone chain).
 fn convex_hull(mut pts: Vec<Pos2>) -> Vec<Pos2> {
     pts.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
@@ -755,6 +1018,20 @@ mod tests {
         sim.time = 0.0;
         sim.cut_to_playhead();
         assert!(sim.map.height_at(20.0, 10.0).unwrap().abs() < 1e-6);
+    }
+
+    /// A rapid through the stock is a collision, found when the playhead passes it.
+    #[test]
+    fn a_rapid_into_the_stock_is_a_collision() {
+        let mut r = reply();
+        r["operations"][0]["moves"][2] = serde_json::json!({ "kind": "rapid", "to": [35.0, 10.0, -2.0] });
+        let mut sim = Sim::from_reply(&r).unwrap();
+        sim.time = sim.total;
+        sim.cut_to_playhead();
+        assert_eq!(sim.collisions.len(), 1, "{:?}", sim.collisions);
+        assert!((sim.collisions[0].0 - 3.0).abs() < 1e-9);
+        assert!(sim.removed() > 0.0);
+        assert_eq!(sim.stats[0].moves, 3);
     }
 
     /// Halfway along the cut, the tool's tip is halfway and only the first half is cut.
