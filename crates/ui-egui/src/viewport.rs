@@ -10704,6 +10704,7 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
     crate::browser_canvas::paint_marks(app, &painter, &proj);
     crate::point_clouds::show(app, &painter, &proj);
     crate::manufacture_workspace::click_box_point(app, ui, &proj);
+    crate::manufacture_workspace::click_off(app, ui);
     crate::manufacture_workspace::paint_toolpaths(app, &painter, &proj);
     crate::dialogs_assembly::origins(app, &painter, &proj);
     if !crate::joint_handles::visible(app) {

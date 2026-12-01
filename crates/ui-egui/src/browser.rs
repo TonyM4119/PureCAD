@@ -1992,7 +1992,6 @@ fn manufacture_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions,
 /// PureCAD: each CAM setup and its operations. Double-click edits; right-click: Edit, Generate,
 /// Delete. The setup whose toolpaths the view shows is marked.
 fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
-    let shown = app.manufacture.generated.as_ref().map(|g| g.setup);
     let setups: Vec<(u64, String, Vec<(u64, String, bool)>)> = app
         .session
         .doc
@@ -2048,7 +2047,7 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
                 icon: "cam_setup",
                 label: &name,
                 name: true,
-                selected: shown == Some(id),
+                selected: app.manufacture.picked.as_ref().is_some_and(|(p, _)| *p == id),
                 ..Default::default()
             },
         );
@@ -2063,6 +2062,9 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
             crate::manufacture_workspace::edit(app, &json!({ "setup": id }));
         } else if let Some(p) = r.secondary {
             acts.menu = Some((p, Target::CamSetup { id }));
+        } else if r.clicked {
+            // One click shows the setup's stock; another (or a click in the view) hides it.
+            crate::manufacture_workspace::pick_setup(app, id);
         }
         if !open {
             continue;

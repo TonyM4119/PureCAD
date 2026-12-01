@@ -128,6 +128,8 @@ pub const SNAP_POINTS: Accept = 65536;
 pub const OCCURRENCES: Accept = 131072;
 /// Sampled points of a visible point cloud (#8933).
 pub const CLOUD_POINTS: Accept = 262144;
+/// A point anywhere on the model: the point clicked on an edge or face (CAM's positions).
+pub const POINTS_ON_MODEL: Accept = 524288;
 /// What a 3D axis input takes (Revolve, Circular Pattern, Plane at Angle, Move's Rotate): an
 /// origin or construction axis, a straight sketch line, and an edge or face of the model that
 /// has an axis (a straight or circular edge, a cylinder, cone or torus face; the dialog takes
@@ -231,6 +233,7 @@ impl SelInput {
         let a = self.accept;
         match h {
             Hit::Profile { sketch, index } if a & PROFILES != 0 => Some(Sel::Profile { sketch: *sketch, index: *index }),
+            Hit::Edge { point, .. } | Hit::Face { point, .. } if a & POINTS_ON_MODEL != 0 => Some(Sel::Vertex { body: String::new(), point: *point }),
             Hit::Edge { body, index, mid, .. } if a & EDGES != 0 => Some(Sel::Edge { body: body.clone(), index: *index, point: *mid }),
             Hit::Face { body, index, point } if a & FACES != 0 || (a & PLANAR_FACES != 0 && planar(body, *index)) => {
                 Some(Sel::Face { body: body.clone(), index: *index, point: *point })

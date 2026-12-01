@@ -14,7 +14,7 @@ use crate::dialogs_tool_library::{ToolFields, shown_feed, shown_len, tool_fields
 use crate::{
     SolveApp,
     dialogs::{Dialog, Kind},
-    selection::{AXIS_PICKS, BODIES, EDGES, FACES, OCCURRENCES, ORIGIN, POINTS, PROFILES, SelInput, VERTICES},
+    selection::{AXIS_PICKS, BODIES, EDGES, FACES, OCCURRENCES, ORIGIN, POINTS, POINTS_ON_MODEL, PROFILES, SelInput, VERTICES},
     cam_field_menu::{choice_row, expr_row, text_row},
 };
 
@@ -915,9 +915,9 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
 fn inputs(op: Op) -> Vec<SelInput> {
     let positions = || {
         [
-            SelInput::new("ui.cam.predrill_positions", VERTICES | POINTS | EDGES | FACES, true),
-            SelInput::new("ui.cam.lead_in_positions", VERTICES | POINTS | EDGES | FACES, true),
-            SelInput::new("ui.cam.exit_positions", VERTICES | POINTS | EDGES | FACES, true),
+            SelInput::new("ui.cam.predrill_positions", VERTICES | POINTS | POINTS_ON_MODEL, true),
+            SelInput::new("ui.cam.lead_in_positions", VERTICES | POINTS | POINTS_ON_MODEL, true),
+            SelInput::new("ui.cam.exit_positions", VERTICES | POINTS | POINTS_ON_MODEL, true),
         ]
     };
     match op {
@@ -2415,7 +2415,14 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
     for (k, key) in [(1usize, "predrill_positions"), (2, "lead_in_positions"), (3, "exit_positions")] {
         let picked = crate::selection::items(inputs, k);
         if inputs.len() > k && (extra.contains_key("operation") || !picked.is_empty()) {
-            let refs: Vec<Value> = picked.iter().map(|sel| crate::dialogs::construct_ref(app, sel)).collect::<Result<_, _>>()?;
+            // A point clicked on an edge or face is that point; anything else is its reference.
+            let refs: Vec<Value> = picked
+                .iter()
+                .map(|sel| match sel {
+                    Sel::Vertex { body, point } if body.is_empty() => Ok(json!({ "point": [point.x, point.y, point.z] })),
+                    _ => crate::dialogs::construct_ref(app, sel),
+                })
+                .collect::<Result<_, _>>()?;
             args.insert(key.into(), json!(refs));
         }
     }

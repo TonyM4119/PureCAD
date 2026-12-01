@@ -51,6 +51,9 @@ pub struct State {
     /// The chain open in its own window as `cam.operation.chains` last gave it, drawn with the
     /// way the tool runs it.
     pub chains: Option<serde_json::Value>,
+    /// The setup picked in the browser (one click), whose stock the view shows, as Fusion's;
+    /// with its preview (`cam.setup.preview`).
+    pub picked: Option<(u64, serde_json::Value)>,
     /// The simulation being played (Simulate), drawn in place of the toolpaths.
     pub sim: Option<crate::cam_simulate::Sim>,
     /// Setups and operations whose toolpaths the browser's eyes hide (by id), as Fusion's.
@@ -504,6 +507,14 @@ pub fn paint_toolpaths(app: &SolveApp, painter: &egui::Painter, proj: &crate::vi
         crate::cam_simulate::paint(app, painter, proj);
         return;
     }
+    // The stock shows while its setup is picked in the browser.
+    if let Some((id, reply)) = app.manufacture.picked.as_ref()
+        && !app.manufacture.hidden.contains(id)
+        && app.session.doc.cam.setup(*id).is_some()
+        && let Some(placed) = Placed::from_reply(reply)
+    {
+        paint_placed(&placed, painter, proj, |c| c);
+    }
     let Some(g) = app.manufacture.generated.as_ref() else {
         return;
     };
@@ -516,9 +527,6 @@ pub fn paint_toolpaths(app: &SolveApp, painter: &egui::Painter, proj: &crate::vi
     // A deleted setup's toolpaths go with it.
     if app.session.doc.cam.setup(g.setup).is_none() {
         return;
-    }
-    if !app.manufacture.hidden.contains(&g.setup) {
-        paint_placed(&g.placed, painter, proj, fade);
     }
     // A deleted, suppressed or hidden operation's toolpath is not drawn.
     for op in g.operations.iter().filter(|op| toolpath_shown(app, g.setup, op.id)) {
@@ -612,6 +620,23 @@ fn paint_chains(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport:
         let stroke = egui::Stroke::new(3.0, t.error);
         painter.line_segment([start, end], stroke);
         painter.add(egui::Shape::convex_polygon(vec![end + way * size * 0.25, end - side, end + side], t.error, egui::Stroke::NONE));
+    }
+}
+
+/// One click on a setup in the browser: its stock shows (a second click, or a click in the
+/// view, hides it again).
+pub fn pick_setup(app: &mut SolveApp, id: u64) {
+    if app.manufacture.picked.as_ref().is_some_and(|(p, _)| *p == id) {
+        app.manufacture.picked = None;
+        return;
+    }
+    app.manufacture.picked = app.run("cam.setup.preview", serde_json::json!({ "setup": id })).ok().map(|reply| (id, reply));
+}
+
+/// A click in the view with nothing open lets go of the picked setup.
+pub fn click_off(app: &mut SolveApp, ui: &egui::Ui) {
+    if app.manufacture.picked.is_some() && app.dialog.is_none() && ui.input(|i| i.pointer.primary_clicked()) && ui.ui_contains_pointer() {
+        app.manufacture.picked = None;
     }
 }
 
