@@ -38,6 +38,37 @@ pub(crate) struct ChainLoop {
     pub cut: Cut,
 }
 
+/// Whether the part lies on the left of open chain `path`: probed a little to either side of
+/// its first piece's middle, inside the outer loop of a face flat to the tool next to a picked
+/// edge (a box's bottom face for its bottom edge). False when no such face says.
+fn part_on_left(cmd: &str, picked: &[(&ModelBody, usize)], plane: &WorkPlane, frame: &Frame, z: [f64; 3], path: &cam::Contour, tolerance: f64) -> bool {
+    let Some(seg) = path.segments().into_iter().next() else { return false };
+    let (d, len) = {
+        let d = [seg.end[0] - seg.start[0], seg.end[1] - seg.start[1]];
+        let len = d[0].hypot(d[1]);
+        (d, len)
+    };
+    if len <= 1e-9 {
+        return false;
+    }
+    let mid = [(seg.start[0] + seg.end[0]) / 2.0, (seg.start[1] + seg.end[1]) / 2.0];
+    let left = [-d[1] / len, d[0] / len];
+    let eps = (tolerance * 20.0).clamp(0.05, len / 4.0);
+    let probe = |k: f64| [mid[0] + left[0] * eps * k, mid[1] + left[1] * eps * k];
+    for &(body, ei) in picked {
+        for fi in outline::edge_faces(body, ei).into_iter().filter(|&fi| outline::flat_to(body, fi, z)) {
+            let Ok(loops) = face_loops(cmd, body, fi, plane, frame, tolerance) else { continue };
+            let Some((outer, _)) = loops.first() else { continue };
+            match (outer.contains(probe(1.0)), outer.contains(probe(-1.0))) {
+                (true, false) => return true,
+                (false, true) => return false,
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
 /// How an open chain's path is moved off it: to its left by `offset` (negative: its right).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct OpenCut {
@@ -166,6 +197,11 @@ pub(crate) fn chain_loops(s: &Session, cmd: &str, frame: &Frame, chain: &CamChai
                     return Err(bad(cmd, "the picked edges close into a loop: make the chain closed"));
                 }
                 let mut path = open_contour(&plane, frame, run, tolerance);
+                // As Fusion's: the part on the chain's right, so Left compensation (climbing)
+                // cuts outside it and its arrow points the way Fusion's does.
+                if part_on_left(cmd, &picked, &plane, frame, z, &path, tolerance) {
+                    path = path.reversed();
+                }
                 if *reverse {
                     path = path.reversed();
                 }

@@ -540,7 +540,17 @@ fn outlines_picked_on_the_model_are_cut_as_faces_chains_and_silhouettes() {
     let cut = cut_points(&generated, &open["operation"], -0.5);
     let (lo, hi) = reach(&cut);
     assert!(near(lo[0], -5.0) && near(hi[0], 105.0), "{lo:?} {hi:?}");
-    assert!(cut.iter().all(|p| near(p[1].abs(), 3.0)), "the tool runs 3 mm beside the edge");
+    // As Fusion's: the chain runs with the plate on its right, so Left compensation (climbing)
+    // keeps the tool 3 mm outside the plate, whichever way the edge was made.
+    assert!(cut.iter().all(|p| near(p[1], -3.0)), "the tool runs 3 mm outside the edge: {cut:?}");
+    let reversed = run(
+        &mut s,
+        "cam.2d.contour",
+        json!({"chains": [{"chain": "chain", "edges": [{"edge": [50, 0, 10]}], "open": true, "reverse": true}], "depth": 1}),
+    );
+    let flipped = run(&mut s, "cam.generate", json!({}));
+    let inside = cut_points(&flipped, &reversed["operation"], -0.5);
+    assert!(!inside.is_empty() && inside.iter().all(|p| near(p[1], 3.0)), "Reverse puts it on the plate's side: {inside:?}");
     // Saved with the design and read back the same.
     let op = s.doc.cam.setups[0].operations.iter().find(|o| serde_json::json!(o.id) == open["operation"]).unwrap();
     let text = serde_json::to_string(op).unwrap();
