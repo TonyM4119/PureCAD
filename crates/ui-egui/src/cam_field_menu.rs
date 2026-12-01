@@ -149,7 +149,10 @@ pub fn finish(ui: &mut egui::Ui, param: impl Fn(&str) -> Option<&'static str>, m
         let Some(name) = param(&label) else { continue };
         let at = Rect::from_center_size(egui::pos2(rect.right() + strip(&t) / 2.0, rect.center().y), egui::vec2(strip(&t), t.control_height * 0.8));
         let tip = tr("More");
-        let more = ui.put(at, |ui: &mut egui::Ui| crate::ui_kit::compact_button(ui, "⋮", &tip, true, false));
+        // A child of its own: the buttons sit beside rows already drawn and must not move the
+        // cursor back up over the rows that follow (Ramp, Positions).
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(at).id_salt(("cam_field_more", &label)));
+        let more = crate::ui_kit::compact_button(&mut child, "⋮", &tip, true, false);
         let mut chosen = None;
         crate::ui_kit::Container::new(ui.ctx(), crate::ui_kit::Surface::Popup)
             .menu(&more)

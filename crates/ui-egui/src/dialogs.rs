@@ -907,10 +907,8 @@ fn adopt_dialog(app: &mut SolveApp, mut prepared: solidcraft_engine::ComputedCom
     let replies = app.session.accept_commands(prepared).map_err(|e| e.to_string())?;
     app.big_operation = true;
     let made = crate::hole_place::holes_made(&replies);
-    // A CAM operation made or edited: its setup's toolpaths are generated at once, as Fusion does.
-    let cam_operation = matches!(d.kind, Kind::Cam(crate::dialogs_manufacture::Cam::Operation(_)))
-        .then(|| replies.iter().find_map(|(_, r)| r.get("operation").and_then(Value::as_u64)).or_else(|| d.extra.get("operation").and_then(Value::as_u64)))
-        .flatten();
+    let replies: Vec<(String, Value)> = replies.into_iter().collect();
+    let kept = replies.clone();
     for (id, reply) in replies {
         let stop = (id == "joint.drive").then(|| crate::dialogs_assembly::drive_stop(&reply)).flatten();
         app.command_completed(&id, Ok(reply))?;
@@ -919,11 +917,21 @@ fn adopt_dialog(app: &mut SolveApp, mut prepared: solidcraft_engine::ComputedCom
         }
     }
     crate::hole_place::group_made(app, d, made);
-    if let Some(op) = cam_operation {
-        let setup = app.session.doc.cam.setups.iter().find(|s| s.operations.iter().any(|o| o.id == op)).map(|s| s.id);
-        crate::manufacture_workspace::generate(app, setup);
-    }
+    generate_cam(app, d, &kept);
     Ok(())
+}
+
+/// A CAM operation made or edited: its setup's toolpaths are generated at once, as Fusion does.
+fn generate_cam(app: &mut SolveApp, d: &Dialog, replies: &[(String, Value)]) {
+    if !matches!(d.kind, Kind::Cam(crate::dialogs_manufacture::Cam::Operation(_))) {
+        return;
+    }
+    let Some(op) = replies.iter().find_map(|(_, r)| r.get("operation").and_then(Value::as_u64)).or_else(|| d.extra.get("operation").and_then(Value::as_u64))
+    else {
+        return;
+    };
+    let setup = app.session.doc.cam.setups.iter().find(|s| s.operations.iter().any(|o| o.id == op)).map(|s| s.id);
+    crate::manufacture_workspace::generate(app, setup);
 }
 
 /// A complete feature transaction, evaluated without changing the displayed session.
@@ -7247,6 +7255,7 @@ pub(crate) fn run_dialog(app: &mut SolveApp, d: &Dialog) -> Result<(), String> {
     }
     let made = crate::hole_place::holes_made(&replies);
     crate::hole_place::group_made(app, d, made);
+    generate_cam(app, d, &replies);
     if let Kind::Section { offset, flip, hatch, edit, .. } = &d.kind {
         let made = match edit {
             Some(id) => app.session.section.iter().find(|c| c.id == *id),

@@ -2120,7 +2120,7 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
                 if r.double {
                     crate::manufacture_workspace::edit(app, &json!({ "operation": op, "tab": part }));
                 } else if let Some(p) = r.secondary {
-                    acts.menu = Some((p, Target::CamOperation { id: op }));
+                    acts.menu = Some((p, Target::CamOperationPart { id: op, part: part.to_string() }));
                 }
             }
         }

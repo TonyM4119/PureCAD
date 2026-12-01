@@ -233,6 +233,17 @@ pub static COMMANDS: &[CommandSpec] = &[
             "setup?: id → setup, stock: {min, max} (world mm), origin: [x,y,z] (world), operations: [{id, name, ok, error?, moves, \
              cut_length (mm), time (s), points: [[x,y,z]] in work coordinates, rapid: [bool] (whether the move to each point is a rapid)}]",
         ),
+    CommandSpec::new("cam.simulate", "Simulate", crate::checked!("cam.simulate", simulate))
+        .at(MILLING, "ACTIONS")
+        .icon("cam_simulate")
+        .contract(&SETUP_REF)
+        .noundo()
+        .read_only()
+        .params(
+            "setup?: id (default the last) → setup, origin, axes (the work frame in the world), stock: {min, max} (work mm), seconds, \
+             operations: [{id, name, ok, error?, tool (its shape, diameter, flute_length, length), moves: [toolpath moves, work mm], \
+             times: [seconds at the end of each move, from the program's start]}]",
+        ),
     CommandSpec::new("cam.machining_time", "Machining Time", crate::checked!("cam.machining_time", machining_time))
         .at(MILLING, "ACTIONS")
         .icon("cam_machining_time")
@@ -3068,7 +3079,7 @@ fn generate(s: &mut Session, p: &Value) -> Result<Value> {
                     fixture_hit(&setup, &frame, op, &points).map(|name| format!("{} comes within the clearance of fixture {name}", op.name));
                 json!({
                     "id": op.id, "name": op.name, "ok": true, "moves": path.moves.len(),
-                    "cut_length": path.cut_length(), "time": path.duration(RAPID), "points": points, "rapid": rapid,
+                    "cut_length": path.cut_length(), "time": path.duration(RAPID) * 60.0, "points": points, "rapid": rapid,
                     "warning": warning,
                 })
             }
@@ -3125,6 +3136,52 @@ fn segment_meets_box(a: [f64; 3], b: [f64; 3], lo: [f64; 3], hi: [f64; 3]) -> bo
     true
 }
 
+/// What Simulate plays: each operation's toolpath with the time each move ends at, its tool, and
+/// the stock box in the work frame. The view cuts the stock itself as it plays (display only).
+fn simulate(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.simulate";
+    let r: SetupRef = crate::schema::read(CMD, p)?;
+    let id = setup_id(s, CMD, r.setup)?;
+    let setup = s.doc.cam.setup(id).cloned().ok_or_else(|| bad(CMD, format!("no setup {id}")))?;
+    let frame = frame(s, CMD, &setup)?;
+    let mut clock = 0.0;
+    let mut ops = Vec::new();
+    for op in setup.operations.iter().filter(|o| !o.suppressed) {
+        match toolpath(s, CMD, &setup, &frame, op) {
+            Ok(path) => {
+                let mut times = Vec::with_capacity(path.moves.len());
+                let mut at: Option<[f64; 3]> = None;
+                for m in &path.moves {
+                    if let Some(from) = at {
+                        let rate = match *m {
+                            cam::Move::Rapid { .. } => RAPID,
+                            cam::Move::Line { feed, .. } | cam::Move::Arc { feed, .. } => feed,
+                        };
+                        if rate > 0.0 {
+                            clock += cam::toolpath::move_length(from, m) / rate * 60.0;
+                        }
+                    }
+                    times.push(clock);
+                    at = Some(m.to());
+                }
+                ops.push(json!({
+                    "id": op.id, "name": op.name, "ok": true, "tool": op.tool.as_cam(), "moves": path.moves, "times": times,
+                }));
+            }
+            Err(e) => ops.push(json!({ "id": op.id, "name": op.name, "ok": false, "error": e.to_string() })),
+        }
+    }
+    let (lo, hi) = frame.stock;
+    Ok(json!({
+        "setup": id,
+        "origin": frame.origin,
+        "axes": frame.axes,
+        "stock": { "min": lo, "max": hi },
+        "seconds": clock,
+        "operations": ops,
+    }))
+}
+
 fn machining_time(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "cam.machining_time";
     let r: SetupRef = crate::schema::read(CMD, p)?;
@@ -3134,7 +3191,7 @@ fn machining_time(s: &mut Session, p: &Value) -> Result<Value> {
     let mut total = 0.0;
     let mut ops = Vec::new();
     for op in setup.operations.iter().filter(|o| !o.suppressed) {
-        let seconds = toolpath(s, CMD, &setup, &frame, op)?.duration(RAPID);
+        let seconds = toolpath(s, CMD, &setup, &frame, op)?.duration(RAPID) * 60.0;
         total += seconds;
         ops.push(json!({ "id": op.id, "name": op.name, "seconds": seconds }));
     }

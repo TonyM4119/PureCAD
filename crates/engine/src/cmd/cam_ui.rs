@@ -79,7 +79,6 @@ pub static COMMANDS: &[CommandSpec] = &[
     cam_planned!("cam.tool.replace", "Replace Tool").at(MILLING, "MODIFY").icon("cam_tool_replace"),
     cam_planned!("cam.toolpath.entry_positions", "Move Entry Positions").at(MILLING, "MODIFY").icon("cam_entry_positions"),
     // ACTIONS
-    cam_planned!("cam.simulate", "Simulate").at(MILLING, "ACTIONS").icon("cam_simulate"),
     cam_planned!("cam.simulate.machine", "Simulate with Machine").at(MILLING, "ACTIONS").icon("cam_simulate_machine"),
     cam_planned!("cam.setup_sheet", "Setup Sheet").at(MILLING, "ACTIONS").icon("cam_setup_sheet"),
     // MANAGE

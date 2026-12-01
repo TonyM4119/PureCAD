@@ -717,3 +717,23 @@ fn a_setup_or_operation_is_duplicated_with_new_ids_and_a_numbered_name() {
     assert!(new.operations.iter().all(|o| s.doc.cam.setups[0].operations.iter().all(|p| p.id != o.id)));
     assert!(s.execute("cam.operation.duplicate", &json!({"operation": 999_999})).is_err());
 }
+
+#[test]
+fn simulate_gives_each_move_its_time_and_the_stock_box() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({}));
+    run(&mut s, "cam.2d.contour", json!({"sketch": sketch, "depth": 2}));
+    let sim = run(&mut s, "cam.simulate", json!({}));
+    let op = &sim["operations"][0];
+    assert_eq!(op["ok"], true, "{op}");
+    let times: Vec<f64> = serde_json::from_value(op["times"].clone()).unwrap();
+    assert_eq!(times.len(), op["moves"].as_array().unwrap().len());
+    assert!(times.windows(2).all(|w| w[1] >= w[0]), "times only grow");
+    assert!((times.last().copied().unwrap() - sim["seconds"].as_f64().unwrap()).abs() < 1e-9);
+    let time = run(&mut s, "cam.machining_time", json!({}))["seconds"].as_f64().unwrap();
+    assert!((time - sim["seconds"].as_f64().unwrap()).abs() < 1e-6, "simulate and machining time agree");
+    assert!(op["tool"]["diameter"].as_f64().unwrap() > 0.0);
+    let min: [f64; 3] = serde_json::from_value(sim["stock"]["min"].clone()).unwrap();
+    let max: [f64; 3] = serde_json::from_value(sim["stock"]["max"].clone()).unwrap();
+    assert!((0..3).all(|k| max[k] > min[k]));
+}

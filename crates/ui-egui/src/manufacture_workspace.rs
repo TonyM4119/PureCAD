@@ -51,6 +51,8 @@ pub struct State {
     /// The chain open in its own window as `cam.operation.chains` last gave it, drawn with the
     /// way the tool runs it.
     pub chains: Option<serde_json::Value>,
+    /// The simulation being played (Simulate), drawn in place of the toolpaths.
+    pub sim: Option<crate::cam_simulate::Sim>,
     /// Setups and operations whose toolpaths the browser's eyes hide (by id), as Fusion's.
     pub hidden: std::collections::BTreeSet<u64>,
 }
@@ -146,6 +148,10 @@ pub fn start_action(app: &mut SolveApp, id: &str) -> bool {
             generate(app, None);
             true
         }
+        "cam.simulate" => {
+            crate::cam_simulate::start(app, None);
+            true
+        }
         "cam.machining_time" => {
             match app.run("cam.machining_time", serde_json::json!({})) {
                 Ok(reply) => {
@@ -202,7 +208,7 @@ pub fn setups_items(app: &SolveApp) -> Vec<crate::ui_kit::Item> {
         cmd(app, "cam.nc_program.new", "Create NC Program"),
         Item::sep(),
         act("ui.camGenerate", "Generate", "cam_generate"),
-        cmd(app, "cam.simulate", "Simulate"),
+        act("ui.camSimulate", "Simulate", "cam_simulate"),
         act("ui.camPost", "Post Process", "cam_post"),
         Item::sep(),
         cmd(app, "cam.setup_sheet", "Setup Sheet"),
@@ -237,7 +243,7 @@ pub fn setup_items(app: &SolveApp, id: u64) -> Vec<crate::ui_kit::Item> {
         cmd(app, "cam.nc_program.new", "Create NC Program"),
         Item::sep(),
         act("ui.camGenerate", "Generate", "cam_generate").with(p.clone()),
-        cmd(app, "cam.simulate", "Simulate"),
+        act("ui.camSimulate", "Simulate", "cam_simulate").with(p.clone()),
         act("ui.camPost", "Post Process", "cam_post").with(p.clone()),
         Item::sep(),
         cmd(app, "cam.setup_sheet", "Setup Sheet"),
@@ -268,7 +274,7 @@ pub fn operation_items(app: &SolveApp, id: u64) -> Vec<crate::ui_kit::Item> {
         cmd(app, "cam.nc_program.new", "Create NC Program"),
         Item::sep(),
         act("ui.camGenerate", "Generate", "cam_generate").with(sp.clone()),
-        cmd(app, "cam.simulate", "Simulate"),
+        act("ui.camSimulate", "Simulate", "cam_simulate").with(sp.clone()),
         act("ui.camPost", "Post Process", "cam_post").with(sp.clone()),
         Item::sep(),
         cmd(app, "cam.setup_sheet", "Setup Sheet"),
@@ -281,6 +287,17 @@ pub fn operation_items(app: &SolveApp, id: u64) -> Vec<crate::ui_kit::Item> {
         Item::sep(),
         act("ui.camCollapse", "Collapse All Children", "fold").with(serde_json::json!({ "key": format!("manufacture:operation:{id}") })),
     ]
+}
+
+/// The menu of a row under an operation, as Fusion's: Edit, and on the tool's row Edit Tool.
+pub fn operation_part_items(id: u64, part: &str) -> Vec<crate::ui_kit::Item> {
+    use crate::context_menu::act;
+    let tab = if part == "tool" { "tool" } else { "selection" };
+    let mut items = vec![act("ui.camEdit", "Edit", "settings").with(serde_json::json!({ "operation": id, "tab": tab }))];
+    if part == "tool" {
+        items.push(act("ui.camEdit", "Edit Tool", "cam_tool_library").with(serde_json::json!({ "operation": id, "tab": "tool" })));
+    }
+    items
 }
 
 /// The browser menus' own actions: Post Process, Clear Toolpath, Machining Time, Show and Hide,
@@ -335,6 +352,7 @@ pub fn menu_action(app: &mut SolveApp, id: &str, p: &serde_json::Value) {
             let key = p.get("key").and_then(Value::as_str).unwrap_or_default().to_string();
             crate::browser::collapse_children(app, &key);
         }
+        "ui.camSimulate" => crate::cam_simulate::start(app, setup),
         "ui.camNewOperation" => {
             let Some(op) = p.get("op").and_then(Value::as_str) else { return };
             if let Some((kind, inputs)) = crate::dialogs_manufacture::start(app, op) {
@@ -480,6 +498,12 @@ pub fn paint_toolpaths(app: &SolveApp, painter: &egui::Painter, proj: &crate::vi
     }
     paint_heights(app, painter, proj);
     paint_chains(app, painter, proj);
+    paint_positions(app, painter, proj);
+    // While Simulate plays, it draws the stock, toolpath and tool itself.
+    if app.manufacture.sim.is_some() {
+        crate::cam_simulate::paint(app, painter, proj);
+        return;
+    }
     let Some(g) = app.manufacture.generated.as_ref() else {
         return;
     };
@@ -588,6 +612,49 @@ fn paint_chains(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport:
         let stroke = egui::Stroke::new(3.0, t.error);
         painter.line_segment([start, end], stroke);
         painter.add(egui::Shape::convex_polygon(vec![end + way * size * 0.25, end - side, end + side], t.error, egui::Stroke::NONE));
+    }
+}
+
+/// The Linking tab's positions, as Fusion shows them: each picked one as a dot on the model, and
+/// while one is being picked, a blue cross where a click would put it.
+fn paint_positions(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Proj) {
+    let Some(d) = app.dialog.as_ref() else { return };
+    if !matches!(&d.kind, crate::dialogs::Kind::Cam(crate::dialogs_manufacture::Cam::Operation(_))) || d.inputs.len() < 2 {
+        return;
+    }
+    let t = solidcraft_theme::Tokens::get();
+    let world = |sel: &solidcraft_engine::Sel| -> Option<[f64; 3]> {
+        use solidcraft_engine::Sel;
+        match sel {
+            Sel::Vertex { point, .. } | Sel::Face { point, .. } | Sel::Edge { point, .. } => Some([point.x, point.y, point.z]),
+            Sel::SketchPoint { id } => {
+                let (sk, pt) = id.split_once(':')?;
+                let st = crate::open_meshing::shown_world(app);
+                solidcraft_engine::doc::construct::sketch_point_position(&st, sk.parse().ok()?, pt).map(|p| [p.x, p.y, p.z])
+            }
+            _ => None,
+        }
+    };
+    for k in 1..d.inputs.len() {
+        for sel in crate::selection::items(&d.inputs, k) {
+            if let Some(at) = world(sel).and_then(|p| proj.to_screen_xyz(p)) {
+                painter.circle(at, 5.0, t.panel, egui::Stroke::new(1.5, t.text));
+            }
+        }
+    }
+    // Picking a position: the cross follows the point under the pointer.
+    if (1..d.inputs.len()).contains(&d.active) {
+        use crate::viewport::Hit;
+        let under = match app.viewport.hover.as_ref() {
+            Some(Hit::Vertex { point, .. } | Hit::Edge { point, .. } | Hit::Face { point, .. }) => Some([point.x, point.y, point.z]),
+            _ => None,
+        };
+        if let Some(at) = under.and_then(|p| proj.to_screen_xyz(p)) {
+            let s = 6.0;
+            let stroke = egui::Stroke::new(2.0, t.axis_z);
+            painter.line_segment([at - egui::vec2(s, s), at + egui::vec2(s, s)], stroke);
+            painter.line_segment([at + egui::vec2(-s, s), at + egui::vec2(s, -s)], stroke);
+        }
     }
 }
 

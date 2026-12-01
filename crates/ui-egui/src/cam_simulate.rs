@@ -1,0 +1,774 @@
+//! PureCAD's Simulate (Manufacture ▸ Actions), as Fusion's: a Simulate card with Display and Info
+//! tabs, a playback bar over the view, the tool and its holder moving along the toolpath, and the
+//! stock cut away as it goes, coloured by the operation (or tool) that cut it.
+//!
+//! The engine gives what to play (`cam.simulate`: each operation's moves, the time each ends at,
+//! its tool and the stock box). The stock is cut here, for display only, on the CAM crate's height
+//! map ([`cam::stock::HeightMap`]): forward play cuts each move once as the tool reaches it; going
+//! back starts again from the uncut stock.
+
+use egui::{Color32, Pos2, Rect, Stroke, vec2};
+use serde_json::Value;
+use solidcraft_engine::cam::{self, Move, Tool, stock::Cutter, stock::Grid, stock::HeightMap};
+
+use crate::SolveApp;
+use crate::ui_kit::BackingTooltipExt as _;
+
+type P3 = [f64; 3];
+
+/// Playback speeds offered, as multiples of the machine's own time.
+const SPEEDS: [f64; 7] = [1.0, 2.0, 5.0, 10.0, 25.0, 50.0, 100.0];
+
+/// One operation as played.
+pub struct SimOp {
+    pub id: u64,
+    pub name: String,
+    pub tool: Tool,
+    pub moves: Vec<Move>,
+    /// The time each move ends at (seconds from the program's start).
+    pub times: Vec<f64>,
+    /// Points along the toolpath, in work millimetres, with the time the tool is there and
+    /// whether it is a rapid.
+    samples: Vec<(P3, f64, bool)>,
+}
+
+impl SimOp {
+    fn start(&self) -> f64 {
+        self.times.first().copied().unwrap_or(0.0)
+    }
+    fn end(&self) -> f64 {
+        self.times.last().copied().unwrap_or(0.0)
+    }
+}
+
+/// What the Display tab shows.
+#[derive(Clone, Copy, Debug)]
+pub struct Display {
+    pub tool: bool,
+    /// 0 the flutes only, 1 with the shaft, 2 with the holder.
+    pub tool_part: usize,
+    pub tool_clear: bool,
+    pub toolpath: bool,
+    /// 0 all, 1 behind the tool, 2 ahead of it, 3 the operation's, 4 a tail.
+    pub mode: usize,
+    pub stock: bool,
+    /// 0 material, 1 operation, 2 tool.
+    pub colour: usize,
+    pub stock_clear: bool,
+    /// Nodes across the stock's longer side.
+    pub accuracy: usize,
+}
+
+impl Default for Display {
+    fn default() -> Self {
+        Display { tool: true, tool_part: 2, tool_clear: false, toolpath: true, mode: 0, stock: true, colour: 1, stock_clear: false, accuracy: 100 }
+    }
+}
+
+/// A simulation being played.
+pub struct Sim {
+    pub setup: u64,
+    origin: P3,
+    axes: [P3; 3],
+    min: P3,
+    max: P3,
+    pub total: f64,
+    pub ops: Vec<SimOp>,
+    pub errors: Vec<String>,
+    /// The playhead (seconds).
+    pub time: f64,
+    pub playing: bool,
+    /// An index into [`SPEEDS`].
+    pub speed: usize,
+    pub display: Display,
+    /// 0 Display, 1 Info.
+    pub tab: usize,
+    map: HeightMap,
+    /// Heights as last coloured, and which operation (1-based; 0 uncut) cut each node.
+    seen: Vec<f64>,
+    by: Vec<u16>,
+    /// The next move not cut yet: operation and move.
+    cursor: (usize, usize),
+    /// The accuracy the map was made for.
+    made_for: usize,
+}
+
+impl Sim {
+    /// Reads `cam.simulate`'s reply.
+    pub fn from_reply(reply: &Value) -> Option<Sim> {
+        let v3 = |v: &Value| -> Option<P3> { serde_json::from_value(v.clone()).ok() };
+        let mut ops = Vec::new();
+        let mut errors = Vec::new();
+        for op in reply["operations"].as_array()? {
+            if op["ok"].as_bool() != Some(true) {
+                errors.push(format!("{}: {}", op["name"].as_str().unwrap_or_default(), op["error"].as_str().unwrap_or_default()));
+                continue;
+            }
+            let (Ok(tool), Ok(moves), Ok(times)) = (
+                serde_json::from_value::<Tool>(op["tool"].clone()),
+                serde_json::from_value::<Vec<Move>>(op["moves"].clone()),
+                serde_json::from_value::<Vec<f64>>(op["times"].clone()),
+            ) else {
+                continue;
+            };
+            if moves.is_empty() || moves.len() != times.len() {
+                continue;
+            }
+            let samples = samples(&moves, &times);
+            ops.push(SimOp { id: op["id"].as_u64().unwrap_or_default(), name: op["name"].as_str().unwrap_or_default().to_string(), tool, moves, times, samples });
+        }
+        let min = v3(&reply["stock"]["min"])?;
+        let max = v3(&reply["stock"]["max"])?;
+        let display = Display::default();
+        let map = stock_map(min, max, display.accuracy);
+        let nodes = map.z.len();
+        Some(Sim {
+            setup: reply["setup"].as_u64()?,
+            origin: v3(&reply["origin"])?,
+            axes: serde_json::from_value(reply["axes"].clone()).ok()?,
+            min,
+            max,
+            total: reply["seconds"].as_f64().unwrap_or_default(),
+            ops,
+            errors,
+            time: 0.0,
+            playing: false,
+            speed: 3,
+            display,
+            tab: 0,
+            seen: map.z.clone(),
+            map,
+            by: vec![0; nodes],
+            cursor: (0, 0),
+            made_for: display.accuracy,
+        })
+    }
+
+    /// A point in work coordinates, in the model.
+    fn world(&self, w: P3) -> P3 {
+        std::array::from_fn(|k| self.origin[k] + w[0] * self.axes[0][k] + w[1] * self.axes[1][k] + w[2] * self.axes[2][k])
+    }
+
+    /// The operation and move the playhead is in, and where the tool's tip is (work mm).
+    pub fn at(&self, t: f64) -> Option<(usize, usize, P3)> {
+        let oi = self.ops.iter().position(|op| op.end() >= t).unwrap_or(self.ops.len().checked_sub(1)?);
+        let op = self.ops.get(oi)?;
+        let mi = op.times.partition_point(|&e| e < t).min(op.moves.len() - 1);
+        let to = op.moves[mi].to();
+        if mi == 0 {
+            return Some((oi, 0, to));
+        }
+        let from = op.moves[mi - 1].to();
+        let (t0, t1) = (op.times[mi - 1], op.times[mi]);
+        let f = if t1 > t0 { ((t - t0) / (t1 - t0)).clamp(0.0, 1.0) } else { 1.0 };
+        Some((oi, mi, along(from, &op.moves[mi], f)))
+    }
+
+    /// Cuts the stock up to the playhead: whole moves once, and the move the tool is in as far as
+    /// it has gone. Going back starts again from the uncut stock.
+    fn cut_to_playhead(&mut self) {
+        if self.made_for != self.display.accuracy {
+            self.reset();
+        }
+        let Some((oi, mi, tip)) = self.at(self.time) else { return };
+        if (oi, mi) < self.cursor {
+            self.reset();
+        }
+        // Whole moves before the one the tool is in.
+        while self.cursor < (oi, mi) {
+            let (o, m) = self.cursor;
+            let Some(op) = self.ops.get(o) else { break };
+            if m < op.moves.len() {
+                if m > 0 {
+                    let from = op.moves[m - 1].to();
+                    let mv = op.moves[m];
+                    self.cut(o, from, &mv);
+                }
+                self.cursor = (o, m + 1);
+            } else {
+                self.cursor = (o + 1, 0);
+            }
+        }
+        // The move the tool is in, as far as the tip.
+        if mi > 0
+            && let Some(op) = self.ops.get(oi)
+        {
+            let from = op.moves[mi - 1].to();
+            let partial = match op.moves[mi] {
+                Move::Arc { .. } => {
+                    let points = cam::toolpath::move_points(from, &op.moves[mi], 0.05);
+                    let f = self.fraction(oi, mi);
+                    let n = ((points.len() as f64) * f).floor() as usize;
+                    let mut last = from;
+                    let mut lines = Vec::new();
+                    for p in points.into_iter().take(n) {
+                        lines.push((last, p));
+                        last = p;
+                    }
+                    lines.push((last, tip));
+                    lines
+                }
+                _ => vec![(from, tip)],
+            };
+            let feed = 1.0;
+            for (a, b) in partial {
+                self.cut(oi, a, &Move::Line { to: b, feed });
+            }
+        }
+    }
+
+    fn fraction(&self, oi: usize, mi: usize) -> f64 {
+        let op = &self.ops[oi];
+        let (t0, t1) = (op.times[mi.saturating_sub(1)], op.times[mi]);
+        if t1 > t0 { ((self.time - t0) / (t1 - t0)).clamp(0.0, 1.0) } else { 1.0 }
+    }
+
+    /// Cuts one move and colours the nodes it lowered with its operation.
+    fn cut(&mut self, oi: usize, from: P3, m: &Move) {
+        let Some(op) = self.ops.get(oi) else { return };
+        let cutter = Cutter::of(&op.tool);
+        let removals = self.map.cut_move(&cutter, from, m);
+        let mark = u16::try_from(oi + 1).unwrap_or(u16::MAX);
+        for r in removals {
+            let Some([i0, i1, j0, j1]) = r.nodes else { continue };
+            for j in j0..=j1.min(self.map.grid.ny.saturating_sub(1)) {
+                for i in i0..=i1.min(self.map.grid.nx.saturating_sub(1)) {
+                    let k = self.map.grid.index(i, j);
+                    if let (Some(z), Some(seen)) = (self.map.z.get(k), self.seen.get_mut(k))
+                        && *z < *seen - 1e-6
+                    {
+                        *seen = *z;
+                        if let Some(b) = self.by.get_mut(k) {
+                            *b = mark;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn reset(&mut self) {
+        self.map = stock_map(self.min, self.max, self.display.accuracy);
+        self.seen = self.map.z.clone();
+        self.by = vec![0; self.map.z.len()];
+        self.cursor = (0, 0);
+        self.made_for = self.display.accuracy;
+    }
+
+    /// The start of the operation before the playhead's (or this one's, when well into it).
+    fn previous_op(&self) -> f64 {
+        let Some((oi, _, _)) = self.at(self.time) else { return 0.0 };
+        let start = self.ops[oi].start();
+        if self.time - start > 0.5 || oi == 0 { start } else { self.ops[oi - 1].start() }
+    }
+
+    fn next_op(&self) -> f64 {
+        let Some((oi, _, _)) = self.at(self.time) else { return self.total };
+        self.ops.get(oi + 1).map_or(self.total, SimOp::start)
+    }
+
+    /// One move back or on.
+    fn step(&self, forward: bool) -> f64 {
+        let times: Vec<f64> = self.ops.iter().flat_map(|op| op.times.iter().copied()).collect();
+        if forward {
+            times.into_iter().find(|&e| e > self.time + 1e-9).unwrap_or(self.total)
+        } else {
+            times.into_iter().rev().find(|&e| e < self.time - 1e-9).unwrap_or(0.0)
+        }
+    }
+}
+
+/// A point a fraction `f` along a move from `from`.
+fn along(from: P3, m: &Move, f: f64) -> P3 {
+    match m {
+        Move::Arc { .. } => {
+            let points = cam::toolpath::move_points(from, m, 0.05);
+            if points.is_empty() {
+                return m.to();
+            }
+            let x = f * points.len() as f64;
+            let k = x.floor() as usize;
+            let a = if k == 0 { from } else { points[(k - 1).min(points.len() - 1)] };
+            let b = points[k.min(points.len() - 1)];
+            let g = x - k as f64;
+            std::array::from_fn(|i| a[i] + (b[i] - a[i]) * g)
+        }
+        _ => {
+            let to = m.to();
+            std::array::from_fn(|i| from[i] + (to[i] - from[i]) * f)
+        }
+    }
+}
+
+/// Points along the moves with their times, for drawing the toolpath.
+fn samples(moves: &[Move], times: &[f64]) -> Vec<(P3, f64, bool)> {
+    let mut out = Vec::new();
+    let mut at = moves[0].to();
+    out.push((at, times[0], true));
+    for (k, m) in moves.iter().enumerate().skip(1) {
+        let (t0, t1) = (times[k - 1], times[k]);
+        let rapid = matches!(m, Move::Rapid { .. });
+        let points = match m {
+            Move::Arc { .. } => cam::toolpath::move_points(at, m, 0.05),
+            _ => vec![m.to()],
+        };
+        let n = points.len().max(1) as f64;
+        for (i, p) in points.into_iter().enumerate() {
+            out.push((p, t0 + (t1 - t0) * (i + 1) as f64 / n, rapid));
+        }
+        at = m.to();
+    }
+    out
+}
+
+/// The uncut stock on a grid `across` nodes along its longer side.
+fn stock_map(min: P3, max: P3, across: usize) -> HeightMap {
+    let longest = (max[0] - min[0]).max(max[1] - min[1]).max(1e-3);
+    let across = across.clamp(20, 300) as f64;
+    let grid = Grid::for_stock([min[0], min[1]], [max[0], max[1]], longest / across, (across * across) as usize);
+    HeightMap::flat(grid, min[2], max[2])
+}
+
+/// Starts Simulate for a setup (none: the last one).
+pub fn start(app: &mut SolveApp, setup: Option<u64>) {
+    let params = setup.map_or_else(|| serde_json::json!({}), |id| serde_json::json!({ "setup": id }));
+    match app.run("cam.simulate", params) {
+        Ok(reply) => match Sim::from_reply(&reply) {
+            Some(sim) if !sim.ops.is_empty() => {
+                if let Some(why) = sim.errors.first() {
+                    app.set_status(why.clone(), true);
+                }
+                app.manufacture.sim = Some(sim);
+            }
+            Some(sim) => app.set_status(sim.errors.first().cloned().unwrap_or_else(|| app.tr_label("Nothing to simulate").to_string()), true),
+            None => app.set_status(app.tr_label("Nothing to simulate").to_string(), true),
+        },
+        Err(why) => app.set_status(why, true),
+    }
+}
+
+/// The Simulate card and the playback bar, each frame while a simulation is open; the playhead
+/// moves on while playing, and the stock is cut up to it.
+pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
+    let Some(mut sim) = app.manufacture.sim.take() else { return };
+    if !crate::manufacture_workspace::active(app) {
+        return;
+    }
+    // Playing: the machine's time at the chosen speed.
+    if sim.playing {
+        let dt = ctx.input(|i| f64::from(i.stable_dt)).min(0.1);
+        sim.time = (sim.time + dt * SPEEDS[sim.speed.min(SPEEDS.len() - 1)]).min(sim.total);
+        if sim.time >= sim.total {
+            sim.playing = false;
+        }
+        ctx.request_repaint();
+    }
+    let keep = card(app, ctx, &mut sim);
+    if let Some(rect) = app.viewport.rect {
+        playback_bar(app, ctx, &mut sim, rect);
+    }
+    sim.cut_to_playhead();
+    if keep {
+        app.manufacture.sim = Some(sim);
+    }
+}
+
+/// The Simulate card: Display and Info tabs, and Exit Simulation. Whether it stays open.
+fn card(app: &SolveApp, ctx: &egui::Context, sim: &mut Sim) -> bool {
+    let t = solidcraft_theme::Tokens::get();
+    let at = app.viewport.rect.map_or(egui::pos2(t.space_24 * 40.0, t.space_24 * 4.0), |r| egui::pos2(r.right() - t.space_12, r.top() + t.space_24 * 3.0));
+    let title = app.tr_label("Simulate").to_uppercase();
+    let (closed, action) = crate::ui_kit::Window::new(egui::Id::unique("sc_cam_simulate"), "cam_simulate", &title)
+        .placed(egui::Align2::RIGHT_TOP, at)
+        .fields()
+        .actions("", app.tr_label("Exit Simulation"), None)
+        .show(ctx, true, |ui| {
+            let tabs = [app.tr_label("Display"), app.tr_label("Info")];
+            let config = crate::ui_kit::Segments { page_switch: true, compact: true, ..Default::default() };
+            crate::ui_kit::segmented(ui, &mut sim.tab, &tabs, config);
+            if sim.tab == 0 {
+                display_tab(app, ui, sim);
+            } else {
+                info_tab(app, ui, sim);
+            }
+        });
+    !(closed || action == crate::ui_kit::Action::Cancel)
+}
+
+fn display_tab(app: &SolveApp, ui: &mut egui::Ui, sim: &mut Sim) {
+    let d = &mut sim.display;
+    let check = |ui: &mut egui::Ui, label: &str, on: &mut bool| {
+        crate::ui_kit::row(ui, app.tr_label(label), |ui| ui.checkbox(on, ""));
+    };
+    crate::ui_kit::section(ui, "cam_sim_tool", "Tool", true, |ui| {
+        check(ui, "Show tool", &mut d.tool);
+        let parts = [app.tr_label("Flute"), app.tr_label("Shaft"), app.tr_label("Holder")];
+        crate::ui_kit::choice_row(ui, "Tool", "cam_sim_tool_part", &mut d.tool_part, &parts);
+        check(ui, "Transparent", &mut d.tool_clear);
+    });
+    crate::ui_kit::section(ui, "cam_sim_toolpath", "Toolpath", true, |ui| {
+        check(ui, "Show toolpath", &mut d.toolpath);
+        let modes = [app.tr_label("All toolpaths"), app.tr_label("Behind"), app.tr_label("Ahead"), app.tr_label("Operation"), app.tr_label("Tail")];
+        crate::ui_kit::choice_row(ui, "Mode", "cam_sim_mode", &mut d.mode, &modes);
+    });
+    crate::ui_kit::section(ui, "cam_sim_stock", "Stock", true, |ui| {
+        check(ui, "Show stock", &mut d.stock);
+        let colours = [app.tr_label("Material"), app.tr_label("Operation"), app.tr_label("Tool")];
+        crate::ui_kit::choice_row(ui, "Colour by", "cam_sim_colour", &mut d.colour, &colours);
+        crate::ui_kit::row(ui, app.tr_label("Accuracy"), |ui| {
+            crate::ui_kit::slider(ui, &mut d.accuracy, 40..=200, crate::ui_kit::Slider { integer: true, ..Default::default() })
+        });
+        check(ui, "Transparent", &mut d.stock_clear);
+    });
+    crate::ui_kit::section(ui, "cam_sim_playback", "Playback", true, |ui| {
+        let speeds: Vec<String> = SPEEDS.iter().map(|s| format!("{s}×")).collect();
+        let speeds: Vec<&str> = speeds.iter().map(String::as_str).collect();
+        crate::ui_kit::choice_row(ui, "Speed", "cam_sim_speed", &mut sim.speed, &speeds);
+    });
+}
+
+fn info_tab(app: &SolveApp, ui: &mut egui::Ui, sim: &Sim) {
+    let line = |ui: &mut egui::Ui, label: &str, value: String| {
+        crate::ui_kit::row(ui, app.tr_label(label), |ui| ui.label(value));
+    };
+    let len = |v: f64| crate::dialogs_tool_library::shown_len(app, v);
+    let clock = crate::manufacture_workspace::clock;
+    match sim.at(sim.time) {
+        Some((oi, mi, tip)) => {
+            let op = &sim.ops[oi];
+            line(ui, "Operation", op.name.clone());
+            line(ui, "Tool", format!("T{} {} (Ø{})", op.tool.number, op.tool.name, len(op.tool.diameter)));
+            let (kind, feed) = match op.moves[mi] {
+                Move::Rapid { .. } => (app.tr_label("Rapid").to_string(), String::new()),
+                Move::Line { feed, .. } | Move::Arc { feed, .. } => (app.tr_label("Feed").to_string(), crate::dialogs_tool_library::shown_feed(app, feed)),
+            };
+            line(ui, "Move", if feed.is_empty() { kind } else { format!("{kind} {feed}") });
+            line(ui, "X", len(tip[0]));
+            line(ui, "Y", len(tip[1]));
+            line(ui, "Z", len(tip[2]));
+        }
+        None => line(ui, "Operation", String::new()),
+    }
+    line(ui, "Time", format!("{} / {}", clock(sim.time), clock(sim.total)));
+    let done = if sim.total > 0.0 { sim.time / sim.total * 100.0 } else { 0.0 };
+    line(ui, "Progress", format!("{done:.0}%"));
+    for why in &sim.errors {
+        crate::ui_kit::text(ui, why, crate::ui_kit::Text::Hint("cam_sim_error"));
+    }
+}
+
+/// Fusion's playback bar over the view: to the start, the operation before, a move back,
+/// play or pause, a move on, the next operation, to the end; and the playhead's slider.
+fn playback_bar(app: &SolveApp, ctx: &egui::Context, sim: &mut Sim, view: Rect) {
+    let t = solidcraft_theme::Tokens::get();
+    let button = t.space_24;
+    let width = button * 7.0 + t.space_4 * 6.0 + t.space_12 * 2.0;
+    let height = button * 2.0 + t.space_12 * 2.0;
+    let rect = Rect::from_center_size(egui::pos2(view.center().x, view.bottom() - t.space_24 * 3.0 - height / 2.0), vec2(width.max(t.space_24 * 12.0), height));
+    let container = crate::ui_kit::Container::new(ctx, crate::ui_kit::Surface::Navigation);
+    let frame = container.frame(ctx, t.overlay, crate::frame::Side::Right);
+    container.area(egui::Id::unique("sc_cam_sim_bar")).order(egui::Order::Middle).fixed_pos(rect.min).fade_in(false).show(ctx, |ui| {
+        let (outer, _) = ui.allocate_exact_size(rect.size(), egui::Sense::hover());
+        crate::ui_kit::Container::paint_frame(ui.painter(), frame, outer.shrink(frame.stroke.width));
+        let row_left = outer.center().x - (button * 7.0 + t.space_4 * 6.0) / 2.0;
+        let controls: [(&[&str], &str); 7] = [
+            (&["first"], "Back to the start"),
+            (&["back", "back"], "The operation before"),
+            (&["back"], "One move back"),
+            (if sim.playing { &["pause"] } else { &["play"] }, if sim.playing { "Pause" } else { "Play" }),
+            (&["forward"], "One move on"),
+            (&["forward", "forward"], "The next operation"),
+            (&["last"], "To the end"),
+        ];
+        for (k, (glyphs, tip)) in controls.into_iter().enumerate() {
+            let at = Rect::from_min_size(egui::pos2(row_left + k as f32 * (button + t.space_4), outer.top() + t.space_12), vec2(button, button));
+            let response = ui.interact(at, ui.scope_id().with(("sim_button", k)), egui::Sense::click());
+            if response.hovered() {
+                ui.painter().rect_filled(at, t.radius_sm, t.hover);
+            }
+            let spread = if glyphs.len() > 1 { t.space_4 } else { 0.0 };
+            for (g, glyph) in glyphs.iter().enumerate() {
+                let dx = (g as f32 - (glyphs.len() as f32 - 1.0) / 2.0) * spread * 1.5;
+                crate::ui_kit::icons::glyphs::transport_glyph(ui.painter(), at.center() + vec2(dx, 0.0), glyph, t.icon);
+            }
+            let label = app.tr_label(tip);
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+            if response.backing_on_hover_text(label).clicked() {
+                match k {
+                    0 => (sim.time, sim.playing) = (0.0, false),
+                    1 => sim.time = sim.previous_op(),
+                    2 => (sim.time, sim.playing) = (sim.step(false), false),
+                    3 => {
+                        if sim.time >= sim.total {
+                            sim.time = 0.0;
+                        }
+                        sim.playing = !sim.playing;
+                    }
+                    4 => (sim.time, sim.playing) = (sim.step(true), false),
+                    5 => sim.time = sim.next_op(),
+                    _ => (sim.time, sim.playing) = (sim.total, false),
+                }
+            }
+        }
+        let slider = Rect::from_min_max(egui::pos2(outer.left() + t.space_12, outer.top() + t.space_12 * 1.5 + button), egui::pos2(outer.right() - t.space_12, outer.bottom() - t.space_4));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(slider), |ui| {
+            ui.spacing_mut().slider_width = slider.width() - t.space_12;
+            let mut at = sim.time;
+            let total = sim.total.max(1e-6);
+            if crate::ui_kit::slider(ui, &mut at, 0.0..=total, crate::ui_kit::Slider { show_value: false, ..Default::default() }).changed() {
+                sim.time = at;
+                sim.playing = false;
+            }
+        });
+    });
+}
+
+/// The simulation in the view: the stock as cut, the toolpath as the mode shows it, and the tool.
+pub fn paint(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Proj) {
+    let Some(sim) = app.manufacture.sim.as_ref() else { return };
+    let t = solidcraft_theme::Tokens::get();
+    if sim.display.stock {
+        paint_stock(sim, painter, proj, &t);
+    }
+    if sim.display.toolpath {
+        paint_toolpath(sim, painter, proj, &t);
+    }
+    if sim.display.tool
+        && let Some((oi, _, tip)) = sim.at(sim.time)
+    {
+        paint_tool(sim, &sim.ops[oi].tool, tip, painter, proj, &t);
+    }
+}
+
+/// A colour for operation (or tool) `k`, from the theme's accents.
+fn palette(t: &solidcraft_theme::Tokens, k: usize) -> Color32 {
+    let list = [t.form_success, t.accent, t.axis_y, t.warning, t.axis_z, t.axis_x];
+    list[k % list.len()]
+}
+
+fn depth(proj: &crate::viewport::Proj, p: P3) -> f64 {
+    proj.depth_xyz(p)
+}
+
+/// The stock as a field of columns, one per node, drawn far to near: each column's top in the
+/// colour of what cut it, and its sides that face the eye where the neighbour is lower.
+fn paint_stock(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj, t: &solidcraft_theme::Tokens) {
+    let g = sim.map.grid;
+    if g.nx == 0 || g.ny == 0 {
+        return;
+    }
+    let alpha = if sim.display.stock_clear { 0.35 } else { 1.0 };
+    let uncut = t.panel.gamma_multiply(alpha);
+    let colour_of = |k: usize| -> Color32 {
+        let by = sim.by.get(k).copied().unwrap_or(0);
+        if by == 0 || sim.display.colour == 0 {
+            return uncut;
+        }
+        let oi = usize::from(by - 1);
+        let index = if sim.display.colour == 2 { sim.ops.get(oi).map_or(oi, |op| op.tool.number as usize) } else { oi };
+        palette(t, index).gamma_multiply(alpha)
+    };
+    let (hx, hy) = (g.step[0] / 2.0, g.step[1] / 2.0);
+    let bottom = sim.map.bottom;
+    let mut order: Vec<(f64, usize, usize)> = Vec::with_capacity(g.nodes());
+    for j in 0..g.ny {
+        for i in 0..g.nx {
+            let k = g.index(i, j);
+            order.push((depth(proj, sim.world([g.x(i), g.y(j), sim.map.z[k]])), i, j));
+        }
+    }
+    // Far first.
+    order.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut mesh = egui::epaint::Mesh::default();
+    let screen = |p: P3| proj.to_screen_xyz(sim.world(p));
+    let quad = |mesh: &mut egui::epaint::Mesh, corners: [P3; 4], colour: Color32, cull: bool| {
+        let pts: Option<Vec<Pos2>> = corners.iter().map(|c| screen(*c)).collect();
+        let Some(pts) = pts else { return };
+        // Sides facing away are not drawn.
+        let area = cross2(pts[1] - pts[0], pts[2] - pts[0]) + cross2(pts[2] - pts[0], pts[3] - pts[0]);
+        if cull && area >= 0.0 {
+            return;
+        }
+        let base = mesh.vertices.len() as u32;
+        for p in pts {
+            mesh.colored_vertex(p, colour);
+        }
+        mesh.add_triangle(base, base + 1, base + 2);
+        mesh.add_triangle(base, base + 2, base + 3);
+    };
+    for (_, i, j) in order {
+        let k = g.index(i, j);
+        let z = sim.map.z[k];
+        if z <= bottom + 1e-9 {
+            continue;
+        }
+        let (x, y) = (g.x(i), g.y(j));
+        let colour = colour_of(k);
+        let side = colour.linear_multiply(0.7);
+        // The four sides: down to the neighbour, or to the stock's bottom at the edge.
+        let neighbours = [
+            (i.checked_sub(1).map(|i| g.index(i, j)), [[x - hx, y + hy], [x - hx, y - hy]]),
+            ((i + 1 < g.nx).then(|| g.index(i + 1, j)), [[x + hx, y - hy], [x + hx, y + hy]]),
+            (j.checked_sub(1).map(|j| g.index(i, j)), [[x - hx, y - hy], [x + hx, y - hy]]),
+            ((j + 1 < g.ny).then(|| g.index(i, j + 1)), [[x + hx, y + hy], [x - hx, y + hy]]),
+        ];
+        for (n, [a, b]) in neighbours {
+            let low = n.map_or(bottom, |n| sim.map.z[n]);
+            if low < z - 1e-6 {
+                quad(&mut mesh, [[a[0], a[1], z], [b[0], b[1], z], [b[0], b[1], low], [a[0], a[1], low]], side, true);
+            }
+        }
+        quad(&mut mesh, [[x - hx, y - hy, z], [x + hx, y - hy, z], [x + hx, y + hy, z], [x - hx, y + hy, z]], colour, false);
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+fn paint_toolpath(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj, t: &solidcraft_theme::Tokens) {
+    let current = sim.at(sim.time).map(|(oi, _, _)| oi);
+    let tail = (sim.total * 0.05).max(1.0);
+    for (oi, op) in sim.ops.iter().enumerate() {
+        if sim.display.mode == 3 && current != Some(oi) {
+            continue;
+        }
+        let mut last: Option<Pos2> = None;
+        for &(p, at, rapid) in &op.samples {
+            let shown = match sim.display.mode {
+                1 => at <= sim.time,
+                2 => at >= sim.time,
+                4 => at <= sim.time && at >= sim.time - tail,
+                _ => true,
+            };
+            let here = if shown { proj.to_screen_xyz(sim.world(p)) } else { None };
+            if let (Some(a), Some(b)) = (last, here) {
+                let colour = if rapid { t.warning } else { t.accent };
+                painter.line_segment([a, b], Stroke::new(if rapid { 1.0 } else { 1.5 }, colour));
+            }
+            last = here;
+        }
+    }
+}
+
+/// The tool at its tip: flutes, shaft and an original two-step holder, as cylinders along the
+/// tool axis.
+fn paint_tool(sim: &Sim, tool: &Tool, tip: P3, painter: &egui::Painter, proj: &crate::viewport::Proj, t: &solidcraft_theme::Tokens) {
+    let r = (tool.diameter / 2.0).max(0.1);
+    let flute = tool.flute_length.max(r);
+    let stick = tool.length.max(flute);
+    let alpha = if sim.display.tool_clear { 0.4 } else { 1.0 };
+    let mut parts: Vec<(f64, f64, f64, Color32)> = vec![(0.0, flute, r, t.warning)];
+    if sim.display.tool_part >= 1 {
+        parts.push((flute, stick, r, t.text_dim));
+    }
+    if sim.display.tool_part >= 2 {
+        let nut = r * 2.4;
+        let body = r * 3.4;
+        parts.push((stick, stick + nut * 0.9, nut, t.accent.linear_multiply(0.8)));
+        parts.push((stick + nut * 0.9, stick + nut * 0.9 + body * 1.2, body, t.accent));
+    }
+    let [ax, ay, az] = sim.axes;
+    let world_tip = sim.world(tip);
+    for (z0, z1, radius, colour) in parts {
+        let ring = |h: f64| -> Vec<Pos2> {
+            (0..24)
+                .filter_map(|k| {
+                    let u = k as f64 / 24.0 * std::f64::consts::TAU;
+                    let p: P3 = std::array::from_fn(|i| world_tip[i] + radius * (u.cos() * ax[i] + u.sin() * ay[i]) + h * az[i]);
+                    proj.to_screen_xyz(p)
+                })
+                .collect()
+        };
+        let (low, high) = (ring(z0), ring(z1));
+        if low.len() < 3 || high.len() < 3 {
+            continue;
+        }
+        let hull = convex_hull(low.iter().chain(&high).copied().collect());
+        painter.add(egui::Shape::convex_polygon(hull, colour.gamma_multiply(alpha), Stroke::new(1.0, colour.linear_multiply(0.6).gamma_multiply(alpha))));
+        painter.add(egui::Shape::convex_polygon(convex_hull(high), colour.linear_multiply(1.15).gamma_multiply(alpha), Stroke::NONE));
+    }
+}
+
+fn cross2(a: egui::Vec2, b: egui::Vec2) -> f32 {
+    a.x * b.y - a.y * b.x
+}
+
+/// The convex hull of points on the screen, counter-clockwise (monotone chain).
+fn convex_hull(mut pts: Vec<Pos2>) -> Vec<Pos2> {
+    pts.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+    pts.dedup();
+    if pts.len() < 3 {
+        return pts;
+    }
+    let cross = |o: Pos2, a: Pos2, b: Pos2| cross2(a - o, b - o);
+    let mut lower: Vec<Pos2> = Vec::new();
+    for &p in &pts {
+        while lower.len() >= 2 && cross(lower[lower.len() - 2], lower[lower.len() - 1], p) <= 0.0 {
+            lower.pop();
+        }
+        lower.push(p);
+    }
+    let mut upper: Vec<Pos2> = Vec::new();
+    for &p in pts.iter().rev() {
+        while upper.len() >= 2 && cross(upper[upper.len() - 2], upper[upper.len() - 1], p) <= 0.0 {
+            upper.pop();
+        }
+        upper.push(p);
+    }
+    lower.pop();
+    upper.pop();
+    lower.extend(upper);
+    lower
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reply() -> Value {
+        let tool = Tool { number: 1, name: "6 mm".into(), shape: cam::tool::ToolShape::FlatEndMill, diameter: 6.0, flute_length: 20.0, length: 30.0, flutes: 2, cutting: None };
+        serde_json::json!({
+            "setup": 1, "origin": [0.0, 0.0, 0.0], "axes": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            "stock": { "min": [0.0, 0.0, -10.0], "max": [40.0, 20.0, 0.0] }, "seconds": 3.0,
+            "operations": [{
+                "id": 7, "name": "Slot", "ok": true, "tool": tool,
+                "moves": [
+                    { "kind": "rapid", "to": [5.0, 10.0, 5.0] },
+                    { "kind": "line", "to": [5.0, 10.0, -2.0], "feed": 100.0 },
+                    { "kind": "line", "to": [35.0, 10.0, -2.0], "feed": 600.0 },
+                ],
+                "times": [0.0, 1.0, 3.0],
+            }],
+        })
+    }
+
+    /// Played to the end, the slot is cut and coloured by its operation; going back to the start
+    /// puts the stock back as it was.
+    #[test]
+    fn playing_cuts_the_stock_and_going_back_puts_it_back() {
+        let mut sim = Sim::from_reply(&reply()).unwrap();
+        sim.time = sim.total;
+        sim.cut_to_playhead();
+        let z = sim.map.height_at(20.0, 10.0).unwrap();
+        assert!((z + 2.0).abs() < 1e-6, "{z}");
+        let k = sim.map.grid.nearest(20.0, 10.0).map(|(i, j)| sim.map.grid.index(i, j)).unwrap();
+        assert_eq!(sim.by[k], 1);
+        assert!((sim.map.height_at(20.0, 1.0).unwrap()).abs() < 1e-6, "outside the slot is uncut");
+        sim.time = 0.0;
+        sim.cut_to_playhead();
+        assert!(sim.map.height_at(20.0, 10.0).unwrap().abs() < 1e-6);
+    }
+
+    /// Halfway along the cut, the tool's tip is halfway and only the first half is cut.
+    #[test]
+    fn the_tool_is_where_the_playhead_says() {
+        let mut sim = Sim::from_reply(&reply()).unwrap();
+        sim.time = 2.0;
+        let (oi, mi, tip) = sim.at(2.0).unwrap();
+        assert_eq!((oi, mi), (0, 2));
+        assert!((tip[0] - 20.0).abs() < 1e-9);
+        sim.cut_to_playhead();
+        assert!((sim.map.height_at(10.0, 10.0).unwrap() + 2.0).abs() < 1e-6);
+        assert!(sim.map.height_at(30.0, 10.0).unwrap().abs() < 1e-6);
+        assert_eq!(sim.step(true), 3.0);
+        assert_eq!(sim.step(false), 1.0);
+    }
+}

@@ -729,6 +729,12 @@ impl Proj {
     pub fn to_screen_xyz(&self, p: [f64; 3]) -> Option<Pos2> {
         self.to_screen(Vec3::new(p[0], p[1], p[2]))
     }
+    /// How far a point is into the screen (normalized depth; larger is farther), for drawing
+    /// shapes far to near.
+    pub fn depth_xyz(&self, p: [f64; 3]) -> f64 {
+        let c = self.vp.apply(Vec3::new(p[0], p[1], p[2]));
+        if c[3].abs() > 1e-12 { c[2] / c[3] } else { 0.0 }
+    }
     pub fn ray(&self, p: Pos2) -> (Vec3, Vec3) {
         let (o, d) =
             self.cam.ray((p.x - self.rect.left()) as f64, (p.y - self.rect.top()) as f64, self.rect.width() as f64, self.rect.height() as f64);
