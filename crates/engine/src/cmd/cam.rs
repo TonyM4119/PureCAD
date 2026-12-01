@@ -1308,11 +1308,20 @@ fn operation_chains(s: &mut Session, p: &Value) -> Result<Value> {
             }
             let (at, dir) = midway(first);
             let tip = frame.to_world([at[0] + dir[0], at[1] + dir[1], z]);
+            // The tool's side, where Fusion draws the arrow: left of the way it runs when
+            // climbing (the part on its right), right when conventional.
+            let len = dir[0].hypot(dir[1]).max(1e-12);
+            let k = if climb { 1.0 } else { -1.0 };
+            let side = frame.to_world([at[0] - k * dir[1] / len, at[1] + k * dir[0] / len, z]);
             let at = world(at);
             shown.push(json!({
                 "points": points,
                 "closed": contour.closed,
-                "arrow": { "at": at, "dir": [tip[0] - at[0], tip[1] - at[1], tip[2] - at[2]] },
+                "arrow": {
+                    "at": at,
+                    "dir": [tip[0] - at[0], tip[1] - at[1], tip[2] - at[2]],
+                    "out": [side[0] - at[0], side[1] - at[1], side[2] - at[2]],
+                },
             }));
         }
         out.push(json!({ "index": index, "loops": shown }));

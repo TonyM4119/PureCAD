@@ -625,8 +625,16 @@ fn paint_chains(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport:
         if !way.x.is_finite() || !way.y.is_finite() {
             continue;
         }
-        // A fixed size on screen, whatever the zoom.
+        // A fixed size on screen, whatever the zoom, and as Fusion's, set off the line on the
+        // tool's side so it does not hide the edge.
         let size = t.control_height * 1.2;
+        let out: Option<[f64; 3]> = serde_json::from_value(l["arrow"]["out"].clone()).ok();
+        let off = out
+            .and_then(|o| proj.to_screen_xyz([at[0] + o[0], at[1] + o[1], at[2] + o[2]]))
+            .map(|p| (p - a).normalized())
+            .filter(|v| v.x.is_finite() && v.y.is_finite())
+            .unwrap_or(egui::Vec2::ZERO);
+        let a = a + off * size * 0.6;
         let start = a - way * size * 0.5;
         let end = a + way * size * 0.5;
         let side = egui::vec2(-way.y, way.x) * size * 0.3;
@@ -639,6 +647,8 @@ fn paint_chains(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport:
 /// One click on a setup in the browser: its stock shows (a second click, or a click in the
 /// view, hides it again).
 pub fn pick_setup(app: &mut SolveApp, id: u64) {
+    // One thing picked at a time, as Fusion's: a setup lets go of a picked operation.
+    app.manufacture.picked_op = None;
     if app.manufacture.picked.as_ref().is_some_and(|(p, _)| *p == id) {
         app.manufacture.picked = None;
         return;
@@ -649,6 +659,8 @@ pub fn pick_setup(app: &mut SolveApp, id: u64) {
 /// One click on an operation in the browser shows its toolpath; another lets it go.
 pub fn pick_operation(app: &mut SolveApp, id: u64) {
     let m = &mut app.manufacture;
+    // One thing picked at a time: an operation lets go of a picked setup.
+    m.picked = None;
     m.picked_op = if m.picked_op == Some(id) { None } else { Some(id) };
 }
 
@@ -658,9 +670,10 @@ fn is_operation(app: &SolveApp, id: u64) -> bool {
 }
 
 /// A click in the view with nothing open lets go of the picked setup and operation.
-pub fn click_off(app: &mut SolveApp, ui: &egui::Ui) {
+/// `clicked`: the view's own click (not one on a panel or window over it).
+pub fn click_off(app: &mut SolveApp, clicked: bool) {
     let picked = app.manufacture.picked.is_some() || app.manufacture.picked_op.is_some();
-    if picked && app.dialog.is_none() && ui.input(|i| i.pointer.primary_clicked()) && ui.ui_contains_pointer() {
+    if picked && app.dialog.is_none() && clicked {
         app.manufacture.picked = None;
         app.manufacture.picked_op = None;
     }

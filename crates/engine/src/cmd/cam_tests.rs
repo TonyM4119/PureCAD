@@ -605,6 +605,11 @@ fn the_chains_preview_shows_each_loop_the_way_the_tool_runs_it() {
     assert!(area(&climb) < 0.0, "climbing round an outside runs clockwise: {climb}");
     let dir: [f64; 3] = serde_json::from_value(climb["chains"][0]["loops"][0]["arrow"]["dir"].clone()).unwrap();
     assert!((dir[0].hypot(dir[1]) - 1.0).abs() < 1e-6);
+    // The arrow is set off on the tool's side, as Fusion's: outside the plate.
+    let arrow = &climb["chains"][0]["loops"][0]["arrow"];
+    let (at, out): ([f64; 3], [f64; 3]) = (serde_json::from_value(arrow["at"].clone()).unwrap(), serde_json::from_value(arrow["out"].clone()).unwrap());
+    let off = [at[0] + out[0] * 2.0, at[1] + out[1] * 2.0];
+    assert!(off[0] < 0.0 || off[0] > 100.0 || off[1] < 0.0 || off[1] > 60.0, "outside the plate: {arrow}");
     let conventional = run(&mut s, "cam.operation.chains", json!({"kind": "contour", "chains": chains, "depth": 2, "direction": "conventional"}));
     assert!(area(&conventional) > 0.0);
     // No chains, no loops; a face operation has none.
