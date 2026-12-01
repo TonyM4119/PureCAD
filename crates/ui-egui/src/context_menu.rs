@@ -163,6 +163,8 @@ pub enum Target {
         sketch: u64,
         link: String,
     },
+    /// The Setups folder in the Manufacture browser (PureCAD).
+    CamSetups,
     /// A CAM setup in the Manufacture browser (PureCAD).
     CamSetup {
         id: u64,
@@ -723,6 +725,7 @@ pub fn items(app: &SolveApp, target: &Target) -> Vec<Item> {
         Target::Canvas { id } => crate::browser::canvas_items(app, *id),
         Target::PointCloud { id } => crate::browser::point_cloud_items(app, *id),
         Target::SketchLink { sketch, link } => sketch_link_items(app, *sketch, link),
+        Target::CamSetups => crate::manufacture_workspace::setups_items(app),
         Target::CamSetup { id } => crate::manufacture_workspace::setup_items(app, *id),
         Target::CamOperation { id } => crate::manufacture_workspace::operation_items(app, *id),
         Target::Origin => crate::browser::origin_items(app),
@@ -2998,6 +3001,9 @@ pub fn run_item(app: &mut SolveApp, item: &Item, at: Pos2) {
         }
         "ui.camEdit" => crate::manufacture_workspace::edit(app, &p),
         "ui.camGenerate" => crate::manufacture_workspace::generate(app, p.get("setup").and_then(Value::as_u64)),
+        "ui.camPost" | "ui.camClear" | "ui.camTime" | "ui.camShow" | "ui.camHide" | "ui.camCollapse" | "ui.camNewOperation" => {
+            crate::manufacture_workspace::menu_action(app, &item.id, &p)
+        }
         "ui.navPreset" => {
             // Picked here, a preset sets what Preferences › Navigation sets for it.
             if let Some(preset) = crate::prefs::NAV_PRESETS.iter().find(|preset| p.get("preset").and_then(Value::as_str) == Some(preset.id)) {
@@ -3860,6 +3866,7 @@ pub fn check_target(app: &SolveApp, target: &Target) -> Result<(), String> {
             doc.named_views.iter().any(|v| v.name == *name) || crate::browser::STANDARD_VIEWS.iter().any(|(label, _)| label == name)
         }
         Target::Canvas { id } => doc.canvases.iter().any(|c| c.id == *id),
+        Target::CamSetups => true,
         Target::CamSetup { id } => doc.cam.setup(*id).is_some(),
         Target::CamOperation { id } => doc.cam.setups.iter().flat_map(|s| &s.operations).any(|o| o.id == *id),
         Target::PointCloud { id } => doc.point_clouds.iter().any(|c| c.id == *id),

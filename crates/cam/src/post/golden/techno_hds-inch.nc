@@ -1,10 +1,10 @@
-(WARNING: MitCad CAM is highly experimental.)
+(WARNING: PureCAD CAM is highly experimental.)
 (Treat this machine code with caution. Check every toolpath)
 (in a simulator, then run it first without stock, at a low)
 (feed, with a hand on the emergency stop, before cutting.)
 (Bracket)
-(T1 6 mm flat end mill, D6 mm)
-(T2 3 mm flat end mill, D3 mm)
+(T1 6 mm flat end mill, D0.2362 in)
+(T2 3 mm flat end mill, D0.1181 in)
 G70
 G90
 G40

@@ -159,6 +159,10 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&COPY)
         .noundo()
         .params("library; numbers?: [number] (none: all the design's tools) → copied: [number]"),
+    CommandSpec::new("cam.setup.duplicate", "Duplicate Setup", crate::checked!("cam.setup.duplicate", setup_duplicate))
+        .icon("copy")
+        .contract(&SETUP_REF)
+        .params("setup?: id → setup: id (the copy, with copies of its operations)"),
     CommandSpec::new("cam.setup.delete", "Delete Setup", crate::checked!("cam.setup.delete", setup_delete))
         .icon("delete")
         .contract(&SETUP_REF)
@@ -211,6 +215,10 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("edit")
         .contract(&OPERATION)
         .params("operation: id; and any of the operation's parameters → operation: id"),
+    CommandSpec::new("cam.operation.duplicate", "Duplicate Operation", crate::checked!("cam.operation.duplicate", operation_duplicate))
+        .icon("copy")
+        .contract(&OPERATION_REF)
+        .params("operation: id → operation: id (the copy, right after it), setup: id"),
     CommandSpec::new("cam.operation.delete", "Delete Operation", crate::checked!("cam.operation.delete", operation_delete))
         .icon("delete")
         .contract(&OPERATION_REF)
@@ -1348,6 +1356,48 @@ fn operation_delete(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({ "deleted": r.operation }))
 }
 
+/// A name for a copy, as Fusion names one: "Name (2)", the next free number.
+fn copy_name(name: &str, taken: &[String]) -> String {
+    let base = match name.rsplit_once(" (") {
+        Some((b, n)) if n.strip_suffix(')').is_some_and(|n| n.parse::<u32>().is_ok()) => b,
+        _ => name,
+    };
+    (2..).map(|n| format!("{base} ({n})")).find(|c| !taken.contains(c)).unwrap_or_else(|| format!("{base} (2)"))
+}
+
+fn operation_duplicate(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.operation.duplicate";
+    let r: OperationRef = crate::schema::read(CMD, p)?;
+    let (setup_id, op) = find_operation(s, r.operation).ok_or_else(|| bad(CMD, format!("no operation {}", r.operation)))?;
+    let taken: Vec<String> = s.doc.cam.setup(setup_id).map(|x| x.operations.iter().map(|o| o.name.clone()).collect()).unwrap_or_default();
+    let mut copy = op;
+    copy.id = s.doc_mut().allocate_id()?;
+    copy.name = copy_name(&copy.name, &taken);
+    let id = copy.id;
+    if let Some(setup) = s.doc_mut().cam.setup_mut(setup_id) {
+        let at = setup.operations.iter().position(|o| o.id == r.operation).map_or(setup.operations.len(), |i| i + 1);
+        setup.operations.insert(at, copy);
+    }
+    Ok(json!({ "operation": id, "setup": setup_id }))
+}
+
+fn setup_duplicate(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.setup.duplicate";
+    let r: SetupRef = crate::schema::read(CMD, p)?;
+    let id = setup_id(s, CMD, r.setup)?;
+    let mut copy = s.doc.cam.setup(id).cloned().ok_or_else(|| bad(CMD, format!("no setup {id}")))?;
+    let taken: Vec<String> = s.doc.cam.setups.iter().map(|x| x.name.clone()).collect();
+    copy.id = s.doc_mut().allocate_id()?;
+    copy.name = copy_name(&copy.name, &taken);
+    for op in &mut copy.operations {
+        op.id = s.doc_mut().allocate_id()?;
+    }
+    let new = copy.id;
+    let at = s.doc.cam.setups.iter().position(|x| x.id == id).map_or(s.doc.cam.setups.len(), |i| i + 1);
+    s.doc_mut().cam.setups.insert(at, copy);
+    Ok(json!({ "setup": new }))
+}
+
 fn find_operation(s: &Session, id: u64) -> Option<(u64, CamOperation)> {
     s.doc.cam.setups.iter().find_map(|setup| setup.operations.iter().find(|o| o.id == id).map(|o| (setup.id, o.clone())))
 }
@@ -2207,6 +2257,15 @@ fn place(lo: f64, hi: f64, size: f64, at: StockPosition) -> (f64, f64) {
     }
 }
 
+/// Where a picked position is: on an edge or face, the point clicked on it; a vertex, sketch
+/// point or other point, the point itself.
+fn position_point(s: &Session, cmd: &str, g: &GeoRef) -> Result<[f64; 3]> {
+    match g {
+        GeoRef::Edge { at, .. } | GeoRef::Face { at, .. } | GeoRef::Vertex { at, .. } => Ok([at.x, at.y, at.z]),
+        _ => picked_origin(s, cmd, g),
+    }
+}
+
 /// The point a picked origin stands for (`solidcraft_doc::construct::picked_origin_in`).
 fn picked_origin(s: &Session, cmd: &str, g: &GeoRef) -> Result<[f64; 3]> {
     let st = s.world_state()?;
@@ -2872,7 +2931,7 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
                     .positions
                     .lead_in
                     .iter()
-                    .map(|g| picked_origin(s, cmd, g).map(|p| frame.to_work(p)).map(|w| [w[0], w[1]]))
+                    .map(|g| position_point(s, cmd, g).map(|p| frame.to_work(p)).map(|w| [w[0], w[1]]))
                     .collect::<Result<_>>()
                     .map_err(|e| bad(cmd, format!("{}: a preferred lead-in position: {e}", op.name)))?,
             };
@@ -2991,8 +3050,20 @@ fn generate(s: &mut Session, p: &Value) -> Result<Value> {
     for op in setup.operations.iter().filter(|o| !o.suppressed) {
         let entry = match toolpath(s, CMD, &setup, &frame, op) {
             Ok(path) => {
-                let points: Vec<[f64; 3]> = path.moves.iter().map(cam::Move::to).collect();
-                let rapid: Vec<bool> = path.moves.iter().map(|m| matches!(m, cam::Move::Rapid { .. })).collect();
+                // Arcs as points along them (within 0.01 mm), so corners and leads show round,
+                // as they cut; a straight move is its end.
+                let mut points: Vec<[f64; 3]> = Vec::with_capacity(path.moves.len());
+                let mut rapid: Vec<bool> = Vec::with_capacity(path.moves.len());
+                let mut at = path.moves.first().map_or([0.0; 3], cam::Move::to);
+                for m in &path.moves {
+                    let along = match m {
+                        cam::Move::Arc { .. } => cam::toolpath::move_points(at, m, 0.01),
+                        _ => vec![m.to()],
+                    };
+                    rapid.extend(std::iter::repeat_n(matches!(m, cam::Move::Rapid { .. }), along.len()));
+                    points.extend(along);
+                    at = m.to();
+                }
                 let warning =
                     fixture_hit(&setup, &frame, op, &points).map(|name| format!("{} comes within the clearance of fixture {name}", op.name));
                 json!({

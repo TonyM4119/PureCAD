@@ -105,6 +105,8 @@ pub struct GeneratedOp {
     /// Each move's end, in world millimetres, and whether the move there is a rapid.
     pub points: Vec<([f64; 3], bool)>,
     pub seconds: f64,
+    /// How many moves the toolpath has.
+    pub moves: usize,
 }
 
 impl Generated {
@@ -123,6 +125,7 @@ impl Generated {
                     error: op["error"].as_str().map(str::to_string),
                     points: points.iter().zip(rapid).filter_map(|(p, r)| v3(p).map(|p| (placed.world(p), r.as_bool().unwrap_or(false)))).collect(),
                     seconds: op["time"].as_f64().unwrap_or_default(),
+                    moves: op["moves"].as_u64().unwrap_or_default() as usize,
                 }
             })
             .collect();
@@ -190,23 +193,160 @@ pub fn generate(app: &mut SolveApp, setup: Option<u64>) {
     }
 }
 
-/// A setup's right-click menu: Edit, Generate, Post Process, Delete.
-pub fn setup_items(app: &SolveApp, id: u64) -> Vec<crate::ui_kit::Item> {
+/// The Setups folder's right-click menu, as Fusion's.
+pub fn setups_items(app: &SolveApp) -> Vec<crate::ui_kit::Item> {
     use crate::context_menu::{act, cmd};
+    use crate::ui_kit::Item;
     vec![
-        act("ui.camEdit", "Edit Setup", "cam_setup").with(serde_json::json!({ "setup": id })),
-        act("ui.camGenerate", "Generate", "cam_generate").with(serde_json::json!({ "setup": id })),
-        cmd(app, "cam.setup.delete", "Delete Setup").with(serde_json::json!({ "setup": id })),
+        cmd(app, "cam.setup.new", "New Setup"),
+        cmd(app, "cam.nc_program.new", "Create NC Program"),
+        Item::sep(),
+        act("ui.camGenerate", "Generate", "cam_generate"),
+        cmd(app, "cam.simulate", "Simulate"),
+        act("ui.camPost", "Post Process", "cam_post"),
+        Item::sep(),
+        cmd(app, "cam.setup_sheet", "Setup Sheet"),
+        act("ui.camShow", "Show All", "eye"),
+        act("ui.camHide", "Hide All", "eye"),
+        Item::sep(),
+        act("ui.camCollapse", "Collapse All Children", "fold").with(serde_json::json!({ "key": "manufacture:setups" })),
     ]
 }
 
-/// An operation's right-click menu: Edit, Delete.
+/// A setup's right-click menu, as Fusion's (what PureCAD can do yet).
+pub fn setup_items(app: &SolveApp, id: u64) -> Vec<crate::ui_kit::Item> {
+    use crate::context_menu::{act, cmd};
+    use crate::ui_kit::Item;
+    let p = serde_json::json!({ "setup": id });
+    let new_op = |op: &str, label: &str, icon: &str| act("ui.camNewOperation", label, icon).with(serde_json::json!({ "setup": id, "op": op }));
+    vec![
+        act("ui.camEdit", "Edit", "settings").with(p.clone()),
+        Item::sep(),
+        Item::submenu(
+            "ui.camNewOperationMenu",
+            "New Operation",
+            "cam_2d_contour",
+            vec![
+                new_op("cam.2d.face", "Face", "cam_face"),
+                new_op("cam.2d.adaptive", "2D Adaptive Clearing", "cam_2d_adaptive"),
+                new_op("cam.2d.pocket", "2D Pocket", "cam_2d_pocket"),
+                new_op("cam.2d.contour", "2D Contour", "cam_2d_contour"),
+                new_op("cam.drill", "Drill", "cam_drill"),
+            ],
+        ),
+        cmd(app, "cam.nc_program.new", "Create NC Program"),
+        Item::sep(),
+        act("ui.camGenerate", "Generate", "cam_generate").with(p.clone()),
+        cmd(app, "cam.simulate", "Simulate"),
+        act("ui.camPost", "Post Process", "cam_post").with(p.clone()),
+        Item::sep(),
+        cmd(app, "cam.setup_sheet", "Setup Sheet"),
+        act("ui.camClear", "Clear Toolpath", "cam_delete_passes").with(p.clone()),
+        act("ui.camTime", "Machining Time", "cam_machining_time").with(p.clone()),
+        act("ui.camShow", "Show All", "eye").with(p.clone()),
+        act("ui.camHide", "Hide All", "eye").with(p.clone()),
+        Item::sep(),
+        cmd(app, "cam.setup.duplicate", "Duplicate Setup").with(p.clone()),
+        cmd(app, "cam.setup.delete", "Delete Setup").with(p),
+        Item::sep(),
+        act("ui.camCollapse", "Collapse All Children", "fold").with(serde_json::json!({ "key": format!("manufacture:setup:{id}") })),
+    ]
+}
+
+/// An operation's right-click menu, as Fusion's (what PureCAD can do yet).
 pub fn operation_items(app: &SolveApp, id: u64) -> Vec<crate::ui_kit::Item> {
     use crate::context_menu::{act, cmd};
+    use crate::ui_kit::Item;
+    let p = serde_json::json!({ "operation": id });
+    let setup = app.session.doc.cam.setups.iter().find(|s| s.operations.iter().any(|o| o.id == id)).map(|s| s.id);
+    let sp = serde_json::json!({ "setup": setup, "operation": id });
+    let hidden = app.manufacture.hidden.contains(&id);
     vec![
-        act("ui.camEdit", "Edit Operation", "cam_2d_contour").with(serde_json::json!({ "operation": id })),
-        cmd(app, "cam.operation.delete", "Delete Operation").with(serde_json::json!({ "operation": id })),
+        act("ui.camEdit", "Edit", "settings").with(p.clone()),
+        act("ui.camEdit", "Edit Tool", "cam_tool_library").with(serde_json::json!({ "operation": id, "tab": "tool" })),
+        Item::sep(),
+        cmd(app, "cam.nc_program.new", "Create NC Program"),
+        Item::sep(),
+        act("ui.camGenerate", "Generate", "cam_generate").with(sp.clone()),
+        cmd(app, "cam.simulate", "Simulate"),
+        act("ui.camPost", "Post Process", "cam_post").with(sp.clone()),
+        Item::sep(),
+        cmd(app, "cam.setup_sheet", "Setup Sheet"),
+        act("ui.camClear", "Clear Toolpath", "cam_delete_passes").with(p.clone()),
+        act("ui.camTime", "Machining Time", "cam_machining_time").with(sp),
+        if hidden { act("ui.camShow", "Show", "eye").with(p.clone()) } else { act("ui.camHide", "Hide", "eye").with(p.clone()) },
+        Item::sep(),
+        cmd(app, "cam.operation.duplicate", "Duplicate Operation").with(p.clone()),
+        cmd(app, "cam.operation.delete", "Delete Operation").with(p),
+        Item::sep(),
+        act("ui.camCollapse", "Collapse All Children", "fold").with(serde_json::json!({ "key": format!("manufacture:operation:{id}") })),
     ]
+}
+
+/// The browser menus' own actions: Post Process, Clear Toolpath, Machining Time, Show and Hide,
+/// Collapse All Children and New Operation for a setup.
+pub fn menu_action(app: &mut SolveApp, id: &str, p: &serde_json::Value) {
+    use serde_json::Value;
+    let setup = p.get("setup").and_then(Value::as_u64);
+    let operation = p.get("operation").and_then(Value::as_u64);
+    let setups = &app.session.doc.cam.setups;
+    // The ids a Show or Hide covers: an operation, a setup and its operations, or all of them.
+    let covered: Vec<u64> = match (operation, setup) {
+        (Some(op), _) => vec![op],
+        (None, Some(s)) => setups.iter().filter(|x| x.id == s).flat_map(|x| std::iter::once(x.id).chain(x.operations.iter().map(|o| o.id))).collect(),
+        (None, None) => setups.iter().flat_map(|x| std::iter::once(x.id).chain(x.operations.iter().map(|o| o.id))).collect(),
+    };
+    match id {
+        "ui.camPost" => {
+            let Some(s) = setup.and_then(|s| setups.iter().find(|x| x.id == s)).or(setups.last()).cloned() else {
+                app.set_status(tr!(app, "manufacture.no_setup"), true);
+                return;
+            };
+            let ext = solidcraft_engine::cam::dialect(&s.dialect).map_or("nc", |d| d.extension());
+            let name = format!("{}.{ext}", s.program.number);
+            app.pick_save_command(&name, &[ext], "cam.post", serde_json::json!({ "setup": s.id }));
+        }
+        "ui.camClear" => match (operation, app.manufacture.generated.as_mut()) {
+            (Some(op), Some(g)) => g.operations.retain(|o| o.id != op),
+            (None, Some(g)) if setup.is_none_or(|s| s == g.setup) => app.manufacture.generated = None,
+            _ => {}
+        },
+        "ui.camTime" => {
+            let params = setup.map_or_else(|| serde_json::json!({}), |s| serde_json::json!({ "setup": s }));
+            match app.run("cam.machining_time", params) {
+                Ok(reply) => {
+                    // An operation's own time, else the setup's.
+                    let seconds = operation
+                        .and_then(|op| reply["operations"].as_array().and_then(|ops| ops.iter().find(|o| o["id"].as_u64() == Some(op))))
+                        .and_then(|o| o["seconds"].as_f64())
+                        .unwrap_or_else(|| reply["seconds"].as_f64().unwrap_or_default());
+                    app.set_status(tr!(app, "manufacture.machining_time", time = &clock(seconds)), false);
+                }
+                Err(why) => app.set_status(why, true),
+            }
+        }
+        "ui.camShow" => {
+            for i in covered {
+                app.manufacture.hidden.remove(&i);
+            }
+        }
+        "ui.camHide" => app.manufacture.hidden.extend(covered),
+        "ui.camCollapse" => {
+            let key = p.get("key").and_then(Value::as_str).unwrap_or_default().to_string();
+            crate::browser::collapse_children(app, &key);
+        }
+        "ui.camNewOperation" => {
+            let Some(op) = p.get("op").and_then(Value::as_str) else { return };
+            if let Some((kind, inputs)) = crate::dialogs_manufacture::start(app, op) {
+                let mut d = crate::dialogs::Dialog::new(kind, inputs);
+                if let Some(s) = setup {
+                    d.extra.insert("setup".into(), serde_json::json!(s));
+                }
+                app.dialog = Some(d);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Open the dialog for a setup or operation (`{"setup": id}` or `{"operation": id}`).
@@ -216,7 +356,11 @@ pub fn edit(app: &mut SolveApp, p: &serde_json::Value) {
         (_, Some(id)) => crate::dialogs_manufacture::for_operation(app, id),
         _ => None,
     };
-    if let Some(d) = dialog {
+    if let Some(mut d) = dialog {
+        // The browser's tool or contour selection row opens its tab.
+        if let (Some(tab), crate::dialogs::Kind::Cam(c)) = (p.get("tab").and_then(serde_json::Value::as_str), &mut d.kind) {
+            crate::dialogs_manufacture::open_tab(c, tab);
+        }
         app.dialog = Some(d);
     }
 }

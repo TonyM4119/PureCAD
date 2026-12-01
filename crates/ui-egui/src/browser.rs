@@ -1334,6 +1334,34 @@ fn set_open(app: &mut SolveApp, key: &str, default: bool, open: bool) -> bool {
     was != open
 }
 
+/// Collapse All Children (the Manufacture browser's menus): every fold under `key` closes, the
+/// row itself stays as it is.
+pub(crate) fn collapse_children(app: &mut SolveApp, key: &str) {
+    let under: Vec<String> = app.tree.expanded.iter().filter(|k| k.starts_with(key) && k.as_str() != key).cloned().collect();
+    for k in under {
+        set_open(app, &k, false, false);
+    }
+    let setups: Vec<String> = app.session.doc.cam.setups.iter().map(|s| format!("manufacture:setup:{}", s.id)).collect();
+    // Setups start open: under the Setups folder they close too.
+    if key == "manufacture:setups" {
+        for k in setups {
+            set_open(app, &k, true, false);
+        }
+    }
+    let ops: Vec<String> = app
+        .session
+        .doc
+        .cam
+        .setups
+        .iter()
+        .filter(|s| key == "manufacture:setups" || key == format!("manufacture:setup:{}", s.id))
+        .flat_map(|s| s.operations.iter().map(|o| format!("manufacture:operation:{}", o.id)))
+        .collect();
+    for k in ops {
+        set_open(app, &k, false, false);
+    }
+}
+
 /// A row opened or closed by hand: the next Find in Browser leaves it as it is. During a search it
 /// folds in the search only, and the tree's own folds come back when the search ends.
 pub(crate) fn toggle(app: &mut SolveApp, key: &str, default: bool) {
@@ -1953,6 +1981,9 @@ fn manufacture_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions,
     if r.fold || (has && r.clicked) {
         toggle(app, key, true);
     }
+    if let Some(p) = r.secondary {
+        acts.menu = Some((p, Target::CamSetups));
+    }
     if open {
         cam_setup_rows(app, rows, acts);
     }
@@ -1969,6 +2000,40 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
         .setups
         .iter()
         .map(|s| (s.id, s.name.clone(), s.operations.iter().map(|o| (o.id, o.name.clone(), o.suppressed)).collect()))
+        .collect();
+    // Each operation's kind icon, tool line and whether it has a contour selection.
+    let details: std::collections::BTreeMap<u64, (&'static str, String, bool)> = app
+        .session
+        .doc
+        .cam
+        .setups
+        .iter()
+        .flat_map(|s| &s.operations)
+        .map(|o| {
+            use solidcraft_engine::doc::cam::{CamOperationKind as K, CamToolShape as Shape};
+            let icon = match o.kind {
+                K::Face { .. } => "cam_face",
+                K::Contour { .. } => "cam_2d_contour",
+                K::Pocket { .. } => "cam_2d_pocket",
+                K::Adaptive { .. } => "cam_2d_adaptive",
+                K::Drill { .. } => "cam_drill",
+            };
+            let shape = match o.tool.shape {
+                Shape::FlatEndMill => "flat",
+                Shape::BallEndMill => "ball",
+                Shape::BullNose => "bull nose",
+                Shape::VBit => "V-bit",
+                Shape::Drill => "drill",
+            };
+            let tool = format!(
+                "#{} - Ø{} {} ({})",
+                o.tool.number,
+                crate::dialogs_tool_library::shown_len(app, o.tool.diameter),
+                app.tr_label(shape),
+                o.tool.label()
+            );
+            (o.id, (icon, tool, !matches!(o.kind, K::Face { .. })))
+        })
         .collect();
     for (id, name, ops) in setups {
         let key = format!("manufacture:setup:{id}");
@@ -2004,14 +2069,20 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
         }
         for (op, label, suppressed) in ops {
             let key = format!("manufacture:operation:{op}");
-            let failed = app.manufacture.generated.as_ref().and_then(|g| g.operations.iter().find(|o| o.id == op)).and_then(|o| o.error.clone());
+            let generated = app.manufacture.generated.as_ref().and_then(|g| g.operations.iter().find(|o| o.id == op));
+            let failed = generated.and_then(|o| o.error.clone());
+            let made = generated.filter(|o| o.error.is_none()).map(|o| (o.moves, o.seconds));
+            let (icon, tool, selection) = details.get(&op).cloned().unwrap_or(("cam_2d_contour", String::new(), false));
+            // Folded by default, as Fusion's: the tool, the toolpath and the contour selection under it.
+            let open_op = is_open(app, &key, false);
             let r = node_row(
                 rows,
                 Spec { key: &key, ..Default::default() },
                 Row {
                     depth: 3,
+                    fold: Some(open_op),
                     eye: Some(!app.manufacture.hidden.contains(&op)),
-                    icon: "cam_2d_contour",
+                    icon,
                     label: &label,
                     name: true,
                     dim: suppressed,
@@ -2022,10 +2093,35 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
             if r.eye && !app.manufacture.hidden.remove(&op) {
                 app.manufacture.hidden.insert(op);
             }
+            if r.fold {
+                toggle(app, &key, false);
+            }
             if r.double {
                 crate::manufacture_workspace::edit(app, &json!({ "operation": op }));
             } else if let Some(p) = r.secondary {
                 acts.menu = Some((p, Target::CamOperation { id: op }));
+            }
+            if !open_op {
+                continue;
+            }
+            let toolpath = made.map(|(moves, seconds)| {
+                format!("{} {} · {}", moves, app.tr_label("moves"), crate::manufacture_workspace::clock(seconds))
+            });
+            let selection_label = app.tr_label("Contour Selection").to_string();
+            let children = [
+                Some(("tool", "cam_tool_library", tool)),
+                toolpath.map(|t| ("toolpath", "cam_generate", t)),
+                selection.then_some(("selection", "cam_trace", selection_label)),
+            ];
+            for (part, icon, label) in children.into_iter().flatten() {
+                let key = format!("manufacture:operation:{op}:{part}");
+                let r = node_row(rows, Spec { key: &key, ..Default::default() }, Row { depth: 4, icon, label: &label, ..Default::default() });
+                // The tool and the contour selection open the operation, on that tab.
+                if r.double {
+                    crate::manufacture_workspace::edit(app, &json!({ "operation": op, "tab": part }));
+                } else if let Some(p) = r.secondary {
+                    acts.menu = Some((p, Target::CamOperation { id: op }));
+                }
             }
         }
     }

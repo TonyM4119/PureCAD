@@ -1,4 +1,4 @@
-; WARNING: MitCad CAM is highly experimental.
+; WARNING: PureCAD CAM is highly experimental.
 ; Treat this machine code with caution. Check every toolpath
 ; in a simulator, then run it first without stock, at a low
 ; feed, with a hand on the emergency stop, before cutting.

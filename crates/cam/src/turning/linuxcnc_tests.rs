@@ -111,7 +111,7 @@ fn the_reference_program_posts_for_linuxcnc_longhand() {
     let text = turning_post(&program, &LinuxCncTurning, &PostSettings::default()).unwrap();
     let expected = "\
 %
-(WARNING: MITCAD CAM IS HIGHLY EXPERIMENTAL.)
+(WARNING: PURECAD CAM IS HIGHLY EXPERIMENTAL.)
 (TREAT THIS MACHINE CODE WITH CAUTION. CHECK EVERY TOOLPATH)
 (IN A SIMULATOR, THEN RUN IT FIRST WITHOUT STOCK, AT A LOW)
 (FEED, WITH A HAND ON THE EMERGENCY STOP, BEFORE CUTTING.)

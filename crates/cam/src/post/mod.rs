@@ -280,7 +280,7 @@ pub fn dialects() -> Vec<Box<dyn PostProcessor>> {
 /// starts with a word LinuxCNC reads as a command (`MSG,`, `DEBUG,`,
 /// `PRINT,`, `LOG…`, `PROBE…`).
 pub const EXPERIMENTAL_NOTICE: &[&str] = &[
-    "WARNING: MitCad CAM is highly experimental.",
+    "WARNING: PureCAD CAM is highly experimental.",
     "Treat this machine code with caution. Check every toolpath",
     "in a simulator, then run it first without stock, at a low",
     "feed, with a hand on the emergency stop, before cutting.",
@@ -788,7 +788,13 @@ fn write(program: &Program, dialect: &dyn PostProcessor, settings: &PostSettings
     }
     out.comment(&program.name);
     for t in program.tools() {
-        out.comment(&format!("T{} {}, D{} mm", t.number, t.name, crate::tool::fmt_mm(t.diameter)));
+        // The diameter in the program's units.
+        let diameter = if settings.units == Units::Inches {
+            format!("{} in", number(t.diameter / 25.4, 4))
+        } else {
+            format!("{} mm", crate::tool::fmt_mm(t.diameter))
+        };
+        out.comment(&format!("T{} {}, D{diameter}", t.number, t.name));
     }
     dialect.header(&mut out, &job)?;
     out.rapid_z(program.safe_z);

@@ -112,6 +112,17 @@ pub fn shown(app: &SolveApp, mm: f64) -> String {
     if text == "-0" { "0".into() } else { text.to_string() }
 }
 
+/// A length for a field, as Fusion shows one: two places and the unit ("1.00 in"), more places
+/// (up to four) only when two would change it.
+pub fn shown_len(app: &SolveApp, mm: f64) -> String {
+    let (k, unit) = crate::prefs::unit_scale(&app.session.doc.units);
+    let v = mm * k;
+    let places = (2..=4).find(|&p| (format!("{v:.p$}").parse::<f64>().unwrap_or(v) - v).abs() < 1e-9).unwrap_or(4);
+    let text = format!("{v:.places$}");
+    let text = if text.trim_start_matches('-').trim_matches(|c| c == '0' || c == '.').is_empty() { text.trim_start_matches('-').to_string() } else { text };
+    format!("{text} {unit}")
+}
+
 /// A feed for a field: to two places.
 pub fn shown_feed(app: &SolveApp, mm: f64) -> String {
     let k = crate::prefs::unit_scale(&app.session.doc.units).0;
@@ -177,15 +188,15 @@ fn trim(text: String) -> String {
 }
 
 pub fn tool_fields(app: &SolveApp, t: &CamTool) -> ToolFields {
-    let len = |v: Option<f64>| v.map(|v| shown(app, v)).unwrap_or_default();
+    let len = |v: Option<f64>| v.map(|v| shown_len(app, v)).unwrap_or_default();
     let num = |v: Option<f64>| v.map(|v| format!("{v}")).unwrap_or_default();
     let e = &t.extra;
     ToolFields {
         number: t.number.to_string(),
         name: t.name.clone(),
         shape: CamToolShape::ALL.iter().position(|s| *s == t.shape).unwrap_or(0),
-        diameter: shown(app, t.diameter),
-        flute_length: shown(app, t.flute_length),
+        diameter: shown_len(app, t.diameter),
+        flute_length: shown_len(app, t.flute_length),
         flutes: t.flutes.to_string(),
         rpm: format!("{}", t.spindle_rpm),
         feed: shown_feed(app, t.feed),
@@ -204,8 +215,8 @@ pub fn tool_fields(app: &SolveApp, t: &CamTool) -> ToolFields {
         lead_in_feed: shown_feed(app, e.lead_in_feed.unwrap_or(t.feed)),
         lead_out_feed: shown_feed(app, e.lead_out_feed.unwrap_or(t.feed)),
         ramp_angle: num(e.ramp_angle),
-        stepover: e.stepover.map_or_else(|| shown(app, t.diameter / 4.0), |v| shown(app, v)),
-        stepdown: e.stepdown.map_or_else(|| shown(app, t.diameter / 2.0), |v| shown(app, v)),
+        stepover: e.stepover.map_or_else(|| shown_len(app, t.diameter / 4.0), |v| shown_len(app, v)),
+        stepdown: e.stepdown.map_or_else(|| shown_len(app, t.diameter / 2.0), |v| shown_len(app, v)),
         use_stepover: e.stepover.is_some(),
         use_stepdown: e.stepdown.is_some(),
         ramp_spindle: format!("{}", e.ramp_spindle_speed.unwrap_or(t.spindle_rpm)),

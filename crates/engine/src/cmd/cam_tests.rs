@@ -699,3 +699,21 @@ fn linking_sweeps_the_lead_keeps_rapids_as_asked_and_holds_positions() {
         assert!(s.execute("cam.operation.edit", &p).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn a_setup_or_operation_is_duplicated_with_new_ids_and_a_numbered_name() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({}));
+    let op = run(&mut s, "cam.2d.contour", json!({"sketch": sketch, "depth": 2}))["operation"].clone();
+    let copy = run(&mut s, "cam.operation.duplicate", json!({"operation": op}))["operation"].clone();
+    let ops = &s.doc.cam.setups[0].operations;
+    assert_eq!(ops.len(), 2);
+    assert_ne!(copy, op);
+    assert_eq!(ops[1].name, format!("{} (2)", ops[0].name));
+    let setup = run(&mut s, "cam.setup.duplicate", json!({}))["setup"].clone();
+    assert_eq!(s.doc.cam.setups.len(), 2);
+    let new = s.doc.cam.setups.iter().find(|x| json!(x.id) == setup).unwrap();
+    assert_eq!(new.operations.len(), 2);
+    assert!(new.operations.iter().all(|o| s.doc.cam.setups[0].operations.iter().all(|p| p.id != o.id)));
+    assert!(s.execute("cam.operation.duplicate", &json!({"operation": 999_999})).is_err());
+}

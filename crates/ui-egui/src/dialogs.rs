@@ -907,6 +907,10 @@ fn adopt_dialog(app: &mut SolveApp, mut prepared: solidcraft_engine::ComputedCom
     let replies = app.session.accept_commands(prepared).map_err(|e| e.to_string())?;
     app.big_operation = true;
     let made = crate::hole_place::holes_made(&replies);
+    // A CAM operation made or edited: its setup's toolpaths are generated at once, as Fusion does.
+    let cam_operation = matches!(d.kind, Kind::Cam(crate::dialogs_manufacture::Cam::Operation(_)))
+        .then(|| replies.iter().find_map(|(_, r)| r.get("operation").and_then(Value::as_u64)).or_else(|| d.extra.get("operation").and_then(Value::as_u64)))
+        .flatten();
     for (id, reply) in replies {
         let stop = (id == "joint.drive").then(|| crate::dialogs_assembly::drive_stop(&reply)).flatten();
         app.command_completed(&id, Ok(reply))?;
@@ -915,6 +919,10 @@ fn adopt_dialog(app: &mut SolveApp, mut prepared: solidcraft_engine::ComputedCom
         }
     }
     crate::hole_place::group_made(app, d, made);
+    if let Some(op) = cam_operation {
+        let setup = app.session.doc.cam.setups.iter().find(|s| s.operations.iter().any(|o| o.id == op)).map(|s| s.id);
+        crate::manufacture_workspace::generate(app, setup);
+    }
     Ok(())
 }
 

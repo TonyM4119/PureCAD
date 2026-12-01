@@ -10,7 +10,7 @@ use solidcraft_engine::doc::cam::{
 };
 use solidcraft_engine::doc::construct::GeoRef;
 
-use crate::dialogs_tool_library::{ToolFields, shown, shown_feed, tool_fields};
+use crate::dialogs_tool_library::{ToolFields, shown_feed, shown_len, tool_fields};
 use crate::{
     SolveApp,
     dialogs::{Dialog, Kind},
@@ -722,7 +722,7 @@ const APPROACHES: [(&str, &str); 2] = [("along_wall", "Along wall"), ("perpendic
 
 fn more_passes_form(app: &SolveApp, m: &solidcraft_engine::doc::cam::CamMorePasses, tool_d: f64, stock_to_leave: f64, feed: f64) -> MorePasses {
     use solidcraft_engine::doc::cam::{ApproachMode, CornerMode};
-    let len = |v: Option<f64>, d: f64| shown(app, v.unwrap_or(d));
+    let len = |v: Option<f64>, d: f64| shown_len(app, v.unwrap_or(d));
     let f = m.feed_optimization;
     MorePasses {
         min_cutting_radius: len(m.min_cutting_radius, 0.0),
@@ -915,9 +915,9 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
 fn inputs(op: Op) -> Vec<SelInput> {
     let positions = || {
         [
-            SelInput::new("ui.cam.predrill_positions", VERTICES | POINTS, true),
-            SelInput::new("ui.cam.lead_in_positions", VERTICES | POINTS, true),
-            SelInput::new("ui.cam.exit_positions", VERTICES | POINTS, true),
+            SelInput::new("ui.cam.predrill_positions", VERTICES | POINTS | EDGES | FACES, true),
+            SelInput::new("ui.cam.lead_in_positions", VERTICES | POINTS | EDGES | FACES, true),
+            SelInput::new("ui.cam.exit_positions", VERTICES | POINTS | EDGES | FACES, true),
         ]
     };
     match op {
@@ -1010,22 +1010,20 @@ fn setup_inputs(app: &SolveApp, setup: Option<&CamSetup>) -> Vec<SelInput> {
     out
 }
 
-/// The pick fields shown above an operation's rows: its geometry, or on the Linking tab its
-/// positions.
+/// The pick fields shown above an operation's rows: its geometry (the Linking tab's positions
+/// are drawn in their own section, see `rows`).
 pub fn shown_picks(c: &Cam, count: usize) -> Vec<std::ops::Range<usize>> {
     match c {
         // The setup's picks are drawn among its sections (see `setup_tab_rows`).
         Cam::Setup(_) => Vec::new(),
         Cam::Operation(f) if f.shown() == OpTab::Geometry => std::iter::once(0..count.min(1)).collect(),
-        // Fusion's Positions: picked on the Linking tab.
-        Cam::Operation(f) if f.shown() == OpTab::Linking && count > 1 => std::iter::once(1..count).collect(),
         Cam::Operation(_) => Vec::new(),
         Cam::Library(_) => Vec::new(),
     }
 }
 
 fn optional(app: &SolveApp, v: Option<f64>) -> String {
-    v.map(|v| shown(app, v)).unwrap_or_default()
+    v.map(|v| shown_len(app, v)).unwrap_or_default()
 }
 
 fn setup_form(app: &SolveApp, setup: Option<&CamSetup>) -> SetupForm {
@@ -1062,25 +1060,25 @@ fn setup_form(app: &SolveApp, setup: Option<&CamSetup>) -> SetupForm {
         origin_on: ORIGIN_ON.iter().position(|o| o.1 == s.origin_on).unwrap_or(3),
         origin_level: point / 9,
         origin_point: point % 9,
-        fixture_radial: shown(app, s.fixture_radial),
-        fixture_axial: shown(app, s.fixture_axial),
+        fixture_radial: shown_len(app, s.fixture_radial),
+        fixture_axial: shown_len(app, s.fixture_axial),
         stock_mode: StockMode::ALL.iter().position(|m| *m == mode).unwrap_or(1),
         offset_mode: OFFSET_MODES.iter().position(|m| m.1 == s.stock.offset_mode).unwrap_or(0),
-        stock_side: shown(app, s.stock.side),
-        stock_top: shown(app, s.stock.top),
-        stock_bottom: shown(app, s.stock.bottom),
-        stock_size: if s.stock.size.is_some() { size.map(|v| shown(app, v)) } else { Default::default() },
+        stock_side: shown_len(app, s.stock.side),
+        stock_top: shown_len(app, s.stock.top),
+        stock_bottom: shown_len(app, s.stock.bottom),
+        stock_size: if s.stock.size.is_some() { size.map(|v| shown_len(app, v)) } else { Default::default() },
         position: position.map(|p| match p {
             StockPosition::Centre => 0,
             StockPosition::Low(_) => 1,
             StockPosition::High(_) => 2,
         }),
         position_offset: position.map(|p| match p {
-            StockPosition::Centre => shown(app, 0.0),
-            StockPosition::Low(o) | StockPosition::High(o) => shown(app, o),
+            StockPosition::Centre => shown_len(app, 0.0),
+            StockPosition::Low(o) | StockPosition::High(o) => shown_len(app, o),
         }),
         ground: s.stock.ground,
-        round_up: shown(app, s.stock.round_up),
+        round_up: shown_len(app, s.stock.round_up),
         select_axis: s.stock.axis.is_some(),
         stock_diameter: optional(app, s.stock.diameter),
         stock_inner: optional(app, s.stock.inner_diameter),
@@ -1106,7 +1104,7 @@ fn setup_form(app: &SolveApp, setup: Option<&CamSetup>) -> SetupForm {
 
 fn height_field(app: &SolveApp, h: Option<Height>, default: Height) -> HeightField {
     let h = h.unwrap_or(default);
-    HeightField { from: h.from, offset: shown(app, h.offset) }
+    HeightField { from: h.from, offset: shown_len(app, h.offset) }
 }
 
 fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> OperationForm {
@@ -1172,46 +1170,46 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         direction: usize::from(linking.direction == CutDirection::Conventional),
         entry,
         ramp_angle: format!("{ramp_angle}"),
-        helix_radius: shown(app, helix_radius),
+        helix_radius: shown_len(app, helix_radius),
         lead_in: linking.lead.is_some(),
-        lead_radius: shown(app, lead.radius),
+        lead_radius: shown_len(app, lead.radius),
         high_feed: solidcraft_engine::doc::cam::HighFeedMode::ALL.iter().position(|m| *m == linking.high_feed).unwrap_or(0),
         allow_rapid_retract: !linking.no_rapid_retract,
         lead_sweep: format!("{}", lead.sweep.unwrap_or(90.0)),
         lead_perpendicular: lead.perpendicular,
-        lead_length: shown(app, lead.length),
+        lead_length: shown_len(app, lead.length),
         lead_out_on: linking.lead_out != CamLeadOut::Off,
         lead_out_same: matches!(linking.lead_out, CamLeadOut::Same),
-        lead_out_radius: shown(app, lead_out.0),
-        lead_out_length: shown(app, lead_out.1),
-        vertical_radius: linking.vertical_radius.map(|v| shown(app, v)).unwrap_or_default(),
+        lead_out_radius: shown_len(app, lead_out.0),
+        lead_out_length: shown_len(app, lead_out.1),
+        vertical_radius: linking.vertical_radius.map(|v| shown_len(app, v)).unwrap_or_default(),
         keep_tool_down: linking.keep_tool_down,
-        lift_height: shown(app, linking.lift_height.unwrap_or(0.0)),
-        safe_distance: shown(app, linking.safe_distance.unwrap_or(1.0)),
-        tolerance: shown(app, passes.tolerance.unwrap_or(0.01)),
+        lift_height: shown_len(app, linking.lift_height.unwrap_or(0.0)),
+        safe_distance: shown_len(app, linking.safe_distance.unwrap_or(1.0)),
+        tolerance: shown_len(app, passes.tolerance.unwrap_or(0.01)),
         compensation: if passes.compensation == Compensation::Off { 4 } else { 0 },
         multiple_depths: existing.is_none_or(|o| o.step_down.is_some()),
-        finishing_step_down: passes.finishing_step_down.map(|v| shown(app, v)).unwrap_or_default(),
+        finishing_step_down: passes.finishing_step_down.map(|v| shown_len(app, v)).unwrap_or_default(),
         finishing_on: passes.finishing.is_some(),
         finishing_count: passes.finishing.map_or(2, |p| p.count).to_string(),
-        finishing_stepover: shown(app, passes.finishing.map_or(tool.diameter / 20.0, |p| p.stepover)),
+        finishing_stepover: shown_len(app, passes.finishing.map_or(tool.diameter / 20.0, |p| p.stepover)),
         finish_feed: passes.finish_feed.map(|v| shown_feed(app, v)).unwrap_or_default(),
         repeat_finishing: passes.repeat_finishing,
         roughing_on: passes.roughing.is_some(),
         roughing_count: passes.roughing.map_or(1, |p| p.count).to_string(),
-        roughing_stepover: shown(app, passes.roughing.map_or(tool.diameter / 2.0, |p| p.stepover)),
+        roughing_stepover: shown_len(app, passes.roughing.map_or(tool.diameter / 2.0, |p| p.stepover)),
         name: existing.map(|o| o.name.clone()).unwrap_or_default(),
         library,
         local_tools: None,
         tool: fields,
-        depth: depth.map(|d| shown(app, d)).unwrap_or_default(),
+        depth: depth.map(|d| shown_len(app, d)).unwrap_or_default(),
         // A new operation steps down half the tool's diameter at a time.
         step_down: match existing {
-            Some(o) => o.step_down.map(|d| shown(app, d)).unwrap_or_default(),
-            None => shown(app, tool.diameter / 2.0),
+            Some(o) => o.step_down.map(|d| shown_len(app, d)).unwrap_or_default(),
+            None => shown_len(app, tool.diameter / 2.0),
         },
-        stepover: stepover.map(|d| shown(app, d)).unwrap_or_default(),
-        stock_to_leave: existing.map(|o| shown(app, o.stock_to_leave)).unwrap_or_else(|| shown(app, 0.0)),
+        stepover: stepover.map(|d| shown_len(app, d)).unwrap_or_default(),
+        stock_to_leave: existing.map(|o| shown_len(app, o.stock_to_leave)).unwrap_or_else(|| shown_len(app, 0.0)),
         side,
         tabs: tabs.to_string(),
         peck: usize::from(peck),
@@ -1234,6 +1232,16 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
     }
 }
 
+/// Shows an operation's Tool tab (`tool`) or Geometry tab (`selection`).
+pub fn open_tab(c: &mut Cam, which: &str) {
+    if let Cam::Operation(f) = c {
+        let want = if which == "tool" { OpTab::Tool } else { OpTab::Geometry };
+        if let Some(i) = OpTab::of(f.op).iter().position(|t| *t == want) {
+            f.tab = i;
+        }
+    }
+}
+
 /// The dialog for an existing setup (the browser's Edit).
 pub fn for_setup(app: &SolveApp, id: u64) -> Option<Dialog> {
     let setup = app.session.doc.cam.setup(id)?;
@@ -1250,7 +1258,10 @@ pub fn for_operation(app: &SolveApp, id: u64) -> Option<Dialog> {
     // The positions picked on the Linking tab, shown again.
     if picks.len() == 4 {
         for (k, saved) in [(1, &op.positions.predrill), (2, &op.positions.lead_in), (3, &op.positions.exit)] {
-            picks[k].items = saved.iter().filter_map(|g| crate::dialogs::point_sel(&app.session, g)).collect();
+            picks[k].items = saved
+                .iter()
+                .filter_map(|g| crate::dialogs::point_sel(&app.session, g).or_else(|| crate::dialogs::model_axis_sel(&app.session, g)))
+                .collect();
         }
     }
     let mut d = Dialog::new(Kind::Cam(Cam::Operation(Box::new(operation_form(app, kind, Some(op))))), picks);
@@ -1270,16 +1281,23 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, d: &mut Dialog) -> bool {
     }
     let Kind::Cam(c) = &mut d.kind else { return false };
     let (inputs, extra) = (&mut d.inputs, &d.extra);
-    match c {
-        Cam::Setup(_) => false,
+    let (enter, positions) = match c {
+        Cam::Setup(_) => (false, false),
         Cam::Operation(f) => {
             let enter = operation_rows(app, ui, f, inputs);
             heights_preview(app, f, inputs, extra);
             chains_preview(app, f, inputs, extra);
-            enter
+            (enter, f.shown() == OpTab::Linking && f.op != Op::Drill)
         }
-        Cam::Library(f) => crate::dialogs_tool_library::rows(app, ui, f),
+        Cam::Library(f) => (crate::dialogs_tool_library::rows(app, ui, f), false),
+    };
+    // Fusion's Positions, last on the Linking tab: Predrill, Preferred Lead-In and Exit.
+    if positions && d.inputs.len() > 1 {
+        crate::ui_kit::section(ui, "cam_op_positions", "Positions", true, |ui| {
+            crate::dialogs::input_rows_range(d, ui, &app.session, app.preferences.origin_plane_names, 1..d.inputs.len());
+        });
     }
+    enter
 }
 
 /// The setup's and the operations' tabs (Setup, Stock, Post Process; Tool, Geometry, Heights,
@@ -1403,7 +1421,7 @@ fn setup_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut SetupForm, d: &
                 }
                 // A fixed stock's empty sizes start at the model's, as last worked out.
                 if let Some(model) = f.model.clone() {
-                    let at = |v: &Value| v.as_f64().filter(|v| *v > 0.0).map(|v| shown(app, v));
+                    let at = |v: &Value| v.as_f64().filter(|v| *v > 0.0).map(|v| shown_len(app, v));
                     if mode == StockMode::FixedBox && f.stock_size.iter().all(|t| t.trim().is_empty()) {
                         for k in 0..3 {
                             f.stock_size[k] = at(&model["size"][k]).unwrap_or_default();
@@ -1691,6 +1709,9 @@ fn heights_args(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], extra: &
         }
         None => {
             args.insert("kind".into(), json!(f.op.kind_id()));
+            if let Some(id) = extra.get("setup") {
+                args.insert("setup".into(), id.clone());
+            }
         }
     }
     length_arg(app, &mut args, "depth", "Depth", &f.depth).ok()?;
@@ -1758,10 +1779,10 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                 {
                     // The tool's own passes come with it, as its feeds and speeds do.
                     if let Some(v) = t.extra.stepover {
-                        f.stepover = shown(app, v);
+                        f.stepover = shown_len(app, v);
                     }
                     if let Some(v) = t.extra.stepdown {
-                        f.step_down = shown(app, v);
+                        f.step_down = shown_len(app, v);
                         f.multiple_depths = true;
                     }
                     f.tool = tool_fields(app, &t);
@@ -1919,9 +1940,7 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                     if f.op == Op::Contour {
                         enter |= expr_row(ui, "Safe Distance", &mut f.safe_distance);
                         check(ui, "Keep Tool Down", &mut f.keep_tool_down);
-                        if f.keep_tool_down {
-                            enter |= expr_row(ui, "Lift Height", &mut f.lift_height);
-                        }
+                        enter |= expr_row(ui, "Lift Height", &mut f.lift_height);
                     }
                 });
             }
@@ -1965,10 +1984,9 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                     }
                 }
             }
-            if f.op != Op::Drill {
-                // The three pick rows above: Predrill, Preferred Lead-In and Exit Positions.
-                crate::ui_kit::text(ui, app.tr_label("Positions: pick points above for predrilled holes, a preferred lead-in and the exit."), crate::ui_kit::Text::Hint("cam_op_positions"));
-            } else {
+            // The Positions section (Predrill, Preferred Lead-In and Exit) comes after, drawn with
+            // the dialog's picks (see `rows`).
+            if f.op == Op::Drill {
                 crate::ui_kit::text(ui, app.tr_label("This operation plunges straight in."), crate::ui_kit::Text::Hint("cam_op_linking_note"));
             }
         }
@@ -2469,7 +2487,13 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
             args.insert("operation".into(), id.clone());
             "cam.operation.edit".to_string()
         }
-        None => f.op.command().to_string(),
+        None => {
+            // Made from a setup's New Operation: in that setup.
+            if let Some(id) = extra.get("setup") {
+                args.insert("setup".into(), id.clone());
+            }
+            f.op.command().to_string()
+        }
     };
     first.push((cmd, Value::Object(args)));
     Ok(first)

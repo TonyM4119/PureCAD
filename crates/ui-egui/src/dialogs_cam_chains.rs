@@ -68,7 +68,7 @@ const EXTENSIONS: [&str; 3] = ["Tangent", "Closest boundary", "Parallel"];
 
 /// An edited operation's chains, as the dialog shows them.
 pub fn from_saved(app: &SolveApp, chains: &[CamChain]) -> Chains {
-    let len = |v: f64| crate::dialogs_tool_library::shown(app, v);
+    let len = |v: f64| crate::dialogs_tool_library::shown_len(app, v);
     let list = chains
         .iter()
         .map(|c| {
@@ -148,7 +148,7 @@ pub fn sync(app: &SolveApp, c: &mut Chains, input: &mut SelInput) {
                 }
             }
             None => {
-                let tolerance = crate::dialogs_tool_library::shown(app, 0.01);
+                let tolerance = crate::dialogs_tool_library::shown_len(app, 0.01);
                 c.list.push(ChainForm { kind, items: vec![sel], picked: true, tolerance, ..Default::default() });
             }
         }
@@ -196,7 +196,7 @@ pub fn rows(app: &SolveApp, ui: &mut egui::Ui, c: &mut Chains, input: &mut SelIn
             let pressed = crate::ui_kit::button(ui, app.tr_label(text), crate::ui_kit::Button::Small);
             crate::ui_kit::Container::tooltip(&pressed, app.tr_label(mode_tip(mode)));
             if pressed.clicked() && c.editing.is_none() {
-                let tolerance = crate::dialogs_tool_library::shown(app, 0.01);
+                let tolerance = crate::dialogs_tool_library::shown_len(app, 0.01);
                 c.list.push(ChainForm { kind: mode, picked: true, tolerance, ..Default::default() });
                 c.open = Some(c.list.len() - 1);
                 c.editing = Some((c.list.len() - 1, None));
