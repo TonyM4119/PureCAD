@@ -197,6 +197,16 @@ pub static COMMANDS: &[CommandSpec] = &[
             "operation?: id (an edit), or kind: face|contour|pocket|adaptive|drill (a new one); and any of the operation's parameters, not \
              saved → heights: [{name: clearance|retract|feed|top|bottom, z (work mm), corners: [[x,y,z]] (world, its plane over the stock)}]",
         ),
+    CommandSpec::new("cam.operation.chains", "Operation Chains", crate::checked!("cam.operation.chains", operation_chains))
+        .icon("cam_2d_contour")
+        .contract(&OPERATION)
+        .noundo()
+        .read_only()
+        .params(
+            "operation?: id (an edit), or kind: face|contour|pocket|adaptive|drill (a new one); and any of the operation's parameters, not \
+             saved → chains: [{index, loops: [{points: [[x,y,z]] (world, at the bottom height), closed, arrow: {at, dir} (the way the tool \
+             runs)}]}]",
+        ),
     CommandSpec::new("cam.operation.edit", "Edit Operation", crate::checked!("cam.operation.edit", operation_edit))
         .icon("edit")
         .contract(&OPERATION)
@@ -1019,7 +1029,7 @@ fn drill_new(s: &mut Session, p: &Value) -> Result<Value> {
 fn operation_new(s: &mut Session, p: &Value, cmd: &str, kind: Kind) -> Result<Value> {
     let r: OperationParams = crate::schema::read(cmd, p)?;
     if r.kind.is_some() {
-        return Err(bad(cmd, "`kind` is for cam.operation.heights"));
+        return Err(bad(cmd, "`kind` is for cam.operation.heights and cam.operation.chains"));
     }
     let (setup_id, op) = new_operation(s, cmd, kind, &r, false)?;
     let id = op.id;
@@ -1113,7 +1123,7 @@ fn operation_edit(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "cam.operation.edit";
     let r: OperationParams = crate::schema::read(CMD, p)?;
     if r.kind.is_some() {
-        return Err(bad(CMD, "`kind` is for cam.operation.heights"));
+        return Err(bad(CMD, "`kind` is for cam.operation.heights and cam.operation.chains"));
     }
     let (setup_id, op) = edited_operation(s, CMD, &r)?;
     let id = op.id;
@@ -1174,11 +1184,12 @@ fn edited_operation(s: &Session, cmd: &str, r: &OperationParams) -> Result<(u64,
 /// Where an operation's heights lie, as `r` would make or leave it, without keeping it: each
 /// height's work Z and its plane over the stock (four world corners), for the view to draw
 /// while the Heights tab is open.
-fn operation_heights(s: &mut Session, p: &Value) -> Result<Value> {
-    const CMD: &str = "cam.operation.heights";
-    let r: OperationParams = crate::schema::read(CMD, p)?;
+/// The operation a preview shows, not saved: the one `operation` names with the parameters
+/// changed, or a new one of `kind`.
+fn previewed(s: &mut Session, cmd: &str, p: &Value) -> Result<(CamSetup, Frame, CamOperation)> {
+    let r: OperationParams = crate::schema::read(cmd, p)?;
     let (setup_id, op) = match (r.operation, r.kind.as_deref()) {
-        (Some(_), _) => edited_operation(s, CMD, &r)?,
+        (Some(_), _) => edited_operation(s, cmd, &r)?,
         (None, Some(kind)) => {
             let kind = match kind {
                 "face" => Kind::Face,
@@ -1186,14 +1197,20 @@ fn operation_heights(s: &mut Session, p: &Value) -> Result<Value> {
                 "pocket" => Kind::Pocket,
                 "adaptive" => Kind::Adaptive,
                 "drill" => Kind::Drill,
-                other => return Err(bad(CMD, format!("`kind` must be face, contour, pocket, adaptive or drill, not `{other}`"))),
+                other => return Err(bad(cmd, format!("`kind` must be face, contour, pocket, adaptive or drill, not `{other}`"))),
             };
-            new_operation(s, CMD, kind, &r, true)?
+            new_operation(s, cmd, kind, &r, true)?
         }
-        (None, None) => return Err(bad(CMD, "give `operation` (an edit) or `kind` (a new operation)")),
+        (None, None) => return Err(bad(cmd, "give `operation` (an edit) or `kind` (a new operation)")),
     };
-    let setup = s.doc.cam.setup(setup_id).cloned().ok_or_else(|| bad(CMD, format!("no setup {setup_id}")))?;
-    let frame = frame(s, CMD, &setup)?;
+    let setup = s.doc.cam.setup(setup_id).cloned().ok_or_else(|| bad(cmd, format!("no setup {setup_id}")))?;
+    let frame = frame(s, cmd, &setup)?;
+    Ok((setup, frame, op))
+}
+
+fn operation_heights(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.operation.heights";
+    let (setup, frame, op) = previewed(s, CMD, p)?;
     let (h, top, bottom, feed) = resolve_heights(s, CMD, &setup, &frame, &op)?;
     let (lo, hi) = frame.stock;
     // A hair past the stock, as Fusion draws its planes.
@@ -1214,6 +1231,111 @@ fn operation_heights(s: &mut Session, p: &Value) -> Result<Value> {
             level("bottom", bottom),
         ]
     }))
+}
+
+/// The chains an operation cuts, as the view draws them while one is edited: each loop's
+/// points in world space at the operation's bottom, and an arrow on its first segment the way
+/// the tool runs it (climbing: clockwise round an outside, counter-clockwise inside; an open
+/// chain along its path). A chain that cannot be read comes out with no loops.
+fn operation_chains(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.operation.chains";
+    use super::cam_chains::Cut;
+    let (setup, frame, op) = previewed(s, CMD, p)?;
+    let (chains, side) = match &op.kind {
+        CamOperationKind::Contour { geometry, side, .. } => (&geometry.chains, *side),
+        CamOperationKind::Pocket { geometry, .. } | CamOperationKind::Adaptive { geometry, .. } => (&geometry.chains, ContourSide::Inside),
+        _ => return Ok(json!({ "chains": [] })),
+    };
+    let z = match resolve_heights(s, CMD, &setup, &frame, &op) {
+        Ok((_, _, bottom, _)) => bottom,
+        Err(_) => frame.stock.1[2],
+    };
+    let tolerance = op.passes.tolerance.unwrap_or(0.01);
+    let climb = op.linking.direction == CutDirection::Climb;
+    let world = |p: [f64; 2]| frame.to_world([p[0], p[1], z]);
+    let mut out = Vec::new();
+    for (index, chain) in chains.iter().enumerate() {
+        let loops = super::cam_chains::chain_loops(s, CMD, &frame, chain, tolerance, super::cam_chains::OpenCut { offset: 0.0 }).unwrap_or_default();
+        let mut shown = Vec::new();
+        for l in loops {
+            let outside = match l.cut {
+                Cut::Open => None,
+                Cut::Outside => Some(true),
+                Cut::Inside => Some(false),
+                Cut::Operation(flip) => match side {
+                    ContourSide::On => None,
+                    ContourSide::Outside => Some(!flip),
+                    ContourSide::Inside => Some(flip),
+                },
+            };
+            // Climbing leaves the material on the tool's right.
+            let contour = match outside {
+                Some(outside) if l.contour.closed => l.contour.oriented(!(outside == climb)),
+                _ => l.contour,
+            };
+            let segments = contour.segments();
+            let Some(first) = segments.first() else { continue };
+            let mut points: Vec<[f64; 3]> = Vec::new();
+            for seg in &segments {
+                points.extend(sampled(seg).into_iter().map(world));
+            }
+            if let Some(last) = segments.last() {
+                points.push(world(last.end));
+            }
+            let (at, dir) = midway(first);
+            let tip = frame.to_world([at[0] + dir[0], at[1] + dir[1], z]);
+            let at = world(at);
+            shown.push(json!({
+                "points": points,
+                "closed": contour.closed,
+                "arrow": { "at": at, "dir": [tip[0] - at[0], tip[1] - at[1], tip[2] - at[2]] },
+            }));
+        }
+        out.push(json!({ "index": index, "loops": shown }));
+    }
+    Ok(json!({ "chains": out }))
+}
+
+/// A segment's start and points along it (an arc's every few degrees), not its end.
+fn sampled(seg: &cam::geom::Segment) -> Vec<[f64; 2]> {
+    let Some((c, ccw)) = seg.arc else { return vec![seg.start] };
+    let a0 = (seg.start[1] - c[1]).atan2(seg.start[0] - c[0]);
+    let a1 = (seg.end[1] - c[1]).atan2(seg.end[0] - c[0]);
+    let mut sweep = a1 - a0;
+    if ccw && sweep <= 1e-12 {
+        sweep += std::f64::consts::TAU;
+    } else if !ccw && sweep >= -1e-12 {
+        sweep -= std::f64::consts::TAU;
+    }
+    let r = (seg.start[0] - c[0]).hypot(seg.start[1] - c[1]);
+    let steps = ((sweep.abs() / 0.1).ceil() as usize).clamp(2, 128);
+    (0..steps)
+        .map(|k| {
+            let a = a0 + sweep * k as f64 / steps as f64;
+            [c[0] + r * a.cos(), c[1] + r * a.sin()]
+        })
+        .collect()
+}
+
+/// The middle of a segment and the unit way along it there.
+fn midway(seg: &cam::geom::Segment) -> ([f64; 2], [f64; 2]) {
+    let unit = |v: [f64; 2]| {
+        let n = v[0].hypot(v[1]);
+        if n > 1e-12 { [v[0] / n, v[1] / n] } else { [1.0, 0.0] }
+    };
+    match seg.arc {
+        None => (
+            [(seg.start[0] + seg.end[0]) / 2.0, (seg.start[1] + seg.end[1]) / 2.0],
+            unit([seg.end[0] - seg.start[0], seg.end[1] - seg.start[1]]),
+        ),
+        Some((c, ccw)) => {
+            let points = sampled(seg);
+            let at = points.get(points.len() / 2).copied().unwrap_or(seg.start);
+            let radial = [at[0] - c[0], at[1] - c[1]];
+            let tangent = if ccw { [-radial[1], radial[0]] } else { [radial[1], -radial[0]] };
+            (at, unit(tangent))
+        }
+    }
 }
 
 fn operation_delete(s: &mut Session, p: &Value) -> Result<Value> {

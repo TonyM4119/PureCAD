@@ -109,6 +109,12 @@ pub struct SetupForm {
     pub offset_order: usize,
     /// 0 millimetres, 1 inches.
     pub units: usize,
+    /// Fusion's Operation Type: Milling, the only one there is.
+    pub operation_type: usize,
+    /// Edit Expression from a field's ⋮ menu: the field's label and the text being edited.
+    pub expression: Option<(String, String)>,
+    /// Whether a new setup's fields were filled from the user defaults yet.
+    pub defaults_applied: bool,
     /// The stock's size as last worked out, for the parameters it was worked out from.
     pub preview: Option<(String, Result<Value, String>)>,
     /// The model's sizes as last worked out: what a fixed stock's empty sizes start from.
@@ -276,6 +282,8 @@ pub struct OperationForm {
     pub chains: crate::dialogs_cam_chains::Chains,
     /// The arguments the heights shown in the view were last worked out from.
     pub heights_key: String,
+    /// The arguments `cam.operation.chains` was last run with.
+    pub chains_key: String,
     /// The rest of Fusion's Passes tab.
     pub more: MorePasses,
     /// The ⋮ menu's Edit Expression: the row (its English label) and the text being edited.
@@ -492,41 +500,59 @@ fn op_field<'a>(f: &'a mut OperationForm, param: &str) -> Option<crate::cam_fiel
     })
 }
 
-/// The ⋮ menus' work after the rows: a user default saved or put back, the system default put
-/// back, the expression editor opened, or the parameter's name copied.
+/// The field of a form that a parameter is.
+type FieldOf<F> = for<'a> fn(&'a mut F, &str) -> Option<crate::cam_field_menu::FieldRef<'a>>;
+
+/// The ⋮ menus' work after an operation's rows (see [`run_field_menus`]).
 fn field_menus(app: &SolveApp, ui: &mut egui::Ui, f: &mut OperationForm) {
+    let op = f.op;
+    run_field_menus(app, ui, op.kind_id(), f, op_param, op_field, || operation_form(app, op, None), |f| &mut f.expression);
+}
+
+/// The ⋮ menus' work after the rows: a user default saved or put back, the system default put
+/// back (from `fresh`, a new form), the expression editor opened, or the parameter's name copied.
+/// User defaults are kept for each `kind` (an operation's, or "setup").
+fn run_field_menus<F>(
+    app: &SolveApp,
+    ui: &mut egui::Ui,
+    kind: &str,
+    f: &mut F,
+    param: fn(&str) -> Option<&'static str>,
+    field: FieldOf<F>,
+    fresh: impl Fn() -> F,
+    expression: fn(&mut F) -> &mut Option<(String, String)>,
+) {
     use crate::cam_field_menu::Action;
-    let kind = f.op.kind_id();
     let mut asked: Vec<(String, &'static str, Action)> = Vec::new();
-    crate::cam_field_menu::finish(ui, op_param, |label, param, action| asked.push((label.to_string(), param, action)));
-    for (label, param, action) in asked {
+    crate::cam_field_menu::finish(ui, param, |label, p, action| asked.push((label.to_string(), p, action)));
+    for (label, p, action) in asked {
         match action {
             Action::SaveUser => {
-                if let Some(v) = op_field(f, param).map(|r| r.get()) {
-                    crate::cam_field_menu::save_user_default(ui.ctx(), kind, param, v);
+                if let Some(v) = field(f, p).map(|r| r.get()) {
+                    crate::cam_field_menu::save_user_default(ui.ctx(), kind, p, v);
                 }
             }
             Action::ResetUser => {
-                if let (Some(v), Some(mut r)) = (crate::cam_field_menu::user_default(ui.ctx(), kind, param), op_field(f, param)) {
+                if let (Some(v), Some(mut r)) = (crate::cam_field_menu::user_default(ui.ctx(), kind, p), field(f, p)) {
                     r.set(&v);
                 }
             }
             Action::ResetSystem => {
-                let mut fresh = operation_form(app, f.op, None);
-                if let (Some(v), Some(mut r)) = (op_field(&mut fresh, param).map(|r| r.get()), op_field(f, param)) {
+                let mut new = fresh();
+                if let (Some(v), Some(mut r)) = (field(&mut new, p).map(|r| r.get()), field(f, p)) {
                     r.set(&v);
                 }
             }
             Action::Expression => {
-                if let Some(v) = op_field(f, param).map(|r| r.get()) {
-                    f.expression = Some((label, v));
+                if let Some(v) = field(f, p).map(|r| r.get()) {
+                    *expression(f) = Some((label, v));
                 }
             }
-            Action::CopyName => ui.ctx().copy_text(param.to_string()),
+            Action::CopyName => ui.ctx().copy_text(p.to_string()),
         }
     }
     // Edit Expression: the field's text in a box of its own, put back on Enter or OK.
-    if let Some((label, mut text)) = f.expression.take() {
+    if let Some((label, mut text)) = expression(f).take() {
         let title = format!("{}: {}", app.tr_label("Edit Expression"), app.tr_label(&label));
         let mut keep = true;
         crate::ui_kit::section(ui, "cam_op_expression", &title, true, |ui| {
@@ -534,7 +560,7 @@ fn field_menus(app: &SolveApp, ui: &mut egui::Ui, f: &mut OperationForm) {
             ui.horizontal(|ui| {
                 let ok = crate::ui_kit::button(ui, app.tr_label("OK"), crate::ui_kit::Button::Primary).clicked();
                 if ok || enter {
-                    if let Some(mut r) = op_param(&label).and_then(|p| op_field(f, p)) {
+                    if let Some(mut r) = param(&label).and_then(|p| field(f, p)) {
                         r.set(text.trim());
                     }
                     keep = false;
@@ -545,7 +571,96 @@ fn field_menus(app: &SolveApp, ui: &mut egui::Ui, f: &mut OperationForm) {
             });
         });
         if keep {
-            f.expression = Some((label, text));
+            *expression(f) = Some((label, text));
+        }
+    }
+}
+
+/// Each setup field the ⋮ menu offers, by the English label its row is drawn with, and the
+/// parameter it sets.
+const SETUP_PARAMS: &[(&str, &str)] = &[
+    ("Name", "name"),
+    ("Machine", "machine"),
+    ("Operation Type", "operation_type"),
+    ("Orientation", "wcs_orientation"),
+    ("Flip X Axis", "wcs_flip_x"),
+    ("Flip Y Axis", "wcs_flip_y"),
+    ("Flip Z Axis", "wcs_flip_z"),
+    ("Origin", "wcs_origin"),
+    ("Box Face", "wcs_box_face"),
+    ("Stock Point", "wcs_stock_point"),
+    ("Radial Clearance", "fixture_radial_clearance"),
+    ("Axial Clearance", "fixture_axial_clearance"),
+    ("Mode", "stock_mode"),
+    ("Stock Offset Mode", "stock_offset_mode"),
+    ("Stock Side Offset", "stock_side_offset"),
+    ("Stock Top Offset", "stock_top_offset"),
+    ("Stock Bottom Offset", "stock_bottom_offset"),
+    ("Radial Stock Offset", "stock_radial_offset"),
+    ("Frontside Stock Offset", "stock_frontside_offset"),
+    ("Backside Stock Offset", "stock_backside_offset"),
+    ("Round Up to Nearest", "stock_round_up"),
+    ("Ground Stock at Model Origin", "stock_ground"),
+    ("Stock Material", "stock_material"),
+    ("Program Name/Number", "program_name"),
+    ("Program Comment", "program_comment"),
+    ("Program Units", "program_units"),
+    ("WCS Offset", "wcs_offset"),
+    ("Multiple WCS Offsets", "multiple_wcs_offsets"),
+    ("Number of WCS Offsets", "wcs_offset_count"),
+    ("Order", "wcs_offset_order"),
+];
+
+fn setup_param(label: &str) -> Option<&'static str> {
+    SETUP_PARAMS.iter().find(|(l, _)| *l == label).map(|(_, p)| *p)
+}
+
+/// The field of `f` that setup parameter `param` is.
+fn setup_field<'a>(f: &'a mut SetupForm, param: &str) -> Option<crate::cam_field_menu::FieldRef<'a>> {
+    use crate::cam_field_menu::FieldRef::{Choice, Flag, Text};
+    // Which flip is which follows the orientation: Z and X, Z and Y, or X and Y.
+    let (first, second) = match f.wcs() {
+        WcsMode::ZX => ("wcs_flip_z", "wcs_flip_x"),
+        WcsMode::ZY => ("wcs_flip_z", "wcs_flip_y"),
+        WcsMode::XY => ("wcs_flip_x", "wcs_flip_y"),
+        WcsMode::Model | WcsMode::CoordinateSystem => ("", ""),
+    };
+    Some(match param {
+        "name" => Text(&mut f.name),
+        "machine" => Choice(&mut f.dialect),
+        "operation_type" => Choice(&mut f.operation_type),
+        "wcs_orientation" => Choice(&mut f.wcs_mode),
+        p if p == first => Flag(&mut f.flip_first),
+        p if p == second => Flag(&mut f.flip_second),
+        "wcs_origin" => Choice(&mut f.origin_on),
+        "wcs_box_face" => Choice(&mut f.origin_level),
+        "wcs_stock_point" => Choice(&mut f.origin_point),
+        "fixture_radial_clearance" => Text(&mut f.fixture_radial),
+        "fixture_axial_clearance" => Text(&mut f.fixture_axial),
+        "stock_mode" => Choice(&mut f.stock_mode),
+        "stock_offset_mode" => Choice(&mut f.offset_mode),
+        "stock_side_offset" | "stock_radial_offset" => Text(&mut f.stock_side),
+        "stock_top_offset" | "stock_frontside_offset" => Text(&mut f.stock_top),
+        "stock_bottom_offset" | "stock_backside_offset" => Text(&mut f.stock_bottom),
+        "stock_round_up" => Text(&mut f.round_up),
+        "stock_ground" => Flag(&mut f.ground),
+        "stock_material" => Choice(&mut f.material),
+        "program_name" => Text(&mut f.program),
+        "program_comment" => Text(&mut f.comment),
+        "program_units" => Choice(&mut f.units),
+        "wcs_offset" => Text(&mut f.work_offset),
+        "multiple_wcs_offsets" => Flag(&mut f.multiple_offsets),
+        "wcs_offset_count" => Text(&mut f.work_offsets),
+        "wcs_offset_order" => Choice(&mut f.offset_order),
+        _ => return None,
+    })
+}
+
+/// A new setup's fields filled from the user defaults saved with the ⋮ menus.
+fn apply_setup_defaults(ctx: &egui::Context, f: &mut SetupForm) {
+    for (_, param) in SETUP_PARAMS {
+        if let (Some(v), Some(mut r)) = (crate::cam_field_menu::user_default(ctx, "setup", param), setup_field(f, param)) {
+            r.set(&v);
         }
     }
 }
@@ -895,36 +1010,12 @@ fn setup_inputs(app: &SolveApp, setup: Option<&CamSetup>) -> Vec<SelInput> {
     out
 }
 
-/// The pick fields shown: on the Setup tab the orientation's axis picks or coordinate system,
-/// the origin point when used, the model and the fixtures; on the Stock tab the stock body or a
-/// round stock's axis when used; an operation's geometry.
+/// The pick fields shown above an operation's rows: its geometry, or on the Linking tab its
+/// positions.
 pub fn shown_picks(c: &Cam, count: usize) -> Vec<std::ops::Range<usize>> {
     match c {
-        Cam::Setup(f) => {
-            let mut out = Vec::new();
-            if f.tab == 0 {
-                if let Some(first) = wcs_picks(f.wcs()) {
-                    out.push(first..first + 2);
-                }
-                if f.wcs() == WcsMode::CoordinateSystem {
-                    out.push(PICK_CSYS..PICK_CSYS + 1);
-                } else if f.origin() == OriginOn::Point {
-                    out.push(PICK_ORIGIN..PICK_ORIGIN + 1);
-                }
-                out.push(PICK_MODEL..PICK_MODEL + 1);
-                out.push(PICK_FIXTURES..PICK_FIXTURES + 1);
-            }
-            if f.tab == 1 {
-                if f.mode().from_body() {
-                    out.push(PICK_STOCK..PICK_STOCK + 1);
-                }
-                if f.mode().is_round() && f.select_axis {
-                    out.push(PICK_STOCK_AXIS..PICK_STOCK_AXIS + 1);
-                }
-            }
-            out.retain(|r| r.end <= count);
-            out
-        }
+        // The setup's picks are drawn among its sections (see `setup_tab_rows`).
+        Cam::Setup(_) => Vec::new(),
         Cam::Operation(f) if f.shown() == OpTab::Geometry => std::iter::once(0..count.min(1)).collect(),
         // Fusion's Positions: picked on the Linking tab.
         Cam::Operation(f) if f.shown() == OpTab::Linking && count > 1 => std::iter::once(1..count).collect(),
@@ -1004,6 +1095,10 @@ fn setup_form(app: &SolveApp, setup: Option<&CamSetup>) -> SetupForm {
         work_offsets: s.program.work_offsets.max(2).to_string(),
         offset_order: usize::from(!s.program.by_operation),
         units: usize::from(s.post.units == solidcraft_engine::cam::Units::Inches || (setup.is_none() && app.session.doc.units == "in")),
+        operation_type: 0,
+        expression: None,
+        // An existing setup keeps its own values.
+        defaults_applied: setup.is_some(),
         preview: None,
         model: None,
     }
@@ -1132,6 +1227,7 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
             _ => Default::default(),
         },
         heights_key: String::new(),
+        chains_key: String::new(),
         expression: None,
         defaults_applied: existing.is_some(),
         more: more_passes_form(app, &passes.more, tool.diameter, existing.map_or(0.0, |o| o.stock_to_leave), tool.feed),
@@ -1155,12 +1251,24 @@ pub fn for_operation(app: &SolveApp, id: u64) -> Option<Dialog> {
     Some(d)
 }
 
-pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, c: &mut Cam, inputs: &mut [SelInput], extra: &Map<String, Value>) -> bool {
+pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, d: &mut Dialog) -> bool {
+    // The setup's picks are drawn among its sections, so its rows take the whole dialog.
+    if let Kind::Cam(Cam::Setup(f)) = &d.kind {
+        let mut f = f.clone();
+        let enter = setup_rows(app, ui, &mut f, d);
+        if let Kind::Cam(Cam::Setup(form)) = &mut d.kind {
+            *form = f;
+        }
+        return enter;
+    }
+    let Kind::Cam(c) = &mut d.kind else { return false };
+    let (inputs, extra) = (&mut d.inputs, &d.extra);
     match c {
-        Cam::Setup(f) => setup_rows(app, ui, f, inputs, extra),
+        Cam::Setup(_) => false,
         Cam::Operation(f) => {
             let enter = operation_rows(app, ui, f, inputs);
             heights_preview(app, f, inputs, extra);
+            chains_preview(app, f, inputs, extra);
             enter
         }
         Cam::Library(f) => crate::dialogs_tool_library::rows(app, ui, f),
@@ -1191,14 +1299,37 @@ pub fn tab_strip(app: &SolveApp, ui: &mut egui::Ui, c: &mut Cam) {
     }
 }
 
-fn setup_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut SetupForm, inputs: &[SelInput], extra: &Map<String, Value>) -> bool {
+fn setup_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut SetupForm, d: &mut Dialog) -> bool {
+    if !f.defaults_applied {
+        f.defaults_applied = true;
+        apply_setup_defaults(ui.ctx(), f);
+    }
+    crate::cam_field_menu::begin(ui);
+    let enter = setup_tab_rows(app, ui, f, d);
+    run_field_menus(app, ui, "setup", f, setup_param, setup_field, || setup_form(app, None), |f| &mut f.expression);
+    // Worked out on every tab, so the view shows the stock whichever tab is open; its sizes are
+    // listed on the Stock tab.
+    let extra = d.extra.clone();
+    stock_preview(app, ui, f, &d.inputs, &extra);
+    enter
+}
+
+/// The setup's tabs as Fusion lays them out, with each pick in its own section: the axes, the
+/// coordinate system and the origin point under Work Coordinate System, the model under Model,
+/// the fixtures under Fixture, and the stock body or axis under Stock.
+fn setup_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut SetupForm, d: &mut Dialog) -> bool {
     let mut enter = false;
     let dialects = solidcraft_engine::cam::dialects();
     let names: Vec<String> = dialects.iter().map(|d| d.label().to_string()).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let tr = |app: &SolveApp, list: &[&str]| -> Vec<String> { list.iter().map(|l| app.tr_label(l).to_string()).collect() };
     let check = |app: &SolveApp, ui: &mut egui::Ui, label: &str, on: &mut bool| {
-        crate::ui_kit::row(ui, app.tr_label(label), |ui| ui.checkbox(on, ""));
+        crate::cam_field_menu::check(ui, app.tr_label(label), label, on);
+    };
+    let picks = |app: &SolveApp, ui: &mut egui::Ui, d: &mut Dialog, first: usize| {
+        if first < d.inputs.len() {
+            crate::dialogs::input_rows_range(d, ui, &app.session, app.preferences.origin_plane_names, first..first + 1);
+        }
     };
     match f.tab {
         0 => {
@@ -1207,8 +1338,7 @@ fn setup_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut SetupForm, inputs: 
             });
             crate::ui_kit::section(ui, "cam_setup_setup", "Setup", true, |ui| {
                 enter |= text_row(ui, "Name", &mut f.name, "").0;
-                let mut milling = 0;
-                choice_row(ui, "Operation Type", "cam_operation_type", &mut milling, &[app.tr_label("Milling")]);
+                choice_row(ui, "Operation Type", "cam_operation_type", &mut f.operation_type, &[app.tr_label("Milling")]);
             });
             crate::ui_kit::section(ui, "cam_setup_wcs", "Work Coordinate System (WCS)", true, |ui| {
                 let modes: Vec<String> = WcsMode::ALL.iter().map(|m| app.tr_label(wcs_label(*m)).to_string()).collect();
@@ -1220,25 +1350,37 @@ fn setup_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut SetupForm, inputs: 
                     WcsMode::XY => Some(("Flip X Axis", "Flip Y Axis")),
                     WcsMode::Model | WcsMode::CoordinateSystem => None,
                 };
-                if let Some((first, second)) = flips {
+                // Each axis pick, then its flip.
+                if let (Some((first, second)), Some(pick)) = (flips, wcs_picks(f.wcs())) {
+                    picks(app, ui, d, pick);
                     check(app, ui, first, &mut f.flip_first);
+                    picks(app, ui, d, pick + 1);
                     check(app, ui, second, &mut f.flip_second);
                 }
                 // A coordinate system places the origin too.
-                if f.wcs() != WcsMode::CoordinateSystem {
+                if f.wcs() == WcsMode::CoordinateSystem {
+                    picks(app, ui, d, PICK_CSYS);
+                } else {
                     let on: Vec<String> = ORIGIN_ON.iter().map(|o| app.tr_label(o.0).to_string()).collect();
                     let on: Vec<&str> = on.iter().map(String::as_str).collect();
                     choice_row(ui, "Origin", "cam_origin_on", &mut f.origin_on, &on);
+                    if f.origin() == OriginOn::Point {
+                        picks(app, ui, d, PICK_ORIGIN);
+                    }
                     if matches!(f.origin(), OriginOn::Stock | OriginOn::Model) {
                         let levels = [app.tr_label("Top"), app.tr_label("Bottom")];
                         choice_row(ui, "Box Face", "cam_origin_level", &mut f.origin_level, &levels);
                         let points = tr(app, BOX_POINTS);
                         let points: Vec<&str> = points.iter().map(String::as_str).collect();
-                        choice_row(ui, "Box Point", "cam_origin_point", &mut f.origin_point, &points);
+                        choice_row(ui, "Stock Point", "cam_origin_point", &mut f.origin_point, &points);
                     }
                 }
             });
+            crate::ui_kit::section(ui, "cam_setup_model", "Model", true, |ui| {
+                picks(app, ui, d, PICK_MODEL);
+            });
             crate::ui_kit::section(ui, "cam_setup_fixture", "Fixture", true, |ui| {
+                picks(app, ui, d, PICK_FIXTURES);
                 enter |= expr_row(ui, "Radial Clearance", &mut f.fixture_radial);
                 enter |= expr_row(ui, "Axial Clearance", &mut f.fixture_axial);
             });
@@ -1249,6 +1391,9 @@ fn setup_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut SetupForm, inputs: 
                 let modes: Vec<&str> = modes.iter().map(String::as_str).collect();
                 choice_row(ui, "Mode", "cam_stock_mode", &mut f.stock_mode, &modes);
                 let mode = f.mode();
+                if mode.from_body() {
+                    picks(app, ui, d, PICK_STOCK);
+                }
                 // A fixed stock's empty sizes start at the model's, as last worked out.
                 if let Some(model) = f.model.clone() {
                     let at = |v: &Value| v.as_f64().filter(|v| *v > 0.0).map(|v| shown(app, v));
@@ -1308,6 +1453,9 @@ fn setup_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut SetupForm, inputs: 
                     }
                     StockMode::Cylinder | StockMode::Tube => {
                         check(app, ui, "Select Axis", &mut f.select_axis);
+                        if f.select_axis {
+                            picks(app, ui, d, PICK_STOCK_AXIS);
+                        }
                         enter |= expr_row(ui, "Stock Diameter", &mut f.stock_diameter);
                         if mode == StockMode::Tube {
                             enter |= expr_row(ui, "Stock Inner Diameter", &mut f.stock_inner);
@@ -1318,6 +1466,9 @@ fn setup_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut SetupForm, inputs: 
                     }
                     StockMode::RelativeCylinder | StockMode::RelativeTube => {
                         check(app, ui, "Select Axis", &mut f.select_axis);
+                        if f.select_axis {
+                            picks(app, ui, d, PICK_STOCK_AXIS);
+                        }
                         enter |= expr_row(ui, "Radial Stock Offset", &mut f.stock_side);
                         enter |= expr_row(ui, "Frontside Stock Offset", &mut f.stock_top);
                         enter |= expr_row(ui, "Backside Stock Offset", &mut f.stock_bottom);
@@ -1356,9 +1507,6 @@ fn setup_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut SetupForm, inputs: 
             });
         }
     }
-    // Worked out on every tab, so the view shows the stock whichever tab is open; its sizes are
-    // listed on the Stock tab.
-    stock_preview(app, ui, f, inputs, extra);
     enter
 }
 
@@ -1492,6 +1640,38 @@ fn heights_preview(app: &mut SolveApp, f: &mut OperationForm, inputs: &[SelInput
     }
     f.heights_key = key;
     app.manufacture.heights = args.and_then(|a| app.session.execute("cam.operation.heights", &a).ok());
+}
+
+/// The chain open in its own window, drawn on the model with an arrow the way the tool runs it
+/// (`cam.operation.chains`), as Fusion shows a picked chain's direction; worked out again when
+/// the chain or the operation's side or direction changes.
+fn chains_preview(app: &mut SolveApp, f: &mut OperationForm, inputs: &[SelInput], extra: &Map<String, Value>) {
+    let editing = f.chains.editing.as_ref().map(|(i, _)| *i).filter(|_| f.shown() == OpTab::Geometry);
+    let args = editing.and_then(|i| {
+        let mut grouped = f.chains.clone();
+        if let Some(input) = inputs.first() {
+            crate::dialogs_cam_chains::sync(app, &mut grouped, &mut input.clone());
+        }
+        let one = crate::dialogs_cam_chains::Chains { list: vec![grouped.list.get(i)?.clone()], ..grouped };
+        let chains = crate::dialogs_cam_chains::args(app, &one).ok()?;
+        if chains.is_empty() {
+            return None;
+        }
+        let mut args = heights_args(app, f, inputs, extra)?;
+        let map = args.as_object_mut()?;
+        map.insert("chains".into(), json!(chains));
+        if f.op == Op::Contour {
+            map.insert("side".into(), json!(["outside", "inside", "on"].get(f.side).copied().unwrap_or("outside")));
+        }
+        map.insert("direction".into(), json!(if f.direction == 1 { "conventional" } else { "climb" }));
+        Some(args)
+    });
+    let key = args.as_ref().map_or_else(String::new, Value::to_string);
+    if key == f.chains_key {
+        return;
+    }
+    f.chains_key = key;
+    app.manufacture.chains = args.and_then(|a| app.session.execute("cam.operation.chains", &a).ok());
 }
 
 /// The arguments `cam.operation.heights` needs: the operation (an edit) or its kind, the depth,

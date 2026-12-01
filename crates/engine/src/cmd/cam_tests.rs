@@ -581,6 +581,27 @@ fn bad_chains_are_refused() {
 }
 
 #[test]
+fn the_chains_preview_shows_each_loop_the_way_the_tool_runs_it() {
+    let (mut s, _) = plate();
+    run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 0}));
+    let chains = json!([{"chain": "face_contours", "faces": [{"face": [50, 30, 10]}], "loops": "outer"}]);
+    let area = |reply: &Value| {
+        let pts = reply["chains"][0]["loops"][0]["points"].as_array().unwrap().clone();
+        let p: Vec<[f64; 3]> = pts.iter().map(|p| serde_json::from_value(p.clone()).unwrap()).collect();
+        p.windows(2).map(|w| w[0][0] * w[1][1] - w[1][0] * w[0][1]).sum::<f64>() / 2.0
+    };
+    let climb = run(&mut s, "cam.operation.chains", json!({"kind": "contour", "chains": chains, "depth": 2}));
+    assert_eq!(s.doc.cam.setups[0].operations.len(), 0, "a preview keeps nothing");
+    assert!(area(&climb) < 0.0, "climbing round an outside runs clockwise: {climb}");
+    let dir: [f64; 3] = serde_json::from_value(climb["chains"][0]["loops"][0]["arrow"]["dir"].clone()).unwrap();
+    assert!((dir[0].hypot(dir[1]) - 1.0).abs() < 1e-6);
+    let conventional = run(&mut s, "cam.operation.chains", json!({"kind": "contour", "chains": chains, "depth": 2, "direction": "conventional"}));
+    assert!(area(&conventional) > 0.0);
+    // No chains, no loops; a face operation has none.
+    assert_eq!(run(&mut s, "cam.operation.chains", json!({"kind": "face"}))["chains"], json!([]));
+}
+
+#[test]
 fn the_heights_preview_places_each_height_over_the_stock_without_keeping_anything() {
     let (mut s, sketch) = plate();
     run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 0}));

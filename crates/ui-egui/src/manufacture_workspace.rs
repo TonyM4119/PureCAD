@@ -48,6 +48,9 @@ pub struct State {
     /// An operation dialog's heights as `cam.operation.heights` last gave them, drawn as planes
     /// over the stock while its Heights tab is open.
     pub heights: Option<serde_json::Value>,
+    /// The chain open in its own window as `cam.operation.chains` last gave it, drawn with the
+    /// way the tool runs it.
+    pub chains: Option<serde_json::Value>,
     /// Setups and operations whose toolpaths the browser's eyes hide (by id), as Fusion's.
     pub hidden: std::collections::BTreeSet<u64>,
 }
@@ -332,6 +335,7 @@ pub fn paint_toolpaths(app: &SolveApp, painter: &egui::Painter, proj: &crate::vi
         return;
     }
     paint_heights(app, painter, proj);
+    paint_chains(app, painter, proj);
     let Some(g) = app.manufacture.generated.as_ref() else {
         return;
     };
@@ -400,6 +404,46 @@ fn paint_heights(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport
         let rect = egui::Rect::from_min_size(at, galley.size() + egui::vec2(8.0, 4.0));
         painter.rect_filled(rect, 2.0, colour);
         painter.galley(rect.min + egui::vec2(4.0, 2.0), galley, t.panel);
+    }
+}
+
+/// The chain being edited: its loops over the model, and on each an arrow the way the tool
+/// runs it (Fusion's red arrow).
+fn paint_chains(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Proj) {
+    let editing = match app.dialog.as_ref().map(|d| &d.kind) {
+        Some(crate::dialogs::Kind::Cam(crate::dialogs_manufacture::Cam::Operation(f))) => f.chains.editing.is_some(),
+        _ => false,
+    };
+    if !editing {
+        return;
+    }
+    let Some(reply) = app.manufacture.chains.as_ref() else { return };
+    let t = solidcraft_theme::Tokens::get();
+    let loops = reply["chains"].as_array().into_iter().flatten().flat_map(|c| c["loops"].as_array().into_iter().flatten());
+    for l in loops {
+        let points: Vec<[f64; 3]> = serde_json::from_value(l["points"].clone()).unwrap_or_default();
+        let screen: Vec<egui::Pos2> = points.iter().filter_map(|p| proj.to_screen_xyz(*p)).collect();
+        if screen.len() < 2 {
+            continue;
+        }
+        painter.add(egui::Shape::line(screen, egui::Stroke::new(2.5, t.accent)));
+        let at: Option<[f64; 3]> = serde_json::from_value(l["arrow"]["at"].clone()).ok();
+        let dir: Option<[f64; 3]> = serde_json::from_value(l["arrow"]["dir"].clone()).ok();
+        let (Some(at), Some(dir)) = (at, dir) else { continue };
+        let tip = [at[0] + dir[0], at[1] + dir[1], at[2] + dir[2]];
+        let (Some(a), Some(b)) = (proj.to_screen_xyz(at), proj.to_screen_xyz(tip)) else { continue };
+        let way = (b - a).normalized();
+        if !way.x.is_finite() || !way.y.is_finite() {
+            continue;
+        }
+        // A fixed size on screen, whatever the zoom.
+        let size = t.control_height * 1.2;
+        let start = a - way * size * 0.5;
+        let end = a + way * size * 0.5;
+        let side = egui::vec2(-way.y, way.x) * size * 0.3;
+        let stroke = egui::Stroke::new(3.0, t.error);
+        painter.line_segment([start, end], stroke);
+        painter.add(egui::Shape::convex_polygon(vec![end + way * size * 0.25, end - side, end + side], t.error, egui::Stroke::NONE));
     }
 }
 
