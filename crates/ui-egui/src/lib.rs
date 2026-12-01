@@ -39,6 +39,7 @@ pub mod browser_search;
 mod browser_search_tests;
 mod brush_3d;
 pub mod cam_field_menu;
+pub mod cam_post_window;
 pub mod cam_simulate;
 pub mod canvas;
 mod card_resize;
@@ -5634,6 +5635,7 @@ impl SolveApp {
         issue_report::CadInput::block(self, ui, report_input);
         params_dialog::show(self, ui.ctx());
         cam_simulate::show(self, ui.ctx());
+        cam_post_window::show(self, ui.ctx());
         design_properties::show(self, ui.ctx());
         sketch_report::show(self, ui.ctx());
         design_report::show(self, ui.ctx());

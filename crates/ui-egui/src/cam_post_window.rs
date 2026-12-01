@@ -1,0 +1,232 @@
+//! The NC Program window that Post Process opens, laid out as Fusion's: a Settings tab (the
+//! post-processor, the program's name, file name, comment and units, and the post's
+//! properties) and an Operations tab (the setup's operations, each ticked to be posted). Post
+//! asks where to save the file and runs `cam.post` with these choices for this run only; the
+//! setup keeps its own.
+//!
+//! Only the properties PureCAD's posts act on are listed; Fusion's machine-specific ones (a
+//! Haas's park position or machine type) belong to Autodesk's posts and are not copied.
+
+use std::collections::BTreeSet;
+
+use serde_json::{Map, Value, json};
+
+use crate::SolveApp;
+
+/// What the window shows and the choices made in it.
+pub struct PostWindow {
+    pub setup: u64,
+    /// 0 Settings, 1 Operations.
+    tab: usize,
+    /// An index into `solidcraft_engine::cam::dialects()`.
+    dialect: usize,
+    program: String,
+    file: String,
+    comment: String,
+    /// 0 document units, 1 inches, 2 millimetres.
+    units: usize,
+    line_numbers: bool,
+    comments: bool,
+    arcs: bool,
+    arc_tolerance: String,
+    /// 0 the post's default, 1 yes, 2 no.
+    tool_length_offset: usize,
+    canned_cycles: bool,
+    probe_work_zero: bool,
+    /// The operations to post, by id.
+    ticked: BTreeSet<u64>,
+    /// Why Post cannot go ahead, shown under the rows.
+    error: Option<String>,
+}
+
+/// Opens the window for `setup` (else the last one); from an operation's menu only that
+/// operation is ticked, as Fusion's, else every one that is not suppressed.
+pub fn open(app: &mut SolveApp, setup: Option<u64>, operation: Option<u64>) {
+    let setups = &app.session.doc.cam.setups;
+    let of_op = operation.and_then(|op| setups.iter().find(|s| s.operations.iter().any(|o| o.id == op)));
+    let Some(s) = of_op.or_else(|| setup.and_then(|id| setups.iter().find(|s| s.id == id))).or(setups.last()) else {
+        app.set_status(tr!(app, "manufacture.no_setup"), true);
+        return;
+    };
+    let dialects = solidcraft_engine::cam::dialects();
+    let dialect = dialects.iter().position(|d| d.id() == s.dialect).unwrap_or(0);
+    let ticked = match operation {
+        Some(op) => BTreeSet::from([op]),
+        None => s.operations.iter().filter(|o| !o.suppressed).map(|o| o.id).collect(),
+    };
+    let p = &s.post;
+    let window = PostWindow {
+        setup: s.id,
+        tab: 0,
+        dialect,
+        program: s.program.number.clone(),
+        file: s.program.number.clone(),
+        comment: s.program.comment.clone(),
+        units: if p.units == solidcraft_engine::cam::Units::Inches { 1 } else { 2 },
+        line_numbers: p.line_numbers,
+        comments: p.comments,
+        arcs: p.arcs,
+        arc_tolerance: crate::dialogs_tool_library::shown_len(app, p.arc_tolerance),
+        tool_length_offset: match p.tool_length_offset {
+            None => 0,
+            Some(true) => 1,
+            Some(false) => 2,
+        },
+        canned_cycles: p.canned_cycles,
+        probe_work_zero: p.probe_work_zero,
+        ticked,
+        error: None,
+    };
+    app.manufacture.post = Some(window);
+}
+
+/// The window, each frame while it is open.
+pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
+    let Some(mut w) = app.manufacture.post.take() else { return };
+    // The setup was deleted while the window was open.
+    let Some(setup) = app.session.doc.cam.setup(w.setup).cloned() else { return };
+    let title = app.tr_label("NC Program").to_string();
+    let (post, cancel) = (app.tr_label("Post").to_string(), app.tr_label("Cancel").to_string());
+    let valid = !w.ticked.is_empty();
+    let (closed, action) = crate::ui_kit::Window::new(egui::Id::unique("sc_cam_nc_program"), "cam_post", &title)
+        .fields()
+        .actions(&post, &cancel, None)
+        .show(ctx, valid, |ui| {
+            let labels = [app.tr_label("Settings"), app.tr_label("Operations")];
+            let config = crate::ui_kit::Segments { page_switch: true, compact: true, ..Default::default() };
+            crate::ui_kit::segmented(ui, &mut w.tab, &labels, config);
+            if w.tab == 0 {
+                settings_tab(app, ui, &mut w);
+            } else {
+                operations_tab(app, ui, &mut w, &setup);
+            }
+            if let Some(why) = &w.error {
+                crate::ui_kit::status_line(ui, why, crate::ui_kit::StatusTone::Error);
+            }
+        });
+    if action == crate::ui_kit::Action::Ok {
+        match args(app, &w, &setup) {
+            Ok(params) => {
+                let ext = solidcraft_engine::cam::dialects().get(w.dialect).map_or("nc", |d| d.extension());
+                let stem = if w.file.trim().is_empty() { w.program.trim() } else { w.file.trim() };
+                let name = format!("{stem}.{ext}");
+                app.pick_save_command(&name, &[ext], "cam.post", params);
+                return;
+            }
+            Err(why) => w.error = Some(why),
+        }
+    } else if closed || action == crate::ui_kit::Action::Cancel {
+        return;
+    }
+    app.manufacture.post = Some(w);
+}
+
+fn settings_tab(app: &SolveApp, ui: &mut egui::Ui, w: &mut PostWindow) {
+    let dialects = solidcraft_engine::cam::dialects();
+    let names: Vec<&str> = dialects.iter().map(|d| d.label()).collect();
+    crate::ui_kit::section(ui, "cam_nc_machine", "Machine and post", true, |ui| {
+        crate::ui_kit::choice_row(ui, "Post", "cam_nc_dialect", &mut w.dialect, &names);
+    });
+    crate::ui_kit::section(ui, "cam_nc_program", "Program", true, |ui| {
+        crate::ui_kit::text_row(ui, "Name/number", &mut w.program, "");
+        crate::ui_kit::text_row(ui, "File name", &mut w.file, "");
+        crate::ui_kit::text_row(ui, "Comment", &mut w.comment, "");
+        let ext = dialects.get(w.dialect).map_or("nc", |d| d.extension());
+        crate::ui_kit::value_row(ui, "NC extension", &format!(".{ext}"));
+        let units = [app.tr_label("Document units"), app.tr_label("Inches"), app.tr_label("Millimetres")];
+        crate::ui_kit::choice_row(ui, "Unit", "cam_nc_units", &mut w.units, &units);
+    });
+    crate::ui_kit::section(ui, "cam_nc_properties", "Post properties", true, |ui| {
+        let check = |ui: &mut egui::Ui, label: &str, on: &mut bool| {
+            crate::ui_kit::row(ui, app.tr_label(label), |ui| ui.checkbox(on, ""));
+        };
+        check(ui, "Use sequence numbers", &mut w.line_numbers);
+        check(ui, "Show notes", &mut w.comments);
+        check(ui, "Output arcs", &mut w.arcs);
+        crate::ui_kit::expr_row(ui, "Arc tolerance", &mut w.arc_tolerance);
+        let offsets = [app.tr_label("Post default"), app.tr_label("Yes"), app.tr_label("No")];
+        crate::ui_kit::choice_row(ui, "Tool length offset", "cam_nc_tlo", &mut w.tool_length_offset, &offsets);
+        check(ui, "Use canned cycles", &mut w.canned_cycles);
+        check(ui, "Probe work zero", &mut w.probe_work_zero);
+    });
+}
+
+/// The setup and its operations, each with a tick, and what Fusion's table lists for them:
+/// the setup, the work offset and the tool.
+fn operations_tab(app: &SolveApp, ui: &mut egui::Ui, w: &mut PostWindow, setup: &solidcraft_engine::doc::cam::CamSetup) {
+    let t = solidcraft_theme::Tokens::get();
+    let all: Vec<u64> = setup.operations.iter().map(|o| o.id).collect();
+    let mut every = !all.is_empty() && all.iter().all(|id| w.ticked.contains(id));
+    crate::ui_kit::section(ui, "cam_nc_operations", "Operations", true, |ui| {
+        if ui.checkbox(&mut every, egui::RichText::new(&setup.name).strong()).changed() {
+            w.ticked = if every { all.iter().copied().collect() } else { BTreeSet::new() };
+        }
+        let offset = format!("G{}", 53 + u32::from(setup.program.work_offset.max(1)));
+        for op in &setup.operations {
+            ui.horizontal(|ui| {
+                ui.add_space(t.space_16);
+                let mut on = w.ticked.contains(&op.id);
+                if ui.checkbox(&mut on, &op.name).changed() {
+                    if on {
+                        w.ticked.insert(op.id);
+                    } else {
+                        w.ticked.remove(&op.id);
+                    }
+                }
+            });
+            let tool = format!("T{} {}", op.tool.number, op.tool.name);
+            ui.horizontal(|ui| {
+                ui.add_space(t.space_16 * 2.5);
+                let text = format!("{}: {} · {}: {} · {}: {}", app.tr_label("Setup"), setup.name, app.tr_label("Work Offset"), offset, app.tr_label("Tool"), tool);
+                ui.label(egui::RichText::new(text).size(t.font_small).color(t.text_dim));
+            });
+        }
+    });
+    if w.ticked.is_empty() {
+        crate::ui_kit::status_line(ui, app.tr_label("Tick an operation to post"), crate::ui_kit::StatusTone::Dim);
+    }
+}
+
+/// The `cam.post` parameters for this run, without the path the save dialog adds.
+fn args(app: &SolveApp, w: &PostWindow, setup: &solidcraft_engine::doc::cam::CamSetup) -> Result<Value, String> {
+    let dialect = solidcraft_engine::cam::dialects().get(w.dialect).map(|d| d.id().to_string()).unwrap_or_else(|| setup.dialect.clone());
+    let doc_inches = crate::prefs::unit_scale(&app.session.doc.units).1 == "in";
+    let inches = match w.units {
+        0 => doc_inches,
+        1 => true,
+        _ => false,
+    };
+    let scale = crate::prefs::unit_scale(&app.session.doc.units).0;
+    let tolerance = crate::prefs::parse_length_mm(&w.arc_tolerance, scale)
+        .filter(|v| *v > 0.0 && *v <= 10.0)
+        .ok_or_else(|| format!("{}: {}", app.tr_label("Arc tolerance"), w.arc_tolerance))?;
+    let mut settings = Map::new();
+    settings.insert("units".into(), json!(if inches { "inches" } else { "millimetres" }));
+    settings.insert("line_numbers".into(), json!(w.line_numbers));
+    settings.insert("comments".into(), json!(w.comments));
+    settings.insert("arcs".into(), json!(w.arcs));
+    settings.insert("arc_tolerance".into(), json!(tolerance));
+    settings.insert(
+        "tool_length_offset".into(),
+        match w.tool_length_offset {
+            1 => json!(true),
+            2 => json!(false),
+            _ => Value::Null,
+        },
+    );
+    settings.insert("canned_cycles".into(), json!(w.canned_cycles));
+    settings.insert("probe_work_zero".into(), json!(w.probe_work_zero));
+    // In the setup's order.
+    let operations: Vec<u64> = setup.operations.iter().map(|o| o.id).filter(|id| w.ticked.contains(id)).collect();
+    if operations.is_empty() {
+        return Err(app.tr_label("Tick an operation to post").to_string());
+    }
+    Ok(json!({
+        "setup": setup.id,
+        "dialect": dialect,
+        "operations": operations,
+        "settings": Value::Object(settings),
+        "program": w.program.trim(),
+        "comment": w.comment.trim(),
+    }))
+}

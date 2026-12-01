@@ -64,6 +64,8 @@ pub struct State {
     /// The operation picked with one click in the browser: its toolpath shows until another
     /// click on it, or in the view, lets it go.
     pub picked_op: Option<u64>,
+    /// The NC Program window, while Post Process has it open.
+    pub post: Option<crate::cam_post_window::PostWindow>,
 }
 
 /// Whether the toolpath of operation `op` in setup `setup` is shown: it still exists, its
@@ -175,13 +177,10 @@ pub fn start_action(app: &mut SolveApp, id: &str) -> bool {
             true
         }
         "cam.post" => {
-            let Some(setup) = app.session.doc.cam.setups.last().cloned() else {
-                app.set_status(tr!(app, "manufacture.no_setup"), true);
-                return true;
-            };
-            let ext = solidcraft_engine::cam::dialect(&setup.dialect).map_or("nc", |d| d.extension());
-            let name = format!("{}.{ext}", setup.program.number);
-            app.pick_save_command(&name, &[ext], "cam.post", serde_json::json!({ "setup": setup.id }));
+            // The NC Program window, for what is picked in the browser.
+            let setup = app.manufacture.picked.as_ref().map(|(id, _)| *id);
+            let operation = app.manufacture.picked_op;
+            crate::cam_post_window::open(app, setup, operation);
             true
         }
         _ => false,
@@ -326,15 +325,7 @@ pub fn menu_action(app: &mut SolveApp, id: &str, p: &serde_json::Value) {
         (None, None) => setups.iter().flat_map(|x| std::iter::once(x.id).chain(x.operations.iter().map(|o| o.id))).collect(),
     };
     match id {
-        "ui.camPost" => {
-            let Some(s) = setup.and_then(|s| setups.iter().find(|x| x.id == s)).or(setups.last()).cloned() else {
-                app.set_status(tr!(app, "manufacture.no_setup"), true);
-                return;
-            };
-            let ext = solidcraft_engine::cam::dialect(&s.dialect).map_or("nc", |d| d.extension());
-            let name = format!("{}.{ext}", s.program.number);
-            app.pick_save_command(&name, &[ext], "cam.post", serde_json::json!({ "setup": s.id }));
-        }
+        "ui.camPost" => crate::cam_post_window::open(app, setup, operation),
         "ui.camClear" => match (operation, app.manufacture.generated.as_mut()) {
             (Some(op), Some(g)) => g.operations.retain(|o| o.id != op),
             (None, Some(g)) if setup.is_none_or(|s| s == g.setup) => app.manufacture.generated = None,
