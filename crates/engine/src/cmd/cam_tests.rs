@@ -456,6 +456,19 @@ fn the_feed_height_is_where_rapids_down_stop() {
     let last_rapid_down = points.iter().zip(&rapid).filter(|(_, r)| **r).map(|(p, _)| p[2]).fold(f64::INFINITY, f64::min);
     assert!((last_rapid_down - 2.0).abs() < 1e-6, "{last_rapid_down}");
     assert!(points.iter().any(|p| (p[2] - 25.0).abs() < 1e-6), "it starts and ends at the clearance height");
+    // Several depths with a retract between them: after each retract the tool rapids on down
+    // to the feed height before feeding, as Fusion's, not from the retract height (20).
+    run(
+        &mut s,
+        "cam.operation.edit",
+        json!({"operation": s.doc.cam.setups[0].operations[0].id, "depth": 6, "step_down": 2, "lead_radius": 2, "vertical_lead_radius": 1}),
+    );
+    let generated = run(&mut s, "cam.generate", json!({}));
+    let op = &generated["operations"][0];
+    let points: Vec<[f64; 3]> = serde_json::from_value(op["points"].clone()).unwrap();
+    let rapid: Vec<bool> = serde_json::from_value(op["rapid"].clone()).unwrap();
+    let downs = points.iter().zip(&rapid).filter(|(p, r)| **r && (p[2] - 2.0).abs() < 1e-6).count();
+    assert!(downs >= 3, "a rapid down to the feed height before each of the 3 depths: {downs}");
     assert!(
         s.execute("cam.operation.edit", &json!({"operation": s.doc.cam.setups[0].operations[0].id, "top_height": {"from": "top_height"}})).is_err()
     );
@@ -796,7 +809,7 @@ fn a_setup_keeps_the_nc_program_windows_settings_and_techno_parks_at_the_end() {
     assert_eq!(kept.units, solidcraft_cam::Units::Inches);
     assert!(kept.techno.park_at_end);
     let gcode = run(&mut s, "cam.post", json!({}))["gcode"].as_str().unwrap().to_string();
-    assert!(gcode.ends_with("G79 Z0\n(UAO,1)\nG0 X20.5 Y98\nM30\n"), "{gcode}");
+    assert!(gcode.ends_with("G79 Z0\n(UAO,1)\nG0 X20.5 Y98\nM30\n%\n"), "{gcode}");
     // Another post ignores it.
     let grbl = run(&mut s, "cam.post", json!({"dialect": "grbl"}))["gcode"].as_str().unwrap().to_string();
     assert!(!grbl.contains("X20.5 Y98"), "{grbl}");

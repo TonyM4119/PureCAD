@@ -464,6 +464,21 @@ pub fn contour(op: &ContourOp, tool: &Tool) -> Result<Toolpath, CamError> {
             }
             if let Some(out) = &lead_out_path {
                 out.cut(&mut b, z, z, lead_out_feed);
+                // Fusion's vertical lead out, the lead in's quarter circle mirrored: on along the
+                // lead out's end and up by the vertical radius, before the tool leaves. Not where
+                // the tool stays down for the next depth (it goes back over the lead out).
+                let last = k + 1 == levels.len();
+                if let Some((r, _, _)) = vertical
+                    && (last || op.links.keep_down.is_none())
+                    && let Some(e) = out.end()
+                {
+                    let t = out.tangent_at(out.length());
+                    for i in 1..=8 {
+                        let a = std::f64::consts::FRAC_PI_2 * i as f64 / 8.0;
+                        let s = r * a.sin();
+                        b.line([e[0] + s * t[0], e[1] + s * t[1], z + r - r * a.cos()], lead_out_feed);
+                    }
+                }
             }
             top = z;
         }
@@ -934,5 +949,25 @@ mod tests {
         o.links.stay_down_max = None;
         o.links.lead_in_feed = Some(-1.0);
         assert!(contour(&o, &tool).is_err());
+    }
+
+    #[test]
+    fn the_vertical_lead_out_mirrors_the_lead_in_on_every_depth() {
+        let tool = Tool::flat_end_mill(1, 6.0);
+        let mut o = op(vec![Contour::rectangle([0.0, 0.0], [40.0, 30.0])], Side::Outside);
+        o.lead = Some(Lead::new(3.0, 2.0));
+        o.links = ContourLinks { lead_out: LeadOut::Same, vertical_radius: Some(2.0), ..Default::default() };
+        let p = contour(&o, &tool).unwrap();
+        // Before each rapid up after a cut, the tool has climbed out by the vertical radius
+        // (2 over each level, -3 and -6), feeding as Fusion's vertical lead out.
+        let mut climbs = Vec::new();
+        for w in p.moves.windows(2) {
+            if let (Move::Line { to, .. }, Move::Rapid { to: up }) = (w[0], w[1])
+                && up[2] > to[2]
+            {
+                climbs.push((to[2] * 1000.0).round() as i64);
+            }
+        }
+        assert_eq!(climbs, vec![-1000, -4000], "{climbs:?}");
     }
 }

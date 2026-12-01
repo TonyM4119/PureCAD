@@ -205,7 +205,7 @@ pub(crate) fn chain_loops(s: &Session, cmd: &str, frame: &Frame, chain: &CamChai
                 if *reverse {
                     path = path.reversed();
                 }
-                let path = extend(frame, &path, *extension, *start_extension, *end_extension);
+                let path = merged_lines(extend(frame, &path, *extension, *start_extension, *end_extension));
                 let moved = path.offset_open(open.offset).ok_or_else(|| bad(cmd, "the open chain is too tight for the tool on its side"))?;
                 out.push(ChainLoop { contour: moved, cut: Cut::Open });
             }
@@ -272,6 +272,25 @@ fn edge_ref<'a>(st: &'a solidcraft_doc::ModelState, cmd: &str, g: &GeoRef) -> Re
 /// An open chain carried on past its ends: along its ends (tangent), along them to the stock's
 /// side and then the extension past it (closest boundary), or along the nearer work axis
 /// (parallel).
+/// `path` with each vertex between two straight pieces that run on in one line left out, so an
+/// extension carried on along the chain is one move with it, as Fusion writes it.
+fn merged_lines(mut path: cam::Contour) -> cam::Contour {
+    let mut i = 1;
+    while i + 1 < path.vertices.len() {
+        let (a, m, b) = (path.vertices[i - 1], path.vertices[i], path.vertices[i + 1]);
+        let (u, v) = ([m.x - a.x, m.y - a.y], [b.x - m.x, b.y - m.y]);
+        let (lu, lv) = (u[0].hypot(u[1]), v[0].hypot(v[1]));
+        let straight = a.bulge.abs() < 1e-12 && m.bulge.abs() < 1e-12;
+        let on = lu > 1e-12 && lv > 1e-12 && (u[0] * v[1] - u[1] * v[0]).abs() <= 1e-9 * lu * lv && u[0] * v[0] + u[1] * v[1] > 0.0;
+        if straight && on {
+            path.vertices.remove(i);
+        } else {
+            i += 1;
+        }
+    }
+    path
+}
+
 fn extend(frame: &Frame, path: &cam::Contour, how: ChainExtension, start: f64, end: f64) -> cam::Contour {
     let Some((ds, de)) = path.end_directions() else { return path.clone() };
     let first = path.vertices.first().map(cam::Vertex::pos).unwrap_or_default();

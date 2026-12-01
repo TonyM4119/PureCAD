@@ -10,7 +10,7 @@
 //!   settings), then the user offset `(UAO,n)`.
 //! - A tool change is `T n M6`; the spindle on (`S… M3`) is followed by a
 //!   delay `(DLY,5)`, and G27 comes again after every tool change.
-//! - The end: M5, M48 (dust shroud up), G79 Z0 (Z to home), M30.
+//! - The end: M5, M48 (dust shroud up), G79 Z0 (Z to home), M30, then `%`; the file is `.ncd`.
 //! - Arc centres (I, J) are absolute coordinates, not from the start.
 //!
 //! The sheet names G70 only; G71 is written for programs in millimetres.
@@ -36,6 +36,10 @@ impl PostProcessor for TechnoHds {
     }
     fn label(&self) -> &'static str {
         "Techno HDS"
+    }
+    /// Techno's controllers read `.ncd` files.
+    fn extension(&self) -> &'static str {
+        "ncd"
     }
     fn comment_commands(&self) -> &'static [&'static str] {
         &["DLY", "UAO"]
@@ -73,6 +77,8 @@ impl PostProcessor for TechnoHds {
             }
         }
         out.line("M30");
+        // The end of the file, as Techno's programs end.
+        out.raw("%");
     }
     fn tool_change(&self, out: &mut Output, change: &ToolChange) -> Result<(), CamError> {
         out.comment(&format!("Tool {}: {}", change.tool.number, change.tool.name));

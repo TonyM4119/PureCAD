@@ -2647,26 +2647,35 @@ fn sketch_z(s: &Session, cmd: &str, frame: &Frame, sketch: u64) -> Result<f64> {
     Ok(frame.to_work([o.x, o.y, o.z])[2])
 }
 
-/// `path` with each straight-down rapid that stops at the retract height `retract` taken on to
-/// the feed height `feed` when the next move feeds down from there: Fusion's feed height. A
-/// rapid that also moves sideways, or one the tool lifts on, stays.
-fn down_to_feed(mut path: cam::Toolpath, retract: f64, feed: f64) -> cam::Toolpath {
+/// `path` with Fusion's feed height: where the tool is at the retract height `retract` (a rapid
+/// down to it, or across at it after a retract between passes) and the next move feeds down,
+/// it rapids on down to the feed height `feed` first, so it does not feed all the way from the
+/// retract height. A rapid the tool lifts on stays.
+fn down_to_feed(path: cam::Toolpath, retract: f64, feed: f64) -> cam::Toolpath {
     if feed >= retract - 1e-9 {
         return path;
     }
+    let mut out: Vec<cam::Move> = Vec::with_capacity(path.moves.len() + 8);
     let mut prev: Option<cam::toolpath::P3> = None;
-    for i in 0..path.moves.len() {
-        let here = path.moves[i].to();
-        let down_rapid = matches!(path.moves[i], cam::Move::Rapid { .. })
-            && prev.is_some_and(|p| (p[0] - here[0]).abs() < 1e-9 && (p[1] - here[1]).abs() < 1e-9 && p[2] > here[2])
-            && (here[2] - retract).abs() < 1e-6;
-        let feeds_down = path.moves.get(i + 1).is_some_and(|m| !matches!(m, cam::Move::Rapid { .. }) && m.to()[2] < here[2] - 1e-9);
-        if down_rapid && feeds_down {
-            path.moves[i] = cam::Move::Rapid { to: [here[0], here[1], feed] };
+    for (i, m) in path.moves.iter().enumerate() {
+        let here = m.to();
+        let at_retract = matches!(m, cam::Move::Rapid { .. }) && (here[2] - retract).abs() < 1e-6 && prev.is_none_or(|p| p[2] >= here[2] - 1e-9);
+        let feeds_down = path.moves.get(i + 1).is_some_and(|n| !matches!(n, cam::Move::Rapid { .. }) && n.to()[2] < feed - 1e-9);
+        let straight_down = prev.is_some_and(|p| (p[0] - here[0]).abs() < 1e-9 && (p[1] - here[1]).abs() < 1e-9 && p[2] > here[2]);
+        if at_retract && feeds_down {
+            if straight_down {
+                // Down past the retract height to the feed height in one rapid.
+                out.push(cam::Move::Rapid { to: [here[0], here[1], feed] });
+            } else {
+                out.push(*m);
+                out.push(cam::Move::Rapid { to: [here[0], here[1], feed] });
+            }
+        } else {
+            out.push(*m);
         }
-        prev = Some(path.moves[i].to());
+        prev = out.last().map(cam::Move::to);
     }
-    path
+    cam::Toolpath { moves: out, ..path }
 }
 
 /// A contour's passes (Fusion's Passes tab): the roughing steps toward the wall, then the
