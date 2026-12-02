@@ -944,7 +944,13 @@ fn open_step(
         Some(Value::Bool(reuse)) => *reuse,
         _ => return Err(bad("doc.open", "`reuse_import` must be a boolean")),
     };
-    let cache = cache.filter(|_| reuse && !solidcraft_io::is_native_cad_path(path) && solidcraft_geom::env::var_os("NO_MODEL_CACHE").is_none());
+    // A Fusion design is read afresh too: the cache's key does not cover its reader (crates/f3d).
+    let cache = cache.filter(|_| {
+        reuse
+            && !solidcraft_io::is_native_cad_path(path)
+            && !solidcraft_io::is_f3d_path(path)
+            && solidcraft_geom::env::var_os("NO_MODEL_CACHE").is_none()
+    });
     let warning = memory_warning(path);
     let bytes = solidcraft_io::limits::read(path, solidcraft_io::limits::Kind::Step).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
     // Every `doc.open` option that changes the imported design is in the key: a reused import is
@@ -973,6 +979,12 @@ fn open_step(
     let mut fresh = Session::new(Document::new(&stem));
     fresh.set_validation(validation);
     let mut reply = add_step_bytes(&mut fresh, path, None, &options, &bytes, profiled)?;
+    // A Fusion design opens in the units it was made in.
+    if solidcraft_io::is_f3d_path(path)
+        && let Some(units) = solidcraft_io::f3d_design_units(&bytes, path)
+    {
+        fresh.doc_mut().units = units;
+    }
     reply["import_reused"] = json!(false);
     if let Some(cache) = cache
         && let Some((saved, pending)) = saved_geometry_now(&fresh, &fresh.doc)

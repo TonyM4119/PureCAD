@@ -70,6 +70,15 @@ pub fn read(bytes: &[u8], file: &str) -> Result<Read, String> {
     Ok(Read { step, warnings })
 }
 
+/// The length unit a Fusion design was made in (`mm`, `cm`, `m`, `in` or `ft`), where the file
+/// names one a design can have.
+pub fn design_units(bytes: &[u8], file: &str) -> Option<String> {
+    let doc = F3dFile::from_bytes(bytes.to_vec()).ok()?;
+    let dump = mitcad_f3d::design::decode_streams(&doc, file).ok()?.dump?;
+    let units = dump.document?.default_length_units?;
+    ["mm", "cm", "m", "in", "ft"].contains(&units.as_str()).then_some(units)
+}
+
 /// One body blob (`BREP.<guid>.smb`, ASM binary) restated as STEP: its top-level bodies, in the
 /// blob's own coordinates. For tests and for blobs taken out of a design.
 pub fn blob_to_step(entry: &str, data: &[u8]) -> Result<Read, String> {

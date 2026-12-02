@@ -124,7 +124,7 @@ pub use native_cad::read_usd;
 pub use native_cad::usd_from_design;
 pub use native_cad::usd_records;
 /// PureCAD: Fusion 360 designs, read natively and restated as STEP (`crates/f3d`).
-pub use solidcraft_f3d::{F3D_EXTS, is_f3d_path};
+pub use solidcraft_f3d::{F3D_EXTS, design_units as f3d_design_units, is_f3d_path};
 pub mod paper;
 mod pat;
 mod pcd;
