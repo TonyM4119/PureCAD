@@ -843,7 +843,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Size parallel compiles to the job's memory
-        run: scripts/ci/build-jobs.sh
+        # PureCAD: one compile at a time on GitHub's 16 GB runner (no vars.CI_RUNNER), as for the
+        # tests: two at a time ran it out of memory and the runner was shut down.
+        run: scripts/ci/build-jobs.sh ${{ vars.CI_RUNNER == '' && '16' || '' }}
       - uses: dtolnay/rust-toolchain@1.99.1
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
@@ -2063,6 +2065,11 @@ jobs:
       - uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
         with:
           tool: cargo-nextest@0.9.150
+      - name: Size parallel compiles to the job's memory
+        # PureCAD: one compile at a time on GitHub's 16 GB runner (no vars.CI_RUNNER): more lost it.
+        if: vars.CI_RUNNER == ''
+        working-directory: .
+        run: scripts/ci/build-jobs.sh 16
       - name: Compile the workspace's tests into an archive (goldens profile)
         run: cargo nextest archive --workspace --cargo-profile goldens --archive-file tests.tar.zst
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
