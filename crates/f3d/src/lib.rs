@@ -15,6 +15,7 @@ use mitcad_f3d::F3dFile;
 use mitcad_f3d::convert::{ConvertedBody, Options};
 use mitcad_f3d::design::ir::{Dump, Mat4, OccurrenceNode};
 
+pub mod sketch;
 pub mod step;
 
 use step::{Affine, Out};
@@ -68,6 +69,13 @@ pub fn read(bytes: &[u8], file: &str) -> Result<Read, String> {
     let stem = std::path::Path::new(&label).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Design".into());
     let step = write(&stem, design.as_ref(), &parts, &mut warnings);
     Ok(Read { step, warnings })
+}
+
+/// The sketches of a Fusion design ([`sketch`]), in timeline order.
+pub fn read_sketches(bytes: &[u8], file: &str) -> Result<Vec<sketch::Sketch>, String> {
+    let doc = F3dFile::from_bytes(bytes.to_vec()).map_err(|e| format!("{file}: not a Fusion 360 design: {e}"))?;
+    let dump = mitcad_f3d::design::decode_streams(&doc, file)?.dump.ok_or_else(|| format!("{file}: the design's timeline could not be found"))?;
+    Ok(sketch::sketches(&dump))
 }
 
 /// The length unit a Fusion design was made in (`mm`, `cm`, `m`, `in` or `ft`), where the file

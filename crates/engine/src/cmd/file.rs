@@ -769,19 +769,21 @@ fn add_step_bytes(
     sf.warnings.splice(0..0, not_rebuilt);
     let mut reply = add_read_step(s, path, name, options, sf, bytes, profiled)?;
     if freecad_history {
-        add_freecad_sketches(s, path, bytes, &mut reply);
+        add_file_sketches(s, solidcraft_io::native_cad_sketches(bytes, path), &mut reply);
+    } else if solidcraft_io::is_f3d_path(path) {
+        add_file_sketches(s, solidcraft_io::f3d_sketches(bytes, path), &mut reply);
     }
     Ok(reply)
 }
 
-/// A FreeCAD file whose history was not rebuilt: its sketches come in beside its solids, in the
-/// import's component, as the rebuild makes them (editable, on their planes, with the
-/// constraints that keep their geometry) → `history: "sketches"` and their ids in
+/// A FreeCAD file whose history was not rebuilt, or a Fusion design: its sketches come in beside
+/// its solids, in the import's component (editable, on their planes; a FreeCAD sketch with the
+/// constraints that keep its geometry) → `history: "sketches"` and their ids in
 /// `features_added`. What cannot come in is a warning; if adding them fails, the design keeps
 /// the solids alone.
-fn add_freecad_sketches(s: &mut Session, path: &str, bytes: &[u8], reply: &mut Value) {
+fn add_file_sketches(s: &mut Session, read: std::result::Result<solidcraft_io::NativeDesign, String>, reply: &mut Value) {
     let Some(component) = reply["component"].as_u64() else { return };
-    let warnings = match solidcraft_io::native_cad_sketches(bytes, path) {
+    let warnings = match read {
         Err(why) => vec![format!("the file's sketches were not imported: {why}")],
         Ok(design) => {
             let before = DesignSnapshot::of(s);
