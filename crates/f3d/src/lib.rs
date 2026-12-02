@@ -98,6 +98,21 @@ fn parts(doc: &F3dFile, dump: Option<&Dump>, options: &Options, warnings: &mut V
             names.insert((guid_of(blob).to_ascii_lowercase(), record), name.to_string());
         }
     }
+    let looks = f3d.and_then(|f| f.appearance.as_ref()).and_then(|a| a.bodies.as_deref()).unwrap_or(&[]);
+    warnings.push(format!(
+        "f3d: {} named bodies in the design: {}",
+        looks.len(),
+        looks
+            .iter()
+            .map(|l| format!(
+                "{} ({} @{:?})",
+                l.name.as_deref().unwrap_or("?"),
+                l.blob.as_deref().map(guid_of).unwrap_or("?").chars().take(8).collect::<String>(),
+                l.record
+            ))
+            .collect::<Vec<_>>()
+            .join(", ")
+    ));
     let component_names: HashMap<u64, String> = dump
         .and_then(|d| d.components.as_deref())
         .unwrap_or(&[])
@@ -155,9 +170,24 @@ fn parts(doc: &F3dFile, dump: Option<&Dump>, options: &Options, warnings: &mut V
         let mut by_order: Vec<(u64, &String)> = named.clone();
         by_order.sort_by_key(|(r, _)| *r);
         let names_fit = by_order.len() == chosen.len();
-        // f3d: what each blob held, for a report of a design that came in wrongly (only where
-        // there is something to tell apart: several blobs, or names that do not fit).
-        if several || !names_fit {
+        // f3d: what each blob held, for a report of a design that came in wrongly. While the
+        // reader is new this is written for every design (one line per blob and per body).
+        let _ = several;
+        for b in &blob.bodies {
+            let closed = b.body.lumps.iter().all(|l| l.shells.iter().all(|sh| b.body.shell_is_closed(sh)));
+            warnings.push(format!(
+                "f3d: body record {}{}: {} faces, {}, {} skipped faces, {} unknown edges",
+                b.record,
+                if b.top_level { " (top-level)" } else { "" },
+                b.body.faces.len(),
+                if closed { "closed" } else { "open" },
+                b.skipped_faces,
+                b.unknown_edges
+            ));
+        }
+        let listed: Vec<String> = by_order.iter().map(|(r, n)| format!("{n} @{r}")).collect();
+        warnings.push(format!("f3d: names for this blob: {}", if listed.is_empty() { "none".into() } else { listed.join(", ") }));
+        {
             warnings.push(format!(
                 "f3d: blob {} ({}): {} bodies, {} top-level, {} named, component {}",
                 guid.chars().take(8).collect::<String>(),
