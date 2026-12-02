@@ -75,7 +75,7 @@ impl Default for Display {
             stock: true,
             colour: 1,
             stock_clear: false,
-            accuracy: 100,
+            accuracy: 120,
             stop_on_collision: false,
             spindle: false,
         }
@@ -772,19 +772,23 @@ fn playback_bar(app: &SolveApp, ctx: &egui::Context, sim: &mut Sim, view: Rect) 
 pub fn paint(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Proj) {
     let Some(sim) = app.manufacture.sim.as_ref() else { return };
     let t = solidcraft_theme::Tokens::get();
-    if sim.display.stock {
-        paint_stock(sim, painter, proj, &t);
+    let tool = sim.display.tool.then(|| sim.at(sim.time)).flatten();
+    // The stock behind the tool, the tool, then the stock in front of it: the tool used to be
+    // drawn over everything, showing through the material it was cutting behind.
+    let split = tool.map(|(_, _, tip)| depth(proj, sim.world(tip)));
+    let [far, near] = if sim.display.stock { paint_stock(sim, proj, &t, split) } else { Default::default() };
+    painter.add(egui::Shape::mesh(far));
+    if let Some((oi, _, tip)) = tool {
+        paint_tool(sim, &sim.ops[oi].tool, tip, painter, proj, &t);
     }
+    painter.add(egui::Shape::mesh(near));
     if sim.display.toolpath {
         paint_toolpath(sim, painter, proj, &t);
     }
-    if sim.display.tool
-        && let Some((oi, _, tip)) = sim.at(sim.time)
+    if let Some((oi, _, tip)) = tool
+        && sim.display.spindle
     {
-        paint_tool(sim, &sim.ops[oi].tool, tip, painter, proj, &t);
-        if sim.display.spindle {
-            paint_spindle(sim, &sim.ops[oi].tool, tip, painter, proj, &t);
-        }
+        paint_spindle(sim, &sim.ops[oi].tool, tip, painter, proj, &t);
     }
 }
 
@@ -803,11 +807,13 @@ fn depth(proj: &crate::viewport::Proj, p: P3) -> f64 {
 }
 
 /// The stock as a field of columns, one per node, drawn far to near: each column's top in the
-/// colour of what cut it, and its sides that face the eye where the neighbour is lower.
-fn paint_stock(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj, t: &solidcraft_theme::Tokens) {
+/// colour of what cut it, and its sides that face the eye where the neighbour is lower. Two
+/// meshes: the columns farther than `split` (the tool's depth), then the nearer ones.
+fn paint_stock(sim: &Sim, proj: &crate::viewport::Proj, t: &solidcraft_theme::Tokens, split: Option<f64>) -> [egui::epaint::Mesh; 2] {
+    let mut meshes: [egui::epaint::Mesh; 2] = Default::default();
     let g = sim.map.grid;
     if g.nx == 0 || g.ny == 0 {
-        return;
+        return meshes;
     }
     // Solid unless Transparent is ticked: opaque even where a token colour has some alpha.
     let clear = sim.display.stock_clear;
@@ -854,7 +860,6 @@ fn paint_stock(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj,
     }
     // Far first.
     order.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let mut mesh = egui::epaint::Mesh::default();
     let screen = |p: P3| proj.to_screen_xyz(sim.world(p));
     let quad = |mesh: &mut egui::epaint::Mesh, corners: [P3; 4], colour: Color32| {
         let pts: Option<Vec<Pos2>> = corners.iter().map(|c| screen(*c)).collect();
@@ -877,12 +882,13 @@ fn paint_stock(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj,
     // below (a view from underneath drew every top through where the bottom belongs).
     let mid = [(g.x(0) + g.x(g.nx - 1)) / 2.0, (g.y(0) + g.y(g.ny - 1)) / 2.0, bottom];
     let from_below = depth(proj, sim.world([mid[0], mid[1], mid[2] - 1.0])) < depth(proj, sim.world(mid));
-    for &(_, i, j) in &order {
+    for &(d, i, j) in &order {
         let k = g.index(i, j);
         let z = sim.map.z[k];
         if z <= bottom + 1e-9 {
             continue;
         }
+        let mesh = &mut meshes[usize::from(split.is_some_and(|s| d < s))];
         let (x, y) = (g.x(i), g.y(j));
         let colour = colour_of(k);
         // The four sides: down to the neighbour, or to the stock's bottom at the edge.
@@ -900,12 +906,12 @@ fn paint_stock(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj,
                 // own outside below a cut is uncut (it drew the first pass's colour down to the
                 // stock's bottom, as if cut right through).
                 let side = shade(n.map_or(uncut, &colour_of), 0.7);
-                quad(&mut mesh, [[a[0], a[1], z], [b[0], b[1], z], [b[0], b[1], low], [a[0], a[1], low]], side);
+                quad(mesh, [[a[0], a[1], z], [b[0], b[1], z], [b[0], b[1], low], [a[0], a[1], low]], side);
             }
         }
         let up = depth(proj, sim.world([x, y, z + 1.0])) < depth(proj, sim.world([x, y, z]));
         if up {
-            quad(&mut mesh, [[x - hx, y - hy, z], [x + hx, y - hy, z], [x + hx, y + hy, z], [x - hx, y + hy, z]], colour);
+            quad(mesh, [[x - hx, y - hy, z], [x + hx, y - hy, z], [x + hx, y + hy, z], [x - hx, y + hy, z]], colour);
         }
     }
     // Seen from below, the stock's flat bottom is nearest of all: drawn last, over the walls
@@ -917,10 +923,10 @@ fn paint_stock(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj,
                 continue;
             }
             let (x, y) = (g.x(i), g.y(j));
-            quad(&mut mesh, [[x - hx, y - hy, bottom], [x - hx, y + hy, bottom], [x + hx, y + hy, bottom], [x + hx, y - hy, bottom]], under);
+            quad(&mut meshes[1], [[x - hx, y - hy, bottom], [x - hx, y + hy, bottom], [x + hx, y + hy, bottom], [x + hx, y - hy, bottom]], under);
         }
     }
-    painter.add(egui::Shape::mesh(mesh));
+    meshes
 }
 
 fn paint_toolpath(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj, t: &solidcraft_theme::Tokens) {
