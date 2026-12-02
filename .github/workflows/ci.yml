@@ -944,9 +944,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libegl1 libegl-mesa0 libgl1-mesa-dri
       - name: Size parallel compiles to the job's memory
-        # PureCAD: 6 GB per compile job on GitHub's 16 GB runner (no vars.CI_RUNNER), not 3: with
-        # four jobs the test build lost its runner twice.
-        run: scripts/ci/build-jobs.sh ${{ vars.CI_RUNNER == '' && '6' || '' }}
+        # PureCAD: one compile at a time on GitHub's 16 GB runner (no vars.CI_RUNNER): with four
+        # the test build lost its runner twice, and with two (6 GB a job) it still did, every shard
+        # in the same second, about 90 minutes in, where the optimised kernel and engine build.
+        run: scripts/ci/build-jobs.sh ${{ vars.CI_RUNNER == '' && '16' || '' }}
       - uses: dtolnay/rust-toolchain@1.99.1
       - name: Mark what changed since the build directory's tree
         id: target
