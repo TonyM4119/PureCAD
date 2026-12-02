@@ -102,7 +102,10 @@ fn parts(doc: &F3dFile, dump: Option<&Dump>, options: &Options, warnings: &mut V
     // design took it out, and whether the record is the history blob's (`.smbh`).
     let mut listed: HashMap<String, Vec<Listed>> = HashMap::new();
     let looks = f3d.and_then(|f| f.appearance.as_ref()).and_then(|a| a.bodies.as_deref()).unwrap_or(&[]);
-    let list_size = looks.len();
+    // Every blob the list names, its records resolved or not: a blob it does not name holds
+    // no body of the design (Fusion keeps blobs of bodies it no longer has).
+    let named_blobs: std::collections::HashSet<String> =
+        looks.iter().filter_map(|l| l.blob.as_deref()).map(|b| guid_of(b).to_ascii_lowercase()).collect();
     for look in looks {
         if let (Some(blob), Some(record)) = (look.blob.as_deref(), look.record) {
             listed.entry(guid_of(blob).to_ascii_lowercase()).or_default().push(Listed {
@@ -135,6 +138,9 @@ fn parts(doc: &F3dFile, dump: Option<&Dump>, options: &Options, warnings: &mut V
     let mut unnamed = 0usize;
     for (guid, (history, plain)) in blobs {
         let bodies = listed.get(&guid).map(Vec::as_slice).unwrap_or(&[]);
+        if !named_blobs.is_empty() && !named_blobs.contains(&guid) {
+            continue;
+        }
         // With the design's list, the blob its records are in, and only the bodies it lists that
         // the design kept. Without one, the final bodies: the plain blob's top-level bodies (the
         // history blob also holds earlier states of them), the history blob only when a
@@ -170,16 +176,7 @@ fn parts(doc: &F3dFile, dump: Option<&Dump>, options: &Options, warnings: &mut V
                 .filter(|b| b.top_level)
                 .map(|b| {
                     unnamed += 1;
-                    // Temporary while the reader is new: why the body came in, in its name.
-                    let why = format!(
-                        "{} in the design's list ({} with a blob), blob {} {}, record {}",
-                        list_size,
-                        listed.len(),
-                        guid.chars().take(8).collect::<String>(),
-                        if entry.ends_with(".smbh") { "smbh" } else { "smb" },
-                        b.record
-                    );
-                    (format!("Body{unnamed} [{why}]"), b)
+                    (format!("Body{unnamed}"), b)
                 })
                 .collect()
         } else {
