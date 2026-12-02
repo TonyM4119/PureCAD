@@ -191,7 +191,20 @@ fn build(s: &F3dSketch, doc: &mut Document) -> Result<(Sketch, usize, usize, Vec
                     " a"
                 }
             });
-            dropped.push(format!("{kind} {what}{o} {tried} {why}"));
+            // Where its points are (inches), and a curve's ends.
+            let inch = |p: usize| sk.points.get(p).map_or(String::from("?"), |pt| format!("({:.2},{:.2})", pt.pos.x / 25.4, pt.pos.y / 25.4));
+            let at: Vec<String> = held
+                .iter()
+                .map(|h| match *h {
+                    Held::Point(p) => inch(p),
+                    Held::Curve(c) => match sk.curves.get(c).map(|c| &c.kind) {
+                        Some(CurveKind::Line { a, b }) => format!("{}-{}", inch(*a), inch(*b)),
+                        _ => "curve".into(),
+                    },
+                    Held::Other => "?".into(),
+                })
+                .collect();
+            dropped.push(format!("{kind} {what}{o} {tried} {why} {}", at.join(" ")));
         }
     }
     Ok((sk, kept, total, dropped))
