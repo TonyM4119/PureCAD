@@ -93,6 +93,10 @@ pub(super) fn rows(app: &mut SolveApp, rows: &mut Rows<'_>, component: u64, path
     // Compact history: every feature of the component, sketches too, in history order with the
     // marker, in place of the timeline.
     let compact = app.preferences.history_in_browser;
+    // PureCAD: no Features folder unless asked for (the History in the Browser is not that folder).
+    if !compact && app.preferences.browser_hide_features_folder {
+        return;
+    }
     let shown = shown_features(app, compact);
     let has_features = match current_model(app) {
         Some(model) if compact => !model.history_features(&app.session, component).is_empty(),

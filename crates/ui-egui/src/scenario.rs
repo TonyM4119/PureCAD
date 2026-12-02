@@ -211,6 +211,10 @@ impl Harness {
         // do. No test here is about the time limit; the engine's and the runtime's tests are.
         #[cfg(test)]
         h.app.session.plugin_state.set_time_limit_clock_stopped(true);
+        // PureCAD's Browser defaults are Fusion's (a Bodies folder always, no Features folder);
+        // the scenarios and tests read upstream's, which they were written for.
+        h.app.preferences.browser_bodies_folders = crate::prefs::BodiesFolders::Several;
+        h.app.preferences.browser_hide_features_folder = false;
         WIDTHS.with(|m| m.borrow_mut().clear());
         h.install();
         h.ctx.enable_accesskit();

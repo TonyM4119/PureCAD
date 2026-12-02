@@ -8,8 +8,9 @@
 macro_rules! layout_preferences {
     ($next:ident $(, $rest:ident)* ; $($fields:tt)*) => {
         $next! { $($rest),* ; $($fields)*
-            /// When components' bodies sit in a Bodies folder in the browser (#4217).
-            browser_bodies_folders: BodiesFolders = BodiesFolders::Several, PAGE_LAYOUT;
+            /// When components' bodies sit in a Bodies folder in the browser (#4217). PureCAD:
+            /// always, as Fusion lists them, also a component's only body.
+            browser_bodies_folders: BodiesFolders = BodiesFolders::Always, PAGE_LAYOUT;
             /// Each body row in the Browser folds open on the timeline features that built it, in
             /// timeline order (#11945). Off by default: body rows have no fold arrow, as before.
             browser_body_features: bool = false, PAGE_LAYOUT;
@@ -26,6 +27,9 @@ macro_rules! layout_preferences {
             /// The Browser draws no Construction folder (except while searching): the History lists the
             /// construction planes, axes and points, so they are not shown twice. Off by default.
             browser_hide_construction_folder: bool = false, PAGE_LAYOUT;
+            /// PureCAD: the Browser draws no Features folder, as Fusion's lists none: the History
+            /// holds the features. On by default; the Browser's ⋯ menu shows the folder again.
+            browser_hide_features_folder: bool = true, PAGE_LAYOUT;
             /// The Browser draws no Sketches folder (except while searching): the History lists the
             /// sketches, so they are not shown twice. Off by default: every component has its folder.
             browser_hide_sketches_folder: bool = false, PAGE_LAYOUT;

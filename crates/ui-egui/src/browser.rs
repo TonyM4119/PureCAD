@@ -1746,11 +1746,12 @@ pub(crate) fn magnifier(app: &mut SolveApp) {
 }
 
 /// The Browser's view options, as on/off rows of its panel's ⋯ menu: (action id, label id, on).
-/// Each is a saved setting, off by default.
+/// Each is a saved setting, off by default but Hide Features folder (PureCAD: on, as Fusion).
 pub(crate) fn menu_toggles(app: &SolveApp) -> Vec<(&'static str, &'static str, bool)> {
     vec![
         ("hide-sketches-folder", "prefs.browser_hide_sketches_folder", app.preferences.browser_hide_sketches_folder),
         ("hide-construction-folder", "prefs.browser_hide_construction_folder", app.preferences.browser_hide_construction_folder),
+        ("hide-features-folder", "prefs.browser_hide_features_folder", app.preferences.browser_hide_features_folder),
         ("history-without-folder", "prefs.browser_history_without_folder", app.preferences.browser_history_without_folder),
         ("fold-other-components", "prefs.browser_fold_other_components", app.preferences.browser_fold_other_components),
     ]
@@ -1762,6 +1763,7 @@ pub(crate) fn menu_action(app: &mut SolveApp, action: &str) -> Result<(), String
     let setting = match action {
         "hide-sketches-folder" => "browser_hide_sketches_folder",
         "hide-construction-folder" => "browser_hide_construction_folder",
+        "hide-features-folder" => "browser_hide_features_folder",
         "history-without-folder" => "browser_history_without_folder",
         "fold-other-components" => "browser_fold_other_components",
         _ => {

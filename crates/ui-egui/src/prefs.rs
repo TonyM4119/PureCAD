@@ -1407,10 +1407,11 @@ pub const DEFAULT_BROWSER_SHARE: f32 = 0.5;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BodiesFolders {
-    Always,
-    /// A component with one body and no groups lists the body straight under it. Also what a
-    /// value this version doesn't know reads as (`lenient`).
+    /// PureCAD's default, as Fusion's Browser: also what a value this version doesn't know reads
+    /// as (`lenient`).
     #[default]
+    Always,
+    /// A component with one body and no groups lists the body straight under it.
     Several,
     /// Components list their bodies and groups straight under them.
     Never,
@@ -7882,6 +7883,7 @@ mod tests {
             ("browser_fold_other_components", json!(true), PAGE_LAYOUT),
             ("browser_rows_start_closed", json!(true), PAGE_LAYOUT),
             ("browser_hide_construction_folder", json!(true), PAGE_LAYOUT),
+            ("browser_hide_features_folder", json!(false), PAGE_LAYOUT),
             ("browser_hide_sketches_folder", json!(true), PAGE_LAYOUT),
             ("browser_history_without_folder", json!(true), PAGE_LAYOUT),
             ("quick_measure", json!(true), PAGE_GRAPHICS),
@@ -8323,7 +8325,7 @@ mod tests {
         use super::*;
         let mut h = crate::scenario::Harness::new();
         assert_eq!(h.app.preferences.browser_bodies_folders, BodiesFolders::Several);
-        assert_eq!(lenient(&json!({"theme": "light"})).browser_bodies_folders, BodiesFolders::Several, "saved before it existed");
+        assert_eq!(lenient(&json!({"theme": "light"})).browser_bodies_folders, BodiesFolders::Always, "saved before it existed");
         for (mode, id) in [(BodiesFolders::Always, "always"), (BodiesFolders::Several, "several"), (BodiesFolders::Never, "never")] {
             assert_eq!(control(&mut h.app, &json!({"browser_bodies_folders": id})).unwrap()["browser_bodies_folders"], id);
             let mut restored = SolveApp::new(Default::default(), Default::default());
@@ -8335,7 +8337,7 @@ mod tests {
             assert!(set(&mut h.app, &json!({"browser_bodies_folders": bad})).is_err(), "{bad}");
             assert_eq!(h.app.preferences, before, "{bad}: a refused value changes nothing");
             let saved = lenient(&json!({"browser_bodies_folders": bad, "theme": "light"}));
-            assert_eq!((saved.browser_bodies_folders, saved.theme.as_str()), (BodiesFolders::Several, "light"), "{bad}");
+            assert_eq!((saved.browser_bodies_folders, saved.theme.as_str()), (BodiesFolders::Always, "light"), "{bad}");
         }
         h.call("ui.prefs", json!({"open": "Layout"}));
         reveal_preference(&mut h, "dialog:Bodies folders:Always");
@@ -8344,7 +8346,7 @@ mod tests {
         h.call("ui.prefs", json!({"button": "cancel"}));
         assert_eq!(h.app.preferences.browser_bodies_folders, BodiesFolders::Never, "Cancel puts it back");
         defaults(&mut h.app, PAGE_LAYOUT);
-        assert_eq!(h.app.preferences.browser_bodies_folders, BodiesFolders::Several, "Interface's Restore Defaults");
+        assert_eq!(h.app.preferences.browser_bodies_folders, BodiesFolders::Always, "Interface's Restore Defaults");
     }
 
     /// Design tabs: views shown as tabs, sub-tabs for sheets and Render, and reusing a
