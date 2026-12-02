@@ -1,6 +1,6 @@
 [package]
 name = "solidcraft-derive"
-description = "PureCAD derive macros: the walk over a feature's geometry, from role attributes on its fields"
+description = "PureCAD macros: the walk over a feature's geometry, from role attributes on its fields, and a lighter json! for tests"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

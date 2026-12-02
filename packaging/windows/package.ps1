@@ -6,18 +6,23 @@
   Produces, in $env:DIST (default: dist/release):
     purecad-<version>-windows-<arch>.msi            installer (WiX v5): all users, or just for me
     purecad-<version>-windows-<arch>-portable.zip   purecad.exe + purecad-cli.exe + licences
+    purecad-cli-<version>-windows-<arch>.zip        the real CLI alone (the CLI-only download the
+                                                       Python client fetches)
     PureCAD-<version>-windows-<arch>.exe            the app alone (x64 only: a plain download)
     purecad-<version>-windows-policy-templates.zip  purecad.admx + en-US/purecad.adml for
                                                        Intune and Group Policy (x64 job only; the
                                                        templates are the same for every arch)
 
   The binaries link the C runtime statically (+crt-static), so nothing else needs installing.
+  The MSI and the portable zip hold one engine: their purecad-cli.exe is a small launcher that
+  starts `purecad.exe --cli` (apps/solidcraft-cli/src/bundle_stub.rs), as on macOS and Linux.
+  purecad.exe delay-loads opengl32.dll, so that also runs on Server Core, which has none.
   The icon comes from $env:SOLIDCRAFT_ICONS (purecad.ico, made by `purecad-cli icon`), or
   is drawn by the CLI just built when this machine can run it.
 
   Signing happens outside this script (the release workflow sends files to SignPath), so the work
   can be split in two phases with signing in between:
-    -Phase stage     build, check, and copy the three .exe files to the staging folder, then stop
+    -Phase stage     build, check, and copy the .exe files to the staging folder, then stop
     -Phase package   make the MSI, portable zip and plain .exe from the staging folder as it is
                      now (holding the signed .exe files), without building again
   -Phase all (the default) does both, unsigned, as before.
@@ -78,14 +83,25 @@ if (-not $SkipBuild -and $Phase -ne 'package') {
   $flagVar = 'CARGO_TARGET_' + ($Target.ToUpper() -replace '-', '_') + '_RUSTFLAGS'
   [Environment]::SetEnvironmentVariable($flagVar, '-C target-feature=+crt-static')
   # Two invocations: cargo unifies features per invocation, and the app's eframe turns on wgpu's
-  # GL backend, which would link opengl32.dll into the CLI too (see the import check below).
+  # GL backend, which would link opengl32.dll into the CLI too (see the import check below). The
+  # second builds the real CLI and its launcher (purecad-cli-bundle).
   Invoke-Native "cargo build app ($Target)" { cargo build --release --locked -p purecad --target $Target }
-  Invoke-Native "cargo build CLI ($Target)" { cargo build --release --locked -p purecad-cli --target $Target }
+  Invoke-Native "cargo build CLI and launcher ($Target)" { cargo build --release --locked -p purecad-cli --bins --target $Target }
 }
 $Bin = Join-Path $TargetDir "$Target\release"
 $Stage = Join-Path $TargetDir "windows-package\$Arch"
-# -Phase package checks the staged (by then signed) copies; the other phases check the build.
-$CheckDir = if ($Phase -eq 'package') { $Stage } else { $Bin }
+# The staging folder: what gets signed and packed. purecad-cli.exe there is the launcher; the
+# real CLI waits as purecad-cli-full.exe for its own zip. -Phase package finds it as it is (by
+# then signed); the checks below always read the staged files.
+if ($Phase -ne 'package') {
+  Remove-Item -Recurse -Force $Stage -ErrorAction SilentlyContinue
+  New-Item -ItemType Directory -Force -Path $Stage | Out-Null
+  Copy-Item (Join-Path $Bin 'purecad.exe') $Stage
+  Copy-Item (Join-Path $Bin 'purecad-cli-bundle.exe') (Join-Path $Stage 'purecad-cli.exe')
+  Copy-Item (Join-Path $Bin 'purecad-cli.exe') (Join-Path $Stage 'purecad-cli-full.exe')
+  foreach ($f in 'LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE', 'THIRD-PARTY-LICENSES.txt') { Copy-Item (Join-Path $Root $f) $Stage }
+}
+$CheckDir = $Stage
 
 # Check both binaries' PE headers: Machine must match -Arch; Subsystem 2 = GUI (the app opens no
 # console window), 3 = console (the CLI's output reaches the terminal).
@@ -95,7 +111,7 @@ function Get-PeHeader([string] $Path) {
   return @{ Machine = [BitConverter]::ToUInt16($bytes, $pe + 4); Subsystem = [BitConverter]::ToUInt16($bytes, $pe + 0x5C) }
 }
 $Machine = switch ($Arch) { 'x64' { 0x8664 } 'x86' { 0x14C } 'arm64' { 0xAA64 } }
-foreach ($check in @(@('purecad.exe', 2), @('purecad-cli.exe', 3))) {
+foreach ($check in @(@('purecad.exe', 2), @('purecad-cli.exe', 3), @('purecad-cli-full.exe', 3))) {
   $h = Get-PeHeader (Join-Path $CheckDir $check[0])
   if ($h.Machine -ne $Machine) { throw "$($check[0]) is for machine 0x$('{0:X}' -f $h.Machine), expected 0x$('{0:X}' -f $Machine) ($Arch)" }
   if ($h.Subsystem -ne $check[1]) { throw "$($check[0]) has PE subsystem $($h.Subsystem), expected $($check[1])" }
@@ -103,34 +119,38 @@ foreach ($check in @(@('purecad.exe', 2), @('purecad-cli.exe', 3))) {
 }
 & (Join-Path $PSScriptRoot 'check-icon.ps1') -Path (Join-Path $CheckDir 'purecad.exe')
 
-# The CLI must not import opengl32.dll: Windows Server Core has none, and the loader then refuses
-# to start the CLI at all (0xC0000135, no output; #14971). The app keeps GL and may import it.
+# Nothing that runs the CLI may import opengl32.dll at load time: Windows Server Core has none, and
+# the loader then refuses to start the program at all (0xC0000135, no output; #14971). The real CLI
+# has no GL; the app delay-loads it (apps/solidcraft/build.rs), so it loads only when the window
+# draws with OpenGL, and the launcher starts the app as the CLI.
 function Get-DllImports([string] $Path) {
+  # Load-time imports only: the listing stops where the delay-loaded ones begin.
   $objdump = Get-Command llvm-objdump -ErrorAction SilentlyContinue
   if ($objdump) {
-    return & $objdump.Source -p $Path | Select-String '^\s*DLL Name:\s*(\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+    $lines = & $objdump.Source -p $Path
+    # "Delay Import Table(s)", not the header's "Delay Import Directory" data-directory line.
+    $cut = @($lines | Select-String 'Delay Import Table' | Select-Object -First 1)
+    if ($cut.Count -gt 0) { $lines = $lines[0..($cut[0].LineNumber - 2)] }
+    return $lines | Select-String '^\s*DLL Name:\s*(\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value }
   }
   $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
   $vs = if (Test-Path $vswhere) { & $vswhere -latest -products * -property installationPath }
   $dumpbin = if ($vs) { Get-ChildItem (Join-Path $vs 'VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe') -ErrorAction SilentlyContinue | Select-Object -Last 1 }
   if (-not $dumpbin) { throw 'cannot check the CLI imports: neither llvm-objdump nor dumpbin was found' }
-  return & $dumpbin.FullName /nologo /dependents $Path | Select-String '^\s+(\S+\.dll)\s*$' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+  $lines = & $dumpbin.FullName /nologo /dependents $Path
+  $cut = @($lines | Select-String -SimpleMatch 'delay load dependencies' | Select-Object -First 1)
+  if ($cut.Count -gt 0) { $lines = $lines[0..($cut[0].LineNumber - 2)] }
+  return $lines | Select-String '^\s+(\S+\.dll)\s*$' | ForEach-Object { $_.Matches[0].Groups[1].Value }
 }
-foreach ($exe in 'purecad-cli.exe') {
+foreach ($exe in 'purecad.exe', 'purecad-cli.exe', 'purecad-cli-full.exe') {
   $imports = @(Get-DllImports (Join-Path $CheckDir $exe))
   if ($imports.Count -eq 0) { throw "could not read the DLL imports of $exe" }
   if ($imports -contains 'opengl32.dll') {
-    throw "$exe imports opengl32.dll, so it will not start on Windows Server Core (0xC0000135). wgpu's GL backend (feature `"gles`") reached the CLI: build it in its own cargo invocation, without the app."
+    throw "$exe imports opengl32.dll at load time, so it will not start on Windows Server Core (0xC0000135). The CLI must be built in its own cargo invocation, without the app (wgpu's `"gles`" feature), and the app must keep /DELAYLOAD:opengl32.dll (apps/solidcraft/build.rs)."
   }
-  Write-Output "ok ${exe}: no opengl32.dll import ($($imports.Count) DLLs)"
+  Write-Output "ok ${exe}: no load-time opengl32.dll import ($($imports.Count) DLLs)"
 }
 & (Join-Path $PSScriptRoot 'check-shortcuts.ps1') -Path (Join-Path $Root 'assets/platforms/windows/purecad.wxs')
-if ($Phase -ne 'package') {
-  Remove-Item -Recurse -Force $Stage -ErrorAction SilentlyContinue
-  New-Item -ItemType Directory -Force -Path $Stage | Out-Null
-  Copy-Item (Join-Path $Bin 'purecad.exe'), (Join-Path $Bin 'purecad-cli.exe') $Stage
-  foreach ($f in 'LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE', 'THIRD-PARTY-LICENSES.txt') { Copy-Item (Join-Path $Root $f) $Stage }
-}
 if ($Phase -eq 'stage') {
   Write-Output "staged for signing: $Stage"
   exit 0
@@ -160,11 +180,25 @@ Remove-Item -Force -ErrorAction SilentlyContinue ([IO.Path]::ChangeExtension($Ms
 $Portable = Join-Path $TargetDir "windows-package\purecad-$Version-windows-$Arch-portable"
 Remove-Item -Recurse -Force $Portable -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $Portable | Out-Null
-Copy-Item (Join-Path $Stage '*.exe') $Portable
+Copy-Item (Join-Path $Stage 'purecad.exe'), (Join-Path $Stage 'purecad-cli.exe') $Portable
 foreach ($f in 'README.md', 'LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE', 'THIRD-PARTY-LICENSES.txt') { Copy-Item (Join-Path $Root $f) $Portable }
 $Zip = Join-Path $Dist "purecad-$Version-windows-$Arch-portable.zip"
 Remove-Item -Force $Zip -ErrorAction SilentlyContinue
 Compress-Archive -Path $Portable -DestinationPath $Zip
+
+# ---- the real CLI alone (the CLI-only download) -------------------------------------------------
+# The Python client downloads it (packaging/python/wheels.sh copies it); it starts on Server Core
+# without the app. Same layout as the other platforms' CLI archives: one folder, the CLI as
+# purecad-cli.exe, the licences.
+$CliName = "purecad-cli-$Version-windows-$Arch"
+$CliDir = Join-Path $TargetDir "windows-package\$CliName"
+Remove-Item -Recurse -Force $CliDir -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force -Path $CliDir | Out-Null
+Copy-Item (Join-Path $Stage 'purecad-cli-full.exe') (Join-Path $CliDir 'purecad-cli.exe')
+foreach ($f in 'LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE', 'THIRD-PARTY-LICENSES.txt') { Copy-Item (Join-Path $Root $f) $CliDir }
+$CliZip = Join-Path $Dist "$CliName.zip"
+Remove-Item -Force $CliZip -ErrorAction SilentlyContinue
+Compress-Archive -Path $CliDir -DestinationPath $CliZip
 
 # ---- debug symbols (separate asset) ------------------------------------------------------------
 # purecad.pdb (profile.release debug = "line-tables-only") maps crash offsets to file and line.
@@ -180,7 +214,7 @@ if (-not $PortableOnly) {
 }
 
 # ---- the app as a plain download (x64) ---------------------------------------------------------
-$Outputs += if ($PortableOnly) { @($Zip) } else { @($Msi, $Zip) }
+$Outputs += if ($PortableOnly) { @($Zip, $CliZip) } else { @($Msi, $Zip, $CliZip) }
 if ($Arch -eq 'x64' -and -not $PortableOnly) {
   $Exe = Join-Path $Dist "PureCAD-$Version-windows-$Arch.exe"
   Copy-Item (Join-Path $Stage 'purecad.exe') $Exe
@@ -224,7 +258,9 @@ $CanRun = switch ($HostArch) {
 }
 
 if ($CanRun) {
+  # The launcher (it starts purecad.exe --cli) and the real CLI.
   Invoke-Native 'purecad-cli --version' { & (Join-Path $Stage 'purecad-cli.exe') --version }
+  Invoke-Native 'purecad-cli --version (the real CLI)' { & (Join-Path $Stage 'purecad-cli-full.exe') --version }
 } else {
   Write-Output "skipping purecad-cli --version: an $Arch build doesn't run on this $HostArch machine"
 }

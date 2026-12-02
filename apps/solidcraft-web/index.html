@@ -71,7 +71,7 @@
         const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", body));
         const sha256 = Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
         if (!response.url.startsWith(base.href) || !build.files.some((f) => f.file === file && f.sha256 === sha256)) return;
-        const cache = await caches.open(`solidcraft-app ${base.pathname} ${build.version}`);
+        const cache = await caches.open(`purecad-app ${base.pathname} ${build.version}`);
         await cache.put(response.url, new Response(body, { headers: response.headers }));
       };
       if (!navigator.serviceWorker.controller) {

@@ -41,6 +41,13 @@ const FILE_COMMANDS: &[&str] = &[
     "file.save_mesh",
 ];
 
+/// Commands that write a file only when given an `output_path`.
+#[rustfmt::skip]
+const OUTPUT_PATH_COMMANDS: &[&str] = &[
+    "motion.load_case",
+    "motion.simulate",
+];
+
 /// Commands that only read the design (inspection, lists, measurements).
 pub fn command_reads_only(id: &str) -> bool {
     let id = crate::find_command(id).map_or(id, |c| c.id);
@@ -60,7 +67,8 @@ pub fn command_reads_only(id: &str) -> bool {
 /// `sketch.export_dxf` or `parameters.export`) or a save writes a file; without a path an export
 /// only answers with its contents. `file.locks` lists lock files, and deletes the stale ones only
 /// when `prune_stale` is true: a write of files, never a change to the design. `motion.simulate`
-/// given an `output_path` writes its result there, and `cam.post` given a `path` its G-code.
+/// and `motion.load_case` given an `output_path` write their result there, and `cam.post` given a
+/// `path` its G-code.
 pub fn command_effect(id: &str, params: &Value) -> Effect {
     let id = crate::find_command(id).map_or(id, |c| c.id);
     if id == "file.locks" {
@@ -70,7 +78,7 @@ pub fn command_effect(id: &str, params: &Value) -> Effect {
     let given = |key: &str| params.get(key).is_some_and(|p| !p.is_null());
     if FILE_COMMANDS.contains(&id)
         || (exports && given("path"))
-        || (id == "motion.simulate" && given("output_path"))
+        || (OUTPUT_PATH_COMMANDS.contains(&id) && given("output_path"))
         || (id == "cam.post" && given("path"))
     {
         Effect::WritesFile
@@ -220,6 +228,28 @@ mod tests {
         // A value that is not a switch is refused by the command and never counts as a prune.
         assert_eq!(command_effect("file.locks", &json!({"prune_stale": "true"})), Effect::ReadsOnly);
         assert_eq!(command_effect("file.locks", &Value::Null), Effect::ReadsOnly);
+    }
+
+    /// A part load case given an `output_path` writes its file; without one, or with a null one, it
+    /// writes nothing (#24244).
+    #[test]
+    fn a_load_case_with_an_output_path_is_a_file_write() {
+        let run = |params: Value| json!({"command": "motion.load_case", "params": params});
+        for path in ["/tmp/case.json", "/tmp/case.csv", "case.csv"] {
+            let p = run(json!({"occurrence": "Arm", "simulation": {"duration": 1}, "output_path": path}));
+            assert_eq!(effect("engine.execute", &p), Effect::WritesFile, "{p}");
+            assert!(!reads_only("engine.execute", &p), "{p}");
+        }
+        for params in [
+            json!({"occurrence": "Arm", "simulation": {"duration": 1}}),
+            json!({"occurrence": "Arm", "simulation": {"duration": 1}, "output_path": null}),
+        ] {
+            let p = run(params);
+            assert_ne!(effect("engine.execute", &p), Effect::WritesFile, "{p}");
+        }
+        // The simulation's own output path is not what a load case writes to.
+        let p = run(json!({"occurrence": "Arm", "simulation": {"duration": 1, "output_path": "/tmp/run.json"}}));
+        assert_ne!(effect("engine.execute", &p), Effect::WritesFile, "{p}");
     }
 
     /// The Assistant bridge (#23624): listing and reading only look; sending and stopping change
