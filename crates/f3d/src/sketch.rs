@@ -31,7 +31,8 @@ pub struct Sketch {
 /// A constraint or a driving dimension of a sketch, as Fusion names it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Constraint {
-    /// `HorizontalConstraint`, `SketchLinearDimension`, ...
+    /// `HorizontalConstraint`, `SketchLinearDimension`, ... (`UntypedDimension`: a dimension the
+    /// decoding gives no type, such as a line's length).
     pub kind: String,
     pub entities: Vec<Entity>,
     /// A linear dimension's `HorizontalDimensionOrientation`, `VerticalDimensionOrientation` or
@@ -138,12 +139,14 @@ fn sketch(d: &SketchDetail, name: String) -> Option<Sketch> {
         .iter()
         .filter_map(|k| Some(Constraint { kind: k.constraint_type.clone()?, entities: entities(&k.refs), orientation: None }))
         .collect();
-    constraints.extend(d.dimensions.as_deref().unwrap_or(&[]).iter().filter(|k| k.is_driving != Some(false)).filter_map(|k| {
-        Some(Constraint {
-            kind: k.dimension_type.clone()?,
+    constraints.extend(d.dimensions.as_deref().unwrap_or(&[]).iter().filter(|k| k.is_driving != Some(false)).map(|k| {
+        Constraint {
+            // A linear dimension on one line (its length) has no type in the decoding: it is
+            // named here by what it holds, and the caller reads it by its entities.
+            kind: k.dimension_type.clone().unwrap_or_else(|| "UntypedDimension".into()),
             entities: entities(&k.refs),
             orientation: k.props.as_ref().and_then(|p| p.get("orientation")).and_then(|o| o.as_str()).map(str::to_string),
-        })
+        }
     }));
     Some(Sketch { name, origin: scaled(origin), x: unit(x)?, y: unit(y)?, curves, constraints, left_out })
 }

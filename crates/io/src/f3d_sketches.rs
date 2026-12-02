@@ -128,6 +128,18 @@ fn build(s: &F3dSketch, doc: &mut Document) -> Result<(Sketch, usize, usize), St
                 Entity::Other => Held::Other,
             });
         }
+        // Fusion's offset: one constraint over the curves and their offsets, and a dimension
+        // ([`offset`] holds both).
+        if k.kind == "SketchOffsetCurvesDimension" {
+            continue;
+        }
+        if k.kind == "OffsetConstraint" {
+            total += 1;
+            if offset(&mut sk, doc, &held, &mut dof, &geometry)? {
+                kept += 1;
+            }
+            continue;
+        }
         let readings = readings(k, &held, &sk);
         let Some(readings) = readings else { continue };
         total += 1;
@@ -220,6 +232,10 @@ fn readings(k: &Constraint, held: &[Held], sk: &Sketch) -> Option<Vec<Constraint
         ("SketchOffsetDimension", [P(p), C(l)] | [C(l), P(p)]) => {
             all(point_line(*p, *l).map(|value| vec![K::PointLineDistance { p: *p, l: *l, value }]))
         }
+        ("SketchLinearDimension" | "UntypedDimension", [C(l)]) => all((|| {
+            let d = dir(*l)?;
+            Some(vec![K::Length { l: *l, value: (d.x * d.x + d.y * d.y).sqrt() }])
+        })()),
         ("SketchRadialDimension", [C(c)]) => all(radius(*c).map(|value| vec![K::Radius { c: *c, value }])),
         ("SketchDiameterDimension", [C(c)]) => all(radius(*c).map(|r| vec![K::Diameter { c: *c, value: 2.0 * r }])),
         ("SketchAngularDimension", [C(a), C(b)]) => all((|| {
@@ -235,16 +251,83 @@ fn readings(k: &Constraint, held: &[Held], sk: &Sketch) -> Option<Vec<Constraint
     }
 }
 
+/// Fusion's offset of curves: each offset line parallel to the line it was offset from, at one
+/// distance, which every pair shares (the first pair's parameter; the others are that parameter),
+/// so changing it moves all of them, as in Fusion. Lines only (an offset arc or circle is left
+/// as drawn) → whether a distance was kept.
+fn offset(sk: &mut Sketch, doc: &mut Document, held: &[Held], dof: &mut usize, geometry: &Sketch) -> Result<bool, String> {
+    let pos = |sk: &Sketch, p: usize| sk.points.get(p).map(|pt| pt.pos);
+    let line = |sk: &Sketch, l: usize| match sk.curves.get(l).map(|c| &c.kind) {
+        Some(CurveKind::Line { a, b }) => Some((*a, *b)),
+        _ => None,
+    };
+    let lines: Vec<usize> =
+        held.iter().filter_map(|h| if let Held::Curve(c) = h { Some(*c) } else { None }).filter(|c| line(sk, *c).is_some()).collect();
+    // The distance from line `a`'s first point to line `b`, when the two are parallel.
+    let apart = |sk: &Sketch, a: usize, b: usize| -> Option<(usize, f64)> {
+        let (a0, a1) = line(sk, a)?;
+        let (b0, b1) = line(sk, b)?;
+        let (pa0, pa1, pb0, pb1) = (pos(sk, a0)?, pos(sk, a1)?, pos(sk, b0)?, pos(sk, b1)?);
+        let (da, db) = (Vec2::new(pa1.x - pa0.x, pa1.y - pa0.y), Vec2::new(pb1.x - pb0.x, pb1.y - pb0.y));
+        let (la, lb) = ((da.x * da.x + da.y * da.y).sqrt(), (db.x * db.x + db.y * db.y).sqrt());
+        if la < 1e-9 || lb < 1e-9 || (da.x * db.y - da.y * db.x).abs() > 1e-9 * la * lb {
+            return None;
+        }
+        let d = ((pa0.x - pb0.x) * db.y - (pa0.y - pb0.y) * db.x).abs() / lb;
+        (d > KEPT).then_some((a0, d))
+    };
+    let mut pairs: Vec<(usize, usize, usize, f64)> = Vec::new();
+    for (i, &a) in lines.iter().enumerate() {
+        for &b in &lines[i + 1..] {
+            if let Some((p, d)) = apart(sk, a, b) {
+                pairs.push((a, b, p, d));
+            }
+        }
+    }
+    // The offset is the nearest distance between them; farther parallel pairs are across it.
+    let Some(d) = pairs.iter().map(|p| p.3).reduce(f64::min) else { return Ok(false) };
+    let mut shared: Option<String> = None;
+    for (a, b, p, gap) in pairs {
+        if (gap - d).abs() > KEPT {
+            continue;
+        }
+        if let Some((left, _)) = try_add_with(sk, doc, ConstraintKind::Parallel { a, b }, *dof, geometry, None)? {
+            *dof = left;
+        }
+        let expr = shared.clone().unwrap_or_else(|| format!("{} mm", round(d)));
+        if let Some((left, param)) = try_add_with(sk, doc, ConstraintKind::PointLineDistance { p, l: b, value: d }, *dof, geometry, Some(expr))? {
+            *dof = left;
+            if shared.is_none() {
+                shared = param;
+            }
+        }
+    }
+    Ok(shared.is_some())
+}
+
 /// Adds `k` when the sketch still solves, loses a degree of freedom and keeps every point where
 /// Fusion put it → the degrees of freedom left.
 fn try_add(sk: &mut Sketch, doc: &mut Document, k: ConstraintKind, dof: usize, geometry: &Sketch) -> Result<Option<usize>, String> {
+    Ok(try_add_with(sk, doc, k, dof, geometry, None)?.map(|(left, _)| left))
+}
+
+/// [`try_add`], with a dimension's parameter written as `expr` (another parameter's name, say)
+/// instead of its value → the degrees of freedom left and the dimension's parameter.
+fn try_add_with(
+    sk: &mut Sketch,
+    doc: &mut Document,
+    k: ConstraintKind,
+    dof: usize,
+    geometry: &Sketch,
+    expr: Option<String>,
+) -> Result<Option<(usize, Option<String>)>, String> {
     if k.value().is_some_and(|v| !v.is_finite()) {
         return Ok(None);
     }
     let param = match k.value() {
         Some(v) => {
             let (e, unit) = if k.is_angle() { (format!("{} deg", round(v.to_degrees())), "deg") } else { (format!("{} mm", round(v)), "mm") };
-            Some(doc.new_model_param(&e, unit).map_err(|e| e.to_string())?)
+            Some(doc.new_model_param(&expr.unwrap_or(e), unit).map_err(|e| e.to_string())?)
         }
         None => None,
     };
@@ -262,7 +345,7 @@ fn try_add(sk: &mut Sketch, doc: &mut Document, k: ConstraintKind, dof: usize, g
     let moved = trial.points.iter().zip(&geometry.points).any(|(a, b)| a.pos.dist(b.pos) > KEPT);
     if rep.ok() && rep.dof < dof && !moved {
         *sk = trial;
-        return Ok(Some(rep.dof));
+        return Ok(Some((rep.dof, param)));
     }
     undo(doc, &param);
     Ok(None)
