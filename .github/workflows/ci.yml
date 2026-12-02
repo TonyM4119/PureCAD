@@ -776,11 +776,15 @@ jobs:
           FULL: ${{ needs.changes.outputs.full }}
           PACKAGES: ${{ needs.changes.outputs.packages }}
           WARM_DISK: ${{ steps.target.outputs.warm }}
+          # PureCAD: on GitHub's 4-vCPU, 16 GB runner (no vars.CI_RUNNER), two compiler jobs, not
+          # four: the whole workspace's lint, tests included, lost its runner three times.
+          SMALL_RUNNER: ${{ vars.CI_RUNNER == '' }}
         run: |
           scope=(--workspace)
           if [ "$FULL" != true ] && [ "$WARM_DISK" != true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
             scope=(); for p in $PACKAGES; do scope+=(-p "$p"); done
           fi
+          if [ "$SMALL_RUNNER" = true ]; then export CARGO_BUILD_JOBS=2; fi
           cargo clippy "${scope[@]}" --all-targets --profile ci --locked -- -D warnings
       - name: Seal the build directory
         if: success() && github.ref == 'refs/heads/main'
