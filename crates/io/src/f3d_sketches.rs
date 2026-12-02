@@ -1,20 +1,28 @@
 //! A Fusion design's sketches as PureCAD sketch features ([`solidcraft_f3d::sketch`]): each on its
 //! plane, with Fusion's lines, arcs and circles, construction curves as construction. They come in
 //! beside the design's bodies, as a FreeCAD file's sketches do ([`crate::native_cad_sketches`]).
+//!
+//! Fusion's constraints and driving dimensions come over where PureCAD has the same one: each is
+//! kept only when the sketch still solves with it, loses a degree of freedom and keeps every point
+//! where Fusion put it. A dimension's value is measured on the geometry, so it is Fusion's to the
+//! precision of the file; its parameter's name and expression are not read yet.
 
 use std::collections::HashMap;
 
-use solidcraft_doc::sketch::{CurveKind, Sketch};
+use solidcraft_doc::sketch::{ConstraintKind, CurveKind, Sketch};
 use solidcraft_doc::{Document, FeatureKind, PlaneRef};
-use solidcraft_f3d::sketch::{Shape, Sketch as F3dSketch};
+use solidcraft_f3d::sketch::{Constraint, Entity, Shape, Sketch as F3dSketch};
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::api::record::{Plane, Vec2, Vec3};
 
 use crate::NativeDesign;
 
-/// Sketches read at most, and curves at most in one sketch.
+/// Sketches read at most, and curves and constraints at most in one sketch.
 const MAX_SKETCHES: usize = 2000;
 const MAX_CURVES: usize = 20_000;
+const MAX_CONSTRAINTS: usize = 2000;
+/// A solve may move a point this far (mm) and still keep Fusion's geometry.
+const KEPT: f64 = 1e-6;
 
 /// The sketches of a Fusion design, as a design of sketch features in its root component.
 pub fn f3d_sketches(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
@@ -29,7 +37,8 @@ pub fn f3d_sketches(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
             warnings.push(format!("{}: {} curves were left out ({})", s.name, s.left_out.len(), kinds(&s.left_out)));
         }
         match add(&mut doc, s) {
-            Ok(()) => {}
+            Ok((kept, total)) if kept < total => warnings.push(format!("{}: {kept} of its {total} constraints and dimensions came over", s.name)),
+            Ok(_) => {}
             Err(e) => warnings.push(format!("{}: not imported: {e}", s.name)),
         }
     }
@@ -50,7 +59,8 @@ fn kinds(left_out: &[String]) -> String {
     seen.join(", ")
 }
 
-fn add(doc: &mut Document, s: &F3dSketch) -> Result<(), String> {
+/// Adds the sketch → (constraints kept, constraints read).
+fn add(doc: &mut Document, s: &F3dSketch) -> Result<(usize, usize), String> {
     let v = |p: [f64; 3]| Vec3::new(p[0], p[1], p[2]);
     let (origin, x, y) = (v(s.origin), v(s.x), v(s.y));
     let plane = Plane::new(origin, x, y).ok_or("a degenerate plane")?;
@@ -60,15 +70,17 @@ fn add(doc: &mut Document, s: &F3dSketch) -> Result<(), String> {
     } else {
         PlaneRef::Custom { plane }
     };
-    let sketch = build(s)?;
+    let (sketch, kept, total) = build(s, doc)?;
     let kind = FeatureKind::Sketch { plane: plane_ref, sketch };
     // Fusion names may repeat across components; PureCAD's sketches may not.
     let name = if doc.name_clash(&kind, &s.name) { solidcraft_doc::copy_name(&s.name, |n| doc.name_clash(&kind, n)) } else { s.name.clone() };
-    doc.add_feature(kind, Some(&name)).map(|_| ()).map_err(|e| e.to_string())
+    doc.add_feature(kind, Some(&name)).map_err(|e| e.to_string())?;
+    Ok((kept, total))
 }
 
-/// The sketch's curves on shared points: an end two curves meet at is one point.
-fn build(s: &F3dSketch) -> Result<Sketch, String> {
+/// The sketch's curves on shared points (an end two curves meet at is one point), and the
+/// constraints it keeps → (sketch, constraints kept, constraints read).
+fn build(s: &F3dSketch, doc: &mut Document) -> Result<(Sketch, usize, usize), String> {
     if s.curves.len() > MAX_CURVES {
         return Err(format!("{} curves, more than {MAX_CURVES}", s.curves.len()));
     }
@@ -88,6 +100,7 @@ fn build(s: &F3dSketch) -> Result<Sketch, String> {
         points.insert(key, i);
         Ok(i)
     };
+    let mut curve_of: Vec<usize> = Vec::with_capacity(s.curves.len());
     for c in &s.curves {
         let kind = match c.shape {
             Shape::Line { a, b } => CurveKind::Line { a: point(&mut sk, a)?, b: point(&mut sk, b)? },
@@ -98,6 +111,165 @@ fn build(s: &F3dSketch) -> Result<Sketch, String> {
         if let Some(curve) = sk.curves.get_mut(i) {
             curve.construction = c.construction;
         }
+        curve_of.push(i);
     }
-    Ok(sk)
+
+    // Constraints: the first of each one's readings that the sketch keeps.
+    let geometry = sk.clone();
+    let mut dof = solidcraft_doc::sketch::solve(&mut sk.clone()).dof;
+    let mut kept = 0;
+    let mut total = 0;
+    for k in s.constraints.iter().take(MAX_CONSTRAINTS) {
+        let mut held = Vec::with_capacity(k.entities.len());
+        for e in &k.entities {
+            held.push(match *e {
+                Entity::Point(p) => Held::Point(point(&mut sk, p)?),
+                Entity::Curve(i) => curve_of.get(i).map_or(Held::Other, |c| Held::Curve(*c)),
+                Entity::Other => Held::Other,
+            });
+        }
+        let readings = readings(k, &held, &sk);
+        let Some(readings) = readings else { continue };
+        total += 1;
+        for candidate in readings {
+            if let Some(d) = try_add(&mut sk, doc, candidate, dof, &geometry)? {
+                dof = d;
+                kept += 1;
+                break;
+            }
+        }
+    }
+    Ok((sk, kept, total))
+}
+
+/// A constraint's entity in the sketch being built.
+#[derive(Clone, Copy, PartialEq)]
+enum Held {
+    Point(usize),
+    Curve(usize),
+    Other,
+}
+
+/// The PureCAD constraints a Fusion constraint may be, the likeliest first; `None` for one that
+/// needs nothing (two ends already one point) or that PureCAD has no constraint for, `Some` of
+/// an empty list for one whose entities were not all read (counted as not kept).
+fn readings(k: &Constraint, held: &[Held], sk: &Sketch) -> Option<Vec<ConstraintKind>> {
+    use ConstraintKind as K;
+    use Held::{Curve as C, Point as P};
+    let pos = |p: usize| sk.points.get(p).map(|pt| pt.pos);
+    let line = |l: usize| match sk.curves.get(l).map(|c| &c.kind) {
+        Some(CurveKind::Line { a, b }) => Some((*a, *b)),
+        _ => None,
+    };
+    let dir = |l: usize| -> Option<Vec2> {
+        let (a, b) = line(l)?;
+        let (pa, pb) = (pos(a)?, pos(b)?);
+        Some(Vec2::new(pb.x - pa.x, pb.y - pa.y))
+    };
+    let radius = |c: usize| -> Option<f64> {
+        match sk.curves.get(c).map(|c| &c.kind) {
+            Some(CurveKind::Circle { r, .. }) => Some(*r),
+            Some(CurveKind::Arc { c, a, .. }) => Some(pos(*a)?.dist(pos(*c)?)),
+            _ => None,
+        }
+    };
+    let point_line = |p: usize, l: usize| -> Option<f64> {
+        let (a, _) = line(l)?;
+        let (d, pa, pp) = (dir(l)?, pos(a)?, pos(p)?);
+        let len = (d.x * d.x + d.y * d.y).sqrt();
+        (len > 1e-12).then(|| ((pp.x - pa.x) * d.y - (pp.y - pa.y) * d.x).abs() / len)
+    };
+    let all = |v: Option<Vec<ConstraintKind>>| Some(v.unwrap_or_default());
+    let kind = k.kind.as_str();
+    match (kind, held) {
+        ("CoincidentConstraint", [P(p), P(q)]) => (p != q).then(|| vec![K::Coincident { p: *p, q: *q }]),
+        ("CoincidentConstraint", [P(p), C(c)] | [C(c), P(p)]) => Some(vec![K::PointOnCurve { p: *p, c: *c }]),
+        ("HorizontalConstraint", [C(l)]) => Some(vec![K::Horizontal { l: *l }]),
+        ("VerticalConstraint", [C(l)]) => Some(vec![K::Vertical { l: *l }]),
+        ("HorizontalPointsConstraint", [P(p), P(q)]) => Some(vec![K::HorizontalPoints { p: *p, q: *q }]),
+        ("VerticalPointsConstraint", [P(p), P(q)]) => Some(vec![K::VerticalPoints { p: *p, q: *q }]),
+        ("ParallelConstraint", [C(a), C(b)]) => Some(vec![K::Parallel { a: *a, b: *b }]),
+        ("PerpendicularConstraint", [C(a), C(b)]) => Some(vec![K::Perpendicular { a: *a, b: *b }]),
+        ("CollinearConstraint", [C(a), C(b)]) => Some(vec![K::Collinear { a: *a, b: *b }]),
+        ("TangentConstraint", [C(a), C(b)]) => Some(vec![K::Tangent { a: *a, b: *b }]),
+        ("EqualConstraint", [C(a), C(b)]) => Some(vec![K::Equal { a: *a, b: *b }]),
+        ("ConcentricConstraint", [C(a), C(b)]) => Some(vec![K::Concentric { a: *a, b: *b }]),
+        ("MidPointConstraint", [P(p), C(l)] | [C(l), P(p)]) => Some(vec![K::Midpoint { p: *p, l: *l }]),
+        ("SymmetryConstraint", [P(p), P(q), C(l)]) => Some(vec![K::Symmetric { p: *p, q: *q, l: *l }]),
+        ("SymmetryConstraint", [C(a), C(b), C(l)]) => Some(vec![K::SymmetricLines { a: *a, b: *b, l: *l }]),
+        ("SketchLinearDimension", [P(p), P(q)]) => all((|| {
+            let (a, b) = (pos(*p)?, pos(*q)?);
+            Some(match k.orientation.as_deref() {
+                Some("HorizontalDimensionOrientation") => {
+                    vec![K::DistanceX { p: *p, q: *q, value: b.x - a.x }, K::DistanceX { p: *q, q: *p, value: a.x - b.x }]
+                }
+                Some("VerticalDimensionOrientation") => {
+                    vec![K::DistanceY { p: *p, q: *q, value: b.y - a.y }, K::DistanceY { p: *q, q: *p, value: a.y - b.y }]
+                }
+                _ => vec![K::Distance { p: *p, q: *q, value: a.dist(b) }],
+            })
+        })()),
+        ("SketchOffsetDimension", [C(a), C(b)]) => all((|| {
+            let (pa, _) = line(*a)?;
+            let (pb, _) = line(*b)?;
+            Some(vec![
+                K::PointLineDistance { p: pa, l: *b, value: point_line(pa, *b)? },
+                K::PointLineDistance { p: pb, l: *a, value: point_line(pb, *a)? },
+            ])
+        })()),
+        ("SketchOffsetDimension", [P(p), C(l)] | [C(l), P(p)]) => {
+            all(point_line(*p, *l).map(|value| vec![K::PointLineDistance { p: *p, l: *l, value }]))
+        }
+        ("SketchRadialDimension", [C(c)]) => all(radius(*c).map(|value| vec![K::Radius { c: *c, value }])),
+        ("SketchDiameterDimension", [C(c)]) => all(radius(*c).map(|r| vec![K::Diameter { c: *c, value: 2.0 * r }])),
+        ("SketchAngularDimension", [C(a), C(b)]) => all((|| {
+            let (da, db) = (dir(*a)?, dir(*b)?);
+            let turn = (da.x * db.y - da.y * db.x).atan2(da.x * db.x + da.y * db.y).abs();
+            let other = std::f64::consts::PI - turn;
+            Some([turn, other].into_iter().flat_map(|value| [false, true].map(|flip| K::Angle { a: *a, b: *b, value, flip })).collect())
+        })()),
+        // A constraint whose entities were not all read: counted, not kept.
+        (_, held) if held.contains(&Held::Other) => Some(Vec::new()),
+        _ if kind.ends_with("Dimension") || kind.ends_with("Constraint") => Some(Vec::new()),
+        _ => None,
+    }
+}
+
+/// Adds `k` when the sketch still solves, loses a degree of freedom and keeps every point where
+/// Fusion put it → the degrees of freedom left.
+fn try_add(sk: &mut Sketch, doc: &mut Document, k: ConstraintKind, dof: usize, geometry: &Sketch) -> Result<Option<usize>, String> {
+    if k.value().is_some_and(|v| !v.is_finite()) {
+        return Ok(None);
+    }
+    let param = match k.value() {
+        Some(v) => {
+            let (e, unit) = if k.is_angle() { (format!("{} deg", round(v.to_degrees())), "deg") } else { (format!("{} mm", round(v)), "mm") };
+            Some(doc.new_model_param(&e, unit).map_err(|e| e.to_string())?)
+        }
+        None => None,
+    };
+    let undo = |doc: &mut Document, param: &Option<String>| {
+        if let Some(p) = param {
+            let _ = doc.remove_param(p);
+        }
+    };
+    let mut trial = sk.clone();
+    if trial.add_constraint(k, param.clone()).is_err() {
+        undo(doc, &param);
+        return Ok(None);
+    }
+    let rep = solidcraft_doc::sketch::solve(&mut trial);
+    let moved = trial.points.iter().zip(&geometry.points).any(|(a, b)| a.pos.dist(b.pos) > KEPT);
+    if rep.ok() && rep.dof < dof && !moved {
+        *sk = trial;
+        return Ok(Some(rep.dof));
+    }
+    undo(doc, &param);
+    Ok(None)
+}
+
+/// A value as a parameter's expression writes it: to the nanometre (or nano-degree).
+fn round(v: f64) -> f64 {
+    let r = (v * 1e9).round() / 1e9;
+    if r == 0.0 { 0.0 } else { r }
 }

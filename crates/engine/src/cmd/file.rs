@@ -772,6 +772,7 @@ fn add_step_bytes(
         add_file_sketches(s, solidcraft_io::native_cad_sketches(bytes, path), &mut reply);
     } else if solidcraft_io::is_f3d_path(path) {
         add_file_sketches(s, solidcraft_io::f3d_sketches(bytes, path), &mut reply);
+        sketches_before_import(s, &mut reply);
     }
     Ok(reply)
 }
@@ -781,6 +782,19 @@ fn add_step_bytes(
 /// constraints that keep its geometry) → `history: "sketches"` and their ids in
 /// `features_added`. What cannot come in is a warning; if adding them fails, the design keeps
 /// the solids alone.
+/// A Fusion design's sketches come before the bodies in its timeline (an extrude of a sketch
+/// makes them): moved in front of the import, so editing one rolls back to before the bodies, as
+/// in Fusion. If they cannot move, they stay after it, with a warning.
+fn sketches_before_import(s: &mut Session, reply: &mut Value) {
+    let (Some(import), Some(sketches)) = (reply["feature"].as_u64(), reply["features_added"].as_array().cloned()) else { return };
+    let Some(position) = s.doc.features.iter().position(|f| f.id == import) else { return };
+    if let Err(e) = s.execute("timeline.reorder_many", &json!({"features": sketches, "position": position}))
+        && let Some(list) = reply["warnings"].as_array_mut()
+    {
+        list.push(Value::from(format!("the sketches stay after the bodies in the history: {e}")));
+    }
+}
+
 fn add_file_sketches(s: &mut Session, read: std::result::Result<solidcraft_io::NativeDesign, String>, reply: &mut Value) {
     let Some(component) = reply["component"].as_u64() else { return };
     let warnings = match read {

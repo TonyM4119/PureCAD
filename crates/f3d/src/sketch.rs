@@ -1,11 +1,14 @@
 //! A Fusion design's sketches: each one's plane and its lines, arcs and circles, in millimetres,
 //! as the design's timeline holds them (Mitcad's decoding of the design streams).
 //!
-//! The curves are Fusion's stored geometry; constraints and dimensions are not read yet. A curve
-//! of another kind (a spline, an ellipse, a conic) is left out and named in the sketch's
-//! `left_out`.
+//! The curves are Fusion's stored geometry. Its constraints and dimensions come with the
+//! points and curves they hold ([`Constraint`]); the caller keeps those its sketches can hold
+//! without moving the geometry. A curve of another kind (a spline, an ellipse, a conic) is left
+//! out and named in the sketch's `left_out`.
 
-use mitcad_f3d::design::ir::{Detail, Dump, SketchCurve, SketchDetail};
+use std::collections::{BTreeMap, HashMap};
+
+use mitcad_f3d::design::ir::{Detail, Dump, RefValue, SketchCurve, SketchDetail};
 
 /// Millimetres in one of the file's units (cm).
 const MM: f64 = 10.0;
@@ -19,8 +22,32 @@ pub struct Sketch {
     pub x: [f64; 3],
     pub y: [f64; 3],
     pub curves: Vec<Curve>,
+    /// Its constraints and driving dimensions, in the file's order.
+    pub constraints: Vec<Constraint>,
     /// The curves not read, by kind (`SketchFittedSpline`, ...).
     pub left_out: Vec<String>,
+}
+
+/// A constraint or a driving dimension of a sketch, as Fusion names it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Constraint {
+    /// `HorizontalConstraint`, `SketchLinearDimension`, ...
+    pub kind: String,
+    pub entities: Vec<Entity>,
+    /// A linear dimension's `HorizontalDimensionOrientation`, `VerticalDimensionOrientation` or
+    /// `AlignedDimensionOrientation`.
+    pub orientation: Option<String>,
+}
+
+/// What a constraint holds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Entity {
+    /// A sketch point, at its place (sketch coordinates, mm).
+    Point([f64; 2]),
+    /// One of the sketch's `curves`, by index.
+    Curve(usize),
+    /// Something not read: a curve left out, or an entity outside the sketch.
+    Other,
 }
 
 /// A curve of a sketch, in sketch coordinates (mm).
@@ -76,16 +103,49 @@ fn sketch(d: &SketchDetail, name: String) -> Option<Sketch> {
     let at = |id: &Option<Option<String>>| id.as_ref().and_then(Option::as_deref).and_then(|id| points.get(id)).map(|p| flat(*p));
     let mut curves = Vec::new();
     let mut left_out = Vec::new();
+    // Fusion's curve ids, to the index of the curve read.
+    let mut index: HashMap<&str, usize> = HashMap::new();
     for c in d.curves.as_deref().unwrap_or(&[]) {
         match curve(c, &at) {
-            Some(shape) => curves.push(Curve {
-                shape,
-                construction: c.is_construction == Some(true) || c.is_center_line == Some(true) || c.is_reference == Some(true),
+            Some(shape) => curves.push({
+                if let Some(id) = c.id.as_deref() {
+                    index.insert(id, curves.len());
+                }
+                Curve { shape, construction: c.is_construction == Some(true) || c.is_center_line == Some(true) || c.is_reference == Some(true) }
             }),
             None => left_out.push(c.curve_type.clone().unwrap_or_else(|| "a curve of an unknown kind".into())),
         }
     }
-    Some(Sketch { name, origin: scaled(origin), x: unit(x)?, y: unit(y)?, curves, left_out })
+    let entity = |r: &RefValue| match r {
+        RefValue::Id(id) => points
+            .get(id.as_str())
+            .map(|p| Entity::Point(flat(*p)))
+            .or_else(|| index.get(id.as_str()).map(|i| Entity::Curve(*i)))
+            .unwrap_or(Entity::Other),
+        _ => Entity::Other,
+    };
+    let entities = |refs: &Option<BTreeMap<String, RefValue>>| -> Vec<Entity> {
+        match refs.as_ref().and_then(|r| r.get("entities")) {
+            Some(RefValue::List(items)) => items.iter().map(entity).collect(),
+            Some(one) => vec![entity(one)],
+            None => Vec::new(),
+        }
+    };
+    let mut constraints: Vec<Constraint> = d
+        .constraints
+        .as_deref()
+        .unwrap_or(&[])
+        .iter()
+        .filter_map(|k| Some(Constraint { kind: k.constraint_type.clone()?, entities: entities(&k.refs), orientation: None }))
+        .collect();
+    constraints.extend(d.dimensions.as_deref().unwrap_or(&[]).iter().filter(|k| k.is_driving != Some(false)).filter_map(|k| {
+        Some(Constraint {
+            kind: k.dimension_type.clone()?,
+            entities: entities(&k.refs),
+            orientation: k.props.as_ref().and_then(|p| p.get("orientation")).and_then(|o| o.as_str()).map(str::to_string),
+        })
+    }));
+    Some(Sketch { name, origin: scaled(origin), x: unit(x)?, y: unit(y)?, curves, constraints, left_out })
 }
 
 fn curve(c: &SketchCurve, at: &dyn Fn(&Option<Option<String>>) -> Option<[f64; 2]>) -> Option<Shape> {
