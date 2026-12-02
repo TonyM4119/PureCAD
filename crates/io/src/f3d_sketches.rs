@@ -125,12 +125,17 @@ fn build(s: &F3dSketch, doc: &mut Document) -> Result<(Sketch, usize, usize, Vec
     let mut dropped: Vec<String> = Vec::new();
     for k in s.constraints.iter().take(MAX_CONSTRAINTS) {
         let mut held = Vec::with_capacity(k.entities.len());
+        let before = sk.points.len();
         for e in &k.entities {
             held.push(match *e {
                 Entity::Point(p) => Held::Point(point(&mut sk, p)?),
                 Entity::Curve(i) => curve_of.get(i).map_or(Held::Other, |c| Held::Curve(*c)),
                 Entity::Other => Held::Other,
             });
+        }
+        // A point the constraint brought (a sketch point on no curve) adds two freedoms.
+        if sk.points.len() > before {
+            dof = solidcraft_doc::sketch::solve(&mut sk.clone()).dof;
         }
         // Fusion's offset: one constraint over the curves and their offsets, and a dimension
         // ([`offset`] holds both).
