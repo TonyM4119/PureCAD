@@ -3696,6 +3696,88 @@ dependencies = [
 ]
 
 [[package]]
+name = "mitcad-asm"
+version = "0.79.0"
+dependencies = [
+ "mitcad-vec3",
+]
+
+[[package]]
+name = "mitcad-dump"
+version = "0.79.0"
+dependencies = [
+ "mitcad-vec3",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mitcad-f3d"
+version = "0.79.0"
+dependencies = [
+ "mitcad-asm",
+ "mitcad-f3d-design",
+ "mitcad-f3d-file",
+ "mitcad-f3d-names",
+ "mitcad-zip",
+ "serde_json",
+]
+
+[[package]]
+name = "mitcad-f3d-decode"
+version = "0.79.0"
+dependencies = [
+ "mitcad-asm",
+ "mitcad-dump",
+ "mitcad-f3d-names",
+ "mitcad-vec3",
+ "serde_json",
+]
+
+[[package]]
+name = "mitcad-f3d-design"
+version = "0.79.0"
+dependencies = [
+ "mitcad-asm",
+ "mitcad-dump",
+ "mitcad-f3d-decode",
+ "mitcad-f3d-file",
+ "mitcad-f3d-names",
+ "mitcad-vec3",
+ "mitcad-zip",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mitcad-f3d-file"
+version = "0.79.0"
+dependencies = [
+ "mitcad-vec3",
+ "mitcad-zip",
+]
+
+[[package]]
+name = "mitcad-f3d-names"
+version = "0.79.0"
+dependencies = [
+ "mitcad-asm",
+ "mitcad-dump",
+]
+
+[[package]]
+name = "mitcad-vec3"
+version = "0.79.0"
+
+[[package]]
+name = "mitcad-zip"
+version = "0.79.0"
+dependencies = [
+ "miniz_oxide 0.8.9",
+ "ruzstd",
+]
+
+[[package]]
 name = "moxcms"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6404,6 +6486,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "solidcraft-f3d"
+version = "0.53.0"
+dependencies = [
+ "mitcad-f3d",
+]
+
+[[package]]
 name = "solidcraft-format"
 version = "0.53.0"
 dependencies = [
@@ -6492,6 +6581,7 @@ dependencies = [
  "solidcraft-cadmpeg",
  "solidcraft-color",
  "solidcraft-doc",
+ "solidcraft-f3d",
  "solidcraft-format",
  "solidcraft-geom",
  "solidcraft-kernel",

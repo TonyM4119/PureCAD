@@ -303,6 +303,16 @@ pub static FORMATS: &[FormatSpec] = &[
         import: Some(ImportSpec { target: ImportTarget::Brep, options: FREECAD_IMPORT, native_only: true }),
         export: None,
     },
+    // PureCAD: Fusion 360 designs, read natively (crates/f3d, Mitcad's MIT reader) and restated as
+    // STEP; pure Rust, so the browser build reads them too. Its own line in the Open dialog.
+    FormatSpec {
+        id: "f3d",
+        label: "Fusion 360 design",
+        extensions: &["f3d"],
+        role: Role::Artifact,
+        import: Some(ImportSpec { target: ImportTarget::Brep, options: BREP_IMPORT, native_only: false }),
+        export: None,
+    },
     FormatSpec {
         id: "3dm",
         label: "Rhino",
@@ -752,6 +762,7 @@ mod tests {
         assert_eq!(find("STEP"), vec!["step", "stp"]);
         assert_eq!(find("IGES"), vec!["igs", "iges"]);
         assert_eq!(find("FreeCAD and Rhino"), vec!["fcstd", "3dm"]);
+        assert_eq!(find("Fusion 360 design"), vec!["f3d"]);
         assert_eq!(find("Mesh (3MF, STL, OBJ, glTF)"), vec!["stl", "3mf", "obj", "glb", "gltf"]);
         assert_eq!(find("OpenUSD"), vec!["usd", "usda", "usdc", "usdz"]);
         assert_eq!(find("Point cloud (PLY, PCD, E57, XYZ, PTS, ASC)"), vec!["ply", "pcd", "e57", "xyz", "pts", "asc"]);
@@ -774,7 +785,7 @@ mod tests {
     #[test]
     fn import_extensions_are_the_foreign_cad_mesh_and_scan_files() {
         let import = import_extensions(true);
-        for e in ["step", "igs", "fcstd", "3dm", "kicad_pcb", "stl", "usdz", "ply"] {
+        for e in ["step", "igs", "fcstd", "f3d", "3dm", "kicad_pcb", "stl", "usdz", "ply"] {
             assert!(import.contains(&e), "{e} missing from {import:?}");
         }
         for e in ["sc", "solidcraft", "json", "dxf", "svg"] {

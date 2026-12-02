@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "mitcad-f3d"
+description = "Reader for .f3d files: the facade over the container, ASM B-rep, names and design crates, with the inspection tool and the corpus tests"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+# Python helper scripts, not part of the crate.
+exclude = ["tools/"]
+
+[lib]
+name = "mitcad_f3d"
+
+
+[dependencies]
+# The crates of the .f3d reader (mitcad#776), re-exported under the paths
+# of the single crate it was: the ASM B-rep reader, the entity names, the
+# document of the file and the design segment.
+mitcad-asm = { path = "../asm" }
+mitcad-f3d-names = { path = "../f3d-names" }
+mitcad-f3d-file = { path = "../f3d-file" }
+mitcad-f3d-design = { path = "../f3d-design" }
+# The zip container (shared with the .FCStd reader).
+mitcad-zip = { path = "../zip" }
+# mitcad-f3d-inspect writes JSON.
+serde_json.workspace = true
+
+[dev-dependencies]

@@ -41,6 +41,8 @@ solidcraft-format = { path = "crates/format" }
 solidcraft-io = { path = "crates/io" }
 # FreeCAD, Rhino, OpenUSD and IGES read through cadmpeg (RFC 0021)
 solidcraft-cadmpeg = { path = "crates/cadmpeg" }
+# PureCAD: Fusion 360 designs read through Mitcad's MIT reader (vendor/mitcad), restated as STEP
+solidcraft-f3d = { path = "crates/f3d" }
 solidcraft-exchange = { path = "crates/exchange" }
 # A saved design's picture and summary for file browsers, without the kernel (apps/solidcraft-quicklook)
 solidcraft-design-preview = { path = "crates/design-preview" }

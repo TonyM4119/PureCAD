@@ -1,0 +1,15 @@
+[package]
+name = "solidcraft-f3d"
+description = "PureCAD: Fusion 360 designs (.f3d) read natively through Mitcad's MIT reader and restated as STEP"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# Mitcad's .f3d reader (MIT), vendored: vendor/mitcad, vendor/README.md.
+mitcad-f3d = { path = "../../vendor/mitcad/core/f3d" }
+
+[lints]
+workspace = true

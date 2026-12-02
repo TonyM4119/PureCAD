@@ -123,6 +123,8 @@ pub use native_cad::native_cad_to_step;
 pub use native_cad::read_usd;
 pub use native_cad::usd_from_design;
 pub use native_cad::usd_records;
+/// PureCAD: Fusion 360 designs, read natively and restated as STEP (`crates/f3d`).
+pub use solidcraft_f3d::{F3D_EXTS, is_f3d_path};
 pub mod paper;
 mod pat;
 mod pcd;
@@ -379,6 +381,7 @@ pub fn is_step_path(path: &str) -> bool {
         .and_then(|e| e.to_str())
         .is_some_and(|e| ["step", "stp", "igs", "iges"].iter().any(|x| e.eq_ignore_ascii_case(x)))
         || is_native_cad_path(path)
+        || is_f3d_path(path)
 }
 
 /// Is this an IGES file name (`.igs` / `.iges`, any case)?
@@ -664,7 +667,7 @@ pub enum StepReader {
 impl StepReader {
     /// Whether this reader can select one body occurrence from this kind of file.
     pub fn supports_body_selection(self, file: &str) -> bool {
-        self == Self::SolidCraft && is_step_path(file) && !is_iges_path(file) && !is_native_cad_path(file)
+        self == Self::SolidCraft && is_step_path(file) && !is_iges_path(file) && !is_native_cad_path(file) && !is_f3d_path(file)
     }
 
     /// `solidcraft` or `cadmpeg` (any case); `None` for anything else.
@@ -705,7 +708,7 @@ pub fn step_import_feature_selection(
     if reader == StepReader::Cadmpeg && is_iges_path(file) {
         return records_import_feature(cadmpeg_iges_records(bytes, file).map_err(IoError::Invalid)?, file, names);
     }
-    if reader == StepReader::Cadmpeg && is_step_path(file) && !is_native_cad_path(file) {
+    if reader == StepReader::Cadmpeg && is_step_path(file) && !is_native_cad_path(file) && !is_f3d_path(file) {
         return records_import_feature(cadmpeg_step_records(bytes, file).map_err(IoError::Invalid)?, file, names);
     }
     if reader == StepReader::Cadmpeg && is_native_cad_path(file) {
@@ -713,7 +716,11 @@ pub fn step_import_feature_selection(
     }
     // STEP is 7-bit text with escapes; tolerate stray 8-bit bytes. IGES and the cadmpeg formats
     // are restated as STEP (the feature keeps that STEP text).
-    let (text, iges_warnings) = if is_native_cad_path(file) {
+    let (text, iges_warnings) = if is_f3d_path(file) {
+        // PureCAD: a Fusion 360 design, whichever reader is chosen: its bodies restated as STEP.
+        let read = solidcraft_f3d::read(bytes, file).map_err(IoError::Invalid)?;
+        (read.step, read.warnings)
+    } else if is_native_cad_path(file) {
         native_cad_to_step(bytes, file).map_err(IoError::Invalid)?
     } else if is_iges_path(file) {
         solidcraft_kernel::iges_to_step_bytes(bytes, &iges_decoder(bytes)).map_err(IoError::Invalid)?

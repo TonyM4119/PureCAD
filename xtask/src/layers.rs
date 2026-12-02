@@ -60,6 +60,9 @@ pub const TABLE: &[(&str, Class)] = &[
     ("design-preview", Class::Standalone),
     // PureCAD: CAM from MitCad (MIT), knowing no document: outlines and meshes in, toolpaths out.
     ("cam", Class::Standalone),
+    // PureCAD: Fusion 360 designs read through Mitcad's MIT reader (vendor/mitcad), knowing no
+    // document: the file's bytes in, STEP text out, which io reads like any STEP file.
+    ("f3d", Class::Standalone),
     ("sketch", Class::Layer(1)),
     // sheet development: solidcore's (solidcore-ops' develop and query) with SolidCraft's wording of its refusals
     ("develop", Class::Layer(1)),
@@ -499,7 +502,14 @@ pub fn from_metadata(meta: &Value, root: Option<&std::path::Path>) -> Result<Vec
                 Some("build") => DepKind::Build,
                 _ => DepKind::Normal,
             };
-            let workspace = members.contains(&dname.as_str()) || d["path"].is_string();
+            // PureCAD: a path into vendor/ is third-party code kept with the tree (vendor/README.md),
+            // not a workspace crate: Mitcad's .f3d reader there is to crates/f3d what a registry
+            // crate is to any other.
+            let third_party = match (root, d["path"].as_str()) {
+                (Some(r), Some(p)) => std::path::Path::new(p).strip_prefix(r).is_ok_and(|rel| rel.starts_with("vendor")),
+                _ => false,
+            };
+            let workspace = members.contains(&dname.as_str()) || (d["path"].is_string() && !third_party);
             let from_git = d["source"].as_str().is_some_and(|u| u.contains("tangency-labs/solidcore"));
             let vendored = match (root, d["path"].as_str()) {
                 (Some(r), Some(p)) => std::path::Path::new(p).strip_prefix(r).is_ok_and(|rel| rel.starts_with("solidcore")),

@@ -42,6 +42,8 @@ chardetng = { workspace = true }
 encoding_rs = { workspace = true }
 # FreeCAD, Rhino, OpenUSD and IGES import read through crates/cadmpeg (RFC 0021).
 solidcraft-cadmpeg = { workspace = true }
+# PureCAD: Fusion 360 designs (.f3d) restated as STEP and read like any STEP file.
+solidcraft-f3d = { workspace = true }
 # FreeCAD and Rhino import (pure Rust, so the browser build has it too).
 cadmpeg-core = { workspace = true }
 cadmpeg-ir = { workspace = true }
