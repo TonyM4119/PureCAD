@@ -916,7 +916,7 @@ fn paint_stock(sim: &Sim, proj: &crate::viewport::Proj, t: &solidcraft_theme::To
                 // A wall is made by the cut beside it, so it takes that cut's colour; the stock's
                 // own outside below a cut is uncut (it drew the first pass's colour down to the
                 // stock's bottom, as if cut right through).
-                let side = shade(n.map_or(uncut, &colour_of), 0.7);
+                let side = shade(n.map_or(uncut, colour_of), 0.7);
                 quad(mesh, [[a[0], a[1], z], [b[0], b[1], z], [b[0], b[1], low], [a[0], a[1], low]], side);
             }
         }
