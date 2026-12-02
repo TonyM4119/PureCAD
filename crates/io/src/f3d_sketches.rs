@@ -21,8 +21,9 @@ use crate::NativeDesign;
 const MAX_SKETCHES: usize = 2000;
 const MAX_CURVES: usize = 20_000;
 const MAX_CONSTRAINTS: usize = 2000;
-/// A solve may move a point this far (mm) and still keep Fusion's geometry.
-const KEPT: f64 = 1e-6;
+/// A solve may move a point this far (mm) and still keep Fusion's geometry: a tenth of a
+/// micrometre, as a solve through a distance or a midpoint lands to within its tolerance.
+const KEPT: f64 = 1e-4;
 
 /// The sketches of a Fusion design, as a design of sketch features in its root component.
 pub fn f3d_sketches(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
@@ -161,8 +162,9 @@ fn build(s: &F3dSketch, doc: &mut Document) -> Result<(Sketch, usize, usize, Vec
         total += 1;
         let tried = readings.len();
         let mut done = false;
+        let mut why = String::new();
         for candidate in readings {
-            if let Some(d) = try_add(&mut sk, doc, candidate, dof, &geometry)? {
+            if let Some((d, _)) = try_add_with(&mut sk, doc, candidate, dof, &geometry, None, &mut why)? {
                 dof = d;
                 kept += 1;
                 done = true;
@@ -189,7 +191,7 @@ fn build(s: &F3dSketch, doc: &mut Document) -> Result<(Sketch, usize, usize, Vec
                     " a"
                 }
             });
-            dropped.push(format!("{kind} {what}{o} {tried}"));
+            dropped.push(format!("{kind} {what}{o} {tried} {why}"));
         }
     }
     Ok((sk, kept, total, dropped))
@@ -259,7 +261,20 @@ fn readings(k: &Constraint, held: &[Held], sk: &Sketch) -> Option<Vec<Constraint
                 Some("VerticalDimensionOrientation") => {
                     vec![K::DistanceY { p: *p, q: *q, value: b.y - a.y }, K::DistanceY { p: *q, q: *p, value: a.y - b.y }]
                 }
-                _ => vec![K::Distance { p: *p, q: *q, value: a.dist(b) }],
+                // Aligned, or no orientation stored: the distance, or, between points level with
+                // (or above) each other, the horizontal (vertical) distance Fusion shows.
+                _ => {
+                    let mut v = vec![K::Distance { p: *p, q: *q, value: a.dist(b) }];
+                    if (b.y - a.y).abs() < KEPT {
+                        v.push(K::DistanceX { p: *p, q: *q, value: b.x - a.x });
+                        v.push(K::DistanceX { p: *q, q: *p, value: a.x - b.x });
+                    }
+                    if (b.x - a.x).abs() < KEPT {
+                        v.push(K::DistanceY { p: *p, q: *q, value: b.y - a.y });
+                        v.push(K::DistanceY { p: *q, q: *p, value: a.y - b.y });
+                    }
+                    v
+                }
             })
         })()),
         ("SketchOffsetDimension", [C(a), C(b)]) => all((|| {
@@ -332,11 +347,14 @@ fn offset(sk: &mut Sketch, doc: &mut Document, held: &[Held], dof: &mut usize, g
         if (gap - d).abs() > KEPT {
             continue;
         }
-        if let Some((left, _)) = try_add_with(sk, doc, ConstraintKind::Parallel { a, b }, *dof, geometry, None)? {
+        let mut why = String::new();
+        if let Some((left, _)) = try_add_with(sk, doc, ConstraintKind::Parallel { a, b }, *dof, geometry, None, &mut why)? {
             *dof = left;
         }
         let expr = shared.clone().unwrap_or_else(|| format!("{} mm", round(d)));
-        if let Some((left, param)) = try_add_with(sk, doc, ConstraintKind::PointLineDistance { p, l: b, value: d }, *dof, geometry, Some(expr))? {
+        if let Some((left, param)) =
+            try_add_with(sk, doc, ConstraintKind::PointLineDistance { p, l: b, value: d }, *dof, geometry, Some(expr), &mut why)?
+        {
             *dof = left;
             if shared.is_none() {
                 shared = param;
@@ -344,12 +362,6 @@ fn offset(sk: &mut Sketch, doc: &mut Document, held: &[Held], dof: &mut usize, g
         }
     }
     Ok(shared.is_some())
-}
-
-/// Adds `k` when the sketch still solves, loses a degree of freedom and keeps every point where
-/// Fusion put it → the degrees of freedom left.
-fn try_add(sk: &mut Sketch, doc: &mut Document, k: ConstraintKind, dof: usize, geometry: &Sketch) -> Result<Option<usize>, String> {
-    Ok(try_add_with(sk, doc, k, dof, geometry, None)?.map(|(left, _)| left))
 }
 
 /// [`try_add`], with a dimension's parameter written as `expr` (another parameter's name, say)
@@ -361,6 +373,7 @@ fn try_add_with(
     dof: usize,
     geometry: &Sketch,
     expr: Option<String>,
+    why: &mut String,
 ) -> Result<Option<(usize, Option<String>)>, String> {
     if k.value().is_some_and(|v| !v.is_finite()) {
         return Ok(None);
@@ -380,10 +393,20 @@ fn try_add_with(
     let mut trial = sk.clone();
     if trial.add_constraint(k, param.clone()).is_err() {
         undo(doc, &param);
+        *why = "refused".into();
         return Ok(None);
     }
     let rep = solidcraft_doc::sketch::solve(&mut trial);
-    let moved = trial.points.iter().zip(&geometry.points).any(|(a, b)| a.pos.dist(b.pos) > KEPT);
+    let most = trial.points.iter().zip(&geometry.points).map(|(a, b)| a.pos.dist(b.pos)).fold(0.0, f64::max);
+    let moved = most > KEPT;
+    // Temporary while the reader is new: why the last reading was not kept, for the report.
+    *why = if !rep.ok() {
+        "unsolved".into()
+    } else if rep.dof >= dof {
+        "redundant".into()
+    } else {
+        format!("moved {most:.1e}")
+    };
     if rep.ok() && rep.dof < dof && !moved {
         *sk = trial;
         return Ok(Some((rep.dof, param)));
