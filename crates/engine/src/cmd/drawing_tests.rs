@@ -479,7 +479,7 @@ fn a_drawing_of_another_designs_file_is_made_only_of_a_design_there() {
         ("  ".into(), path_rule),
         ("a\0b.sc".into(), path_rule),
         ("x".repeat(4094) + ".sc", "at most 4096 bytes"),
-        (folder.path("part.step"), "not a .sc design"),
+        (folder.path("part.step"), "not a .pcad design"),
         (folder.path("case.sc"), "the design it is in"),
         (folder.path("sub/../case.sc"), "the design it is in"),
         (folder.path("gone.sc"), "not found"),

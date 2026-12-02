@@ -689,7 +689,7 @@ fn box_iges(native: &str) -> String {
     let section = |l: &str| l.get(72..73).unwrap_or("").to_string();
     let global: String = text.lines().filter(|l| section(l) == "G").map(|l| l[..72].trim_end()).collect();
     // Field 4 (the file name) then field 5 (the native system ID) then 6 (the preprocessor).
-    let field = "7Hbox.igs,10HSolidCraft,19H";
+    let field = "7Hbox.igs,7HPureCAD,16H";
     assert!(global.contains(field), "{global}");
     let holl = if native.is_empty() { String::new() } else { format!("{}H{native}", native.len()) };
     let global: Vec<char> = global.replacen(field, &format!("7Hbox.igs,{holl},19H"), 1).chars().collect();

@@ -931,9 +931,11 @@ jobs:
             || git fetch -q --no-tags --filter=blob:none --deepen=200 origin +refs/heads/main:refs/remotes/origin/main \
             || echo "::warning title=Could not fetch main::app-geometry judges against HEAD~1 only"
       - name: Install a software Vulkan driver (lavapipe)
+        # PureCAD: and Mesa's OpenGL (llvmpipe through EGL), which GitHub's own runner image lacks:
+        # the software GPU policy's test looks for it with Vulkan turned off.
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libegl1 libegl-mesa0 libgl1-mesa-dri
       - name: Size parallel compiles to the job's memory
         # PureCAD: 6 GB per compile job on GitHub's 16 GB runner (no vars.CI_RUNNER), not 3: with
         # four jobs the test build lost its runner twice.

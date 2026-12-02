@@ -842,7 +842,7 @@ mod tests {
         let mut a = Autosaver::new(&d, Duration::ZERO).unwrap();
         s.execute("solid.box", &json!({"length": 10, "width": 10, "height": 10})).unwrap();
         assert!(a.save(&s).unwrap());
-        assert!(d.join(format!("{}.sc", a.id)).is_file());
+        assert!(d.join(format!("{}.{}", a.id, solidcraft_io::DESIGN_EXT)).is_file());
         assert!(!d.join(format!("{}.solidcraft", a.id)).exists());
         a.discard();
         let _ = fs::remove_dir_all(&d);
@@ -850,8 +850,8 @@ mod tests {
 
     #[test]
     fn recovery_dirs_are_named_per_platform() {
-        assert_eq!(super::dir_under(Path::new("/data"), false), Path::new("/data/solidcraft/recovery"));
-        assert_eq!(super::dir_under(Path::new("/data"), true), Path::new("/data/SolidCraft/recovery"));
+        assert_eq!(super::dir_under(Path::new("/data"), false), Path::new("/data/purecad/recovery"));
+        assert_eq!(super::dir_under(Path::new("/data"), true), Path::new("/data/PureCAD/recovery"));
     }
 
     use super::*;

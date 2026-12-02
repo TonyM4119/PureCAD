@@ -396,7 +396,7 @@ pub(crate) mod tests {
     fn pixels_and_bad_rays_are_refused_by_name() {
         let mut s = Session::default();
         let refused = |s: &mut Session, p: Value| s.execute("view.pick", &p).err().map(|e| e.to_string()).unwrap_or_default();
-        assert!(refused(&mut s, json!({"pixels": [[1, 1]]})).contains("running SolidCraft app"));
+        assert!(refused(&mut s, json!({"pixels": [[1, 1]]})).contains("running PureCAD app"));
         assert!(refused(&mut s, json!({})).contains("rays"));
         assert!(refused(&mut s, json!({"rays": [{"origin": [0, 0, 0], "dir": [0, 0, 0]}]})).contains("non-zero"));
         assert!(refused(&mut s, json!({"rays": [{"origin": [0, 0], "dir": [0, 0, 1]}]})).contains("origin"));

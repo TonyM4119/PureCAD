@@ -52,7 +52,7 @@ fn mcp_connect_serves_before_the_app_runs_and_reaches_it_once_it_does() {
     // A tool call says the app is not running and how to start it.
     let r = ask(3, "tools/call", measure.clone());
     assert_eq!(r["result"]["isError"], true, "{r}");
-    assert!(text(&r).contains("not running") && text(&r).contains(&format!("solidcraft --control {port}")), "{r}");
+    assert!(text(&r).contains("not running") && text(&r).contains(&format!("purecad --control {port}")), "{r}");
 
     // The app starts: a token file for this launch, and its control port.
     let token = "0123456789abcdef".repeat(4);
@@ -225,7 +225,7 @@ mod setup {
         let v = json_of(&oc.join("opencode.json"));
         assert_eq!(v["theme"], "x");
         assert_eq!(v["mcp"]["other"], old["mcp"]["other"]);
-        assert_eq!(v["mcp"]["solidcraft"], json!({"type": "local", "command": [exe(), "mcp"], "enabled": true}));
+        assert_eq!(v["mcp"]["purecad"], json!({"type": "local", "command": [exe(), "mcp"], "enabled": true}));
         assert_eq!(v["mcp"]["purecad-live"]["command"], json!([exe(), "mcp", "--connect", "127.0.0.1:7878"]));
         assert_eq!(json_of(&oc.join("opencode.json.bak")), old);
         let c = json_of(&h.join(".cursor/mcp.json"));

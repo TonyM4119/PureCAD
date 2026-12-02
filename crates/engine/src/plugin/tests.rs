@@ -400,7 +400,7 @@ fn manifest_checks_the_host_version_before_unknown_fields_and_capabilities() {
     let refused = parse_manifest(&serde_json::to_vec(&m).unwrap(), "sample").unwrap_err();
     assert!(matches!(refused.host_error(), Some(HostError::InvalidManifest { field, .. }) if field == "min_host_version"), "{refused}");
     let text = refused.to_string();
-    assert!(text.contains("SolidCraft") && text.contains("999999.0.0") && text.contains(env!("CARGO_PKG_VERSION")), "{text}");
+    assert!(text.contains("PureCAD") && text.contains("999999.0.0") && text.contains(env!("CARGO_PKG_VERSION")), "{text}");
 }
 
 #[test]
@@ -4557,7 +4557,7 @@ mod importers {
             let error = s.execute("doc.open", &json!({"path": put(&root, "work.smp", &work)})).unwrap_err();
             // It ran to the end: what it wrote (a W before the design) is what SolidCraft refuses.
             assert!(error.host_error().is_none_or(|e| !matches!(e, HostError::Exhausted { .. })), "{stopped}: {error}");
-            assert!(error.to_string().contains("a design SolidCraft can't read"), "{stopped}: {error}");
+            assert!(error.to_string().contains("a design PureCAD can't read"), "{stopped}: {error}");
         }
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -6415,7 +6415,7 @@ fn background(px: ScPixel) -> vec4<f32> { return sc.top; }
             let refused = s.execute("plugin.install", &json!({"path":path,"dry_run":dry_run})).unwrap_err();
             assert!(matches!(refused.host_error(), Some(HostError::InvalidManifest { field, .. }) if field == "min_host_version"), "{refused}");
             let text = refused.to_string();
-            assert!(text.contains("SolidCraft") && text.contains("999999.0.0") && text.contains(env!("CARGO_PKG_VERSION")), "{text}");
+            assert!(text.contains("PureCAD") && text.contains("999999.0.0") && text.contains(env!("CARGO_PKG_VERSION")), "{text}");
             assert!(!root.join("plugins").exists() && s.plugin_state.grants.is_empty());
         }
         std::fs::remove_dir_all(root).unwrap();

@@ -658,7 +658,7 @@ fn a_newer_builds_unreadable_drawing_is_kept_and_the_rest_opens() {
     assert_eq!(opened.drawings.len(), 1, "the drawing it can read");
     assert_eq!(opened.drawings[0].id, doc.drawings[0].id);
     let said = &opened.newer_file.as_ref().unwrap().not_understood;
-    assert!(said.iter().any(|what| what.contains("drawing `Details`") && what.contains("newer SolidCraft")), "{said:?}");
+    assert!(said.iter().any(|what| what.contains("drawing `Details`") && what.contains("newer PureCAD")), "{said:?}");
     let resaved = parts(&write_design_container(&opened).unwrap());
     assert_eq!(resaved.get(&name), Some(&future), "the drawing's entry, as it came");
     assert_eq!(resaved.get(&blob), Some(&payload), "the part it names, as it came");

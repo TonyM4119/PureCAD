@@ -745,7 +745,7 @@ mod tests {
         assert_eq!(link_presence(&missing, None).map(|p| p.state), Some(LinkState::Missing));
         // Unreadable: neither a design nor a STEP file name, or a folder.
         std::fs::write(dir.join("part.txt"), b"ISO-10303-21;").unwrap();
-        assert!(matches!(state(&dir.join("part.txt")), Some((LinkState::Unreadable, r)) if r.contains("not a .sc design")));
+        assert!(matches!(state(&dir.join("part.txt")), Some((LinkState::Unreadable, r)) if r.contains("not a .pcad design")));
         // A STEP file is a link source too (Insert STEP keeps its link), read under the STEP limit.
         std::fs::write(dir.join("part.step"), b"ISO-10303-21;").unwrap();
         assert_eq!(read_linked_file(&dir.join("part.step"), None, false), Ok(b"ISO-10303-21;".to_vec()));

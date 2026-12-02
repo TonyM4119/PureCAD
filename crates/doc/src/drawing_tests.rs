@@ -1253,7 +1253,7 @@ fn a_newer_drawing_keeps_unknown_references_valid_when_edited() {
     opened.sheets.retain(|s| s.id != sheet);
     opened.views.retain(|v| v.id != view);
     let why = opened.to_json().unwrap_err().to_string();
-    assert!(why.contains(&ids::encode(view)) && why.contains("newer SolidCraft"), "{why}");
+    assert!(why.contains(&ids::encode(view)) && why.contains("newer PureCAD"), "{why}");
 }
 
 // W38a: original paper-mm payload, independent of any Drawing UI or model solver.

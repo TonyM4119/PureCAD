@@ -360,7 +360,7 @@ fn either_reader_names_the_program_and_its_up_axis() {
     let (named, described) = ("'PureCAD','PureCAD'", "FILE_DESCRIPTION((");
     assert!(text.contains(named) && text.contains(described), "{text}");
     let iges = String::from_utf8(two_boxes_iges()).unwrap();
-    let native = "10HSolidCraft,19H";
+    let native = "7HPureCAD,16H";
     assert!(iges.contains(native), "{iges}");
     let mut files = Vec::new();
     for (preprocessor, system, description, want) in [
@@ -616,8 +616,9 @@ fn file_export_writes_step_and_iges_with_either_writer() {
                 );
             }
         }
-        // The default and `solidcraft` write the same file but for the header's time stamp.
-        let body = |t: &str| t.split_once("DATA;").or_else(|| t.split_once("S      1")).map(|(_, b)| b.to_string()).unwrap_or_default();
+        // The default and `solidcraft` write the same file but for the header (its time stamp, and
+        // in IGES the file name in the global section).
+        let body = |t: &str| t.split_once("DATA;").or_else(|| t.split_once("D      1")).map(|(_, b)| b.to_string()).unwrap_or_default();
         assert_eq!(body(&texts[0]).lines().count(), body(&texts[1]).lines().count(), "{ext}");
     }
     let _ = std::fs::remove_dir_all(&dir);

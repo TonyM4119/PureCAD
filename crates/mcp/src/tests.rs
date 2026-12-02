@@ -3550,7 +3550,7 @@ fn headless_view_pick_answers_rays_on_the_exact_surface() {
     let z = hit["point"][2].as_f64().unwrap_or(f64::NAN);
     assert!((z - 300f64.sqrt()).abs() < 1e-9, "{r}");
     let refused = raw_tool(&mut s, "execute", json!({"command": "view.pick", "params": {"pixels": [[1, 1]]}}));
-    assert!(refused.to_string().contains("running SolidCraft app"), "{refused}");
+    assert!(refused.to_string().contains("running PureCAD app"), "{refused}");
 }
 
 /// A connected app sees exactly one engine call; no inventory inspection is needed.
@@ -4335,7 +4335,7 @@ fn a_bridge_made_before_the_app_runs_connects_once_it_does() {
     // Still "connected to the SolidCraft app", which the skills read as bridged.
     assert!(remote.describe().starts_with("connected to the SolidCraft app") && remote.describe().contains("not running"), "{}", remote.describe());
     let e = remote.call("engine.execute", json!({"command": "inspect.measure"})).unwrap_err();
-    assert!(e.starts_with(crate::backend::NOT_RUNNING) && e.contains(&format!("solidcraft --control {port}")), "{e}");
+    assert!(e.starts_with(crate::backend::NOT_RUNNING) && e.contains(&format!("purecad --control {port}")), "{e}");
     let batch = crate::call_tool(&mut remote, "batch", &json!({"commands": [{"command": "solid.box"}]}));
     let text = batch["content"][0]["text"].as_str().unwrap_or_default();
     assert_eq!(batch["isError"], true);
