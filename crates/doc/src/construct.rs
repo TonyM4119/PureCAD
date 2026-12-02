@@ -355,6 +355,19 @@ fn lies_on_mesh(b: &ModelBody, at: Vec3) -> bool {
     })
 }
 
+/// The body and record edge index an edge reference picks, as the model is now.
+pub fn edge_index_in<'a>(st: &'a ModelState, g: &GeoRef) -> Result<(&'a ModelBody, usize)> {
+    match g {
+        GeoRef::Edge { at, name } => edge_pick(st, *at, name).map(|(b, i, _)| (b, i)),
+        _ => Err(bad("pick an edge")),
+    }
+}
+
+/// The body and face index a face reference picks, as the model is now.
+pub fn face_index_in<'a>(st: &'a ModelState, g: &GeoRef) -> Result<(&'a ModelBody, usize)> {
+    face_pick(st, g)
+}
+
 /// The edge picked, as a polyline.
 fn edge_points(st: &ModelState, at: Vec3, name: &Option<String>) -> Result<Vec<Vec3>> {
     edge_pick(st, at, name).map(|(_, _, pts)| pts)
@@ -1119,6 +1132,24 @@ pub(crate) fn object_at(ctx: &Ctx, r: &crate::ObjectRef) -> Result<ObjectAt> {
 /// [`object_at`] of `r` in the model `st`, for a feature in `component`.
 pub fn object_at_in(doc: &Document, vals: &BTreeMap<String, Value>, st: &ModelState, component: u64, r: &crate::ObjectRef) -> Result<ObjectAt> {
     object_at(&Ctx { doc, vals, st, depth: 0, component }, r)
+}
+
+/// The point a picked origin stands for (a CAM setup's Selected point): a vertex or point as it
+/// is; a round edge's centre and a straight edge's middle; a cylinder's or cone's end centre
+/// that is highest along +Z (the end a part is usually zeroed on), a sphere's or torus's centre,
+/// and any other face where it was picked.
+pub fn picked_origin_in(doc: &Document, vals: &BTreeMap<String, Value>, st: &ModelState, g: &GeoRef) -> Result<Vec3> {
+    let ctx = Ctx { doc, vals, st, depth: 0, component: 0 };
+    match g {
+        GeoRef::Edge { .. } => centre(&ctx, g).or_else(|_| along(&ctx, g, 0.5).map(|(p, _)| p)),
+        GeoRef::Face { at, .. } => {
+            if let Some(ends) = face_axis_ends(st, g) {
+                return ends.into_iter().max_by(|a, b| a.z.total_cmp(&b.z)).ok_or_else(|| bad("the face has no end"));
+            }
+            Ok(centre(&ctx, g).unwrap_or(*at))
+        }
+        _ => point(&ctx, g),
+    }
 }
 
 /// The centre of a round edge, sketch circle, sphere or torus.

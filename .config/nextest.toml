@@ -84,7 +84,7 @@ filter = """
     | test(=corner_g2::tests::a_long_setback_keeps_the_g2_patch_inside_the_box)
     | test(=blend_corner::tests::issue1557_connected_rounds_keep_their_radii)
 ))
-| (package(solidcraft-cli) & binary(naming_corpus) & test(=corpus_designs_name_alike_every_build_and_fail_where_a_reference_is_gone))
+| (package(purecad-cli) & binary(naming_corpus) & test(=corpus_designs_name_alike_every_build_and_fail_where_a_reference_is_gone))
 | (package(solidcraft-ui-egui) & (
     test(=render_workspace::tests::progressive_image_controls_route_to_the_registered_host)
     | test(=preselect_tests::variable_fillet_round_trip)
@@ -154,7 +154,7 @@ max-threads = 1
 platform = "cfg(windows)"
 # Viewport tests also open real devices when their names do not contain "gpu".
 filter = """
-package(solidcraft-gpu) | package(solidcraft) | (package(solidcraft-ui-egui) & (
+package(solidcraft-gpu) | package(purecad) | (package(solidcraft-ui-egui) & (
     test(/(offscreen|gpu)/)
     | test(/^viewport::tests::/)
     | test(=render_workspace::tests::progressive_image_controls_route_to_the_registered_host)

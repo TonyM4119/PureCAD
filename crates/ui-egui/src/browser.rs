@@ -689,7 +689,7 @@ pub(crate) fn scope_shows(app: &SolveApp, scope: &str, component: u64) -> bool {
 /// features, go into its component (that placement), and into the group.
 fn paste_item(app: &SolveApp, component: u64, scope: &str, folder: &str, group: Option<u64>) -> Item {
     let mut item = Item::action("ui.paste", "Paste", "paste")
-        .key("Ctrl+V")
+        .key(&crate::ui_kit::chord_label("Ctrl+V"))
         .with(json!({ "component": component, "path": scope_path(scope), "group": group, "folder": folder }));
     item.enabled = if folder == "sketches" { crate::edit_clipboard::pasting_features(app) } else { crate::edit_clipboard::pasting_bodies(app) };
     item
@@ -1334,6 +1334,34 @@ fn set_open(app: &mut SolveApp, key: &str, default: bool, open: bool) -> bool {
     was != open
 }
 
+/// Collapse All Children (the Manufacture browser's menus): every fold under `key` closes, the
+/// row itself stays as it is.
+pub(crate) fn collapse_children(app: &mut SolveApp, key: &str) {
+    let under: Vec<String> = app.tree.expanded.iter().filter(|k| k.starts_with(key) && k.as_str() != key).cloned().collect();
+    for k in under {
+        set_open(app, &k, false, false);
+    }
+    let setups: Vec<String> = app.session.doc.cam.setups.iter().map(|s| format!("manufacture:setup:{}", s.id)).collect();
+    // Setups start open: under the Setups folder they close too.
+    if key == "manufacture:setups" {
+        for k in setups {
+            set_open(app, &k, true, false);
+        }
+    }
+    let ops: Vec<String> = app
+        .session
+        .doc
+        .cam
+        .setups
+        .iter()
+        .filter(|s| key == "manufacture:setups" || key == format!("manufacture:setup:{}", s.id))
+        .flat_map(|s| s.operations.iter().map(|o| format!("manufacture:operation:{}", o.id)))
+        .collect();
+    for k in ops {
+        set_open(app, &k, false, false);
+    }
+}
+
 /// A row opened or closed by hand: the next Find in Browser leaves it as it is. During a search it
 /// folds in the search only, and the tree's own folds come back when the search ends.
 pub(crate) fn toggle(app: &mut SolveApp, key: &str, default: bool) {
@@ -1927,8 +1955,9 @@ fn manufacture_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions,
     {
         crate::context_menu::toggle_for(app, rect, rect.left_bottom(), Target::Units);
     }
+    // Named Views sit at the CAM root (as in Fusion), so the model under Models leaves them out;
+    // the Origin stays with the model. Drawing either twice reuses their rows' ids.
     named_view_rows(app, rows, 1, acts);
-    origin_rows(app, rows, 1, acts);
     let key = "manufacture:models";
     let open = is_open(app, key, false);
     let models = tr!(app, "manufacture.browser.models").to_string();
@@ -1941,11 +1970,166 @@ fn manufacture_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions,
         component_rows(app, rows, 0, 2, acts, cache);
     }
     let setups = tr!(app, "manufacture.browser.setups").to_string();
-    node_row(
+    let key = "manufacture:setups";
+    let open = is_open(app, key, true);
+    let has = !app.session.doc.cam.setups.is_empty();
+    let r = node_row(
         rows,
-        Spec { key: "manufacture:setups", ..Default::default() },
-        Row { depth: 1, icon: "cam_setup", label: &setups, ..Default::default() },
+        Spec { key, ..Default::default() },
+        Row { depth: 1, fold: has.then_some(open), icon: "cam_setup", label: &setups, ..Default::default() },
     );
+    if r.fold || (has && r.clicked) {
+        toggle(app, key, true);
+    }
+    if let Some(p) = r.secondary {
+        acts.menu = Some((p, Target::CamSetups));
+    }
+    if open {
+        cam_setup_rows(app, rows, acts);
+    }
+}
+
+/// PureCAD: each CAM setup and its operations. Double-click edits; right-click: Edit, Generate,
+/// Delete. The setup whose toolpaths the view shows is marked.
+fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
+    let setups: Vec<(u64, String, Vec<(u64, String, bool)>)> = app
+        .session
+        .doc
+        .cam
+        .setups
+        .iter()
+        .map(|s| (s.id, s.name.clone(), s.operations.iter().map(|o| (o.id, o.name.clone(), o.suppressed)).collect()))
+        .collect();
+    // Each operation's kind icon, tool line and whether it has a contour selection.
+    let details: std::collections::BTreeMap<u64, (&'static str, String, bool)> = app
+        .session
+        .doc
+        .cam
+        .setups
+        .iter()
+        .flat_map(|s| &s.operations)
+        .map(|o| {
+            use solidcraft_engine::doc::cam::{CamOperationKind as K, CamToolShape as Shape};
+            let icon = match o.kind {
+                K::Face { .. } => "cam_face",
+                K::Contour { .. } => "cam_2d_contour",
+                K::Pocket { .. } => "cam_2d_pocket",
+                K::Adaptive { .. } => "cam_2d_adaptive",
+                K::Drill { .. } => "cam_drill",
+            };
+            let shape = match o.tool.shape {
+                Shape::FlatEndMill => "flat",
+                Shape::BallEndMill => "ball",
+                Shape::BullNose => "bull nose",
+                Shape::VBit => "V-bit",
+                Shape::Drill => "drill",
+            };
+            let tool = format!(
+                "#{} - Ø{} {} ({})",
+                o.tool.number,
+                crate::dialogs_tool_library::shown_len(app, o.tool.diameter),
+                app.tr_label(shape),
+                o.tool.label()
+            );
+            (o.id, (icon, tool, !matches!(o.kind, K::Face { .. })))
+        })
+        .collect();
+    for (id, name, ops) in setups {
+        let key = format!("manufacture:setup:{id}");
+        let open = is_open(app, &key, true);
+        let r = node_row(
+            rows,
+            Spec { key: &key, ..Default::default() },
+            Row {
+                depth: 2,
+                fold: (!ops.is_empty()).then_some(open),
+                eye: Some(!app.manufacture.hidden.contains(&id)),
+                icon: "cam_setup",
+                label: &name,
+                name: true,
+                selected: app.manufacture.picked.as_ref().is_some_and(|(p, _)| *p == id),
+                ..Default::default()
+            },
+        );
+        if r.fold {
+            toggle(app, &key, true);
+        }
+        // The eye shows or hides the setup's stock and toolpaths, as Fusion's.
+        if r.eye && !app.manufacture.hidden.remove(&id) {
+            app.manufacture.hidden.insert(id);
+        }
+        if r.double {
+            crate::manufacture_workspace::edit(app, &json!({ "setup": id }));
+        } else if let Some(p) = r.secondary {
+            acts.menu = Some((p, Target::CamSetup { id }));
+        } else if r.clicked {
+            // One click shows the setup's stock; another (or a click in the view) hides it.
+            crate::manufacture_workspace::pick_setup(app, id);
+        }
+        if !open {
+            continue;
+        }
+        for (op, label, suppressed) in ops {
+            let key = format!("manufacture:operation:{op}");
+            let generated = app.manufacture.generated.as_ref().and_then(|g| g.operations.iter().find(|o| o.id == op));
+            let failed = generated.and_then(|o| o.error.clone());
+            let made = generated.filter(|o| o.error.is_none()).map(|o| (o.moves, o.seconds));
+            let (icon, tool, selection) = details.get(&op).cloned().unwrap_or(("cam_2d_contour", String::new(), false));
+            // Folded by default, as Fusion's: the tool, the toolpath and the contour selection under it.
+            let open_op = is_open(app, &key, false);
+            let r = node_row(
+                rows,
+                Spec { key: &key, ..Default::default() },
+                Row {
+                    depth: 3,
+                    fold: Some(open_op),
+                    // Off by default, as Fusion's: one click on the row shows the toolpath.
+                    eye: Some(app.manufacture.shown.contains(&op)),
+                    icon,
+                    label: &label,
+                    name: true,
+                    dim: suppressed,
+                    tip: failed.as_deref(),
+                    selected: app.manufacture.picked_op == Some(op),
+                    ..Default::default()
+                },
+            );
+            if r.eye && !app.manufacture.shown.remove(&op) {
+                app.manufacture.shown.insert(op);
+            }
+            if r.fold {
+                toggle(app, &key, false);
+            }
+            if r.double {
+                crate::manufacture_workspace::edit(app, &json!({ "operation": op }));
+            } else if let Some(p) = r.secondary {
+                acts.menu = Some((p, Target::CamOperation { id: op }));
+            } else if r.clicked {
+                crate::manufacture_workspace::pick_operation(app, op);
+            }
+            if !open_op {
+                continue;
+            }
+            let toolpath =
+                made.map(|(moves, seconds)| format!("{} {} · {}", moves, app.tr_label("moves"), crate::manufacture_workspace::clock(seconds)));
+            let selection_label = app.tr_label("Contour Selection").to_string();
+            let children = [
+                Some(("tool", "cam_tool_library", tool)),
+                toolpath.map(|t| ("toolpath", "cam_generate", t)),
+                selection.then_some(("selection", "cam_trace", selection_label)),
+            ];
+            for (part, icon, label) in children.into_iter().flatten() {
+                let key = format!("manufacture:operation:{op}:{part}");
+                let r = node_row(rows, Spec { key: &key, ..Default::default() }, Row { depth: 4, icon, label: &label, ..Default::default() });
+                // The tool and the contour selection open the operation, on that tab.
+                if r.double {
+                    crate::manufacture_workspace::edit(app, &json!({ "operation": op, "tab": part }));
+                } else if let Some(p) = r.secondary {
+                    acts.menu = Some((p, Target::CamOperationPart { id: op, part: part.to_string() }));
+                }
+            }
+        }
+    }
 }
 
 /// Existing semantic rows, reusable by either presentation without a panel host.
@@ -2226,7 +2410,9 @@ fn component_rows_inner(
     let d = depth + 1;
     if id == 0 && !crate::render_workspace::active(app) && !searching {
         doc_settings(app, rows, d);
-        named_view_rows(app, rows, d, acts);
+        if !crate::manufacture_workspace::active(app) {
+            named_view_rows(app, rows, d, acts);
+        }
         origin_rows(app, rows, d, acts);
         canvas_rows(app, rows, d, acts);
         point_clouds::rows(app, rows, d, acts);
@@ -2278,6 +2464,10 @@ fn occurrence_rows(app: &mut SolveApp, rows: &mut Rows<'_>, path: &[u64], depth:
     cache.occurrences.insert(path, placement);
 }
 
+/// Draws the Browser row of one placement and acts on what was done to it (fold, eye, activate,
+/// select, drag, drop, menu), then, when it is open, the rows below it: its folders, features,
+/// joints and the placements inside it. `placement` is its cached row, which `occurrence_rows`
+/// holds out of the cache meanwhile.
 fn occurrence_rows_inner(
     app: &mut SolveApp,
     rows: &mut Rows<'_>,
@@ -2306,7 +2496,13 @@ fn occurrence_rows_inner(
     // A cut component has a dashed outline until Paste moves it.
     let cut = app.cut.placements.iter().any(|p| p.as_slice() == path);
     let link = app.tree.links.get(placement.component).cloned();
-    let badges: &[&str] = if placement.grounded { &["pin"] } else { &[] };
+    // A placement a linked design made is locked where that design has it.
+    let badges: &[&str] = match (placement.grounded, placement.kept) {
+        (true, true) => &["pin", "lock"],
+        (true, false) => &["pin"],
+        (false, true) => &["lock"],
+        (false, false) => &[],
+    };
     let emphasis = app.tree.search.hits().filter(|_| matches).and_then(|h| h.span(&placement.label));
     app.tree.remember(key);
     let appearance = if crate::render_workspace::active(app) {
@@ -2327,7 +2523,8 @@ fn occurrence_rows_inner(
         name: true,
         rename: true,
         selected,
-        dim: faded || !visible || !matches,
+        // A disabled placement (or one inside it) is greyed, as it is drawn see-through.
+        dim: faded || !visible || !matches || !app.session.occurrence_enabled(path),
         cut,
         radio: Some(active),
         badges,
@@ -2395,9 +2592,16 @@ fn occurrence_rows_inner(
         toggle(app, key, true);
     }
     if r.eye {
-        let paths = selected_occurrence_paths(app, path);
-        let show = selected_eye_visible(rows.ui().ctx(), paths.iter().all(|p| app.session.occurrence_hidden(p)));
-        let _ = app.run("browser.visibility", json!({"visible": show, "paths": paths}));
+        // Ctrl/Command-click isolates just this occurrence; a plain click retains
+        // the newer multi-selection visibility behaviour.
+        let isolate = rows.ui().input(|i| i.modifiers.ctrl || i.modifiers.command);
+        if isolate {
+            let _ = app.run("browser.visibility", json!({"visible": true, "paths": [path], "isolate": true}));
+        } else {
+            let paths = selected_occurrence_paths(app, path);
+            let show = selected_eye_visible(rows.ui().ctx(), paths.iter().all(|p| app.session.occurrence_hidden(p)));
+            let _ = app.run("browser.visibility", json!({"visible": show, "paths": paths}));
+        }
     }
     let takes_components = app.dialog.as_ref().is_some_and(|d| d.takes_components());
     let params = json!({"component": placement.component, "occurrence": placement.occurrence, "path": path});
@@ -2930,6 +3134,9 @@ fn canvas_rows(app: &mut SolveApp, rows: &mut Rows<'_>, depth: usize, acts: &mut
         let selected = app.tree.picked_canvases.contains(&id);
         let badges: &[&str] = if locked { &["lock"] } else { &[] };
         let canvas_key = format!("canvas:{id}");
+        let canvas = app.session.doc.canvases.iter().find(|c| c.id == id);
+        let lost = canvas.and_then(|c| crate::browser_canvas::lost_frame(&app.session.doc, c));
+        let lost = lost.map(|why| crate::ui_kit::StatusTip { warning: Some(why), ..Default::default() });
         let r = node_row(
             rows,
             Spec { key: &canvas_key, ..Default::default() },
@@ -2943,6 +3150,8 @@ fn canvas_rows(app: &mut SolveApp, rows: &mut Rows<'_>, depth: usize, acts: &mut
                 selected,
                 dim: !visible || !shown,
                 badges,
+                status: lost.as_ref().map(|_| Status::Warning),
+                status_tip: lost.as_ref(),
                 ..Default::default()
             },
         );
@@ -2996,7 +3205,9 @@ pub fn canvas_items(app: &SolveApp, id: u64) -> Vec<Item> {
     let locked = canvas.is_some_and(|c| c.locked);
     let why = locked.then(|| tr!("browser.canvas_locked").to_string());
     // An anchored canvas is placed by its sketch's points: change the sketch instead.
-    let follows = canvas.is_some_and(|c| c.anchor.is_some()).then(|| tr!("browser.canvas_anchored").to_string());
+    let follows = canvas
+        .filter(|c| c.anchor.is_some())
+        .map(|c| crate::browser_canvas::lost_frame(&app.session.doc, c).unwrap_or_else(|| tr!("browser.canvas_anchored").to_string()));
     let placed = why.clone().or(follows);
     vec![
         Item::action("ui.editCanvas", "Edit Canvas", "canvas").with(json!({ "canvas": id })).off_because(why.clone()),
@@ -3936,7 +4147,14 @@ fn entry_row(
         app.tree.reveal_construction = None;
     }
     if r.eye {
-        set_visible(app, folder, &[e], !visible);
+        // Ctrl-click (Command on macOS) isolates this body. The engine's isolate
+        // command keeps this body and hides other bodies in one undo step (#17864).
+        let isolate = folder == "bodies" && rows.ui().input(|i| i.modifiers.ctrl || i.modifiers.command);
+        if isolate && !e.bodies.is_empty() {
+            let _ = app.run("browser.visibility", json!({"items": e.bodies, "visible": true, "isolate": true}));
+        } else {
+            set_visible(app, folder, &[e], !visible);
+        }
     }
     if r.double
         && folder == "sketches"

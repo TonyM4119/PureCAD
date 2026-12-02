@@ -24,7 +24,6 @@ const MILLING: &str = "CAM MILLING";
 
 pub static COMMANDS: &[CommandSpec] = &[
     // SETUP
-    cam_planned!("cam.setup.new", "New Setup").at(MILLING, "SETUP").icon("cam_setup"),
     cam_planned!("cam.nc_program.new", "Create NC Program").at(MILLING, "SETUP").icon("cam_nc_program"),
     cam_planned!("cam.folder.new", "New Folder").at(MILLING, "SETUP").icon("cam_new_folder"),
     cam_planned!("cam.pattern.new", "New Pattern").at(MILLING, "SETUP").icon("cam_pattern"),
@@ -33,10 +32,6 @@ pub static COMMANDS: &[CommandSpec] = &[
     cam_planned!("cam.data.insert", "Insert Manufacturing Data").at(MILLING, "SETUP").icon("cam_insert_data"),
     cam_planned!("cam.model.new", "Create Manufacturing Model").at(MILLING, "SETUP").icon("cam_manufacturing_model"),
     // 2D
-    cam_planned!("cam.2d.adaptive", "2D Adaptive Roughing").at(MILLING, "2D").icon("cam_2d_adaptive"),
-    cam_planned!("cam.2d.pocket", "2D Offset Roughing (Pocket)").at(MILLING, "2D").icon("cam_2d_pocket"),
-    cam_planned!("cam.2d.face", "Face").at(MILLING, "2D").icon("cam_face"),
-    cam_planned!("cam.2d.contour", "2D Contour").at(MILLING, "2D").icon("cam_2d_contour"),
     cam_planned!("cam.2d.slot", "Slot").at(MILLING, "2D").icon("cam_slot"),
     cam_planned!("cam.2d.trace", "Trace").at(MILLING, "2D").icon("cam_trace"),
     cam_planned!("cam.2d.thread", "Thread").at(MILLING, "2D").icon("cam_thread"),
@@ -67,7 +62,6 @@ pub static COMMANDS: &[CommandSpec] = &[
     cam_planned!("cam.3d.deburr", "Deburr").at(MILLING, "3D").icon("cam_deburr"),
     cam_planned!("cam.3d.geodesic", "Geodesic").at(MILLING, "3D").icon("cam_geodesic"),
     // DRILLING
-    cam_planned!("cam.drill", "Drill").at(MILLING, "DRILLING").icon("cam_drill"),
     cam_planned!("cam.drill.recognize", "Hole Recognition").at(MILLING, "DRILLING").icon("cam_hole_recognition"),
     // MULTI-AXIS
     cam_planned!("cam.multi_axis.rotary_pocket", "Rotary Offset Roughing (Pocket)").at(MILLING, "MULTI-AXIS").icon("cam_rotary_pocket"),
@@ -85,16 +79,11 @@ pub static COMMANDS: &[CommandSpec] = &[
     cam_planned!("cam.tool.replace", "Replace Tool").at(MILLING, "MODIFY").icon("cam_tool_replace"),
     cam_planned!("cam.toolpath.entry_positions", "Move Entry Positions").at(MILLING, "MODIFY").icon("cam_entry_positions"),
     // ACTIONS
-    cam_planned!("cam.generate", "Generate").at(MILLING, "ACTIONS").icon("cam_generate"),
-    cam_planned!("cam.simulate", "Simulate").at(MILLING, "ACTIONS").icon("cam_simulate"),
     cam_planned!("cam.simulate.machine", "Simulate with Machine").at(MILLING, "ACTIONS").icon("cam_simulate_machine"),
-    cam_planned!("cam.post", "Post Process").at(MILLING, "ACTIONS").icon("cam_post"),
     cam_planned!("cam.setup_sheet", "Setup Sheet").at(MILLING, "ACTIONS").icon("cam_setup_sheet"),
-    cam_planned!("cam.machining_time", "Machining Time").at(MILLING, "ACTIONS").icon("cam_machining_time"),
     // MANAGE
     cam_planned!("cam.form_mill", "Form Mill").at(MILLING, "MANAGE").icon("cam_form_mill"),
     cam_planned!("cam.solid_holder", "Solid Holder").at(MILLING, "MANAGE").icon("cam_solid_holder"),
-    cam_planned!("cam.tools", "Tool Library").at(MILLING, "MANAGE").icon("cam_tool_library"),
     cam_planned!("cam.stock_materials", "Stock Materials Library").at(MILLING, "MANAGE").icon("cam_stock_materials"),
     cam_planned!("cam.machines", "Machine Library").at(MILLING, "MANAGE").icon("cam_machine_library"),
     cam_planned!("cam.posts", "Post Library").at(MILLING, "MANAGE").icon("cam_post_library"),

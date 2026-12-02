@@ -149,7 +149,7 @@ class RealWorkspace(unittest.TestCase):
         full, pk = affected.select(self.meta, ["vendor/egui/crates/egui-wgpu/src/winit.rs"])
         self.assertFalse(full)
         self.assertIn("solidcraft-ui-egui", pk)
-        self.assertIn("solidcraft", pk)
+        self.assertIn("purecad", pk)  # the app package (PureCAD's name for solidcraft)
         self.assertNotIn("solidcraft-kernel", pk)
         self.assertNotIn("solidcraft-engine", pk)
 

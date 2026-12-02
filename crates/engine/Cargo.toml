@@ -1,4 +1,6 @@
 [package]
+# Include the ignored inputs staged by scripts/package-inputs.py before cargo package/publish.
+include = ["**"]
 name = "solidcraft-engine"
 description = "PureCAD engine: the session, the command registry (everything is a command), undo/redo and selection"
 version.workspace = true
@@ -54,6 +56,7 @@ crc32fast = { workspace = true }
 png = { workspace = true }
 solidcraft-views = { workspace = true }
 solidcore-record = { workspace = true }
+solidcraft-cam = { workspace = true }
 solidcraft-color = { workspace = true }
 solidcraft-control = { workspace = true }
 solidcraft-geom = { workspace = true }

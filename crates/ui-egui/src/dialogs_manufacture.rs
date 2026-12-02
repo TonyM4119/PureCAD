@@ -1,0 +1,2631 @@
+//! PureCAD's Manufacture dialogs: New Setup (its Setup, Stock and Post Process sections, as Fusion
+//! lays them out), the operations the CAM engine runs (Face, 2D Contour, 2D Pocket, 2D Adaptive
+//! and Drill: the tool, the geometry picked in the view or the browser, the heights and the
+//! passes) and the Tool Library. The engine's commands do the work (`cmd/cam.rs`).
+use serde_json::{Map, Value, json};
+use solidcraft_engine::Sel;
+use solidcraft_engine::doc::cam::{
+    AxisDir, CamEntry, CamLead, CamLeadOut, CamOperation, CamOperationKind, CamSetup, CamTool, CamToolShape, Compensation, ContourSide, CutDirection,
+    Height, HeightFrom, Orientation, OriginOn, StockMode, StockOffsetMode, StockPoint, StockPosition, WcsMode,
+};
+use solidcraft_engine::doc::construct::GeoRef;
+
+use crate::dialogs_tool_library::{ToolFields, shown_feed, shown_len, tool_fields};
+use crate::{
+    SolveApp,
+    cam_field_menu::{choice_row, expr_row, text_row},
+    dialogs::{Dialog, Kind},
+    selection::{AXIS_PICKS, BODIES, EDGES, FACES, OCCURRENCES, ORIGIN, POINTS, POINTS_ON_MODEL, PROFILES, SelInput, VERTICES},
+};
+
+/// The dialog's state: a setup's fields, an operation's, or the tool library's.
+#[derive(Clone, Debug)]
+pub enum Cam {
+    Setup(Box<SetupForm>),
+    Operation(Box<OperationForm>),
+    Library(Box<crate::dialogs_tool_library::LibraryForm>),
+}
+
+impl Cam {
+    pub fn title(&self) -> &'static str {
+        match self {
+            Cam::Setup(_) => "New Setup",
+            Cam::Operation(o) => o.op.label(),
+            Cam::Library(_) => "Tool Library",
+        }
+    }
+}
+
+/// The setup dialog's picks: the model's bodies, the origin point, the stock body, the axes of
+/// each picked orientation (two each: Z and X, Z and Y, X and Y), a coordinate system, a round
+/// stock's axis and the fixtures.
+const PICK_MODEL: usize = 0;
+const PICK_ORIGIN: usize = 1;
+const PICK_STOCK: usize = 2;
+const PICK_WCS: usize = 3;
+const PICK_CSYS: usize = 9;
+const PICK_STOCK_AXIS: usize = 10;
+const PICK_FIXTURES: usize = 11;
+
+/// The first of an orientation's two axis picks.
+fn wcs_picks(mode: WcsMode) -> Option<usize> {
+    match mode {
+        WcsMode::ZX => Some(PICK_WCS),
+        WcsMode::ZY => Some(PICK_WCS + 2),
+        WcsMode::XY => Some(PICK_WCS + 4),
+        WcsMode::Model | WcsMode::CoordinateSystem => None,
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct SetupForm {
+    /// The tab shown: 0 Setup, 1 Stock, 2 Post Process (as Fusion lays the dialog out).
+    pub tab: usize,
+    pub name: String,
+    /// An index into `solidcraft_cam::dialects()`.
+    pub dialect: usize,
+    /// An index into [`WcsMode::ALL`].
+    pub wcs_mode: usize,
+    pub flip_first: bool,
+    pub flip_second: bool,
+    /// The model's axes sent with Model orientation (an older design's turned axes show as Z and
+    /// X picks instead).
+    pub orientation: Orientation,
+    /// An index into [`ORIGIN_ON`].
+    pub origin_on: usize,
+    /// 0 the box's top, 1 its bottom.
+    pub origin_level: usize,
+    /// An index into [`BOX_POINTS`].
+    pub origin_point: usize,
+    pub fixture_radial: String,
+    pub fixture_axial: String,
+    /// An index into [`StockMode::ALL`].
+    pub stock_mode: usize,
+    /// An index into [`OFFSET_MODES`].
+    pub offset_mode: usize,
+    pub stock_side: String,
+    pub stock_top: String,
+    pub stock_bottom: String,
+    pub stock_size: [String; 3],
+    /// Where the model sits in a fixed stock along X, Y and Z: 0 centre, 1 the low side, 2 the
+    /// high side, with the offset from that side.
+    pub position: [usize; 3],
+    pub position_offset: [String; 3],
+    pub ground: bool,
+    pub round_up: String,
+    pub select_axis: bool,
+    pub stock_diameter: String,
+    pub stock_inner: String,
+    pub stock_height: String,
+    /// An index into `materials` (0: none).
+    pub material: usize,
+    pub materials: Vec<String>,
+    pub program: String,
+    pub comment: String,
+    pub work_offset: String,
+    pub multiple_offsets: bool,
+    pub work_offsets: String,
+    /// 0 by operation, 1 by work offset.
+    pub offset_order: usize,
+    /// 0 millimetres, 1 inches.
+    pub units: usize,
+    /// Fusion's Operation Type: Milling, the only one there is.
+    pub operation_type: usize,
+    /// Edit Expression from a field's ⋮ menu: the field's label and the text being edited.
+    pub expression: Option<(String, String)>,
+    /// Whether a new setup's fields were filled from the user defaults yet.
+    pub defaults_applied: bool,
+    /// The stock's size as last worked out, for the parameters it was worked out from.
+    pub preview: Option<(String, Result<Value, String>)>,
+    /// The model's sizes as last worked out: what a fixed stock's empty sizes start from.
+    pub model: Option<Value>,
+}
+
+impl SetupForm {
+    /// Which box the view offers points of to click for the origin: Some(true) the stock's,
+    /// Some(false) the model's; none when the origin is not on a box point.
+    pub fn box_points(&self) -> Option<bool> {
+        if self.wcs() == WcsMode::CoordinateSystem {
+            return None;
+        }
+        match self.origin() {
+            OriginOn::Stock => Some(true),
+            OriginOn::Model => Some(false),
+            OriginOn::Point | OriginOn::ModelOrigin => None,
+        }
+    }
+
+    /// The box point the origin is on, in [`StockPoint::ALL`]'s order.
+    pub fn box_point(&self) -> usize {
+        self.origin_level.min(1) * 9 + self.origin_point.min(8)
+    }
+
+    /// Put the origin on box point `k` ([`StockPoint::ALL`]'s order), as Box Face and Box Point.
+    pub fn set_box_point(&mut self, k: usize) {
+        if k < StockPoint::ALL.len() {
+            (self.origin_level, self.origin_point) = (k / 9, k % 9);
+        }
+    }
+
+    fn wcs(&self) -> WcsMode {
+        WcsMode::ALL.get(self.wcs_mode).copied().unwrap_or_default()
+    }
+    fn mode(&self) -> StockMode {
+        StockMode::ALL.get(self.stock_mode).copied().unwrap_or_default()
+    }
+    fn origin(&self) -> OriginOn {
+        ORIGIN_ON.get(self.origin_on).map_or(OriginOn::Stock, |o| o.1)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Op {
+    Face,
+    Contour,
+    Pocket,
+    Adaptive,
+    Drill,
+}
+
+impl Op {
+    /// The kind `cam.operation.heights` takes for a new operation.
+    fn kind_id(self) -> &'static str {
+        match self {
+            Op::Face => "face",
+            Op::Contour => "contour",
+            Op::Pocket => "pocket",
+            Op::Adaptive => "adaptive",
+            Op::Drill => "drill",
+        }
+    }
+    fn command(self) -> &'static str {
+        match self {
+            Op::Face => "cam.2d.face",
+            Op::Contour => "cam.2d.contour",
+            Op::Pocket => "cam.2d.pocket",
+            Op::Adaptive => "cam.2d.adaptive",
+            Op::Drill => "cam.drill",
+        }
+    }
+    fn label(self) -> &'static str {
+        match self {
+            Op::Face => "Face",
+            Op::Contour => "2D Contour",
+            Op::Pocket => "2D Offset Roughing (Pocket)",
+            Op::Adaptive => "2D Adaptive Roughing",
+            Op::Drill => "Drill",
+        }
+    }
+    fn of(kind: &CamOperationKind) -> Op {
+        match kind {
+            CamOperationKind::Face { .. } => Op::Face,
+            CamOperationKind::Contour { .. } => Op::Contour,
+            CamOperationKind::Pocket { .. } => Op::Pocket,
+            CamOperationKind::Adaptive { .. } => Op::Adaptive,
+            CamOperationKind::Drill { .. } => Op::Drill,
+        }
+    }
+}
+
+/// A height's fields: what it is measured from, and how far above it (as typed).
+#[derive(Clone, Debug)]
+pub struct HeightField {
+    pub from: HeightFrom,
+    pub offset: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct OperationForm {
+    pub op: Op,
+    /// The tab shown, an index into [`OpTab::of`] (Fusion's Tool, Geometry, Heights, Passes and
+    /// Linking).
+    pub tab: usize,
+    pub name: String,
+    /// 0: the tool as typed; then the design's tools, then this computer's libraries' tools
+    /// (`local_tools`), copied into the fields when picked. A computer library's tool is copied
+    /// into the design's library when the operation is made, as Fusion does.
+    pub library: usize,
+    /// This computer's libraries' tools, with their library, read when the Tool tab first shows.
+    pub local_tools: Option<Vec<(String, CamTool)>>,
+    pub tool: ToolFields,
+    pub depth: String,
+    pub step_down: String,
+    pub stepover: String,
+    pub stock_to_leave: String,
+    /// Contour: 0 outside, 1 inside, 2 on.
+    pub side: usize,
+    pub tabs: String,
+    /// Drill: 0 one plunge, 1 peck.
+    pub peck: usize,
+    pub clearance: HeightField,
+    pub retract: HeightField,
+    pub feed: HeightField,
+    pub top: HeightField,
+    pub bottom: HeightField,
+    /// 0 climb, 1 conventional.
+    pub direction: usize,
+    /// 0 plunge, 1 ramp, 2 helix.
+    pub entry: usize,
+    pub ramp_angle: String,
+    pub helix_radius: String,
+    pub lead_in: bool,
+    /// An index into [`HighFeedMode::ALL`].
+    pub high_feed: usize,
+    pub allow_rapid_retract: bool,
+    /// Degrees.
+    pub lead_sweep: String,
+    pub lead_perpendicular: bool,
+    pub lead_out_on: bool,
+    pub lead_out_same: bool,
+    pub lead_out_radius: String,
+    pub lead_out_length: String,
+    pub vertical_radius: String,
+    pub keep_tool_down: bool,
+    pub stay_down_distance: String,
+    pub lift_height: String,
+    pub safe_distance: String,
+    pub tolerance: String,
+    /// 0 in computer, 1 off.
+    pub compensation: usize,
+    pub multiple_depths: bool,
+    pub finishing_step_down: String,
+    pub finishing_on: bool,
+    pub finishing_count: String,
+    pub finishing_stepover: String,
+    pub finish_feed: String,
+    pub repeat_finishing: bool,
+    pub roughing_on: bool,
+    pub roughing_count: String,
+    pub roughing_stepover: String,
+    pub lead_radius: String,
+    pub lead_length: String,
+    /// Fusion's contour selection: the picks grouped into chains (`dialogs_cam_chains`).
+    pub chains: crate::dialogs_cam_chains::Chains,
+    /// The arguments the heights shown in the view were last worked out from.
+    pub heights_key: String,
+    /// The arguments `cam.operation.chains` was last run with.
+    pub chains_key: String,
+    /// The rest of Fusion's Passes tab.
+    pub more: MorePasses,
+    /// The ⋮ menu's Edit Expression: the row (its English label) and the text being edited.
+    pub expression: Option<(String, String)>,
+    /// A new operation's user defaults have been put in its fields.
+    pub defaults_applied: bool,
+    /// The lead radii that follow the tool, as Fusion's (10% of its diameter): for each of the
+    /// horizontal, vertical and lead-out radius, the text last written for it. A radius typed
+    /// by hand differs from it and stops following.
+    pub leads_follow: Option<[Option<String>; 3]>,
+}
+
+/// Each field the ⋮ menu offers, by the English label its row is drawn with: the parameter it
+/// sets (the name Copy Parameter Name copies, and its user default's key).
+const OP_PARAMS: &[(&str, &str)] = &[
+    ("Tool Number", "tool_number"),
+    ("Tool Name", "tool_name"),
+    ("Type", "tool_shape"),
+    ("Tool Diameter", "tool_diameter"),
+    ("Flute Length", "flute_length"),
+    ("Flutes", "flutes"),
+    ("Name", "name"),
+    ("Spindle speed (rpm)", "rpm"),
+    ("Ramp spindle speed (rpm)", "ramp_spindle_speed"),
+    ("Feed per tooth", "feed_per_tooth"),
+    ("Lead-In Feed (per minute)", "lead_in_feed"),
+    ("Lead-Out Feed (per minute)", "lead_out_feed"),
+    ("Transition feedrate", "transition_feed"),
+    ("Ramp Feed (per minute)", "ramp_feed"),
+    ("Ramp Angle (degrees)", "tool_ramp_angle"),
+    ("Plunge feed per revolution", "plunge_per_rev"),
+    ("Coolant", "coolant"),
+    ("Clearance Height From", "clearance_height_from"),
+    ("Clearance Height Offset", "clearance_height_offset"),
+    ("Retract Height From", "retract_height_from"),
+    ("Retract Height Offset", "retract_height_offset"),
+    ("Feed Height From", "feed_height_from"),
+    ("Feed Height Offset", "feed_height_offset"),
+    ("Top Height From", "top_height_from"),
+    ("Top Height Offset", "top_height_offset"),
+    ("Bottom Height From", "bottom_height_from"),
+    ("Bottom Height Offset", "bottom_height_offset"),
+    ("Tolerance", "tolerance"),
+    ("Sideways Compensation", "direction"),
+    ("Direction", "direction"),
+    ("Compensation Type", "compensation"),
+    ("Side", "side"),
+    ("Minimum Cutting Radius", "min_cutting_radius"),
+    ("Finishing Smoothing Deviation", "finishing_smoothing"),
+    ("Multiple Finishing Passes", "finishing_passes_on"),
+    ("Number of Finishing Passes", "finishing_passes"),
+    ("Finishing Stepover", "finishing_stepover"),
+    ("Finish Feedrate", "finish_feed"),
+    ("Repeat Finishing Pass", "repeat_finishing"),
+    ("Finishing Overlap", "finishing_overlap"),
+    ("Lead End Distance", "lead_end_distance"),
+    ("Outer Corner Mode", "outer_corner"),
+    ("Tangential Extension Distance", "tangential_extension"),
+    ("Preserve Order", "preserve_order"),
+    ("Both Ways", "both_ways"),
+    ("Stepover", "stepover"),
+    ("Cycle", "peck"),
+    ("Maximum Stepover", "roughing_stepover"),
+    ("Smoothing Deviation", "roughing_smoothing"),
+    ("Number of Stepovers", "roughing_passes"),
+    ("Maximum Roughing Stepdown", "step_down"),
+    ("Finishing Stepdowns", "finishing_step_downs"),
+    ("Finishing Stepdown", "finishing_step_down"),
+    ("Wall Taper Angle (deg)", "wall_taper"),
+    ("Approach Mode", "approach"),
+    ("Finish Only at Final Depth", "finish_final_only"),
+    ("Rough Final", "rough_final"),
+    ("Use Even Stepdowns", "even_step_downs"),
+    ("Order by Depth", "order_by_depth"),
+    ("Order by Islands", "order_by_islands"),
+    ("Stock On Islands", "stock_on_islands"),
+    ("Order by Step", "order_by_step"),
+    ("Use Thin Wall", "thin_wall"),
+    ("Radial Stock to Leave", "stock_to_leave"),
+    ("Axial Stock to Leave", "axial_stock"),
+    ("Smoothing Tolerance", "smoothing"),
+    ("Maximum Directional Change", "max_angle"),
+    ("Reduced Feed Radius", "reduced_radius"),
+    ("Reduced Feed Distance", "reduced_distance"),
+    ("Reduced Feedrate", "reduced_feed"),
+    ("Only Inner Corners", "inner_only"),
+    ("High Feedrate Mode", "high_feed_mode"),
+    ("Allow Rapid Retract", "allow_rapid_retract"),
+    ("Safe Distance", "safe_distance"),
+    ("Keep Tool Down", "keep_tool_down"),
+    ("Maximum Stay-Down Distance", "stay_down_distance"),
+    ("Lift Height", "lift_height"),
+    ("Lead-In (Entry)", "lead_in"),
+    ("Horizontal Lead-In Radius", "lead_radius"),
+    ("Lead-In Sweep Angle", "lead_sweep"),
+    ("Linear Lead-In Distance", "lead_length"),
+    ("Perpendicular", "lead_perpendicular"),
+    ("Vertical Lead-In Radius", "vertical_lead_radius"),
+    ("Lead-Out (Exit)", "lead_out"),
+    ("Same as Lead-In", "lead_out_same"),
+    ("Lead-Out Radius", "lead_out_radius"),
+    ("Linear Lead-Out Distance", "lead_out_length"),
+    ("Ramp Type", "entry"),
+    ("Ramping Angle (deg)", "ramp_angle"),
+    ("Helix Radius", "helix_radius"),
+];
+
+/// The parameter of the row drawn with English `label`: its name in [`OP_PARAMS`], and for the
+/// tool's feeds and speeds whose label carries a unit, by its start.
+fn op_param(label: &str) -> Option<&'static str> {
+    if let Some((_, p)) = OP_PARAMS.iter().find(|(l, _)| *l == label) {
+        return Some(p);
+    }
+    let tr = |s: &str| solidcraft_ui_text::tr_label(s).to_string();
+    [("Surface speed", "surface_speed"), ("Cutting feedrate", "feed"), ("Plunge feedrate", "plunge_feed")]
+        .into_iter()
+        .find(|(l, _)| label.starts_with(&tr(l)) || label.starts_with(l))
+        .map(|(_, p)| p)
+}
+
+/// The field of `f` that parameter `param` is.
+fn op_field<'a>(f: &'a mut OperationForm, param: &str) -> Option<crate::cam_field_menu::FieldRef<'a>> {
+    use crate::cam_field_menu::FieldRef::{Choice, Flag, From, Text};
+    let m = &mut f.more;
+    let t = &mut f.tool;
+    Some(match param {
+        "tool_number" => Text(&mut t.number),
+        "tool_name" => Text(&mut t.name),
+        "tool_shape" => Choice(&mut t.shape),
+        "tool_diameter" => Text(&mut t.diameter),
+        "flute_length" => Text(&mut t.flute_length),
+        "flutes" => Text(&mut t.flutes),
+        "name" => Text(&mut f.name),
+        "rpm" => Text(&mut t.rpm),
+        "surface_speed" => Text(&mut t.surface_speed),
+        "ramp_spindle_speed" => Text(&mut t.ramp_spindle),
+        "feed" => Text(&mut t.feed),
+        "feed_per_tooth" => Text(&mut t.feed_per_tooth),
+        "lead_in_feed" => Text(&mut t.lead_in_feed),
+        "lead_out_feed" => Text(&mut t.lead_out_feed),
+        "transition_feed" => Text(&mut t.transition_feed),
+        "ramp_feed" => Text(&mut t.ramp_feed),
+        "tool_ramp_angle" => Text(&mut t.ramp_angle),
+        "plunge_feed" => Text(&mut t.plunge_feed),
+        "plunge_per_rev" => Text(&mut t.plunge_per_rev),
+        "coolant" => Choice(&mut t.coolant),
+        "clearance_height_from" => From(&mut f.clearance.from),
+        "clearance_height_offset" => Text(&mut f.clearance.offset),
+        "retract_height_from" => From(&mut f.retract.from),
+        "retract_height_offset" => Text(&mut f.retract.offset),
+        "feed_height_from" => From(&mut f.feed.from),
+        "feed_height_offset" => Text(&mut f.feed.offset),
+        "top_height_from" => From(&mut f.top.from),
+        "top_height_offset" => Text(&mut f.top.offset),
+        "bottom_height_from" => From(&mut f.bottom.from),
+        "bottom_height_offset" => Text(&mut f.bottom.offset),
+        "tolerance" => Text(&mut f.tolerance),
+        "direction" => Choice(&mut f.direction),
+        "compensation" => Choice(&mut f.compensation),
+        "side" => Choice(&mut f.side),
+        "min_cutting_radius" => Text(&mut m.min_cutting_radius),
+        "finishing_smoothing" => Text(&mut m.finishing_smoothing),
+        "finishing_passes_on" => Flag(&mut f.finishing_on),
+        "finishing_passes" => Text(&mut f.finishing_count),
+        "finishing_stepover" => Text(&mut f.finishing_stepover),
+        "finish_feed" => Text(&mut f.finish_feed),
+        "repeat_finishing" => Flag(&mut f.repeat_finishing),
+        "finishing_overlap" => Text(&mut m.finishing_overlap),
+        "lead_end_distance" => Text(&mut m.lead_end_distance),
+        "outer_corner" => Choice(&mut m.outer_corner),
+        "tangential_extension" => Text(&mut m.tangential_extension),
+        "preserve_order" => Flag(&mut m.preserve_order),
+        "both_ways" => Flag(&mut m.both_ways),
+        "stepover" => Text(&mut f.stepover),
+        "peck" => Choice(&mut f.peck),
+        "roughing_stepover" => Text(&mut f.roughing_stepover),
+        "roughing_smoothing" => Text(&mut m.roughing_smoothing),
+        "roughing_passes" => Text(&mut f.roughing_count),
+        "step_down" => Text(&mut f.step_down),
+        "finishing_step_downs" => Text(&mut m.finishing_step_downs),
+        "finishing_step_down" => Text(&mut f.finishing_step_down),
+        "wall_taper" => Text(&mut m.wall_taper),
+        "approach" => Choice(&mut m.approach),
+        "finish_final_only" => Flag(&mut m.finish_final_only),
+        "rough_final" => Flag(&mut m.rough_final),
+        "even_step_downs" => Flag(&mut m.even_step_downs),
+        "order_by_depth" => Flag(&mut m.order_by_depth),
+        "order_by_islands" => Flag(&mut m.order_by_islands),
+        "stock_on_islands" => Text(&mut m.stock_on_islands),
+        "order_by_step" => Flag(&mut m.order_by_step),
+        "thin_wall" => Flag(&mut m.thin_wall),
+        "stock_to_leave" => Text(&mut f.stock_to_leave),
+        "axial_stock" => Text(&mut m.axial_stock),
+        "smoothing" => Text(&mut m.smoothing_tolerance),
+        "max_angle" => Text(&mut m.max_angle),
+        "reduced_radius" => Text(&mut m.reduced_radius),
+        "reduced_distance" => Text(&mut m.reduced_distance),
+        "reduced_feed" => Text(&mut m.reduced_feed),
+        "inner_only" => Flag(&mut m.inner_only),
+        "high_feed_mode" => Choice(&mut f.high_feed),
+        "allow_rapid_retract" => Flag(&mut f.allow_rapid_retract),
+        "safe_distance" => Text(&mut f.safe_distance),
+        "keep_tool_down" => Flag(&mut f.keep_tool_down),
+        "stay_down_distance" => Text(&mut f.stay_down_distance),
+        "lift_height" => Text(&mut f.lift_height),
+        "lead_in" => Flag(&mut f.lead_in),
+        "lead_radius" => Text(&mut f.lead_radius),
+        "lead_sweep" => Text(&mut f.lead_sweep),
+        "lead_length" => Text(&mut f.lead_length),
+        "lead_perpendicular" => Flag(&mut f.lead_perpendicular),
+        "vertical_lead_radius" => Text(&mut f.vertical_radius),
+        "lead_out" => Flag(&mut f.lead_out_on),
+        "lead_out_same" => Flag(&mut f.lead_out_same),
+        "lead_out_radius" => Text(&mut f.lead_out_radius),
+        "lead_out_length" => Text(&mut f.lead_out_length),
+        "entry" => Choice(&mut f.entry),
+        "ramp_angle" => Text(&mut f.ramp_angle),
+        "helix_radius" => Text(&mut f.helix_radius),
+        _ => return None,
+    })
+}
+
+/// The field of a form that a parameter is.
+pub(crate) type FieldOf<F> = for<'a> fn(&'a mut F, &str) -> Option<crate::cam_field_menu::FieldRef<'a>>;
+
+/// The rows with no ⋮ menu, as Fusion's: the Tool section's and Name. Their user defaults still
+/// come from [`OP_PARAMS`].
+const NO_MENU: &[&str] = &["Tool Number", "Tool Name", "Type", "Tool Diameter", "Flute Length", "Flutes", "Name"];
+
+/// [`op_param`] for the rows that have a ⋮ menu.
+fn op_menu_param(label: &str) -> Option<&'static str> {
+    if NO_MENU.contains(&label) { None } else { op_param(label) }
+}
+
+/// The ⋮ menus' work after an operation's rows (see [`run_field_menus`]).
+fn field_menus(app: &SolveApp, ui: &mut egui::Ui, f: &mut OperationForm) {
+    let op = f.op;
+    run_field_menus(app, ui, op.kind_id(), f, op_menu_param, op_field, || operation_form(app, op, None), |f| &mut f.expression);
+}
+
+/// The ⋮ menus' work after the rows: a user default saved or put back, the system default put
+/// back (from `fresh`, a new form), the expression editor opened, or the parameter's name copied.
+/// User defaults are kept for each `kind` (an operation's, or "setup").
+pub(crate) fn run_field_menus<F>(
+    app: &SolveApp,
+    ui: &mut egui::Ui,
+    kind: &str,
+    f: &mut F,
+    param: fn(&str) -> Option<&'static str>,
+    field: FieldOf<F>,
+    fresh: impl Fn() -> F,
+    expression: fn(&mut F) -> &mut Option<(String, String)>,
+) {
+    use crate::cam_field_menu::Action;
+    let mut asked: Vec<(String, &'static str, Action)> = Vec::new();
+    crate::cam_field_menu::finish(ui, param, |label, p, action| asked.push((label.to_string(), p, action)));
+    for (label, p, action) in asked {
+        match action {
+            Action::SaveUser => {
+                if let Some(v) = field(f, p).map(|r| r.get()) {
+                    crate::cam_field_menu::save_user_default(ui.ctx(), kind, p, v);
+                }
+            }
+            Action::ResetUser => {
+                if let (Some(v), Some(mut r)) = (crate::cam_field_menu::user_default(ui.ctx(), kind, p), field(f, p)) {
+                    r.set(&v);
+                }
+            }
+            Action::ResetSystem => {
+                let mut new = fresh();
+                if let (Some(v), Some(mut r)) = (field(&mut new, p).map(|r| r.get()), field(f, p)) {
+                    r.set(&v);
+                }
+            }
+            Action::Expression => {
+                if let Some(v) = field(f, p).map(|r| r.get()) {
+                    *expression(f) = Some((label, v));
+                }
+            }
+            Action::CopyName => ui.ctx().copy_text(p.to_string()),
+        }
+    }
+    // Edit Expression: the field's text in a box of its own, put back on Enter or OK.
+    if let Some((label, mut text)) = expression(f).take() {
+        let title = format!("{}: {}", app.tr_label("Edit Expression"), app.tr_label(&label));
+        let mut keep = true;
+        crate::ui_kit::section(ui, "cam_op_expression", &title, true, |ui| {
+            let enter = crate::ui_kit::text_row(ui, "Expression", &mut text, "").0;
+            ui.horizontal(|ui| {
+                let ok = crate::ui_kit::button(ui, app.tr_label("OK"), crate::ui_kit::Button::Primary).clicked();
+                if ok || enter {
+                    if let Some(mut r) = param(&label).and_then(|p| field(f, p)) {
+                        r.set(text.trim());
+                    }
+                    keep = false;
+                }
+                if crate::ui_kit::button(ui, app.tr_label("Cancel"), crate::ui_kit::Button::Enabled(true)).clicked() {
+                    keep = false;
+                }
+            });
+        });
+        if keep {
+            *expression(f) = Some((label, text));
+        }
+    }
+}
+
+/// Each setup field the ⋮ menu offers, by the English label its row is drawn with, and the
+/// parameter it sets.
+const SETUP_PARAMS: &[(&str, &str)] = &[
+    ("Name", "name"),
+    ("Machine", "machine"),
+    ("Operation Type", "operation_type"),
+    ("Orientation", "wcs_orientation"),
+    ("Flip X Axis", "wcs_flip_x"),
+    ("Flip Y Axis", "wcs_flip_y"),
+    ("Flip Z Axis", "wcs_flip_z"),
+    ("Origin", "wcs_origin"),
+    ("Box Face", "wcs_box_face"),
+    ("Stock Point", "wcs_stock_point"),
+    ("Radial Clearance", "fixture_radial_clearance"),
+    ("Axial Clearance", "fixture_axial_clearance"),
+    ("Mode", "stock_mode"),
+    ("Stock Offset Mode", "stock_offset_mode"),
+    ("Stock Side Offset", "stock_side_offset"),
+    ("Stock Top Offset", "stock_top_offset"),
+    ("Stock Bottom Offset", "stock_bottom_offset"),
+    ("Radial Stock Offset", "stock_radial_offset"),
+    ("Frontside Stock Offset", "stock_frontside_offset"),
+    ("Backside Stock Offset", "stock_backside_offset"),
+    ("Round Up to Nearest", "stock_round_up"),
+    ("Ground Stock at Model Origin", "stock_ground"),
+    ("Stock Material", "stock_material"),
+    ("Program Name/Number", "program_name"),
+    ("Program Comment", "program_comment"),
+    ("Program Units", "program_units"),
+    ("WCS Offset", "wcs_offset"),
+    ("Multiple WCS Offsets", "multiple_wcs_offsets"),
+    ("Number of WCS Offsets", "wcs_offset_count"),
+    ("Order", "wcs_offset_order"),
+];
+
+fn setup_param(label: &str) -> Option<&'static str> {
+    SETUP_PARAMS.iter().find(|(l, _)| *l == label).map(|(_, p)| *p)
+}
+
+/// The field of `f` that setup parameter `param` is.
+fn setup_field<'a>(f: &'a mut SetupForm, param: &str) -> Option<crate::cam_field_menu::FieldRef<'a>> {
+    use crate::cam_field_menu::FieldRef::{Choice, Flag, Text};
+    // Which flip is which follows the orientation: Z and X, Z and Y, or X and Y.
+    let (first, second) = match f.wcs() {
+        WcsMode::ZX => ("wcs_flip_z", "wcs_flip_x"),
+        WcsMode::ZY => ("wcs_flip_z", "wcs_flip_y"),
+        WcsMode::XY => ("wcs_flip_x", "wcs_flip_y"),
+        WcsMode::Model | WcsMode::CoordinateSystem => ("", ""),
+    };
+    Some(match param {
+        "name" => Text(&mut f.name),
+        "machine" => Choice(&mut f.dialect),
+        "operation_type" => Choice(&mut f.operation_type),
+        "wcs_orientation" => Choice(&mut f.wcs_mode),
+        p if p == first => Flag(&mut f.flip_first),
+        p if p == second => Flag(&mut f.flip_second),
+        "wcs_origin" => Choice(&mut f.origin_on),
+        "wcs_box_face" => Choice(&mut f.origin_level),
+        "wcs_stock_point" => Choice(&mut f.origin_point),
+        "fixture_radial_clearance" => Text(&mut f.fixture_radial),
+        "fixture_axial_clearance" => Text(&mut f.fixture_axial),
+        "stock_mode" => Choice(&mut f.stock_mode),
+        "stock_offset_mode" => Choice(&mut f.offset_mode),
+        "stock_side_offset" | "stock_radial_offset" => Text(&mut f.stock_side),
+        "stock_top_offset" | "stock_frontside_offset" => Text(&mut f.stock_top),
+        "stock_bottom_offset" | "stock_backside_offset" => Text(&mut f.stock_bottom),
+        "stock_round_up" => Text(&mut f.round_up),
+        "stock_ground" => Flag(&mut f.ground),
+        "stock_material" => Choice(&mut f.material),
+        "program_name" => Text(&mut f.program),
+        "program_comment" => Text(&mut f.comment),
+        "program_units" => Choice(&mut f.units),
+        "wcs_offset" => Text(&mut f.work_offset),
+        "multiple_wcs_offsets" => Flag(&mut f.multiple_offsets),
+        "wcs_offset_count" => Text(&mut f.work_offsets),
+        "wcs_offset_order" => Choice(&mut f.offset_order),
+        _ => return None,
+    })
+}
+
+/// A new setup's fields filled from the user defaults saved with the ⋮ menus.
+fn apply_setup_defaults(ctx: &egui::Context, f: &mut SetupForm) {
+    for (_, param) in SETUP_PARAMS {
+        if let (Some(v), Some(mut r)) = (crate::cam_field_menu::user_default(ctx, "setup", param), setup_field(f, param)) {
+            r.set(&v);
+        }
+    }
+}
+
+/// A new operation's fields filled from the user defaults saved with the ⋮ menus.
+fn apply_user_defaults(ctx: &egui::Context, f: &mut OperationForm) {
+    let kind = f.op.kind_id();
+    for (_, param) in OP_PARAMS {
+        if let (Some(v), Some(mut r)) = (crate::cam_field_menu::user_default(ctx, kind, param), op_field(f, param)) {
+            r.set(&v);
+        }
+    }
+    for param in ["surface_speed", "feed", "plunge_feed"] {
+        if let (Some(v), Some(mut r)) = (crate::cam_field_menu::user_default(ctx, kind, param), op_field(f, param)) {
+            r.set(&v);
+        }
+    }
+}
+
+/// Fusion's Passes tab beyond the fields above, as typed.
+#[derive(Clone, Debug, Default)]
+pub struct MorePasses {
+    pub min_cutting_radius: String,
+    pub finishing_smoothing: String,
+    pub finishing_overlap: String,
+    pub lead_end_distance: String,
+    pub outer_corner: usize,
+    pub tangential_extension: String,
+    pub preserve_order: bool,
+    pub both_ways: bool,
+    pub roughing_smoothing: String,
+    pub finishing_step_downs: String,
+    pub wall_taper: String,
+    pub approach: usize,
+    pub finish_final_only: bool,
+    pub rough_final: bool,
+    pub even_step_downs: bool,
+    pub order_by_depth: bool,
+    pub order_by_islands: bool,
+    pub stock_on_islands: String,
+    pub order_by_step: bool,
+    pub thin_wall: bool,
+    pub stock_to_leave: bool,
+    pub axial_stock: String,
+    pub smoothing: bool,
+    pub smoothing_tolerance: String,
+    pub feed_optimization: bool,
+    pub max_angle: String,
+    pub reduced_radius: String,
+    pub reduced_distance: String,
+    pub reduced_feed: String,
+    pub inner_only: bool,
+}
+
+const COMPENSATIONS: [(&str, &str); 5] =
+    [("in_computer", "In computer"), ("in_control", "In control"), ("wear", "Wear"), ("inverse_wear", "Inverse wear"), ("off", "Off")];
+const CORNERS: [(&str, &str); 3] = [("roll", "Roll around corner"), ("sharp", "Keep sharp corner"), ("sharp_loop", "Keep sharp corner with loop")];
+const APPROACHES: [(&str, &str); 2] = [("along_wall", "Along wall"), ("perpendicular", "Perpendicular")];
+
+/// `finishing`: a finishing step down is set, so a count left unset (a design from before it
+/// was kept) is one finishing depth.
+fn more_passes_form(
+    app: &SolveApp,
+    m: &solidcraft_engine::doc::cam::CamMorePasses,
+    tool_d: f64,
+    stock_to_leave: f64,
+    feed: f64,
+    finishing: bool,
+) -> MorePasses {
+    use solidcraft_engine::doc::cam::{ApproachMode, CornerMode};
+    let len = |v: Option<f64>, d: f64| shown_len(app, v.unwrap_or(d));
+    let f = m.feed_optimization;
+    MorePasses {
+        min_cutting_radius: len(m.min_cutting_radius, 0.0),
+        finishing_smoothing: len(m.finishing_smoothing, 0.0),
+        finishing_overlap: len(m.finishing_overlap, 0.0),
+        lead_end_distance: len(m.lead_end_distance, 0.0),
+        outer_corner: match m.outer_corner {
+            CornerMode::Roll => 0,
+            CornerMode::Sharp => 1,
+            CornerMode::SharpLoop => 2,
+        },
+        tangential_extension: len(m.tangential_extension, 0.0),
+        preserve_order: m.preserve_order,
+        both_ways: m.both_ways,
+        roughing_smoothing: len(m.roughing_smoothing, 0.1),
+        finishing_step_downs: m.finishing_step_downs.unwrap_or(u32::from(finishing)).to_string(),
+        wall_taper: format!("{}", m.wall_taper.unwrap_or(0.0)),
+        approach: usize::from(m.approach == ApproachMode::Perpendicular),
+        finish_final_only: m.finish_final_only,
+        rough_final: !m.no_rough_final,
+        even_step_downs: !m.uneven_step_downs,
+        order_by_depth: m.order_by_depth,
+        order_by_islands: !m.no_order_by_islands,
+        stock_on_islands: len(m.stock_on_islands, 0.0),
+        order_by_step: m.order_by_step,
+        thin_wall: m.thin_wall,
+        stock_to_leave: stock_to_leave > 0.0 || m.axial_stock.is_some(),
+        axial_stock: len(m.axial_stock, 0.0),
+        smoothing: m.smoothing.is_some(),
+        smoothing_tolerance: len(m.smoothing, 0.01),
+        feed_optimization: f.is_some(),
+        max_angle: format!("{}", f.map_or(25.0, |f| f.max_angle)),
+        reduced_radius: len(f.map(|f| f.radius), tool_d / 4.0),
+        reduced_distance: len(f.map(|f| f.distance), tool_d),
+        reduced_feed: shown_feed(app, f.map_or(feed / 4.0, |f| f.feed)),
+        inner_only: f.is_none_or(|f| f.inner_only),
+    }
+}
+
+/// An operation dialog's tabs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpTab {
+    Tool,
+    Geometry,
+    Heights,
+    Passes,
+    Linking,
+}
+
+impl OpTab {
+    /// The tabs an operation shows: a face cuts the whole stock, so it has no Geometry tab.
+    pub fn of(op: Op) -> &'static [OpTab] {
+        match op {
+            Op::Face => &[OpTab::Tool, OpTab::Heights, OpTab::Passes, OpTab::Linking],
+            _ => &[OpTab::Tool, OpTab::Geometry, OpTab::Heights, OpTab::Passes, OpTab::Linking],
+        }
+    }
+    fn label(self) -> &'static str {
+        match self {
+            OpTab::Tool => "Tool",
+            OpTab::Geometry => "ui.cam.geometry",
+            OpTab::Heights => "Heights",
+            OpTab::Passes => "Passes",
+            OpTab::Linking => "Linking",
+        }
+    }
+    fn icon(self) -> &'static str {
+        match self {
+            OpTab::Tool => "cam_tool_library",
+            OpTab::Geometry => "cam_2d_contour",
+            OpTab::Heights => "cam_setup",
+            OpTab::Passes => "cam_2d_pocket",
+            OpTab::Linking => "cam_leads_links",
+        }
+    }
+}
+
+impl OperationForm {
+    fn shown(&self) -> OpTab {
+        OpTab::of(self.op).get(self.tab).copied().unwrap_or(OpTab::Tool)
+    }
+}
+
+/// The stock modes' names, in [`StockMode::ALL`]'s order.
+fn stock_mode_label(m: StockMode) -> &'static str {
+    match m {
+        StockMode::FixedBox => "Fixed size box",
+        StockMode::RelativeBox => "Relative size box",
+        StockMode::Cylinder => "Fixed size cylinder",
+        StockMode::RelativeCylinder => "Relative size cylinder",
+        StockMode::Tube => "Fixed size tube",
+        StockMode::RelativeTube => "Relative size tube",
+        StockMode::FromSolid => "From solid",
+        StockMode::FromBoundingSolid => "From bounding solid",
+        StockMode::FromPrecedingSetup => "From preceding setup",
+    }
+}
+
+fn wcs_label(m: WcsMode) -> &'static str {
+    match m {
+        WcsMode::Model => "Model orientation",
+        WcsMode::ZX => "Z axis/plane & X axis",
+        WcsMode::ZY => "Z axis/plane & Y axis",
+        WcsMode::XY => "X & Y axes",
+        WcsMode::CoordinateSystem => "Coordinate system",
+    }
+}
+
+const OFFSET_MODES: &[(&str, StockOffsetMode)] = &[
+    ("Add stock to sides and top-bottom", StockOffsetMode::SidesAndTopBottom),
+    ("Add stock to top-bottom only", StockOffsetMode::TopBottom),
+    ("No additional stock", StockOffsetMode::None),
+];
+
+/// Common stock materials; a design's own stays on the list too.
+const MATERIALS: &[&str] =
+    &["Hardwood", "Softwood", "Plywood", "MDF", "Aluminium", "Brass", "Mild steel", "Stainless steel", "Acrylic", "HDPE", "Foam"];
+
+/// Where on a box's top or bottom, from front left to back right.
+const BOX_POINTS: &[&str] = &[
+    "Front left corner",
+    "Front middle",
+    "Front right corner",
+    "Left middle",
+    "Centre",
+    "Right middle",
+    "Back left corner",
+    "Back middle",
+    "Back right corner",
+];
+
+const ORIGIN_ON: &[(&str, OriginOn)] = &[
+    ("Model origin", OriginOn::ModelOrigin),
+    ("Selected point", OriginOn::Point),
+    ("Model box point", OriginOn::Model),
+    ("Stock box point", OriginOn::Stock),
+];
+
+/// What each height can be measured from, as Fusion's Heights tab lists them.
+fn height_label(from: HeightFrom) -> &'static str {
+    match from {
+        HeightFrom::StockTop => "Stock top",
+        HeightFrom::StockBottom => "Stock bottom",
+        HeightFrom::ModelTop => "Model top",
+        HeightFrom::ModelBottom => "Model bottom",
+        HeightFrom::Sketch => "Selected contour(s)",
+        HeightFrom::Origin => "Origin (Z0)",
+        HeightFrom::Retract => "Retract height",
+        HeightFrom::TopHeight => "Top height",
+    }
+}
+
+/// The choices of one height: the clearance may follow the retract height, the feed height the
+/// top or retract height; a face cuts no contour to measure from.
+fn height_choices(which: &str, op: Op) -> Vec<HeightFrom> {
+    use HeightFrom as H;
+    let mut v = match which {
+        "clearance" => vec![H::Retract],
+        "feed" => vec![H::TopHeight, H::Retract],
+        _ => Vec::new(),
+    };
+    v.extend([H::StockTop, H::StockBottom, H::ModelTop, H::ModelBottom, H::Sketch, H::Origin]);
+    if op == Op::Face {
+        v.retain(|h| *h != H::Sketch);
+    }
+    v
+}
+
+fn mm(app: &SolveApp, text: &str) -> Option<f64> {
+    crate::prefs::parse_length_mm(text, crate::prefs::unit_scale(&app.session.doc.units).0)
+}
+
+pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
+    match id {
+        "cam.setup.new" => return Some((Kind::Cam(Cam::Setup(Box::new(setup_form(app, None)))), setup_inputs(app, None))),
+        "cam.tools" => return Some((Kind::Cam(Cam::Library(Box::default())), Vec::new())),
+        _ => {}
+    }
+    let op = match id {
+        "cam.2d.face" => Op::Face,
+        "cam.2d.contour" => Op::Contour,
+        "cam.2d.pocket" => Op::Pocket,
+        "cam.2d.adaptive" => Op::Adaptive,
+        "cam.drill" => Op::Drill,
+        _ => return None,
+    };
+    Some((Kind::Cam(Cam::Operation(Box::new(operation_form(app, op, None)))), inputs(op)))
+}
+
+fn inputs(op: Op) -> Vec<SelInput> {
+    let positions = || {
+        [
+            SelInput::new("ui.cam.predrill_positions", VERTICES | POINTS | POINTS_ON_MODEL, true),
+            SelInput::new("ui.cam.lead_in_positions", VERTICES | POINTS | POINTS_ON_MODEL, true),
+            SelInput::new("ui.cam.exit_positions", VERTICES | POINTS | POINTS_ON_MODEL, true),
+        ]
+    };
+    match op {
+        Op::Face => Vec::new(),
+        Op::Drill => vec![SelInput::new("ui.cam.circles", PROFILES, true)],
+        _ => std::iter::once(SelInput::new("ui.cam.geometry", PROFILES | EDGES | FACES, true)).chain(positions()).collect(),
+    }
+}
+
+/// A vertex pick from saved coordinates: Vec3 reads as `[x, y, z]`.
+fn vertex(body: &str, p: [f64; 3]) -> Option<Sel> {
+    serde_json::from_value(json!({ "type": "vertex", "body": body, "point": p })).ok()
+}
+
+/// A saved axis pick as the pick it stands for.
+fn axis_sel(app: &SolveApp, g: &GeoRef) -> Option<Sel> {
+    match g {
+        GeoRef::World { axis } => Some(Sel::Axis { name: axis.to_ascii_uppercase() }),
+        GeoRef::Axis { name } => Some(Sel::Axis { name: name.to_string() }),
+        _ => crate::dialogs::model_axis_sel(&app.session, g),
+    }
+}
+
+/// An older design's model axes as a Z and X axis pick: the world axis each runs along, and
+/// whether it runs the other way.
+fn legacy_axis(a: AxisDir) -> (Sel, bool) {
+    let (name, flip) = match a {
+        AxisDir::PlusX => ("X", false),
+        AxisDir::MinusX => ("X", true),
+        AxisDir::PlusY => ("Y", false),
+        AxisDir::MinusY => ("Y", true),
+        AxisDir::PlusZ => ("Z", false),
+        AxisDir::MinusZ => ("Z", true),
+    };
+    (Sel::Axis { name: name.into() }, flip)
+}
+
+fn setup_inputs(app: &SolveApp, setup: Option<&CamSetup>) -> Vec<SelInput> {
+    let mut model = SelInput::new("ui.cam.model", BODIES, true);
+    let mut origin = SelInput::new("ui.cam.origin_point", VERTICES | ORIGIN | EDGES | FACES, false);
+    let mut stock = SelInput::new("ui.cam.stock_body", BODIES, false);
+    let mut axes: Vec<SelInput> = ["ui.cam.z_axis", "ui.cam.x_axis", "ui.cam.z_axis", "ui.cam.y_axis", "ui.cam.x_axis", "ui.cam.y_axis"]
+        .into_iter()
+        .map(|label| SelInput::new(label, AXIS_PICKS, false))
+        .collect();
+    let mut csys = SelInput::new("ui.cam.coordinate_system", OCCURRENCES | ORIGIN, false);
+    let mut stock_axis = SelInput::new("ui.cam.stock_axis", AXIS_PICKS, false);
+    let mut fixtures = SelInput::new("ui.cam.fixture", BODIES, true);
+    if let Some(s) = setup {
+        model.items = s.bodies.iter().map(|name| Sel::Body { name: name.clone() }).collect();
+        origin.items = match &s.origin_pick {
+            Some(GeoRef::Vertex { at, .. }) => vertex("", [at.x, at.y, at.z]),
+            Some(g) => crate::dialogs::model_axis_sel(&app.session, g),
+            None => s.origin_point.as_ref().and_then(|p| vertex(&p.body, p.point)),
+        }
+        .into_iter()
+        .collect();
+        if !s.stock.body.is_empty() {
+            stock.items = vec![Sel::Body { name: s.stock.body.clone() }];
+        }
+        match &s.wcs {
+            Some(w) => {
+                if let Some(first) = wcs_picks(w.mode) {
+                    for (k, g) in [&w.first, &w.second].into_iter().enumerate() {
+                        if let (Some(input), Some(sel)) = (axes.get_mut(first - PICK_WCS + k), g.as_ref().and_then(|g| axis_sel(app, g))) {
+                            input.items = vec![sel];
+                        }
+                    }
+                }
+                if w.mode == WcsMode::CoordinateSystem {
+                    csys.items = vec![if w.placement.is_empty() {
+                        Sel::Vertex { body: String::new(), point: Default::default() }
+                    } else {
+                        Sel::Occurrence { path: w.placement.clone() }
+                    }];
+                }
+            }
+            None if !s.orientation.is_default() => {
+                axes[0].items = vec![legacy_axis(s.orientation.z).0];
+                axes[1].items = vec![legacy_axis(s.orientation.x).0];
+            }
+            None => {}
+        }
+        stock_axis.items = s.stock.axis.as_ref().and_then(|g| axis_sel(app, g)).into_iter().collect();
+        fixtures.items = s.fixtures.iter().map(|name| Sel::Body { name: name.clone() }).collect();
+    }
+    let mut out = vec![model, origin, stock];
+    out.append(&mut axes);
+    out.extend([csys, stock_axis, fixtures]);
+    out
+}
+
+/// The pick fields shown above an operation's rows: its geometry (the Linking tab's positions
+/// are drawn in their own section, see `rows`).
+pub fn shown_picks(c: &Cam, count: usize) -> Vec<std::ops::Range<usize>> {
+    match c {
+        // The setup's picks are drawn among its sections (see `setup_tab_rows`).
+        Cam::Setup(_) => Vec::new(),
+        Cam::Operation(f) if f.shown() == OpTab::Geometry => std::iter::once(0..count.min(1)).collect(),
+        Cam::Operation(_) => Vec::new(),
+        Cam::Library(_) => Vec::new(),
+    }
+}
+
+fn optional(app: &SolveApp, v: Option<f64>) -> String {
+    v.map(|v| shown_len(app, v)).unwrap_or_default()
+}
+
+fn setup_form(app: &SolveApp, setup: Option<&CamSetup>) -> SetupForm {
+    let default = CamSetup::new(0, format!("Setup{}", app.session.doc.cam.setups.len() + 1));
+    let s = setup.unwrap_or(&default);
+    let dialects = solidcraft_engine::cam::dialects();
+    let point = StockPoint::ALL.iter().position(|p| *p == s.origin).unwrap_or(0);
+    let size = s.stock.size.unwrap_or([0.0; 3]);
+    // An older design's turned model axes show as Z and X picks on the world axes.
+    let (wcs_mode, flip_first, flip_second) = match &s.wcs {
+        Some(w) => (w.mode, w.flip_first, w.flip_second),
+        None if !s.orientation.is_default() => (WcsMode::ZX, legacy_axis(s.orientation.z).1, legacy_axis(s.orientation.x).1),
+        None => (WcsMode::Model, false, false),
+    };
+    // A cylinder or tube fitted round the model is a relative one.
+    let mode = match s.stock.mode {
+        StockMode::Cylinder if s.stock.diameter.is_none() => StockMode::RelativeCylinder,
+        StockMode::Tube if s.stock.diameter.is_none() => StockMode::RelativeTube,
+        m => m,
+    };
+    let position = s.stock.position.unwrap_or([StockPosition::Centre, StockPosition::Centre, StockPosition::High(s.stock.top)]);
+    let mut materials: Vec<String> = std::iter::once(String::new()).chain(MATERIALS.iter().map(|m| m.to_string())).collect();
+    if !materials.contains(&s.stock.material) {
+        materials.push(s.stock.material.clone());
+    }
+    SetupForm {
+        tab: 0,
+        name: s.name.clone(),
+        dialect: dialects.iter().position(|d| d.id() == s.dialect).unwrap_or(0),
+        wcs_mode: WcsMode::ALL.iter().position(|m| *m == wcs_mode).unwrap_or(0),
+        flip_first,
+        flip_second,
+        orientation: Orientation::default(),
+        origin_on: ORIGIN_ON.iter().position(|o| o.1 == s.origin_on).unwrap_or(3),
+        origin_level: point / 9,
+        origin_point: point % 9,
+        fixture_radial: shown_len(app, s.fixture_radial),
+        fixture_axial: shown_len(app, s.fixture_axial),
+        stock_mode: StockMode::ALL.iter().position(|m| *m == mode).unwrap_or(1),
+        offset_mode: OFFSET_MODES.iter().position(|m| m.1 == s.stock.offset_mode).unwrap_or(0),
+        stock_side: shown_len(app, s.stock.side),
+        stock_top: shown_len(app, s.stock.top),
+        stock_bottom: shown_len(app, s.stock.bottom),
+        stock_size: if s.stock.size.is_some() { size.map(|v| shown_len(app, v)) } else { Default::default() },
+        position: position.map(|p| match p {
+            StockPosition::Centre => 0,
+            StockPosition::Low(_) => 1,
+            StockPosition::High(_) => 2,
+        }),
+        position_offset: position.map(|p| match p {
+            StockPosition::Centre => shown_len(app, 0.0),
+            StockPosition::Low(o) | StockPosition::High(o) => shown_len(app, o),
+        }),
+        ground: s.stock.ground,
+        round_up: shown_len(app, s.stock.round_up),
+        select_axis: s.stock.axis.is_some(),
+        stock_diameter: optional(app, s.stock.diameter),
+        stock_inner: optional(app, s.stock.inner_diameter),
+        stock_height: optional(app, s.stock.height),
+        material: materials.iter().position(|m| *m == s.stock.material).unwrap_or(0),
+        materials,
+        program: s.program.number.clone(),
+        comment: s.program.comment.clone(),
+        // As Fusion counts: 0 (or 1) is G54, 2 is G55, up to 6 for G59.
+        work_offset: if s.program.work_offset <= 1 { "0".to_string() } else { s.program.work_offset.to_string() },
+        multiple_offsets: s.program.work_offsets > 1,
+        work_offsets: s.program.work_offsets.max(2).to_string(),
+        offset_order: usize::from(!s.program.by_operation),
+        units: usize::from(s.post.units == solidcraft_engine::cam::Units::Inches || (setup.is_none() && app.session.doc.units == "in")),
+        operation_type: 0,
+        expression: None,
+        // An existing setup keeps its own values.
+        defaults_applied: setup.is_some(),
+        preview: None,
+        model: None,
+    }
+}
+
+fn height_field(app: &SolveApp, h: Option<Height>, default: Height) -> HeightField {
+    let h = h.unwrap_or(default);
+    HeightField { from: h.from, offset: shown_len(app, h.offset) }
+}
+
+fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> OperationForm {
+    let default_tool = if op == Op::Drill { CamTool::drill(1, 5.0) } else { CamTool::end_mill(1, 6.0) };
+    let tool = existing.map_or(&default_tool, |o| &o.tool);
+    let (depth, stepover, side, tabs, peck) = match existing.map(|o| &o.kind) {
+        Some(CamOperationKind::Face { depth, stepover }) => (*depth, *stepover, 0, 0, false),
+        Some(CamOperationKind::Contour { depth, side, tabs, .. }) => (
+            Some(*depth),
+            None,
+            match side {
+                ContourSide::Outside => 0,
+                ContourSide::Inside => 1,
+                ContourSide::On => 2,
+            },
+            tabs.map_or(0, |t| t.count),
+            false,
+        ),
+        Some(CamOperationKind::Pocket { depth, stepover, .. } | CamOperationKind::Adaptive { depth, stepover, .. }) => {
+            (Some(*depth), *stepover, 0, 0, false)
+        }
+        Some(CamOperationKind::Drill { depth, peck, .. }) => (Some(*depth), None, 0, 0, *peck),
+        None => (if op == Op::Face { None } else { Some(if op == Op::Drill { 5.0 } else { 3.0 }) }, None, 0, 0, false),
+    };
+    let heights = existing.map(|o| o.heights).unwrap_or_default();
+    // What a height the operation leaves out comes to, said as Fusion says it; a new operation
+    // starts with Fusion's usual heights (feed 5 mm over the top, the bottom on the contour).
+    let setup = existing.and_then(|o| app.session.doc.cam.setups.iter().find(|s| s.operations.iter().any(|x| x.id == o.id))).or(app
+        .session
+        .doc
+        .cam
+        .setups
+        .last());
+    let (clearance_mm, retract_mm) = setup.map_or((10.0, 5.0), |s| (s.clearance, s.retract));
+    let h = |from: HeightFrom, offset: f64| Height { from, offset };
+    let bottom_default = match (existing, op, depth) {
+        (None, Op::Contour | Op::Pocket | Op::Adaptive, _) => h(HeightFrom::Sketch, 0.0),
+        (_, Op::Face, None) => h(HeightFrom::ModelTop, 0.0),
+        (_, _, d) => h(HeightFrom::StockTop, -d.unwrap_or(3.0)),
+    };
+    let feed_default = if existing.is_some() { h(HeightFrom::Retract, 0.0) } else { h(HeightFrom::TopHeight, 5.0) };
+    let library = existing.and_then(|o| app.session.doc.cam.tools.iter().position(|t| *t == o.tool)).map_or(0, |i| i + 1);
+    let mut fields = tool_fields(app, tool);
+    if existing.is_none() {
+        // A new operation numbers its tool as the engine would.
+        fields.number.clear();
+    }
+    let linking = existing.map(|o| o.linking).unwrap_or_default();
+    let (entry, ramp_angle, helix_radius) = match linking.entry {
+        CamEntry::Plunge => (0, 2.0, tool.diameter / 4.0),
+        CamEntry::Ramp { angle } => (1, angle, tool.diameter / 4.0),
+        CamEntry::Helix { radius, angle } => (2, angle, radius),
+    };
+    // Fusion's: a lead radius of 10% of the tool's diameter.
+    let lead = linking.lead.unwrap_or(CamLead::new(tool.diameter * 0.1, 0.0));
+    let lead_out = match linking.lead_out {
+        CamLeadOut::Own { radius, length } => (radius, length),
+        _ => (lead.radius, lead.length),
+    };
+    let passes = existing.map(|o| o.passes).unwrap_or_default();
+    OperationForm {
+        op,
+        tab: 0,
+        direction: usize::from(linking.direction == CutDirection::Conventional),
+        entry,
+        ramp_angle: format!("{ramp_angle}"),
+        helix_radius: shown_len(app, helix_radius),
+        lead_in: linking.lead.is_some(),
+        lead_radius: shown_len(app, lead.radius),
+        high_feed: solidcraft_engine::doc::cam::HighFeedMode::ALL.iter().position(|m| *m == linking.high_feed).unwrap_or(0),
+        allow_rapid_retract: !linking.no_rapid_retract,
+        lead_sweep: format!("{}", lead.sweep.unwrap_or(90.0)),
+        lead_perpendicular: lead.perpendicular,
+        lead_length: shown_len(app, lead.length),
+        lead_out_on: linking.lead_out != CamLeadOut::Off,
+        lead_out_same: matches!(linking.lead_out, CamLeadOut::Same),
+        lead_out_radius: shown_len(app, lead_out.0),
+        lead_out_length: shown_len(app, lead_out.1),
+        vertical_radius: linking.vertical_radius.map(|v| shown_len(app, v)).unwrap_or_default(),
+        keep_tool_down: linking.keep_tool_down,
+        stay_down_distance: shown_len(app, linking.stay_down_distance.unwrap_or(50.8)),
+        lift_height: shown_len(app, linking.lift_height.unwrap_or(0.0)),
+        safe_distance: shown_len(app, linking.safe_distance.unwrap_or(1.0)),
+        tolerance: shown_len(app, passes.tolerance.unwrap_or(0.01)),
+        compensation: if passes.compensation == Compensation::Off { 4 } else { 0 },
+        multiple_depths: existing.is_none_or(|o| o.step_down.is_some()),
+        finishing_step_down: passes.finishing_step_down.map(|v| shown_len(app, v)).unwrap_or_default(),
+        finishing_on: passes.finishing.is_some(),
+        finishing_count: passes.finishing.map_or(2, |p| p.count).to_string(),
+        finishing_stepover: shown_len(app, passes.finishing.map_or(tool.diameter / 20.0, |p| p.stepover)),
+        finish_feed: passes.finish_feed.map(|v| shown_feed(app, v)).unwrap_or_default(),
+        repeat_finishing: passes.repeat_finishing,
+        roughing_on: passes.roughing.is_some(),
+        roughing_count: passes.roughing.map_or(1, |p| p.count).to_string(),
+        roughing_stepover: shown_len(app, passes.roughing.map_or(tool.diameter / 2.0, |p| p.stepover)),
+        name: existing.map(|o| o.name.clone()).unwrap_or_default(),
+        library,
+        local_tools: None,
+        tool: fields,
+        depth: depth.map(|d| shown_len(app, d)).unwrap_or_default(),
+        // A new operation steps down half the tool's diameter at a time.
+        step_down: match existing {
+            Some(o) => o.step_down.map(|d| shown_len(app, d)).unwrap_or_default(),
+            None => shown_len(app, tool.diameter / 2.0),
+        },
+        stepover: stepover.map(|d| shown_len(app, d)).unwrap_or_default(),
+        stock_to_leave: existing.map(|o| shown_len(app, o.stock_to_leave)).unwrap_or_else(|| shown_len(app, 0.0)),
+        side,
+        tabs: tabs.to_string(),
+        peck: usize::from(peck),
+        clearance: height_field(app, heights.clearance, h(HeightFrom::Retract, clearance_mm - retract_mm)),
+        retract: height_field(app, heights.retract, h(HeightFrom::StockTop, retract_mm)),
+        feed: height_field(app, heights.feed, feed_default),
+        top: height_field(app, heights.top, h(HeightFrom::StockTop, 0.0)),
+        bottom: height_field(app, heights.bottom, bottom_default),
+        chains: match existing.map(|o| &o.kind) {
+            Some(
+                CamOperationKind::Contour { geometry, .. } | CamOperationKind::Pocket { geometry, .. } | CamOperationKind::Adaptive { geometry, .. },
+            ) => crate::dialogs_cam_chains::from_saved(app, &geometry.chains),
+            _ => Default::default(),
+        },
+        heights_key: String::new(),
+        chains_key: String::new(),
+        expression: None,
+        defaults_applied: existing.is_some(),
+        leads_follow: None,
+        more: more_passes_form(
+            app,
+            &passes.more,
+            tool.diameter,
+            existing.map_or(0.0, |o| o.stock_to_leave),
+            tool.feed,
+            passes.finishing_step_down.is_some(),
+        ),
+    }
+}
+
+/// Shows an operation's Tool tab (`tool`) or Geometry tab (`selection`).
+pub fn open_tab(c: &mut Cam, which: &str) {
+    if let Cam::Operation(f) = c {
+        let want = if which == "tool" { OpTab::Tool } else { OpTab::Geometry };
+        if let Some(i) = OpTab::of(f.op).iter().position(|t| *t == want) {
+            f.tab = i;
+        }
+    }
+}
+
+/// The dialog for an existing setup (the browser's Edit).
+pub fn for_setup(app: &SolveApp, id: u64) -> Option<Dialog> {
+    let setup = app.session.doc.cam.setup(id)?;
+    let mut d = Dialog::new(Kind::Cam(Cam::Setup(Box::new(setup_form(app, Some(setup))))), setup_inputs(app, Some(setup)));
+    d.extra.insert("setup".into(), json!(id));
+    Some(d)
+}
+
+/// The dialog for an existing operation (the browser's Edit).
+pub fn for_operation(app: &SolveApp, id: u64) -> Option<Dialog> {
+    let op = app.session.doc.cam.setups.iter().flat_map(|s| &s.operations).find(|o| o.id == id)?;
+    let kind = Op::of(&op.kind);
+    let mut picks = inputs(kind);
+    // The positions picked on the Linking tab, shown again.
+    if picks.len() == 4 {
+        for (k, saved) in [(1, &op.positions.predrill), (2, &op.positions.lead_in), (3, &op.positions.exit)] {
+            picks[k].items = saved
+                .iter()
+                .filter_map(|g| crate::dialogs::point_sel(&app.session, g).or_else(|| crate::dialogs::model_axis_sel(&app.session, g)))
+                .collect();
+        }
+    }
+    let mut d = Dialog::new(Kind::Cam(Cam::Operation(Box::new(operation_form(app, kind, Some(op))))), picks);
+    d.extra.insert("operation".into(), json!(id));
+    Some(d)
+}
+
+pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, d: &mut Dialog) -> bool {
+    // The setup's picks are drawn among its sections, so its rows take the whole dialog.
+    if let Kind::Cam(Cam::Setup(f)) = &d.kind {
+        let mut f = f.clone();
+        let enter = setup_rows(app, ui, &mut f, d);
+        if let Kind::Cam(Cam::Setup(form)) = &mut d.kind {
+            *form = f;
+        }
+        return enter;
+    }
+    let Kind::Cam(c) = &mut d.kind else { return false };
+    let (inputs, extra) = (&mut d.inputs, &d.extra);
+    let (enter, positions) = match c {
+        Cam::Setup(_) => (false, false),
+        Cam::Operation(f) => {
+            let enter = operation_rows(app, ui, f, inputs);
+            heights_preview(app, f, inputs, extra);
+            chains_preview(app, f, inputs, extra);
+            (enter, f.shown() == OpTab::Linking && f.op != Op::Drill)
+        }
+        Cam::Library(f) => (crate::dialogs_tool_library::rows(app, ui, f), false),
+    };
+    // Fusion's Positions, last on the Linking tab: Predrill, Preferred Lead-In and Exit.
+    if positions && d.inputs.len() > 1 {
+        crate::ui_kit::section(ui, "cam_op_positions", "Positions", true, |ui| {
+            crate::dialogs::input_rows_range(d, ui, &app.session, app.preferences.origin_plane_names, 1..d.inputs.len());
+        });
+    }
+    enter
+}
+
+/// The setup's and the operations' tabs (Setup, Stock, Post Process; Tool, Geometry, Heights,
+/// Passes, Linking), above their picks and rows: always a row of tabs, never folded into a list
+/// (`compact` clips a long name rather than turning the row into a dropdown).
+pub fn tab_strip(app: &SolveApp, ui: &mut egui::Ui, c: &mut Cam) {
+    let tabs = |ui: &mut egui::Ui, selected: &mut usize, labels: &[&str], targets: &[&str]| {
+        let config = crate::ui_kit::Segments { page_switch: true, compact: true, targets, ..Default::default() };
+        crate::ui_kit::segmented(ui, selected, labels, config);
+    };
+    match c {
+        Cam::Operation(f) => {
+            let list = OpTab::of(f.op);
+            let labels: Vec<&str> =
+                list.iter().map(|t| if t.label().starts_with("ui.") { app.tr_by_id(t.label()) } else { app.tr_label(t.label()) }).collect();
+            let targets: Vec<&str> = list.iter().map(|t| t.icon()).collect();
+            tabs(ui, &mut f.tab, &labels, &targets);
+        }
+        Cam::Setup(f) => {
+            let labels = [app.tr_label("Setup"), app.tr_label("Stock"), app.tr_label("Post Process")];
+            tabs(ui, &mut f.tab, &labels, &["cam_tab_setup", "cam_tab_stock", "cam_tab_post"]);
+        }
+        Cam::Library(_) => {}
+    }
+}
+
+fn setup_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut SetupForm, d: &mut Dialog) -> bool {
+    if !f.defaults_applied {
+        f.defaults_applied = true;
+        apply_setup_defaults(ui.ctx(), f);
+    }
+    let enter = crate::cam_field_menu::rows(ui, |ui| setup_tab_rows(app, ui, f, d));
+    run_field_menus(app, ui, "setup", f, setup_param, setup_field, || setup_form(app, None), |f| &mut f.expression);
+    // Worked out on every tab, so the view shows the stock whichever tab is open; its sizes are
+    // listed on the Stock tab.
+    let extra = d.extra.clone();
+    stock_preview(app, ui, f, &d.inputs, &extra);
+    enter
+}
+
+/// The setup's tabs as Fusion lays them out, with each pick in its own section: the axes, the
+/// coordinate system and the origin point under Work Coordinate System, the model under Model,
+/// the fixtures under Fixture, and the stock body or axis under Stock.
+fn setup_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut SetupForm, d: &mut Dialog) -> bool {
+    let mut enter = false;
+    let dialects = solidcraft_engine::cam::dialects();
+    let names: Vec<String> = dialects.iter().map(|d| d.label().to_string()).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let tr = |app: &SolveApp, list: &[&str]| -> Vec<String> { list.iter().map(|l| app.tr_label(l).to_string()).collect() };
+    let check = |app: &SolveApp, ui: &mut egui::Ui, label: &str, on: &mut bool| {
+        crate::cam_field_menu::check(ui, app.tr_label(label), label, on);
+    };
+    let picks = |app: &SolveApp, ui: &mut egui::Ui, d: &mut Dialog, first: usize| {
+        if first < d.inputs.len() {
+            crate::dialogs::input_rows_range(d, ui, &app.session, app.preferences.origin_plane_names, first..first + 1);
+        }
+    };
+    match f.tab {
+        0 => {
+            crate::ui_kit::section(ui, "cam_setup_machine", "Machine", true, |ui| {
+                choice_row(ui, "Machine", "cam_dialect", &mut f.dialect, &names);
+            });
+            crate::ui_kit::section(ui, "cam_setup_setup", "Setup", true, |ui| {
+                enter |= text_row(ui, "Name", &mut f.name, "").0;
+                choice_row(ui, "Operation Type", "cam_operation_type", &mut f.operation_type, &[app.tr_label("Milling")]);
+            });
+            crate::ui_kit::section(ui, "cam_setup_wcs", "Work Coordinate System (WCS)", true, |ui| {
+                let modes: Vec<String> = WcsMode::ALL.iter().map(|m| app.tr_label(wcs_label(*m)).to_string()).collect();
+                let modes: Vec<&str> = modes.iter().map(String::as_str).collect();
+                choice_row(ui, "Orientation", "cam_wcs_mode", &mut f.wcs_mode, &modes);
+                let flips = match f.wcs() {
+                    WcsMode::ZX => Some(("Flip Z Axis", "Flip X Axis")),
+                    WcsMode::ZY => Some(("Flip Z Axis", "Flip Y Axis")),
+                    WcsMode::XY => Some(("Flip X Axis", "Flip Y Axis")),
+                    WcsMode::Model | WcsMode::CoordinateSystem => None,
+                };
+                // Each axis pick, then its flip.
+                if let (Some((first, second)), Some(pick)) = (flips, wcs_picks(f.wcs())) {
+                    picks(app, ui, d, pick);
+                    check(app, ui, first, &mut f.flip_first);
+                    picks(app, ui, d, pick + 1);
+                    check(app, ui, second, &mut f.flip_second);
+                }
+                // A coordinate system places the origin too.
+                if f.wcs() == WcsMode::CoordinateSystem {
+                    picks(app, ui, d, PICK_CSYS);
+                } else {
+                    let on: Vec<String> = ORIGIN_ON.iter().map(|o| app.tr_label(o.0).to_string()).collect();
+                    let on: Vec<&str> = on.iter().map(String::as_str).collect();
+                    choice_row(ui, "Origin", "cam_origin_on", &mut f.origin_on, &on);
+                    if f.origin() == OriginOn::Point {
+                        picks(app, ui, d, PICK_ORIGIN);
+                    }
+                    if matches!(f.origin(), OriginOn::Stock | OriginOn::Model) {
+                        let levels = [app.tr_label("Top"), app.tr_label("Bottom")];
+                        choice_row(ui, "Box Face", "cam_origin_level", &mut f.origin_level, &levels);
+                        let points = tr(app, BOX_POINTS);
+                        let points: Vec<&str> = points.iter().map(String::as_str).collect();
+                        choice_row(ui, "Stock Point", "cam_origin_point", &mut f.origin_point, &points);
+                    }
+                }
+            });
+            crate::ui_kit::section(ui, "cam_setup_model", "Model", true, |ui| {
+                picks(app, ui, d, PICK_MODEL);
+            });
+            crate::ui_kit::section(ui, "cam_setup_fixture", "Fixture", true, |ui| {
+                picks(app, ui, d, PICK_FIXTURES);
+                enter |= expr_row(ui, "Radial Clearance", &mut f.fixture_radial);
+                enter |= expr_row(ui, "Axial Clearance", &mut f.fixture_axial);
+            });
+        }
+        1 => {
+            crate::ui_kit::section(ui, "cam_setup_stock", "Stock", true, |ui| {
+                let modes: Vec<String> = StockMode::ALL.iter().map(|m| app.tr_label(stock_mode_label(*m)).to_string()).collect();
+                let modes: Vec<&str> = modes.iter().map(String::as_str).collect();
+                choice_row(ui, "Mode", "cam_stock_mode", &mut f.stock_mode, &modes);
+                let mode = f.mode();
+                if mode.from_body() {
+                    picks(app, ui, d, PICK_STOCK);
+                }
+                // A fixed stock's empty sizes start at the model's, as last worked out.
+                if let Some(model) = f.model.clone() {
+                    let at = |v: &Value| v.as_f64().filter(|v| *v > 0.0).map(|v| shown_len(app, v));
+                    if mode == StockMode::FixedBox && f.stock_size.iter().all(|t| t.trim().is_empty()) {
+                        for k in 0..3 {
+                            f.stock_size[k] = at(&model["size"][k]).unwrap_or_default();
+                        }
+                    }
+                    if matches!(mode, StockMode::Cylinder | StockMode::Tube) {
+                        if f.stock_diameter.trim().is_empty() {
+                            f.stock_diameter = at(&model["diameter"]).unwrap_or_default();
+                        }
+                        if f.stock_height.trim().is_empty() {
+                            f.stock_height = at(&model["length"]).unwrap_or_default();
+                        }
+                    }
+                }
+                let position_row = |app: &SolveApp, ui: &mut egui::Ui, k: usize, at: &mut usize, offset: &mut String, enter: &mut bool| {
+                    let (low, high) = match k {
+                        0 => ("Offset from left side", "Offset from right side"),
+                        1 => ("Offset from front side", "Offset from back side"),
+                        _ => ("Offset from bottom", "Offset from top"),
+                    };
+                    let choices = [app.tr_label("Centre"), app.tr_label(low), app.tr_label(high)];
+                    ui.push_id(("cam_stock_position", k), |ui| {
+                        choice_row(ui, "Model Position", "cam_stock_position", at, &choices);
+                        if *at > 0 {
+                            *enter |= expr_row(ui, "Offset", offset);
+                        }
+                    });
+                };
+                match mode {
+                    StockMode::RelativeBox => {
+                        let offsets = tr(app, &OFFSET_MODES.iter().map(|m| m.0).collect::<Vec<_>>());
+                        let offsets: Vec<&str> = offsets.iter().map(String::as_str).collect();
+                        choice_row(ui, "Stock Offset Mode", "cam_stock_offset_mode", &mut f.offset_mode, &offsets);
+                        let offset_mode = OFFSET_MODES.get(f.offset_mode).map_or(StockOffsetMode::SidesAndTopBottom, |m| m.1);
+                        if offset_mode == StockOffsetMode::SidesAndTopBottom {
+                            enter |= expr_row(ui, "Stock Side Offset", &mut f.stock_side);
+                        }
+                        if offset_mode != StockOffsetMode::None {
+                            enter |= expr_row(ui, "Stock Top Offset", &mut f.stock_top);
+                            enter |= expr_row(ui, "Stock Bottom Offset", &mut f.stock_bottom);
+                        }
+                        enter |= expr_row(ui, "Round Up to Nearest", &mut f.round_up);
+                    }
+                    StockMode::FixedBox => {
+                        check(app, ui, "Ground Stock at Model Origin", &mut f.ground);
+                        for (k, label) in ["Width (X)", "Depth (Y)", "Height (Z)"].into_iter().enumerate() {
+                            enter |= expr_row(ui, label, &mut f.stock_size[k]);
+                            // A grounded box sits on the origin: its Z is not placed on the model.
+                            if k < 2 || !f.ground {
+                                position_row(app, ui, k, &mut f.position[k], &mut f.position_offset[k], &mut enter);
+                            }
+                        }
+                        enter |= expr_row(ui, "Round Up to Nearest", &mut f.round_up);
+                    }
+                    StockMode::Cylinder | StockMode::Tube => {
+                        check(app, ui, "Select Axis", &mut f.select_axis);
+                        if f.select_axis {
+                            picks(app, ui, d, PICK_STOCK_AXIS);
+                        }
+                        enter |= expr_row(ui, "Stock Diameter", &mut f.stock_diameter);
+                        if mode == StockMode::Tube {
+                            enter |= expr_row(ui, "Stock Inner Diameter", &mut f.stock_inner);
+                        }
+                        enter |= expr_row(ui, "Length", &mut f.stock_height);
+                        position_row(app, ui, 2, &mut f.position[2], &mut f.position_offset[2], &mut enter);
+                        enter |= expr_row(ui, "Round Up to Nearest", &mut f.round_up);
+                    }
+                    StockMode::RelativeCylinder | StockMode::RelativeTube => {
+                        check(app, ui, "Select Axis", &mut f.select_axis);
+                        if f.select_axis {
+                            picks(app, ui, d, PICK_STOCK_AXIS);
+                        }
+                        enter |= expr_row(ui, "Radial Stock Offset", &mut f.stock_side);
+                        enter |= expr_row(ui, "Frontside Stock Offset", &mut f.stock_top);
+                        enter |= expr_row(ui, "Backside Stock Offset", &mut f.stock_bottom);
+                        if mode == StockMode::RelativeTube {
+                            enter |= expr_row(ui, "Stock Inner Diameter", &mut f.stock_inner);
+                        }
+                        enter |= expr_row(ui, "Round Up to Nearest", &mut f.round_up);
+                    }
+                    StockMode::FromSolid | StockMode::FromBoundingSolid | StockMode::FromPrecedingSetup => {}
+                }
+            });
+            if f.mode() != StockMode::FromPrecedingSetup {
+                crate::ui_kit::section(ui, "cam_stock_material", "Stock Material", true, |ui| {
+                    let none = app.tr_label("(none)").to_string();
+                    let names: Vec<String> =
+                        f.materials.iter().map(|m| if m.is_empty() { none.clone() } else { app.tr_label(m).to_string() }).collect();
+                    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                    choice_row(ui, "Stock Material", "cam_stock_material", &mut f.material, &names);
+                });
+            }
+        }
+        _ => {
+            crate::ui_kit::section(ui, "cam_setup_program", "Program", true, |ui| {
+                enter |= text_row(ui, "Program Name/Number", &mut f.program, "").0;
+                enter |= text_row(ui, "Program Comment", &mut f.comment, "").0;
+                choice_row(ui, "Program Units", "cam_units", &mut f.units, &[app.tr_label("Millimetres"), app.tr_label("Inches")]);
+            });
+            crate::ui_kit::section(ui, "cam_setup_machine_wcs", "Machine WCS", true, |ui| {
+                enter |= text_row(ui, "WCS Offset", &mut f.work_offset, "0").0;
+                check(app, ui, "Multiple WCS Offsets", &mut f.multiple_offsets);
+                if f.multiple_offsets {
+                    enter |= text_row(ui, "Number of WCS Offsets", &mut f.work_offsets, "2").0;
+                    let order = [app.tr_label("By operation"), app.tr_label("By WCS offset")];
+                    choice_row(ui, "Order", "cam_offset_order", &mut f.offset_order, &order);
+                }
+            });
+        }
+    }
+    enter
+}
+
+/// The stock's size under the Stock section, worked out again when a field or a pick changes,
+/// and the stock drawn in the view (see [`crate::manufacture_workspace::paint_toolpaths`]).
+fn stock_preview(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut SetupForm, inputs: &[SelInput], extra: &Map<String, Value>) {
+    let args = setup_args(app, f, inputs, extra, false);
+    let key = match &args {
+        Ok(a) => Value::Object(a.clone()).to_string(),
+        Err(e) => format!("error: {e}"),
+    };
+    if f.preview.as_ref().is_none_or(|(k, _)| *k != key) {
+        let result = match args {
+            Ok(mut a) => {
+                a.remove("name");
+                app.session.execute("cam.setup.preview", &Value::Object(a)).map_err(|e| e.to_string())
+            }
+            Err(e) => Err(e),
+        };
+        app.manufacture.preview = result.as_ref().ok().cloned();
+        f.preview = Some((key, result));
+    }
+    let Some((_, result)) = &f.preview else { return };
+    if let Ok(v) = result {
+        f.model = Some(v["model"].clone());
+    }
+    match result {
+        Ok(v) if f.tab == 1 => {
+            // A fixed stock lists the model's sizes (the stock's are typed); the others the stock's.
+            let mode = f.mode();
+            let fixed = matches!(mode, StockMode::FixedBox | StockMode::Cylinder | StockMode::Tube);
+            let of = if fixed { &v["model"] } else { &v["stock"] };
+            let rows: Vec<(&str, f64)> = match (mode.is_round(), fixed) {
+                (true, true) => {
+                    vec![("Model Diameter", of["diameter"].as_f64().unwrap_or(0.0)), ("Model Length", of["length"].as_f64().unwrap_or(0.0))]
+                }
+                (true, false) => vec![
+                    ("Stock Diameter", of["round"]["diameter"].as_f64().unwrap_or(0.0)),
+                    ("Stock Length", of["round"]["length"].as_f64().unwrap_or(0.0)),
+                ],
+                (false, _) => {
+                    let size: [f64; 3] = serde_json::from_value(of["size"].clone()).unwrap_or_default();
+                    let labels = if fixed {
+                        ["Model Width (X)", "Model Depth (Y)", "Model Height (Z)"]
+                    } else {
+                        ["Stock Width (X)", "Stock Depth (Y)", "Stock Height (Z)"]
+                    };
+                    labels.into_iter().zip(size).collect()
+                }
+            };
+            if mode != StockMode::FromPrecedingSetup {
+                let title = if fixed { "Model Dimensions" } else { "Stock Dimensions" };
+                crate::ui_kit::section(ui, "cam_stock_dimensions", title, true, |ui| {
+                    for (label, value) in rows {
+                        let text = crate::prefs::show_mm(app, value, 1);
+                        crate::ui_kit::row(ui, app.tr_label(label), |ui| ui.label(text));
+                    }
+                });
+            }
+        }
+        Ok(_) => {}
+        Err(e) => {
+            crate::ui_kit::text(ui, e, crate::ui_kit::Text::Error("cam_stock_size"));
+        }
+    }
+}
+
+fn tool_rows(app: &SolveApp, ui: &mut egui::Ui, t: &mut ToolFields, enter: &mut bool, with_number: bool) {
+    if with_number {
+        *enter |= text_row(ui, "Tool Number", &mut t.number, "").0;
+    }
+    *enter |= text_row(ui, "Tool Name", &mut t.name, "").0;
+    let shapes: Vec<&str> = CamToolShape::ALL.iter().map(|s| app.tr_label(s.label())).collect();
+    choice_row(ui, "Type", "cam_tool_shape", &mut t.shape, &shapes);
+    *enter |= expr_row(ui, "Tool Diameter", &mut t.diameter);
+    *enter |= expr_row(ui, "Flute Length", &mut t.flute_length);
+    *enter |= text_row(ui, "Flutes", &mut t.flutes, "2").0;
+}
+
+fn library_choices(app: &SolveApp, first: &str, local: &[(String, CamTool)]) -> Vec<String> {
+    std::iter::once(app.tr_label(first).to_string())
+        .chain(app.session.doc.cam.tools.iter().map(|t| format!("T{} {}", t.number, t.label())))
+        .chain(local.iter().map(|(library, t)| format!("{library}: T{} {}", t.number, t.label())))
+        .collect()
+}
+
+/// The tool picked from the list: the design's, or a computer library's with its library.
+fn picked_tool<'a>(app: &'a SolveApp, f: &'a OperationForm) -> Option<(Option<&'a str>, &'a CamTool)> {
+    let i = f.library.checked_sub(1)?;
+    let design = &app.session.doc.cam.tools;
+    match design.get(i) {
+        Some(t) => Some((None, t)),
+        None => f.local_tools.as_deref()?.get(i - design.len()).map(|(library, t)| (Some(library.as_str()), t)),
+    }
+}
+
+/// This computer's libraries' tools, each with its library.
+pub fn local_tools(app: &mut SolveApp) -> Vec<(String, CamTool)> {
+    let names: Vec<String> = app
+        .session
+        .execute("cam.library.list", &json!({}))
+        .ok()
+        .and_then(|v| v["libraries"].as_array().map(|l| l.iter().filter_map(|x| x["name"].as_str().map(str::to_string)).collect()))
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    for name in names {
+        let tools: Vec<CamTool> = app
+            .session
+            .execute("cam.library.tools", &json!({ "library": name }))
+            .ok()
+            .and_then(|v| serde_json::from_value(v["tools"].clone()).ok())
+            .unwrap_or_default();
+        out.extend(tools.into_iter().map(|t| (name.clone(), t)));
+    }
+    out
+}
+
+/// While the Heights tab is open, the operation's heights as the fields stand, for the view to
+/// draw as planes over the stock (`cam.operation.heights`); worked out again when they change.
+fn heights_preview(app: &mut SolveApp, f: &mut OperationForm, inputs: &[SelInput], extra: &Map<String, Value>) {
+    if f.shown() != OpTab::Heights {
+        f.heights_key.clear();
+        app.manufacture.heights = None;
+        return;
+    }
+    // Only what places the heights: they show before anything is picked, as Fusion's do.
+    let args = heights_args(app, f, inputs, extra);
+    let key = args.as_ref().map_or_else(String::new, Value::to_string);
+    if key == f.heights_key {
+        return;
+    }
+    f.heights_key = key;
+    app.manufacture.heights = args.and_then(|a| app.session.execute("cam.operation.heights", &a).ok());
+}
+
+/// The chain open in its own window, drawn on the model with an arrow the way the tool runs it
+/// (`cam.operation.chains`), as Fusion shows a picked chain's direction; worked out again when
+/// the chain or the operation's side or direction changes.
+fn chains_preview(app: &mut SolveApp, f: &mut OperationForm, inputs: &[SelInput], extra: &Map<String, Value>) {
+    let editing = f.chains.editing.as_ref().map(|(i, _)| *i).filter(|_| f.shown() == OpTab::Geometry);
+    let args = editing.and_then(|i| {
+        let mut grouped = f.chains.clone();
+        if let Some(input) = inputs.first() {
+            crate::dialogs_cam_chains::sync(app, &mut grouped, &mut input.clone());
+        }
+        let one = crate::dialogs_cam_chains::Chains { list: vec![grouped.list.get(i)?.clone()], ..grouped };
+        let chains = crate::dialogs_cam_chains::args(app, &one).ok()?;
+        if chains.is_empty() {
+            return None;
+        }
+        let mut args = heights_args(app, f, inputs, extra)?;
+        let map = args.as_object_mut()?;
+        map.insert("chains".into(), json!(chains));
+        if f.op == Op::Contour {
+            map.insert("side".into(), json!(["outside", "inside", "on"].get(f.side).copied().unwrap_or("outside")));
+        }
+        map.insert("direction".into(), json!(if f.direction == 1 { "conventional" } else { "climb" }));
+        Some(args)
+    });
+    let key = args.as_ref().map_or_else(String::new, Value::to_string);
+    if key == f.chains_key {
+        return;
+    }
+    f.chains_key = key;
+    app.manufacture.chains = args.and_then(|a| app.session.execute("cam.operation.chains", &a).ok());
+}
+
+/// The arguments `cam.operation.heights` needs: the operation (an edit) or its kind, the depth,
+/// the heights as typed and the sketch picked, if any.
+fn heights_args(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], extra: &Map<String, Value>) -> Option<Value> {
+    let mut args = Map::new();
+    match extra.get("operation") {
+        Some(id) => {
+            args.insert("operation".into(), id.clone());
+        }
+        None => {
+            args.insert("kind".into(), json!(f.op.kind_id()));
+            if let Some(id) = extra.get("setup") {
+                args.insert("setup".into(), id.clone());
+            }
+        }
+    }
+    length_arg(app, &mut args, "depth", "Depth", &f.depth).ok()?;
+    for (key, h) in [
+        ("clearance_height", &f.clearance),
+        ("retract_height", &f.retract),
+        ("feed_height", &f.feed),
+        ("top_height", &f.top),
+        ("bottom_height", &f.bottom),
+    ] {
+        let offset = if h.offset.trim().is_empty() { 0.0 } else { mm(app, &h.offset)? };
+        args.insert(key.into(), json!({ "from": h.from.id(), "offset": offset }));
+    }
+    let sketch = crate::selection::items(inputs, 0).iter().find_map(|s| match s {
+        Sel::Profile { sketch, .. } => Some(*sketch),
+        _ => None,
+    });
+    if let Some(sketch) = sketch {
+        args.insert("sketch".into(), json!(sketch));
+    }
+    Some(Value::Object(args))
+}
+
+/// One height as Fusion lays it out: its own section with From and Offset.
+fn height_row(app: &SolveApp, ui: &mut egui::Ui, label: &str, which: &str, op: Op, h: &mut HeightField, enter: &mut bool) {
+    let choices = height_choices(which, op);
+    let labels: Vec<&str> = choices.iter().map(|c| app.tr_label(height_label(*c))).collect();
+    let mut index = choices.iter().position(|c| *c == h.from).unwrap_or(0);
+    let id = format!("cam_h_{which}");
+    // Each height has From and Offset rows: its own id scope keeps the five apart.
+    ui.push_id(&id, |ui| {
+        crate::ui_kit::section(ui, &id, label, true, |ui| {
+            crate::cam_field_menu::choice_row_as(ui, "From", &format!("{label} From"), &format!("{id}_from"), &mut index, &labels);
+            *enter |= crate::cam_field_menu::expr_row_as(ui, "Offset", &format!("{label} Offset"), &mut h.offset);
+        });
+    });
+    h.from = choices.get(index).copied().unwrap_or(h.from);
+}
+
+/// Fusion's lead radii are 10% of the tool's diameter (`tool_diameter * 0.1`) and follow a
+/// change of tool. A radius at 10% of the diameter when the dialog opens follows the Tool
+/// Diameter field from then on, until a value is typed into it.
+fn follow_tool(app: &SolveApp, f: &mut OperationForm) {
+    let Some(d) = mm(app, &f.tool.diameter).filter(|d| *d > 0.0) else { return };
+    let want = shown_len(app, d * 0.1);
+    let follow = f.leads_follow.get_or_insert_with(|| {
+        let near = |text: &str| mm(app, text).is_some_and(|v| (v - d * 0.1).abs() < 1e-6);
+        let at = |text: &String| near(text).then(|| text.clone());
+        [at(&f.lead_radius), at(&f.vertical_radius), at(&f.lead_out_radius)]
+    });
+    let fields = [&mut f.lead_radius, &mut f.vertical_radius, &mut f.lead_out_radius];
+    for (slot, field) in follow.iter_mut().zip(fields) {
+        match slot {
+            Some(last) if last == field => {
+                if *field != want {
+                    *field = want.clone();
+                    *last = want.clone();
+                }
+            }
+            // Typed by hand: it keeps its value.
+            _ => *slot = None,
+        }
+    }
+}
+
+fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm, inputs: &mut [SelInput]) -> bool {
+    if !f.defaults_applied {
+        f.defaults_applied = true;
+        apply_user_defaults(ui.ctx(), f);
+    }
+    follow_tool(app, f);
+    // Every field but the Geometry tab's has its ⋮ menu (Fusion's).
+    let menus = f.shown() != OpTab::Geometry;
+    let enter =
+        if menus { crate::cam_field_menu::rows(ui, |ui| operation_tab_rows(app, ui, f, inputs)) } else { operation_tab_rows(app, ui, f, inputs) };
+    if menus {
+        field_menus(app, ui, f);
+    }
+    enter
+}
+
+fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm, inputs: &mut [SelInput]) -> bool {
+    let mut enter = false;
+    match f.shown() {
+        OpTab::Tool => {
+            crate::ui_kit::section(ui, "cam_op_tool", "Tool", true, |ui| {
+                if f.local_tools.is_none() {
+                    f.local_tools = Some(local_tools(app));
+                }
+                let choices = library_choices(app, "Custom tool", f.local_tools.as_deref().unwrap_or_default());
+                let choices: Vec<&str> = choices.iter().map(String::as_str).collect();
+                let was = f.library;
+                choice_row(ui, "From Library", "cam_op_library", &mut f.library, &choices);
+                if f.library != was
+                    && let Some((_, t)) = picked_tool(app, f).map(|(l, t)| (l.map(str::to_string), t.clone()))
+                {
+                    // The tool's own passes come with it, as its feeds and speeds do.
+                    if let Some(v) = t.extra.stepover {
+                        f.stepover = shown_len(app, v);
+                    }
+                    if let Some(v) = t.extra.stepdown {
+                        f.step_down = shown_len(app, v);
+                        f.multiple_depths = true;
+                    }
+                    f.tool = tool_fields(app, &t);
+                }
+                tool_rows(app, ui, &mut f.tool, &mut enter, true);
+            });
+            // Fusion's Feed & Speed and Coolant: the picked tool's, changed here for this
+            // operation only.
+            crate::dialogs_tool_library::cutting_data(app, ui, &mut f.tool, true);
+            enter |= text_row(ui, "Name", &mut f.name, "").0;
+        }
+        OpTab::Geometry => {
+            // The picks are drawn above (see `shown_picks`); below them, how they group into
+            // chains, as Fusion's contour selection.
+            if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive)
+                && let Some(input) = inputs.first_mut()
+            {
+                crate::dialogs_cam_chains::sync(app, &mut f.chains, input);
+                crate::ui_kit::section(ui, "cam_op_chains", "Contour Selection", true, |ui| {
+                    enter |= crate::dialogs_cam_chains::rows(app, ui, &mut f.chains, input, f.op == Op::Contour, app.viewport.dialog_rect);
+                });
+            }
+            if f.op == Op::Contour {
+                crate::ui_kit::section(ui, "cam_op_tabs", "Tabs", true, |ui| {
+                    enter |= text_row(ui, "Tabs", &mut f.tabs, "0").0;
+                });
+            }
+        }
+        OpTab::Heights => {
+            let op = f.op;
+            height_row(app, ui, "Clearance Height", "clearance", op, &mut f.clearance, &mut enter);
+            height_row(app, ui, "Retract Height", "retract", op, &mut f.retract, &mut enter);
+            height_row(app, ui, "Feed Height", "feed", op, &mut f.feed, &mut enter);
+            height_row(app, ui, "Top Height", "top", op, &mut f.top, &mut enter);
+            height_row(app, ui, "Bottom Height", "bottom", op, &mut f.bottom, &mut enter);
+        }
+        OpTab::Passes => {
+            let tr = |l: &str| app.tr_label(l).to_string();
+            let check = |ui: &mut egui::Ui, label: &str, on: &mut bool| crate::cam_field_menu::check(ui, app.tr_label(label), label, on);
+            // A section with a checkbox in its heading, as Fusion's Roughing Passes, Multiple
+            // Depths, Stock to Leave, Smoothing and Feed Optimization: its rows show when on.
+            let switched = |ui: &mut egui::Ui, label: &str, on: &mut bool| {
+                ui.add_space(4.0);
+                ui.checkbox(on, egui::RichText::new(app.tr_label(label)).strong());
+            };
+            let contour = f.op == Op::Contour;
+            let m = &mut f.more;
+            crate::ui_kit::section(ui, "cam_op_passes", "Passes", true, |ui| {
+                if contour {
+                    enter |= expr_row(ui, "Tolerance", &mut f.tolerance);
+                    choice_row(ui, "Sideways Compensation", "cam_sideways", &mut f.direction, &[app.tr_label("Left"), app.tr_label("Right")]);
+                    let comps: Vec<String> = COMPENSATIONS.iter().map(|c| tr(c.1)).collect();
+                    let comps: Vec<&str> = comps.iter().map(String::as_str).collect();
+                    choice_row(ui, "Compensation Type", "cam_compensation", &mut f.compensation, &comps);
+                    choice_row(ui, "Side", "cam_side", &mut f.side, &[app.tr_label("Outside"), app.tr_label("Inside"), app.tr_label("On")]);
+                    enter |= expr_row(ui, "Minimum Cutting Radius", &mut m.min_cutting_radius);
+                    enter |= expr_row(ui, "Finishing Smoothing Deviation", &mut m.finishing_smoothing);
+                    check(ui, "Multiple Finishing Passes", &mut f.finishing_on);
+                    if f.finishing_on {
+                        enter |= text_row(ui, "Number of Finishing Passes", &mut f.finishing_count, "2").0;
+                        enter |= expr_row(ui, "Finishing Stepover", &mut f.finishing_stepover);
+                    }
+                    enter |= text_row(ui, "Finish Feedrate", &mut f.finish_feed, &f.tool.feed.clone()).0;
+                    check(ui, "Repeat Finishing Pass", &mut f.repeat_finishing);
+                    enter |= expr_row(ui, "Finishing Overlap", &mut m.finishing_overlap);
+                    enter |= expr_row(ui, "Lead End Distance", &mut m.lead_end_distance);
+                    let corners: Vec<String> = CORNERS.iter().map(|c| tr(c.1)).collect();
+                    let corners: Vec<&str> = corners.iter().map(String::as_str).collect();
+                    choice_row(ui, "Outer Corner Mode", "cam_corner", &mut m.outer_corner, &corners);
+                    enter |= expr_row(ui, "Tangential Extension Distance", &mut m.tangential_extension);
+                    check(ui, "Preserve Order", &mut m.preserve_order);
+                    check(ui, "Both Ways", &mut m.both_ways);
+                } else if f.op != Op::Drill {
+                    choice_row(ui, "Direction", "cam_direction", &mut f.direction, &[app.tr_label("Climb"), app.tr_label("Conventional")]);
+                }
+                if matches!(f.op, Op::Face | Op::Pocket | Op::Adaptive) {
+                    enter |= expr_row(ui, "Stepover", &mut f.stepover);
+                }
+                if f.op == Op::Drill {
+                    choice_row(ui, "Cycle", "cam_cycle", &mut f.peck, &[app.tr_label("Drilling"), app.tr_label("Peck drilling")]);
+                }
+            });
+            if contour {
+                switched(ui, "Roughing Passes", &mut f.roughing_on);
+                if f.roughing_on {
+                    enter |= expr_row(ui, "Maximum Stepover", &mut f.roughing_stepover);
+                    enter |= expr_row(ui, "Smoothing Deviation", &mut m.roughing_smoothing);
+                    enter |= text_row(ui, "Number of Stepovers", &mut f.roughing_count, "1").0;
+                }
+            }
+            if f.op != Op::Drill {
+                switched(ui, "Multiple Depths", &mut f.multiple_depths);
+                if f.multiple_depths {
+                    enter |= expr_row(ui, "Maximum Roughing Stepdown", &mut f.step_down);
+                    if f.op != Op::Face {
+                        enter |= text_row(ui, "Finishing Stepdowns", &mut m.finishing_step_downs, "0").0;
+                        enter |= expr_row(ui, "Finishing Stepdown", &mut f.finishing_step_down);
+                    }
+                    if contour {
+                        enter |= text_row(ui, "Wall Taper Angle (deg)", &mut m.wall_taper, "0").0;
+                        let approaches: Vec<String> = APPROACHES.iter().map(|a| tr(a.1)).collect();
+                        let approaches: Vec<&str> = approaches.iter().map(String::as_str).collect();
+                        choice_row(ui, "Approach Mode", "cam_approach", &mut m.approach, &approaches);
+                        check(ui, "Finish Only at Final Depth", &mut m.finish_final_only);
+                        check(ui, "Rough Final", &mut m.rough_final);
+                    }
+                    check(ui, "Use Even Stepdowns", &mut m.even_step_downs);
+                    if contour {
+                        check(ui, "Order by Depth", &mut m.order_by_depth);
+                        check(ui, "Order by Islands", &mut m.order_by_islands);
+                        if m.order_by_islands {
+                            enter |= expr_row(ui, "Stock On Islands", &mut m.stock_on_islands);
+                        }
+                        if f.roughing_on {
+                            check(ui, "Order by Step", &mut m.order_by_step);
+                        }
+                        check(ui, "Use Thin Wall", &mut m.thin_wall);
+                    }
+                }
+            }
+            if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive) {
+                switched(ui, "Stock to Leave", &mut m.stock_to_leave);
+                if m.stock_to_leave {
+                    enter |= expr_row(ui, "Radial Stock to Leave", &mut f.stock_to_leave);
+                    enter |= expr_row(ui, "Axial Stock to Leave", &mut m.axial_stock);
+                }
+                switched(ui, "Smoothing", &mut m.smoothing);
+                if m.smoothing {
+                    enter |= expr_row(ui, "Smoothing Tolerance", &mut m.smoothing_tolerance);
+                }
+                switched(ui, "Feed Optimization", &mut m.feed_optimization);
+                if m.feed_optimization {
+                    enter |= text_row(ui, "Maximum Directional Change", &mut m.max_angle, "25").0;
+                    enter |= expr_row(ui, "Reduced Feed Radius", &mut m.reduced_radius);
+                    enter |= expr_row(ui, "Reduced Feed Distance", &mut m.reduced_distance);
+                    enter |= text_row(ui, "Reduced Feedrate", &mut m.reduced_feed, "").0;
+                    check(ui, "Only Inner Corners", &mut m.inner_only);
+                }
+            }
+        }
+        OpTab::Linking => {
+            let check = |ui: &mut egui::Ui, label: &str, on: &mut bool| crate::cam_field_menu::check(ui, app.tr_label(label), label, on);
+            if f.op != Op::Drill {
+                crate::ui_kit::section(ui, "cam_op_linking", "Linking", true, |ui| {
+                    let modes = [
+                        app.tr_label("Preserve rapid movement"),
+                        app.tr_label("Preserve axial and radial rapid movement"),
+                        app.tr_label("Preserve axial rapid movement"),
+                        app.tr_label("Preserve radial rapid movement"),
+                        app.tr_label("Preserve single axis rapid movement"),
+                        app.tr_label("Always use high feed"),
+                    ];
+                    choice_row(ui, "High Feedrate Mode", "cam_high_feed", &mut f.high_feed, &modes);
+                    check(ui, "Allow Rapid Retract", &mut f.allow_rapid_retract);
+                    if f.op == Op::Contour {
+                        enter |= expr_row(ui, "Safe Distance", &mut f.safe_distance);
+                        check(ui, "Keep Tool Down", &mut f.keep_tool_down);
+                        // Fusion's: only while the tool stays down.
+                        if f.keep_tool_down {
+                            enter |= expr_row(ui, "Maximum Stay-Down Distance", &mut f.stay_down_distance);
+                        }
+                        enter |= expr_row(ui, "Lift Height", &mut f.lift_height);
+                    }
+                });
+            }
+            if f.op == Op::Contour {
+                crate::ui_kit::section(ui, "cam_op_leads", "Leads & Transitions", true, |ui| {
+                    check(ui, "Lead-In (Entry)", &mut f.lead_in);
+                    if f.lead_in {
+                        enter |= expr_row(ui, "Horizontal Lead-In Radius", &mut f.lead_radius);
+                        enter |= text_row(ui, "Lead-In Sweep Angle", &mut f.lead_sweep, "90").0;
+                        enter |= expr_row(ui, "Linear Lead-In Distance", &mut f.lead_length);
+                        check(ui, "Perpendicular", &mut f.lead_perpendicular);
+                        enter |= expr_row(ui, "Vertical Lead-In Radius", &mut f.vertical_radius);
+                    }
+                    check(ui, "Lead-Out (Exit)", &mut f.lead_out_on);
+                    if f.lead_out_on {
+                        check(ui, "Same as Lead-In", &mut f.lead_out_same);
+                        if !f.lead_out_same {
+                            enter |= expr_row(ui, "Lead-Out Radius", &mut f.lead_out_radius);
+                            enter |= expr_row(ui, "Linear Lead-Out Distance", &mut f.lead_out_length);
+                        }
+                    }
+                });
+            }
+            if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive) {
+                // Fusion's Ramp: a switched section; off, the tool plunges.
+                let mut ramp = f.entry > 0;
+                ui.add_space(4.0);
+                ui.checkbox(&mut ramp, egui::RichText::new(app.tr_label("Ramp")).strong());
+                f.entry = match (ramp, f.entry) {
+                    (false, _) => 0,
+                    (true, 0) => 1,
+                    (true, e) => e,
+                };
+                if ramp {
+                    let mut kind = f.entry - 1;
+                    choice_row(ui, "Ramp Type", "cam_ramp_type", &mut kind, &[app.tr_label("Ramp"), app.tr_label("Helix")]);
+                    f.entry = kind.min(1) + 1;
+                    enter |= text_row(ui, "Ramping Angle (deg)", &mut f.ramp_angle, "2").0;
+                    if f.entry == 2 {
+                        enter |= expr_row(ui, "Helix Radius", &mut f.helix_radius);
+                    }
+                }
+            }
+            // The Positions section (Predrill, Preferred Lead-In and Exit) comes after, drawn with
+            // the dialog's picks (see `rows`).
+            if f.op == Op::Drill {
+                crate::ui_kit::text(ui, app.tr_label("This operation plunges straight in."), crate::ui_kit::Text::Hint("cam_op_linking_note"));
+            }
+        }
+    }
+    enter
+}
+
+pub fn commands(app: &SolveApp, c: &Cam, inputs: &[SelInput], extra: &Map<String, Value>) -> Result<Vec<(String, Value)>, String> {
+    match c {
+        Cam::Setup(f) => {
+            let mut args = setup_args(app, f, inputs, extra, true)?;
+            let cmd = match extra.get("setup") {
+                Some(id) => {
+                    args.insert("setup".into(), id.clone());
+                    "cam.setup.edit"
+                }
+                None => "cam.setup.new",
+            };
+            Ok(vec![(cmd.into(), Value::Object(args))])
+        }
+        Cam::Operation(f) => operation_command(app, f, inputs, extra),
+        // The library saves as it goes: its card only closes.
+        Cam::Library(_) => Ok(Vec::new()),
+    }
+}
+
+fn length_arg(app: &SolveApp, args: &mut Map<String, Value>, key: &str, label: &str, text: &str) -> Result<(), String> {
+    if text.trim().is_empty() {
+        return Ok(());
+    }
+    let v = mm(app, text).ok_or_else(|| format!("{}: {text}", app.tr_label(label)))?;
+    args.insert(key.into(), json!(v));
+    Ok(())
+}
+
+fn number_arg<T: std::str::FromStr + serde::Serialize>(
+    app: &SolveApp,
+    args: &mut Map<String, Value>,
+    key: &str,
+    label: &str,
+    text: &str,
+) -> Result<(), String> {
+    if text.trim().is_empty() {
+        return Ok(());
+    }
+    let v: T = text.trim().parse().map_err(|_| format!("{}: {text}", app.tr_label(label)))?;
+    args.insert(key.into(), json!(v));
+    Ok(())
+}
+
+/// The setup's parameters. `strict`: for OK, where a missing pick is an error; the preview leaves
+/// what's missing to the engine's defaults.
+fn setup_args(app: &SolveApp, f: &SetupForm, inputs: &[SelInput], extra: &Map<String, Value>, strict: bool) -> Result<Map<String, Value>, String> {
+    let mut args = Map::new();
+    args.insert("name".into(), json!(f.name.trim()));
+    if !strict && let Some(id) = extra.get("setup") {
+        args.insert("setup".into(), id.clone());
+    }
+    if let Some(d) = solidcraft_engine::cam::dialects().get(f.dialect) {
+        args.insert("dialect".into(), json!(d.id()));
+    }
+    let wcs = f.wcs();
+    args.insert("wcs_mode".into(), json!(wcs.id()));
+    if wcs == WcsMode::Model {
+        args.insert("orientation_z".into(), json!(f.orientation.z.id()));
+        args.insert("orientation_x".into(), json!(f.orientation.x.id()));
+    }
+    if let Some(first) = wcs_picks(wcs) {
+        for (k, key) in ["wcs_first", "wcs_second"].into_iter().enumerate() {
+            let pick = match crate::selection::items(inputs, first + k).first() {
+                Some(sel) => crate::dialogs::construct_ref(app, sel)?,
+                None => json!({}),
+            };
+            args.insert(key.into(), pick);
+        }
+        args.insert("wcs_flip_first".into(), json!(f.flip_first));
+        args.insert("wcs_flip_second".into(), json!(f.flip_second));
+    }
+    if wcs == WcsMode::CoordinateSystem {
+        let path = match crate::selection::items(inputs, PICK_CSYS).first() {
+            Some(Sel::Occurrence { path }) => path.clone(),
+            _ => Vec::new(),
+        };
+        args.insert("wcs_placement".into(), json!(path));
+    }
+    let names = |pick: usize| -> Vec<String> {
+        crate::selection::items(inputs, pick)
+            .iter()
+            .filter_map(|s| match s {
+                Sel::Body { name } => Some(name.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    args.insert("bodies".into(), json!(names(PICK_MODEL)));
+    args.insert("fixtures".into(), json!(names(PICK_FIXTURES)));
+    length_arg(app, &mut args, "fixture_radial", "Radial Clearance", &f.fixture_radial)?;
+    length_arg(app, &mut args, "fixture_axial", "Axial Clearance", &f.fixture_axial)?;
+    let origin_on = match f.origin() {
+        OriginOn::Stock => "stock",
+        OriginOn::Model => "model",
+        OriginOn::Point => "point",
+        OriginOn::ModelOrigin => "model_origin",
+    };
+    args.insert("origin_on".into(), json!(origin_on));
+    if let Some(p) = StockPoint::ALL.get(f.origin_level.min(1) * 9 + f.origin_point.min(8)) {
+        args.insert("origin".into(), json!(p.id()));
+    }
+    // A vertex, an edge (its middle, or a circle's centre) or a face, followed as the model changes.
+    if f.origin() == OriginOn::Point && wcs != WcsMode::CoordinateSystem {
+        match crate::selection::items(inputs, PICK_ORIGIN).first() {
+            Some(sel) => {
+                args.insert("origin_pick".into(), crate::dialogs::construct_ref(app, sel)?);
+            }
+            None => return Err(app.tr_by_id("ui.cam.pick_origin").to_string()),
+        }
+    }
+    let mode = f.mode();
+    args.insert("stock_mode".into(), json!(mode.id()));
+    if let Some(m) = f.materials.get(f.material) {
+        args.insert("stock_material".into(), json!(m));
+    }
+    // Only the fields the mode shows: a hidden field never stops OK.
+    let offset_mode = OFFSET_MODES.get(f.offset_mode).map_or(StockOffsetMode::SidesAndTopBottom, |m| m.1);
+    if matches!(mode, StockMode::RelativeBox | StockMode::RelativeCylinder | StockMode::RelativeTube) {
+        length_arg(app, &mut args, "stock_side", "Stock Side Offset", &f.stock_side)?;
+        length_arg(app, &mut args, "stock_top", "Stock Top Offset", &f.stock_top)?;
+        length_arg(app, &mut args, "stock_bottom", "Stock Bottom Offset", &f.stock_bottom)?;
+    }
+    if mode == StockMode::RelativeBox {
+        let id = match offset_mode {
+            StockOffsetMode::SidesAndTopBottom => "sides_and_top_bottom",
+            StockOffsetMode::TopBottom => "top_bottom",
+            StockOffsetMode::None => "none",
+        };
+        args.insert("stock_offset_mode".into(), json!(id));
+    }
+    if matches!(mode, StockMode::RelativeBox | StockMode::FixedBox) || mode.is_round() {
+        let text = if f.round_up.trim().is_empty() { "0" } else { f.round_up.as_str() };
+        length_arg(app, &mut args, "stock_round_up", "Round Up to Nearest", text)?;
+    }
+    let position = |k: usize| ["centre", "low", "high"].get(f.position[k]).copied().unwrap_or("centre");
+    let offset = |k: usize| -> Result<f64, String> {
+        if f.position[k] == 0 || f.position_offset[k].trim().is_empty() {
+            return Ok(0.0);
+        }
+        mm(app, &f.position_offset[k]).ok_or_else(|| format!("{}: {}", app.tr_label("Offset"), f.position_offset[k]))
+    };
+    if mode.is_round() {
+        let axis = match crate::selection::items(inputs, PICK_STOCK_AXIS).first() {
+            Some(sel) if f.select_axis => crate::dialogs::construct_ref(app, sel)?,
+            _ => json!({}),
+        };
+        args.insert("stock_axis".into(), axis);
+    }
+    match mode {
+        StockMode::FixedBox => {
+            let labels = ["Width (X)", "Depth (Y)", "Height (Z)"];
+            let mut size = [0.0; 3];
+            for k in 0..3 {
+                size[k] = mm(app, &f.stock_size[k]).ok_or_else(|| format!("{}: {}", app.tr_label(labels[k]), f.stock_size[k]))?;
+            }
+            args.insert("stock_size".into(), json!(size));
+            args.insert("stock_position".into(), json!([position(0), position(1), position(2)]));
+            args.insert("stock_position_offset".into(), json!([offset(0)?, offset(1)?, offset(2)?]));
+            args.insert("stock_ground".into(), json!(f.ground));
+        }
+        StockMode::Cylinder | StockMode::Tube => {
+            let need = |text: &str, label: &str| -> Result<f64, String> { mm(app, text).ok_or_else(|| format!("{}: {text}", app.tr_label(label))) };
+            args.insert("stock_diameter".into(), json!(need(&f.stock_diameter, "Stock Diameter")?));
+            args.insert("stock_height".into(), json!(need(&f.stock_height, "Length")?));
+            args.insert("stock_position".into(), json!(["centre", "centre", position(2)]));
+            args.insert("stock_position_offset".into(), json!([0.0, 0.0, offset(2)?]));
+        }
+        StockMode::RelativeCylinder | StockMode::RelativeTube => {
+            // Fitted round the model.
+            args.insert("stock_diameter".into(), json!(0.0));
+            args.insert("stock_height".into(), json!(0.0));
+        }
+        StockMode::FromSolid | StockMode::FromBoundingSolid => match crate::selection::items(inputs, PICK_STOCK).first() {
+            Some(Sel::Body { name }) => {
+                args.insert("stock_body".into(), json!(name));
+            }
+            _ => return Err(app.tr_by_id("ui.cam.pick_stock").to_string()),
+        },
+        StockMode::RelativeBox | StockMode::FromPrecedingSetup => {}
+    }
+    if mode.is_tube() {
+        length_arg(app, &mut args, "stock_inner_diameter", "Stock Inner Diameter", &f.stock_inner)?;
+        if !args.contains_key("stock_inner_diameter") {
+            return Err(format!("{}: {}", app.tr_label("Stock Inner Diameter"), f.stock_inner));
+        }
+    }
+    args.insert("program".into(), json!(f.program.trim()));
+    args.insert("comment".into(), json!(f.comment));
+    let offset: u8 = f.work_offset.trim().parse().map_err(|_| format!("{}: {}", app.tr_label("WCS Offset"), f.work_offset))?;
+    args.insert("work_offset".into(), json!(offset));
+    let count: u8 = if f.multiple_offsets {
+        f.work_offsets.trim().parse().map_err(|_| format!("{}: {}", app.tr_label("Number of WCS Offsets"), f.work_offsets))?
+    } else {
+        1
+    };
+    args.insert("work_offsets".into(), json!(count));
+    args.insert("by_operation".into(), json!(f.offset_order == 0));
+    args.insert("inches".into(), json!(f.units == 1));
+    Ok(args)
+}
+
+fn tool_args(app: &SolveApp, t: &ToolFields, args: &mut Map<String, Value>, prefix: &str) -> Result<(), String> {
+    let key = |k: &str| if prefix.is_empty() { k.to_string() } else { format!("{prefix}{k}") };
+    args.insert(key("name"), json!(t.name.trim()));
+    args.insert(key("shape"), json!(CamToolShape::ALL.get(t.shape).copied().unwrap_or_default().id()));
+    length_arg(app, args, &key("diameter"), "Tool Diameter", &t.diameter)?;
+    Ok(())
+}
+
+/// The rest of the Passes tab as `more_passes` (a length left empty or 0 is unset).
+fn more_passes_args(app: &SolveApp, f: &OperationForm) -> Result<Value, String> {
+    let m = &f.more;
+    let mut out = Map::new();
+    let mut len = |key: &str, label: &str, text: &str, on: bool| -> Result<(), String> {
+        if !on || text.trim().is_empty() {
+            return Ok(());
+        }
+        let v = mm(app, text).ok_or_else(|| format!("{}: {text}", app.tr_label(label)))?;
+        if v > 0.0 {
+            out.insert(key.into(), json!(v));
+        }
+        Ok(())
+    };
+    let contour = f.op == Op::Contour;
+    let depths = f.multiple_depths;
+    len("min_cutting_radius", "Minimum Cutting Radius", &m.min_cutting_radius, contour)?;
+    len("finishing_smoothing", "Finishing Smoothing Deviation", &m.finishing_smoothing, contour)?;
+    len("finishing_overlap", "Finishing Overlap", &m.finishing_overlap, contour)?;
+    len("lead_end_distance", "Lead End Distance", &m.lead_end_distance, contour)?;
+    len("tangential_extension", "Tangential Extension Distance", &m.tangential_extension, contour)?;
+    len("roughing_smoothing", "Smoothing Deviation", &m.roughing_smoothing, contour && f.roughing_on)?;
+    len("stock_on_islands", "Stock On Islands", &m.stock_on_islands, contour && depths && m.order_by_islands)?;
+    len("axial_stock", "Axial Stock to Leave", &m.axial_stock, m.stock_to_leave)?;
+    len("smoothing", "Smoothing Tolerance", &m.smoothing_tolerance, m.smoothing)?;
+    if contour {
+        out.insert("outer_corner".into(), json!(CORNERS.get(m.outer_corner).map_or("roll", |c| c.0)));
+        out.insert("preserve_order".into(), json!(m.preserve_order));
+        out.insert("both_ways".into(), json!(m.both_ways));
+    }
+    if depths {
+        let n: u32 = if m.finishing_step_downs.trim().is_empty() {
+            0
+        } else {
+            m.finishing_step_downs.trim().parse().map_err(|_| format!("{}: {}", app.tr_label("Finishing Stepdowns"), m.finishing_step_downs))?
+        };
+        // Sent even when 0: none, as Fusion's (the engine reads a missing count as one).
+        out.insert("finishing_step_downs".into(), json!(n));
+        out.insert("uneven_step_downs".into(), json!(!m.even_step_downs));
+        if contour {
+            let taper: f64 = m.wall_taper.trim().parse().unwrap_or(0.0);
+            if taper > 0.0 {
+                out.insert("wall_taper".into(), json!(taper));
+            }
+            out.insert("approach".into(), json!(APPROACHES.get(m.approach).map_or("along_wall", |a| a.0)));
+            out.insert("finish_final_only".into(), json!(m.finish_final_only));
+            out.insert("no_rough_final".into(), json!(!m.rough_final));
+            out.insert("order_by_depth".into(), json!(m.order_by_depth));
+            out.insert("no_order_by_islands".into(), json!(!m.order_by_islands));
+            out.insert("order_by_step".into(), json!(m.order_by_step && f.roughing_on));
+            out.insert("thin_wall".into(), json!(m.thin_wall));
+        }
+    }
+    if m.feed_optimization {
+        let angle: f64 = m.max_angle.trim().parse().map_err(|_| format!("{}: {}", app.tr_label("Maximum Directional Change"), m.max_angle))?;
+        let length = |label: &str, text: &str| mm(app, text).ok_or_else(|| format!("{}: {text}", app.tr_label(label)));
+        let feed = crate::dialogs_tool_library::feed_mm(app, &m.reduced_feed)
+            .ok_or_else(|| format!("{}: {}", app.tr_label("Reduced Feedrate"), m.reduced_feed))?;
+        out.insert(
+            "feed_optimization".into(),
+            json!({
+                "max_angle": angle,
+                "radius": length("Reduced Feed Radius", &m.reduced_radius)?,
+                "distance": length("Reduced Feed Distance", &m.reduced_distance)?,
+                "feed": feed,
+                "inner_only": m.inner_only,
+            }),
+        );
+    }
+    Ok(Value::Object(out))
+}
+
+fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], extra: &Map<String, Value>) -> Result<Vec<(String, Value)>, String> {
+    let mut args = Map::new();
+    if !f.name.trim().is_empty() {
+        args.insert("name".into(), json!(f.name.trim()));
+    }
+    // A library tool comes whole (its holder lengths, angles and offsets too); the fields then
+    // change the operation's copy.
+    // A computer library's tool goes into the design's library first, then comes whole.
+    let mut first = Vec::new();
+    if let Some((library, t)) = picked_tool(app, f) {
+        if let Some(library) = library {
+            first.push(("cam.tool.from_library".to_string(), json!({ "library": library, "numbers": [t.number] })));
+        }
+        args.insert("library_tool".into(), json!(t.number));
+    }
+    tool_args(app, &f.tool, &mut args, "tool_")?;
+    number_arg::<u32>(app, &mut args, "tool_number", "Tool Number", &f.tool.number)?;
+    number_arg::<u32>(app, &mut args, "flutes", "Flutes", &f.tool.flutes)?;
+    length_arg(app, &mut args, "flute_length", "Flute Length", &f.tool.flute_length)?;
+    number_arg::<f64>(app, &mut args, "rpm", "Spindle Speed (rpm)", f.tool.rpm.trim_end_matches("rpm").trim())?;
+    for (key, label, text) in [("feed", "Cutting Feed (per minute)", &f.tool.feed), ("plunge_feed", "Plunge Feed (per minute)", &f.tool.plunge_feed)]
+    {
+        let v = crate::dialogs_tool_library::feed_mm(app, text).ok_or_else(|| format!("{}: {text}", app.tr_label(label)))?;
+        args.insert(key.into(), json!(v));
+    }
+    length_arg(app, &mut args, "depth", "Depth", &f.depth)?;
+    // Every height is sent as shown, so what the dialog says is what is cut.
+    for (key, label, h) in [
+        ("clearance_height", "Clearance Height", &f.clearance),
+        ("retract_height", "Retract Height", &f.retract),
+        ("feed_height", "Feed Height", &f.feed),
+        ("top_height", "Top Height", &f.top),
+        ("bottom_height", "Bottom Height", &f.bottom),
+    ] {
+        let offset =
+            if h.offset.trim().is_empty() { 0.0 } else { mm(app, &h.offset).ok_or_else(|| format!("{}: {}", app.tr_label(label), h.offset))? };
+        args.insert(key.into(), json!({ "from": h.from.id(), "offset": offset }));
+    }
+    if f.op != Op::Drill && f.multiple_depths {
+        length_arg(app, &mut args, "step_down", "Maximum Step Down", &f.step_down)?;
+    }
+    if matches!(f.op, Op::Face | Op::Pocket | Op::Adaptive) {
+        length_arg(app, &mut args, "stepover", "Stepover", &f.stepover)?;
+    }
+    if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive) {
+        if f.more.stock_to_leave {
+            length_arg(app, &mut args, "stock_to_leave", "Radial Stock to Leave", &f.stock_to_leave)?;
+        } else {
+            args.insert("stock_to_leave".into(), json!(0.0));
+        }
+    }
+    if f.op == Op::Contour {
+        args.insert("side".into(), json!(["outside", "inside", "on"].get(f.side).copied().unwrap_or("outside")));
+        let tabs: u32 = f.tabs.trim().parse().unwrap_or(0);
+        args.insert("tabs".into(), json!(tabs));
+    }
+    if f.op == Op::Drill {
+        args.insert("peck".into(), json!(f.peck == 1));
+    } else {
+        args.insert("direction".into(), json!(if f.direction == 1 { "conventional" } else { "climb" }));
+    }
+    if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive) {
+        args.insert("entry".into(), json!(["plunge", "ramp", "helix"].get(f.entry).copied().unwrap_or("plunge")));
+        if f.entry > 0 {
+            number_arg::<f64>(app, &mut args, "ramp_angle", "Ramp Angle (degrees)", &f.ramp_angle)?;
+        }
+        if f.entry == 2 {
+            length_arg(app, &mut args, "helix_radius", "Helix Radius", &f.helix_radius)?;
+        }
+    }
+    if f.op == Op::Contour {
+        args.insert("lead_in".into(), json!(f.lead_in));
+        if f.lead_in {
+            length_arg(app, &mut args, "lead_radius", "Horizontal Lead-In Radius", &f.lead_radius)?;
+            length_arg(app, &mut args, "lead_length", "Linear Lead-In Distance", &f.lead_length)?;
+            let sweep: f64 = f
+                .lead_sweep
+                .trim()
+                .trim_end_matches("deg")
+                .trim()
+                .parse()
+                .map_err(|_| format!("{}: {}", app.tr_label("Lead-In Sweep Angle"), f.lead_sweep))?;
+            args.insert("lead_sweep".into(), json!(sweep));
+            args.insert("lead_perpendicular".into(), json!(f.lead_perpendicular));
+        }
+        // Empty or 0: none.
+        let or_zero = |args: &mut Map<String, Value>, key: &str, label: &str, text: &str| -> Result<(), String> {
+            if text.trim().is_empty() {
+                args.insert(key.into(), json!(0.0));
+                Ok(())
+            } else {
+                length_arg(app, args, key, label, text)
+            }
+        };
+        or_zero(&mut args, "vertical_lead_radius", "Vertical Lead-In Radius (empty: none)", if f.lead_in { &f.vertical_radius } else { "" })?;
+        let lead_out = match (f.lead_out_on, f.lead_out_same) {
+            (false, _) => "off",
+            (true, true) => "same",
+            (true, false) => "own",
+        };
+        args.insert("lead_out".into(), json!(lead_out));
+        if lead_out == "own" {
+            length_arg(app, &mut args, "lead_out_radius", "Lead-Out Radius", &f.lead_out_radius)?;
+            length_arg(app, &mut args, "lead_out_length", "Linear Lead-Out Distance", &f.lead_out_length)?;
+        }
+        args.insert("keep_tool_down".into(), json!(f.keep_tool_down));
+        length_arg(app, &mut args, "safe_distance", "Safe Distance", &f.safe_distance)?;
+        if f.keep_tool_down {
+            length_arg(app, &mut args, "lift_height", "Lift Height", &f.lift_height)?;
+            length_arg(app, &mut args, "stay_down_distance", "Maximum Stay-Down Distance", &f.stay_down_distance)?;
+        }
+        length_arg(app, &mut args, "tolerance", "Tolerance", &f.tolerance)?;
+        args.insert("compensation".into(), json!(COMPENSATIONS.get(f.compensation).map_or("in_computer", |c| c.0)));
+        let count = |text: &str, label: &str| -> Result<u32, String> { text.trim().parse().map_err(|_| format!("{}: {text}", app.tr_label(label))) };
+        if f.finishing_on {
+            args.insert("finishing_passes".into(), json!(count(&f.finishing_count, "Number of Finishing Passes")?));
+            length_arg(app, &mut args, "finishing_stepover", "Finishing Stepover", &f.finishing_stepover)?;
+        } else {
+            args.insert("finishing_passes".into(), json!(1));
+        }
+        or_zero(&mut args, "finish_feed", "Finish Feedrate (empty: cutting feed)", &f.finish_feed)?;
+        args.insert("repeat_finishing".into(), json!(f.repeat_finishing));
+        if f.roughing_on {
+            args.insert("roughing_passes".into(), json!(count(&f.roughing_count, "Number of Stepovers")?));
+            length_arg(app, &mut args, "roughing_stepover", "Maximum Roughing Stepover", &f.roughing_stepover)?;
+        } else {
+            args.insert("roughing_passes".into(), json!(0));
+        }
+    }
+    if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive) {
+        let text = if f.multiple_depths { f.finishing_step_down.trim() } else { "" };
+        if text.is_empty() {
+            args.insert("finishing_step_down".into(), json!(0.0));
+        } else {
+            length_arg(app, &mut args, "finishing_step_down", "Finishing Stepdown", text)?;
+        }
+        args.insert("more_passes".into(), more_passes_args(app, f)?);
+    }
+    if f.op != Op::Drill {
+        args.insert("multiple_depths".into(), json!(f.multiple_depths));
+        let mode = solidcraft_engine::doc::cam::HighFeedMode::ALL.get(f.high_feed).copied().unwrap_or_default();
+        args.insert("high_feed_mode".into(), json!(mode.id()));
+        args.insert("allow_rapid_retract".into(), json!(f.allow_rapid_retract));
+    }
+    // Positions picked on the Linking tab (an edit sends them even when all were taken out).
+    for (k, key) in [(1usize, "predrill_positions"), (2, "lead_in_positions"), (3, "exit_positions")] {
+        let picked = crate::selection::items(inputs, k);
+        if inputs.len() > k && (extra.contains_key("operation") || !picked.is_empty()) {
+            // A point clicked on an edge or face is that point; anything else is its reference.
+            let refs: Vec<Value> = picked
+                .iter()
+                .map(|sel| match sel {
+                    Sel::Vertex { body, point } if body.is_empty() => Ok(json!({ "point": [point.x, point.y, point.z] })),
+                    _ => crate::dialogs::construct_ref(app, sel),
+                })
+                .collect::<Result<_, _>>()?;
+            args.insert(key.into(), json!(refs));
+        }
+    }
+    // The tool's other feeds: 0 for one that follows the feed it comes from.
+    let follows = f.tool.follows;
+    for (key, label, text, follow) in [
+        ("ramp_feed", "Ramp Feed (per minute)", &f.tool.ramp_feed, follows.ramp_feed),
+        ("lead_in_feed", "Lead-In Feed (per minute)", &f.tool.lead_in_feed, follows.lead_in),
+        ("lead_out_feed", "Lead-Out Feed (per minute)", &f.tool.lead_out_feed, follows.lead_out),
+        ("transition_feed", "Transition feedrate", &f.tool.transition_feed, follows.transition),
+    ] {
+        if follow || text.trim().is_empty() {
+            args.insert(key.into(), json!(0.0));
+        } else {
+            let v = crate::dialogs_tool_library::feed_mm(app, text).ok_or_else(|| format!("{}: {text}", app.tr_label(label)))?;
+            args.insert(key.into(), json!(v));
+        }
+    }
+    if follows.ramp_spindle || f.tool.ramp_spindle.trim().is_empty() {
+        args.insert("ramp_spindle_speed".into(), json!(0.0));
+    } else {
+        number_arg::<f64>(app, &mut args, "ramp_spindle_speed", "Ramp spindle speed (rpm)", f.tool.ramp_spindle.trim_end_matches("rpm").trim())?;
+    }
+    let coolant = crate::dialogs_tool_library::COOLANTS.get(f.tool.coolant).map_or("", |c| c.0);
+    args.insert("coolant".into(), json!(coolant));
+    // The picked profiles: one sketch's, by index.
+    if f.op != Op::Face {
+        let picked: Vec<(u64, usize)> = crate::selection::items(inputs, 0)
+            .iter()
+            .filter_map(|s| match s {
+                Sel::Profile { sketch, index } => Some((*sketch, *index)),
+                _ => None,
+            })
+            .collect();
+        // The chains picked on the model (contour, pocket, adaptive), grouped as the dialog
+        // shows them.
+        let chains = if f.op == Op::Drill {
+            Vec::new()
+        } else {
+            let mut grouped = f.chains.clone();
+            if let Some(input) = inputs.first() {
+                crate::dialogs_cam_chains::sync(app, &mut grouped, &mut input.clone());
+            }
+            crate::dialogs_cam_chains::args(app, &grouped)?
+        };
+        let editing = extra.contains_key("operation");
+        if f.op != Op::Drill && (editing || !chains.is_empty()) {
+            args.insert("chains".into(), json!(chains));
+        }
+        match picked.first() {
+            Some(&(sketch, _)) => {
+                if picked.iter().any(|(s, _)| *s != sketch) {
+                    return Err(app.tr_by_id("ui.cam.one_sketch").to_string());
+                }
+                args.insert("sketch".into(), json!(sketch));
+                if f.op != Op::Drill {
+                    args.insert("profiles".into(), json!(picked.iter().map(|(_, i)| *i).collect::<Vec<_>>()));
+                }
+            }
+            // Only chains: no sketch (an edited operation's too, when its profiles were not
+            // picked again it keeps them).
+            None if !chains.is_empty() => {}
+            None if editing => {}
+            None => return Err(app.tr_by_id(if f.op == Op::Drill { "ui.cam.pick_circles" } else { "ui.cam.pick_geometry" }).to_string()),
+        }
+    }
+    let cmd = match extra.get("operation") {
+        Some(id) => {
+            args.insert("operation".into(), id.clone());
+            "cam.operation.edit".to_string()
+        }
+        None => {
+            // Made from a setup's New Operation: in that setup.
+            if let Some(id) = extra.get("setup") {
+                args.insert("setup".into(), id.clone());
+            }
+            f.op.command().to_string()
+        }
+    };
+    first.push((cmd, Value::Object(args)));
+    Ok(first)
+}
+
+#[cfg(test)]
+mod field_menu_tests {
+    use super::*;
+    use crate::scenario::Harness;
+
+    /// Every field the ⋮ menu offers is one of the form's, and a system default put back is the
+    /// new operation's value.
+    #[test]
+    fn every_menu_parameter_names_a_field_that_resets_to_its_default() {
+        let h = Harness::new();
+        for op in [Op::Face, Op::Contour, Op::Pocket, Op::Adaptive, Op::Drill] {
+            let mut f = operation_form(&h.app, op, None);
+            for (label, param) in OP_PARAMS {
+                assert_eq!(op_param(label), Some(*param));
+                assert!(op_field(&mut f, param).is_some(), "{param}");
+            }
+            for param in ["surface_speed", "feed", "plunge_feed"] {
+                assert!(op_field(&mut f, param).is_some(), "{param}");
+            }
+            let fresh = operation_form(&h.app, op, None).lead_sweep;
+            f.lead_sweep = "45".into();
+            let mut system = operation_form(&h.app, op, None);
+            let v = op_field(&mut system, "lead_sweep").map(|r| r.get()).unwrap_or_default();
+            if let Some(mut r) = op_field(&mut f, "lead_sweep") {
+                r.set(&v);
+            }
+            assert_eq!(f.lead_sweep, fresh);
+        }
+    }
+
+    /// Every setup field the ⋮ menu offers is one of the setup form's (the flips follow the
+    /// orientation, so Z and X are checked).
+    #[test]
+    fn every_setup_menu_parameter_names_a_field() {
+        let h = Harness::new();
+        let mut f = setup_form(&h.app, None);
+        f.wcs_mode = WcsMode::ALL.iter().position(|m| *m == WcsMode::ZX).unwrap_or(0);
+        for (label, param) in SETUP_PARAMS {
+            assert_eq!(setup_param(label), Some(*param));
+            if *param == "wcs_flip_y" {
+                continue;
+            }
+            assert!(setup_field(&mut f, param).is_some(), "{param}");
+        }
+    }
+}

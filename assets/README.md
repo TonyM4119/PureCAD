@@ -54,6 +54,9 @@ Review and commit source changes and required exports together. Temporary render
 tool caches and package staging belong under ignored `target/` or `dist/`.
 Normal builds use the committed exports and require no design applications.
 The CLI still supports arbitrary PNG/ICO exports with `purecad-cli icon`.
+The Rust mark has one owner, `crates/viewport/src/app_icon.rs`, exposed as
+`solidcraft_viewport::app_icon` to both apps; the unpublished xtask includes that
+source directly for its ICO encoder.
 
 ## Platform bindings
 
