@@ -64,21 +64,27 @@ pub const UNITS: &[&str] = &["mm", "cm", "m", "in", "ft"];
 
 /// The set of PureCAD defaults that differ from SolidCraft's. Raise it when a default changes again,
 /// and add what changes to [`apply_purecad_defaults`].
-pub const PURECAD_DEFAULTS: u32 = 1;
+pub const PURECAD_DEFAULTS: u32 = 2;
 
-/// Give preferences saved before PureCAD's defaults (by an earlier build) those defaults, once.
+/// Give preferences saved before PureCAD's defaults (by an earlier build) those defaults, once:
+/// each set that came after the build that saved them.
 pub fn apply_purecad_defaults(p: &mut Prefs, saved: u32) {
     if saved >= PURECAD_DEFAULTS {
         return;
     }
     let fresh = Prefs::default();
-    p.browser_eye_left = fresh.browser_eye_left;
-    p.hide_origin = fresh.hide_origin;
-    p.origin_axes_across_view = fresh.origin_axes_across_view;
-    p.navigator_style = fresh.navigator_style;
-    p.default_units = fresh.default_units.clone();
-    p.show_discord_button = fresh.show_discord_button;
-    p.show_donate_button = fresh.show_donate_button;
+    if saved < 1 {
+        p.browser_eye_left = fresh.browser_eye_left;
+        p.hide_origin = fresh.hide_origin;
+        p.origin_axes_across_view = fresh.origin_axes_across_view;
+        p.navigator_style = fresh.navigator_style;
+        p.default_units = fresh.default_units.clone();
+        p.show_discord_button = fresh.show_discord_button;
+        p.show_donate_button = fresh.show_donate_button;
+    }
+    // 2: the Browser as Fusion's, a Bodies folder always and no Features folder.
+    p.browser_bodies_folders = fresh.browser_bodies_folders;
+    p.browser_hide_features_folder = fresh.browser_hide_features_folder;
     p.purecad_defaults = PURECAD_DEFAULTS;
 }
 pub const OPENSCAD_NAV: &str = "openscad";
