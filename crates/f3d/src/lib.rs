@@ -46,7 +46,14 @@ pub fn read(bytes: &[u8], file: &str) -> Result<Read, String> {
     let doc = F3dFile::from_bytes(bytes.to_vec()).map_err(|e| format!("{label}: not a Fusion 360 design: {e}"))?;
     let mut warnings = Vec::new();
     let design = match mitcad_f3d::design::decode_streams(&doc, &label) {
-        Ok(d) => d.dump,
+        Ok(d) => d.dump.map(|mut dump| {
+            // The bodies' records in their blobs, which name them and say which bodies the
+            // design took out (a blob still holds a body a cut or join consumed).
+            if let Some(a) = dump.f3d.as_mut().and_then(|f| f.appearance.as_mut()) {
+                mitcad_f3d::design::appearance::resolve(a, &doc, 1);
+            }
+            dump
+        }),
         Err(e) => {
             warnings.push(format!("the design's structure could not be read ({e}); its bodies are brought in on their own"));
             None
@@ -91,28 +98,19 @@ fn parts(doc: &F3dFile, dump: Option<&Dump>, options: &Options, warnings: &mut V
             component_of.insert(guid_of(file).to_ascii_lowercase(), c);
         }
     }
-    // The bodies' names, by (blob GUID, ASM record).
-    let mut names: HashMap<(String, u64), String> = HashMap::new();
+    // The design's bodies, by blob GUID: each one's record in the blob, its name, whether the
+    // design took it out, and whether the record is the history blob's (`.smbh`).
+    let mut listed: HashMap<String, Vec<Listed>> = HashMap::new();
     for look in f3d.and_then(|f| f.appearance.as_ref()).and_then(|a| a.bodies.as_deref()).unwrap_or(&[]) {
-        if let (Some(blob), Some(record), Some(name)) = (look.blob.as_deref(), look.record, look.name.as_deref()) {
-            names.insert((guid_of(blob).to_ascii_lowercase(), record), name.to_string());
+        if let (Some(blob), Some(record)) = (look.blob.as_deref(), look.record) {
+            listed.entry(guid_of(blob).to_ascii_lowercase()).or_default().push(Listed {
+                record,
+                name: look.name.clone().unwrap_or_default(),
+                removed: look.removed.unwrap_or(false),
+                history: blob.to_ascii_lowercase().ends_with(".smbh"),
+            });
         }
     }
-    let looks = f3d.and_then(|f| f.appearance.as_ref()).and_then(|a| a.bodies.as_deref()).unwrap_or(&[]);
-    warnings.push(format!(
-        "f3d: {} named bodies in the design: {}",
-        looks.len(),
-        looks
-            .iter()
-            .map(|l| format!(
-                "{} ({} @{:?})",
-                l.name.as_deref().unwrap_or("?"),
-                l.blob.as_deref().map(guid_of).unwrap_or("?").chars().take(8).collect::<String>(),
-                l.record
-            ))
-            .collect::<Vec<_>>()
-            .join(", ")
-    ));
     let component_names: HashMap<u64, String> = dump
         .and_then(|d| d.components.as_deref())
         .unwrap_or(&[])
@@ -122,7 +120,7 @@ fn parts(doc: &F3dFile, dump: Option<&Dump>, options: &Options, warnings: &mut V
     let root =
         dump.and_then(|d| d.components.as_deref()).unwrap_or(&[]).iter().find(|c| c.is_root == Some(true)).and_then(|c| c.f3d.as_ref()?.object_id);
     let mut out: BTreeMap<u64, Part> = BTreeMap::new();
-    // Blobs by GUID: the history blob (whose records the names use) and the plain one.
+    // Blobs by GUID: the history blob and the plain one.
     let mut blobs: BTreeMap<String, (Option<String>, Option<String>)> = BTreeMap::new();
     for b in doc.body_blobs() {
         let slot = blobs.entry(b.guid.to_ascii_lowercase()).or_default();
@@ -133,17 +131,18 @@ fn parts(doc: &F3dFile, dump: Option<&Dump>, options: &Options, warnings: &mut V
         }
     }
     let mut unnamed = 0usize;
-    let several = blobs.len() > 1;
     for (guid, (history, plain)) in blobs {
-        let named: Vec<(u64, &String)> = names.iter().filter(|((g, _), _)| *g == guid).map(|((_, r), n)| (*r, n)).collect();
-        // The final bodies are the plain blob's top-level bodies; the history blob (.smbh) also
-        // holds earlier states of them (they came in as extra, open bodies), so it is read only
-        // when a component has no plain blob.
-        let (entry, from_history) = match (&plain, &history) {
-            (Some(p), _) => (p.clone(), false),
-            (None, Some(h)) => (h.clone(), true),
-            (None, None) => continue,
+        let bodies = listed.get(&guid).map(Vec::as_slice).unwrap_or(&[]);
+        // With the design's list, the blob its records are in, and only the bodies it lists that
+        // the design kept. Without one, the final bodies: the plain blob's top-level bodies (the
+        // history blob also holds earlier states of them), the history blob only when a
+        // component has no plain blob.
+        let entry = match bodies.first() {
+            Some(first) if first.history => history.clone().or(plain.clone()),
+            Some(_) => plain.clone().or(history.clone()),
+            None => plain.clone().or(history.clone()),
         };
+        let Some(entry) = entry else { continue };
         let data = match doc.read_large(&entry) {
             Ok(d) => d,
             Err(e) => {
@@ -163,48 +162,40 @@ fn parts(doc: &F3dFile, dump: Option<&Dump>, options: &Options, warnings: &mut V
         }
         // A blob no component claims belongs to the root when the design has one component.
         let component = component_of.get(&guid).copied().or(if component_names.len() <= 1 { root } else { None }).unwrap_or(0);
+        let chosen: Vec<(String, &ConvertedBody)> = if bodies.is_empty() {
+            blob.bodies
+                .iter()
+                .filter(|b| b.top_level)
+                .map(|b| {
+                    unnamed += 1;
+                    (format!("Body{unnamed}"), b)
+                })
+                .collect()
+        } else {
+            let mut kept: Vec<&Listed> = bodies.iter().filter(|l| !l.removed).collect();
+            kept.sort_by_key(|l| l.record);
+            kept.iter()
+                .filter_map(|l| {
+                    let found = blob.bodies.iter().find(|b| b.record as u64 == l.record);
+                    if found.is_none() {
+                        warnings.push(format!("body `{}` was not found in {entry} (record {})", l.name, l.record));
+                    }
+                    let name = if l.name.is_empty() {
+                        unnamed += 1;
+                        format!("Body{unnamed}")
+                    } else {
+                        l.name.clone()
+                    };
+                    found.map(|b| (name, b))
+                })
+                .collect()
+        };
+        if chosen.is_empty() {
+            continue;
+        }
         let part =
             out.entry(component).or_insert_with(|| Part { name: component_names.get(&component).cloned().unwrap_or_default(), bodies: Vec::new() });
-        let chosen: Vec<&ConvertedBody> = blob.bodies.iter().filter(|b| b.top_level).collect();
-        // The names are by the history blob's records: in record order they are the bodies' order.
-        let mut by_order: Vec<(u64, &String)> = named.clone();
-        by_order.sort_by_key(|(r, _)| *r);
-        let names_fit = by_order.len() == chosen.len();
-        // f3d: what each blob held, for a report of a design that came in wrongly. While the
-        // reader is new this is written for every design (one line per blob and per body).
-        let _ = several;
-        for b in &blob.bodies {
-            let closed = b.body.lumps.iter().all(|l| l.shells.iter().all(|sh| b.body.shell_is_closed(sh)));
-            warnings.push(format!(
-                "f3d: body record {}{}: {} faces, {}, {} skipped faces, {} unknown edges",
-                b.record,
-                if b.top_level { " (top-level)" } else { "" },
-                b.body.faces.len(),
-                if closed { "closed" } else { "open" },
-                b.skipped_faces,
-                b.unknown_edges
-            ));
-        }
-        let listed: Vec<String> = by_order.iter().map(|(r, n)| format!("{n} @{r}")).collect();
-        warnings.push(format!("f3d: names for this blob: {}", if listed.is_empty() { "none".into() } else { listed.join(", ") }));
-        {
-            warnings.push(format!(
-                "f3d: blob {} ({}): {} bodies, {} top-level, {} named, component {}",
-                guid.chars().take(8).collect::<String>(),
-                if from_history { "history copy" } else { "final copy" },
-                blob.bodies.len(),
-                chosen.len(),
-                by_order.len(),
-                component
-            ));
-        }
-        for (i, b) in chosen.into_iter().enumerate() {
-            let from_record = named.iter().find(|(r, _)| from_history && *r as usize == b.record).map(|(_, n)| (*n).clone());
-            let from_order = names_fit.then(|| by_order.get(i).map(|(_, n)| (*n).clone())).flatten();
-            let name = from_record.or(from_order).unwrap_or_else(|| {
-                unnamed += 1;
-                format!("Body{unnamed}")
-            });
+        for (name, b) in chosen {
             for issue in b.issues.iter().take(3) {
                 warnings.push(format!("{name}: {issue}"));
             }
@@ -212,6 +203,14 @@ fn parts(doc: &F3dFile, dump: Option<&Dump>, options: &Options, warnings: &mut V
         }
     }
     out
+}
+
+/// A body the design lists in a blob ([`parts`]).
+struct Listed {
+    record: u64,
+    name: String,
+    removed: bool,
+    history: bool,
 }
 
 /// `BREP.<guid>.smb` -> `<guid>` (the name as it is when it is not of that form).
