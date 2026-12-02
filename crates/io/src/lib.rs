@@ -737,6 +737,8 @@ pub fn step_import_feature_selection(
         .map(|s| s.to_string_lossy().to_string())
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| "Import".into());
+    // A Fusion design's body names are its own ("Body1" too): no placeholders to replace.
+    let names = if names == StepNames::Auto && is_f3d_path(file) { StepNames::Solid } else { names };
     let body_names: Vec<String> = imp.bodies.iter().map(|b| body_name(b, names)).collect();
     // A FreeCAD body's hidden intermediate shapes are not built (unless nothing else is).
     let hidden = native_cad::hidden_items(file, bytes, &text);
