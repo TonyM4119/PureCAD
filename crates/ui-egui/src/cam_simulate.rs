@@ -55,7 +55,7 @@ pub struct Display {
     /// 0 material, 1 operation, 2 tool, 3 comparison with the part.
     pub colour: usize,
     pub stock_clear: bool,
-    /// Nodes across the stock's longer side.
+    /// The Accuracy level, 0 to 9 (see [`nodes_across`]).
     pub accuracy: usize,
     /// Pause where the tool first collides (a rapid into the stock, or the shaft or holder
     /// meeting it).
@@ -75,7 +75,7 @@ impl Default for Display {
             stock: true,
             colour: 1,
             stock_clear: false,
-            accuracy: 120,
+            accuracy: 3,
             stop_on_collision: false,
             spindle: false,
         }
@@ -169,7 +169,7 @@ impl Sim {
         let min = v3(&reply["stock"]["min"])?;
         let max = v3(&reply["stock"]["max"])?;
         let display = Display::default();
-        let map = stock_map(min, max, display.accuracy);
+        let map = stock_map(min, max, nodes_across(display.accuracy));
         let nodes = map.z.len();
         Some(Sim {
             setup: reply["setup"].as_u64()?,
@@ -329,7 +329,7 @@ impl Sim {
     }
 
     fn reset(&mut self) {
-        self.map = stock_map(self.min, self.max, self.display.accuracy);
+        self.map = stock_map(self.min, self.max, nodes_across(self.display.accuracy));
         self.seen = self.map.z.clone();
         self.by = vec![0; self.map.z.len()];
         self.cursor = (0, 0);
@@ -428,6 +428,12 @@ fn samples(moves: &[Move], times: &[f64]) -> Vec<(P3, f64, bool)> {
 }
 
 /// The uncut stock on a grid `across` nodes along its longer side.
+/// The stock grid's nodes across its longest side for an Accuracy level (0 to 9, snapping, as
+/// Fusion's): 3, the default, gives 120.
+fn nodes_across(level: usize) -> usize {
+    60 + 20 * level.min(9)
+}
+
 fn stock_map(min: P3, max: P3, across: usize) -> HeightMap {
     let longest = (max[0] - min[0]).max(max[1] - min[1]).max(1e-3);
     let across = across.clamp(20, 300) as f64;
@@ -553,7 +559,12 @@ fn display_tab(app: &SolveApp, ui: &mut egui::Ui, sim: &mut Sim) {
         let colours = [app.tr_label("Material"), app.tr_label("Operation"), app.tr_label("Tool"), app.tr_label("Comparison")];
         crate::ui_kit::choice_row(ui, "Colour by", "cam_sim_colour", &mut d.colour, &colours);
         crate::ui_kit::row(ui, app.tr_label("Accuracy"), |ui| {
-            crate::ui_kit::slider(ui, &mut d.accuracy, 40..=200, crate::ui_kit::Slider { integer: true, ..Default::default() })
+            crate::ui_kit::slider(
+                ui,
+                &mut d.accuracy,
+                0..=9,
+                crate::ui_kit::Slider { integer: true, step: Some(1.0), format: |v| format!("{v:.0}"), ..Default::default() },
+            )
         });
         check(ui, "Transparent", &mut d.stock_clear);
         check(ui, "Stop on collision", &mut d.stop_on_collision);
