@@ -892,7 +892,8 @@ jobs:
     # after them. nextest hands tests to its threads as they free up, the slowest first (priority
     # in .config/nextest.toml), so they start at once and no core idles at the end.
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 180
+    # PureCAD: longer on GitHub's small runner, where compiles and tests run two at a time.
+    timeout-minutes: ${{ vars.CI_RUNNER == '' && 330 || 180 }}
     env:
       # Pictures (snapshots, screenshots, ui.render, the viewport's offscreen tests) are drawn on
       # the GPU. The runner has none: Mesa's lavapipe (software Vulkan) draws them, and a test that
@@ -934,7 +935,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
       - name: Size parallel compiles to the job's memory
-        run: scripts/ci/build-jobs.sh
+        # PureCAD: 6 GB per compile job on GitHub's 16 GB runner (no vars.CI_RUNNER), not 3: with
+        # four jobs the test build lost its runner twice.
+        run: scripts/ci/build-jobs.sh ${{ vars.CI_RUNNER == '' && '6' || '' }}
       - uses: dtolnay/rust-toolchain@1.99.1
       - name: Mark what changed since the build directory's tree
         id: target
@@ -969,6 +972,7 @@ jobs:
           PACKAGES: ${{ needs.changes.outputs.packages }}
           GPU_SHARDS: ${{ needs.changes.outputs.gpu }}
           WARM_DISK: ${{ steps.target.outputs.warm }}
+          SMALL_RUNNER: ${{ vars.CI_RUNNER == '' }}
         run: |
           # Pull requests skip the heavy tests (default-filter in .config/nextest.toml); `default()`
           # below is that filter, so a pull request still runs only what it ran before.
@@ -1013,6 +1017,8 @@ jobs:
           # that passes. nextest's exit code 100 is "tests failed"; any other is its own error
           # (a build error, a bad filter) and fails the step at once.
           status=0
+          # PureCAD: two tests at a time on GitHub's 4-vCPU, 16 GB runner (no vars.CI_RUNNER).
+          if [ "$SMALL_RUNNER" = true ]; then export NEXTEST_TEST_THREADS=2; fi
           cargo nextest run "${scope[@]}" --cargo-profile ci --locked --profile ci --no-tests=pass \
             --ignore-default-filter -E "($base) & not ($excluded)" || status=$?
           if [ "$status" -ne 0 ] && [ "$status" -ne 100 ]; then exit "$status"; fi
