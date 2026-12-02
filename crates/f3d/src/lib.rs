@@ -104,6 +104,8 @@ fn parts(doc: &F3dFile, dump: Option<&Dump>, options: &Options, warnings: &mut V
         .iter()
         .filter_map(|c| Some((c.f3d.as_ref()?.object_id?, c.name.clone().flatten().unwrap_or_default())))
         .collect();
+    let root =
+        dump.and_then(|d| d.components.as_deref()).unwrap_or(&[]).iter().find(|c| c.is_root == Some(true)).and_then(|c| c.f3d.as_ref()?.object_id);
     let mut out: BTreeMap<u64, Part> = BTreeMap::new();
     // Blobs by GUID: the history blob (whose records the names use) and the plain one.
     let mut blobs: BTreeMap<String, (Option<String>, Option<String>)> = BTreeMap::new();
@@ -116,13 +118,15 @@ fn parts(doc: &F3dFile, dump: Option<&Dump>, options: &Options, warnings: &mut V
         }
     }
     let mut unnamed = 0usize;
+    let several = blobs.len() > 1;
     for (guid, (history, plain)) in blobs {
         let named: Vec<(u64, &String)> = names.iter().filter(|((g, _), _)| *g == guid).map(|((_, r), n)| (*r, n)).collect();
-        // Named bodies come from the history blob, by record; otherwise the plain blob's top-level bodies.
-        let (entry, by_record) = match (&history, &plain) {
-            (Some(h), _) if !named.is_empty() => (h.clone(), true),
-            (_, Some(p)) => (p.clone(), false),
-            (Some(h), None) => (h.clone(), false),
+        // The final bodies are the plain blob's top-level bodies; the history blob (.smbh) also
+        // holds earlier states of them (they came in as extra, open bodies), so it is read only
+        // when a component has no plain blob.
+        let (entry, from_history) = match (&plain, &history) {
+            (Some(p), _) => (p.clone(), false),
+            (None, Some(h)) => (h.clone(), true),
             (None, None) => continue,
         };
         let data = match doc.read_large(&entry) {
@@ -142,16 +146,32 @@ fn parts(doc: &F3dFile, dump: Option<&Dump>, options: &Options, warnings: &mut V
         if let Some(why) = &blob.truncated {
             warnings.push(format!("{entry}: read only in part ({why})"));
         }
-        let component = component_of.get(&guid).copied().unwrap_or(0);
+        // A blob no component claims belongs to the root when the design has one component.
+        let component = component_of.get(&guid).copied().or(if component_names.len() <= 1 { root } else { None }).unwrap_or(0);
         let part =
             out.entry(component).or_insert_with(|| Part { name: component_names.get(&component).cloned().unwrap_or_default(), bodies: Vec::new() });
-        let chosen: Vec<&ConvertedBody> = if by_record {
-            blob.bodies.iter().filter(|b| named.iter().any(|(r, _)| *r as usize == b.record)).collect()
-        } else {
-            blob.bodies.iter().filter(|b| b.top_level).collect()
-        };
-        for b in chosen {
-            let name = named.iter().find(|(r, _)| *r as usize == b.record).map(|(_, n)| (*n).clone()).unwrap_or_else(|| {
+        let chosen: Vec<&ConvertedBody> = blob.bodies.iter().filter(|b| b.top_level).collect();
+        // The names are by the history blob's records: in record order they are the bodies' order.
+        let mut by_order: Vec<(u64, &String)> = named.clone();
+        by_order.sort_by_key(|(r, _)| *r);
+        let names_fit = by_order.len() == chosen.len();
+        // f3d: what each blob held, for a report of a design that came in wrongly (only where
+        // there is something to tell apart: several blobs, or names that do not fit).
+        if several || !names_fit {
+            warnings.push(format!(
+                "f3d: blob {} ({}): {} bodies, {} top-level, {} named, component {}",
+                guid.chars().take(8).collect::<String>(),
+                if from_history { "history copy" } else { "final copy" },
+                blob.bodies.len(),
+                chosen.len(),
+                by_order.len(),
+                component
+            ));
+        }
+        for (i, b) in chosen.into_iter().enumerate() {
+            let from_record = named.iter().find(|(r, _)| from_history && *r as usize == b.record).map(|(_, n)| (*n).clone());
+            let from_order = names_fit.then(|| by_order.get(i).map(|(_, n)| (*n).clone())).flatten();
+            let name = from_record.or(from_order).unwrap_or_else(|| {
                 unnamed += 1;
                 format!("Body{unnamed}")
             });
