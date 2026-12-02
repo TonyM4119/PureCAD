@@ -893,7 +893,10 @@ jobs:
     needs: [changes, checks, clippy]
     # `warm`: a push to main whose checks don't run here builds the tests without running them,
     # to write the target/ disk (see WARM_TARGET).
-    if: ${{ !cancelled() && needs.changes.result == 'success' && (github.event_name != 'pull_request' || (needs.checks.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.clippy.result))) && (needs.changes.outputs.native == 'true' || needs.changes.outputs.warm == 'true') }}
+    # PureCAD: on GitHub's small runner (no vars.CI_RUNNER) the full tests run nightly and by Run
+    # workflow only: a push runs the other checks. They lost the runner on every push run (five in
+    # a row, no log left), so the run caps each test's memory to name what takes it.
+    if: ${{ !cancelled() && needs.changes.result == 'success' && (github.event_name != 'pull_request' || (needs.checks.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.clippy.result))) && (needs.changes.outputs.native == 'true' || needs.changes.outputs.warm == 'true') && (vars.CI_RUNNER != '' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     # Builds the tests and runs them in one job on a big runner: there is no archive to upload
     # and download (3 GB on a full run), and the job starts beside the repository checks, not
     # after them. nextest hands tests to its threads as they free up, the slowest first (priority
@@ -1032,6 +1035,12 @@ jobs:
           if [ "$SHARD" != 0 ]; then
             partition=(--partition "hash:$SHARD/4")
             export NEXTEST_TEST_THREADS=1
+            # Build first, without a limit (rustc needs the memory), then cap every process the
+            # run starts at 9 GB of address space: a test that would take the runner fails on its
+            # own, by name, instead.
+            cargo nextest list "${scope[@]}" --cargo-profile ci --locked --profile ci "${partition[@]}" >/dev/null
+            ulimit -v $((9 * 1024 * 1024))
+            echo "Each test may use at most 9 GB of address space (ulimit -v)."
           fi
           cargo nextest run "${scope[@]}" --cargo-profile ci --locked --profile ci --no-tests=pass \
             "${partition[@]}" --ignore-default-filter -E "($base) & not ($excluded)" || status=$?
@@ -1667,6 +1676,7 @@ jobs:
           BUILD: ${{ needs.build-tests.result }}
           EVENT_NAME: ${{ github.event_name }}
           TESTS: ${{ needs.tests.result }}
+          CI_RUNNER: ${{ vars.CI_RUNNER }}
           GPU_RUN: ${{ needs.changes.outputs.gpu }}
           GPU: ${{ needs.gpu-path-tests.result }}
           DOCS: ${{ needs.doc-tests.result }}
@@ -1706,7 +1716,12 @@ jobs:
             if [ "$EVENT_NAME" = schedule ] || [ "$EVENT_NAME" = workflow_dispatch ]; then
               test "$BUILD" = success
             fi
-            test "$TESTS" = success
+            # PureCAD: no tests job on a push without a big runner (see the job).
+            if [ -z "$CI_RUNNER" ] && [ "$EVENT_NAME" != schedule ] && [ "$EVENT_NAME" != workflow_dispatch ]; then
+              test "$TESTS" = skipped
+            else
+              test "$TESTS" = success
+            fi
           fi
           if [ "$SHARED_RUN" = true ]; then
             test "$SHARED" = success
