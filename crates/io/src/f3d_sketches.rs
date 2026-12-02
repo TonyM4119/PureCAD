@@ -70,17 +70,19 @@ fn add(doc: &mut Document, s: &F3dSketch) -> Result<(usize, usize), String> {
     } else {
         PlaneRef::Custom { plane }
     };
-    let (sketch, kept, total) = build(s, doc)?;
+    let (sketch, kept, total, dropped) = build(s, doc)?;
     let kind = FeatureKind::Sketch { plane: plane_ref, sketch };
     // Fusion names may repeat across components; PureCAD's sketches may not.
-    let name = if doc.name_clash(&kind, &s.name) { solidcraft_doc::copy_name(&s.name, |n| doc.name_clash(&kind, n)) } else { s.name.clone() };
+    // Temporary while the reader is new: the dropped constraints in the name, for a report.
+    let base = if dropped.is_empty() { s.name.clone() } else { format!("{} [dropped {}]", s.name, dropped.join("; ")) };
+    let name = if doc.name_clash(&kind, &base) { solidcraft_doc::copy_name(&base, |n| doc.name_clash(&kind, n)) } else { base };
     doc.add_feature(kind, Some(&name)).map_err(|e| e.to_string())?;
     Ok((kept, total))
 }
 
 /// The sketch's curves on shared points (an end two curves meet at is one point), and the
 /// constraints it keeps → (sketch, constraints kept, constraints read).
-fn build(s: &F3dSketch, doc: &mut Document) -> Result<(Sketch, usize, usize), String> {
+fn build(s: &F3dSketch, doc: &mut Document) -> Result<(Sketch, usize, usize, Vec<String>), String> {
     if s.curves.len() > MAX_CURVES {
         return Err(format!("{} curves, more than {MAX_CURVES}", s.curves.len()));
     }
@@ -119,6 +121,7 @@ fn build(s: &F3dSketch, doc: &mut Document) -> Result<(Sketch, usize, usize), St
     let mut dof = solidcraft_doc::sketch::solve(&mut sk.clone()).dof;
     let mut kept = 0;
     let mut total = 0;
+    let mut dropped: Vec<String> = Vec::new();
     for k in s.constraints.iter().take(MAX_CONSTRAINTS) {
         let mut held = Vec::with_capacity(k.entities.len());
         for e in &k.entities {
@@ -140,18 +143,56 @@ fn build(s: &F3dSketch, doc: &mut Document) -> Result<(Sketch, usize, usize), St
             }
             continue;
         }
+        if !k.driving {
+            // Temporary while the reader is new: a driven dimension is not brought in; named.
+            let what: String = held
+                .iter()
+                .map(|h| match h {
+                    Held::Point(_) => 'P',
+                    Held::Curve(_) => 'C',
+                    Held::Other => '?',
+                })
+                .collect();
+            dropped.push(format!("driven {} {what}", k.kind.trim_start_matches("Sketch").trim_end_matches("Dimension")));
+            continue;
+        }
         let readings = readings(k, &held, &sk);
         let Some(readings) = readings else { continue };
         total += 1;
+        let tried = readings.len();
+        let mut done = false;
         for candidate in readings {
             if let Some(d) = try_add(&mut sk, doc, candidate, dof, &geometry)? {
                 dof = d;
                 kept += 1;
+                done = true;
                 break;
             }
         }
+        if !done {
+            // Temporary while the reader is new: what was dropped, for the sketch's name.
+            let what: String = held
+                .iter()
+                .map(|h| match h {
+                    Held::Point(_) => 'P',
+                    Held::Curve(_) => 'C',
+                    Held::Other => '?',
+                })
+                .collect();
+            let kind = k.kind.trim_start_matches("Sketch").trim_end_matches("Constraint").trim_end_matches("Dimension");
+            let o = k.orientation.as_deref().map_or("", |o| {
+                if o.starts_with('H') {
+                    " h"
+                } else if o.starts_with('V') {
+                    " v"
+                } else {
+                    " a"
+                }
+            });
+            dropped.push(format!("{kind} {what}{o} {tried}"));
+        }
     }
-    Ok((sk, kept, total))
+    Ok((sk, kept, total, dropped))
 }
 
 /// A constraint's entity in the sketch being built.

@@ -38,6 +38,8 @@ pub struct Constraint {
     /// A linear dimension's `HorizontalDimensionOrientation`, `VerticalDimensionOrientation` or
     /// `AlignedDimensionOrientation`.
     pub orientation: Option<String>,
+    /// False for a dimension Fusion only shows (driven); constraints are always true.
+    pub driving: bool,
 }
 
 /// What a constraint holds.
@@ -137,15 +139,16 @@ fn sketch(d: &SketchDetail, name: String) -> Option<Sketch> {
         .as_deref()
         .unwrap_or(&[])
         .iter()
-        .filter_map(|k| Some(Constraint { kind: k.constraint_type.clone()?, entities: entities(&k.refs), orientation: None }))
+        .filter_map(|k| Some(Constraint { kind: k.constraint_type.clone()?, entities: entities(&k.refs), orientation: None, driving: true }))
         .collect();
-    constraints.extend(d.dimensions.as_deref().unwrap_or(&[]).iter().filter(|k| k.is_driving != Some(false)).map(|k| {
+    constraints.extend(d.dimensions.as_deref().unwrap_or(&[]).iter().map(|k| {
         Constraint {
             // A linear dimension on one line (its length) has no type in the decoding: it is
             // named here by what it holds, and the caller reads it by its entities.
             kind: k.dimension_type.clone().unwrap_or_else(|| "UntypedDimension".into()),
             entities: entities(&k.refs),
             orientation: k.props.as_ref().and_then(|p| p.get("orientation")).and_then(|o| o.as_str()).map(str::to_string),
+            driving: k.is_driving != Some(false),
         }
     }));
     Some(Sketch { name, origin: scaled(origin), x: unit(x)?, y: unit(y)?, curves, constraints, left_out })
