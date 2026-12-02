@@ -307,5 +307,5 @@
   "$id": "solidcraft-ui.v2.schema.json",
   "$ref": "#/$defs/node",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "SolidCraft plugin UI, version 2: one node of a controls panel"
+  "title": "PureCAD plugin UI, version 2: one node of a controls panel"
 }
