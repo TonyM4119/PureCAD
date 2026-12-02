@@ -101,7 +101,9 @@ fn parts(doc: &F3dFile, dump: Option<&Dump>, options: &Options, warnings: &mut V
     // The design's bodies, by blob GUID: each one's record in the blob, its name, whether the
     // design took it out, and whether the record is the history blob's (`.smbh`).
     let mut listed: HashMap<String, Vec<Listed>> = HashMap::new();
-    for look in f3d.and_then(|f| f.appearance.as_ref()).and_then(|a| a.bodies.as_deref()).unwrap_or(&[]) {
+    let looks = f3d.and_then(|f| f.appearance.as_ref()).and_then(|a| a.bodies.as_deref()).unwrap_or(&[]);
+    let list_size = looks.len();
+    for look in looks {
         if let (Some(blob), Some(record)) = (look.blob.as_deref(), look.record) {
             listed.entry(guid_of(blob).to_ascii_lowercase()).or_default().push(Listed {
                 record,
@@ -168,7 +170,16 @@ fn parts(doc: &F3dFile, dump: Option<&Dump>, options: &Options, warnings: &mut V
                 .filter(|b| b.top_level)
                 .map(|b| {
                     unnamed += 1;
-                    (format!("Body{unnamed}"), b)
+                    // Temporary while the reader is new: why the body came in, in its name.
+                    let why = format!(
+                        "{} in the design's list ({} with a blob), blob {} {}, record {}",
+                        list_size,
+                        listed.len(),
+                        guid.chars().take(8).collect::<String>(),
+                        if entry.ends_with(".smbh") { "smbh" } else { "smb" },
+                        b.record
+                    );
+                    (format!("Body{unnamed} [{why}]"), b)
                 })
                 .collect()
         } else {
