@@ -882,7 +882,14 @@ jobs:
         run: if command -v sccache >/dev/null; then sccache --show-stats; else echo "sccache was not set up; built without it"; fi
 
   tests:
-    name: Native Linux tests
+    # PureCAD: on GitHub's small runner (no vars.CI_RUNNER) the tests run as four shards, one test
+    # at a time in each: two at a time on one runner lost it twice, an hour and a half in. Shard 0
+    # is the whole run in one job, as on a big runner.
+    name: Native Linux tests${{ matrix.shard != 0 && format(' ({0}/4)', matrix.shard) || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(vars.CI_RUNNER == '' && '[1, 2, 3, 4]' || '[0]') }}
     needs: [changes, checks, clippy]
     # `warm`: a push to main whose checks don't run here builds the tests without running them,
     # to write the target/ disk (see WARM_TARGET).
@@ -974,7 +981,7 @@ jobs:
           PACKAGES: ${{ needs.changes.outputs.packages }}
           GPU_SHARDS: ${{ needs.changes.outputs.gpu }}
           WARM_DISK: ${{ steps.target.outputs.warm }}
-          SMALL_RUNNER: ${{ vars.CI_RUNNER == '' }}
+          SHARD: ${{ matrix.shard }}
         run: |
           # Pull requests skip the heavy tests (default-filter in .config/nextest.toml); `default()`
           # below is that filter, so a pull request still runs only what it ran before.
@@ -1019,10 +1026,14 @@ jobs:
           # that passes. nextest's exit code 100 is "tests failed"; any other is its own error
           # (a build error, a bad filter) and fails the step at once.
           status=0
-          # PureCAD: two tests at a time on GitHub's 4-vCPU, 16 GB runner (no vars.CI_RUNNER).
-          if [ "$SMALL_RUNNER" = true ]; then export NEXTEST_TEST_THREADS=2; fi
+          # PureCAD: a shard of the tests, one at a time, on GitHub's 4-vCPU, 16 GB runner.
+          partition=()
+          if [ "$SHARD" != 0 ]; then
+            partition=(--partition "hash:$SHARD/4")
+            export NEXTEST_TEST_THREADS=1
+          fi
           cargo nextest run "${scope[@]}" --cargo-profile ci --locked --profile ci --no-tests=pass \
-            --ignore-default-filter -E "($base) & not ($excluded)" || status=$?
+            "${partition[@]}" --ignore-default-filter -E "($base) & not ($excluded)" || status=$?
           if [ "$status" -ne 0 ] && [ "$status" -ne 100 ]; then exit "$status"; fi
           cargo xtask known-failing --junit "$junit" --nextest-exit "$status"
       # Every command label needs an English catalog entry (#8542). The label table is the CLI's
@@ -1034,7 +1045,7 @@ jobs:
       # is skipped when no package that feeds the command table changed, and the CLI is built when
       # its tests did not build it.
       - name: Command labels in the translation catalogs
-        if: needs.changes.outputs.warm != 'true'
+        if: needs.changes.outputs.warm != 'true' && matrix.shard <= 1
         env:
           FULL: ${{ needs.changes.outputs.full }}
           PACKAGES: ${{ needs.changes.outputs.packages }}
@@ -1055,7 +1066,7 @@ jobs:
       # The Python client's bindings and tests (Select checks' `python`), against the CLI the test
       # build made: about 15 seconds. Built here only when the build above did not make it.
       - name: Python client tests
-        if: needs.changes.outputs.warm != 'true' && needs.changes.outputs.python == 'true'
+        if: needs.changes.outputs.warm != 'true' && needs.changes.outputs.python == 'true' && matrix.shard <= 1
         run: |
           cli="${CARGO_TARGET_DIR:-target}/ci/purecad-cli"
           [ -x "$cli" ] || cargo build -p purecad-cli --profile ci --locked
@@ -1063,12 +1074,12 @@ jobs:
       # The TypeScript client's bindings, type check and tests (Select checks' `typescript`),
       # against the same CLI: they build the examples into designs and reopen them.
       - name: Set up bun for the TypeScript client
-        if: needs.changes.outputs.warm != 'true' && needs.changes.outputs.typescript == 'true'
+        if: needs.changes.outputs.warm != 'true' && needs.changes.outputs.typescript == 'true' && matrix.shard <= 1
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.2
       - name: TypeScript client tests
-        if: needs.changes.outputs.warm != 'true' && needs.changes.outputs.typescript == 'true'
+        if: needs.changes.outputs.warm != 'true' && needs.changes.outputs.typescript == 'true' && matrix.shard <= 1
         run: |
           cli="${CARGO_TARGET_DIR:-target}/ci/purecad-cli"
           [ -x "$cli" ] || cargo build -p purecad-cli --profile ci --locked
@@ -1077,13 +1088,13 @@ jobs:
         if: always()
         run: if command -v sccache >/dev/null; then sccache --show-stats; else echo "sccache was not set up; built without it"; fi
       - name: Seal the build directory
-        if: success() && github.ref == 'refs/heads/main'
+        if: success() && github.ref == 'refs/heads/main' && matrix.shard <= 1
         run: python3 -I scripts/ci/warm_target.py seal --target target
       - name: Upload test timings
         if: always() && needs.changes.outputs.warm != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: junit
+          name: junit${{ matrix.shard != 0 && format('-{0}', matrix.shard) || '' }}
           path: ${{ env.CARGO_TARGET_DIR || 'target' }}/nextest/ci/junit.xml
           retention-days: 7
 
