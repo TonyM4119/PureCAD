@@ -864,6 +864,14 @@ jobs:
       - uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
         with:
           tool: cargo-nextest
+      # PureCAD: compiling every test of the workspace fills GitHub's runner disk (the runner then
+      # stops the job, exit code 143). The runner's preinstalled SDKs this build does not use go.
+      - name: Make room on the runner's disk
+        if: vars.CI_RUNNER == ''
+        run: |
+          df -h / || true
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          df -h / || true
       - name: Compile tests into a nextest archive
         env:
           FULL: ${{ needs.changes.outputs.full }}
