@@ -119,9 +119,9 @@ pub(crate) fn check_mill(tool: &Tool, cutting: &Cutting, depths: &Depths) -> Res
     if !tool.shape.flat_bottom() {
         return Err(CamError::new("The operation needs a flat or bull nose end mill; this tool's end is not flat."));
     }
-    if depths.step_down > tool.flute_length + 1e-9 {
-        return Err(CamError::new("The step down is deeper than the tool's flutes are long."));
-    }
+    // A step down deeper than the flutes is not refused here: PureCAD caps each step at the
+    // flutes' length with Multiple Depths on, and with it off cuts the whole depth in one pass
+    // as asked, with a warning (the engine's `cam.generate`).
     if depths.top - depths.bottom > tool.length + 1e-9 {
         return Err(CamError::new("The cut is deeper than the tool sticks out of its holder."));
     }
