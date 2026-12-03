@@ -56,6 +56,12 @@ pub fn f3d_sketches(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
 
 /// [`f3d_sketches`], with the feature each sketch became, by its place in Fusion's timeline.
 pub(crate) fn sketches_with_ids(bytes: &[u8], file: &str) -> Result<(NativeDesign, HashMap<i64, u64>), String> {
+    sketches_projected(bytes, file).map(|(design, ids, _)| (design, ids))
+}
+
+/// [`sketches_with_ids`], with each sketch's curves projected from the model (by feature, the
+/// curves' ids): they come in as fixed construction, for the caller to link.
+pub(crate) fn sketches_projected(bytes: &[u8], file: &str) -> Result<(NativeDesign, HashMap<i64, u64>, HashMap<u64, Vec<String>>), String> {
     let name = std::path::Path::new(file).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| file.to_string());
     let unit = Unit::of(solidcraft_f3d::design_units(bytes, &name).as_deref());
     let read =
@@ -64,14 +70,18 @@ pub(crate) fn sketches_with_ids(bytes: &[u8], file: &str) -> Result<(NativeDesig
     let mut doc = Document::new("Fusion");
     let mut warnings = Vec::new();
     let mut ids = HashMap::new();
+    let mut projected = HashMap::new();
     for s in read.iter().take(MAX_SKETCHES) {
         if !s.left_out.is_empty() {
             warnings.push(format!("{}: {} curves were left out ({})", s.name, s.left_out.len(), kinds(&s.left_out)));
         }
         match add(&mut doc, s, &unit) {
-            Ok((kept, total, id)) => {
+            Ok((kept, total, id, references)) => {
                 if let Some(index) = s.index {
                     ids.insert(index, id);
+                }
+                if !references.is_empty() {
+                    projected.insert(id, references);
                 }
                 if kept < total {
                     warnings.push(format!("{}: {kept} of its {total} constraints and dimensions came over", s.name));
@@ -83,7 +93,7 @@ pub(crate) fn sketches_with_ids(bytes: &[u8], file: &str) -> Result<(NativeDesig
     if read.len() > MAX_SKETCHES {
         warnings.push(format!("only the first {MAX_SKETCHES} of the design's {} sketches were imported", read.len()));
     }
-    Ok((NativeDesign { doc, warnings }, ids))
+    Ok((NativeDesign { doc, warnings }, ids, projected))
 }
 
 /// The kinds left out, each once, in the order first met.
@@ -97,8 +107,9 @@ fn kinds(left_out: &[String]) -> String {
     seen.join(", ")
 }
 
-/// Adds the sketch → (constraints kept, constraints read, its feature).
-fn add(doc: &mut Document, s: &F3dSketch, unit: &Unit) -> Result<(usize, usize, u64), String> {
+/// Adds the sketch → (constraints kept, constraints read, its feature, the ids of its curves
+/// projected from the model).
+fn add(doc: &mut Document, s: &F3dSketch, unit: &Unit) -> Result<(usize, usize, u64, Vec<String>), String> {
     let v = |p: [f64; 3]| Vec3::new(p[0], p[1], p[2]);
     let (origin, x, y) = (v(s.origin), v(s.x), v(s.y));
     let plane = Plane::new(origin, x, y).ok_or("a degenerate plane")?;
@@ -111,7 +122,7 @@ fn add(doc: &mut Document, s: &F3dSketch, unit: &Unit) -> Result<(usize, usize, 
     // Fusion's offsets as PureCAD's own (one driving distance), on a copy of the design's
     // parameters; where one does not fit, the sketch is built again with linked distances.
     let mut trial = doc.clone();
-    let (sketch, kept, total, mut dropped) = match build(s, &mut trial, unit, true) {
+    let (sketch, kept, total, mut dropped, references) = match build(s, &mut trial, unit, true) {
         Ok(built) => {
             *doc = trial;
             built
@@ -130,14 +141,14 @@ fn add(doc: &mut Document, s: &F3dSketch, unit: &Unit) -> Result<(usize, usize, 
     let base = if dropped.is_empty() { s.name.clone() } else { format!("{} [dropped {}]", s.name, dropped.join("; ")) };
     let name = if doc.name_clash(&kind, &base) { solidcraft_doc::copy_name(&base, |n| doc.name_clash(&kind, n)) } else { base };
     let id = doc.add_feature(kind, Some(&name)).map_err(|e| e.to_string())?;
-    Ok((kept, total, id))
+    Ok((kept, total, id, references))
 }
 
 /// The sketch's curves on shared points (an end two curves meet at is one point), and the
 /// constraints it keeps → (sketch, constraints kept, constraints read). With `native`, each of
 /// Fusion's offsets becomes a PureCAD offset of its source curves ([`native_offset`]), or the
 /// build fails so the caller builds again without.
-fn build(s: &F3dSketch, doc: &mut Document, unit: &Unit, native: bool) -> Result<(Sketch, usize, usize, Vec<String>), String> {
+fn build(s: &F3dSketch, doc: &mut Document, unit: &Unit, native: bool) -> Result<(Sketch, usize, usize, Vec<String>, Vec<String>), String> {
     if s.curves.len() > MAX_CURVES {
         return Err(format!("{} curves, more than {MAX_CURVES}", s.curves.len()));
     }
@@ -185,6 +196,15 @@ fn build(s: &F3dSketch, doc: &mut Document, unit: &Unit, native: bool) -> Result
             native_offset(&mut sk, doc, s, plan, &mut curve_of, unit)?;
         }
     }
+
+    // The curves projected from the model, by id.
+    let references: Vec<String> = s
+        .curves
+        .iter()
+        .zip(&curve_of)
+        .filter(|(c, i)| c.reference && **i != usize::MAX)
+        .filter_map(|(_, i)| sk.curves.get(*i).map(|c| c.id.clone()))
+        .collect();
 
     // Constraints: the first of each one's readings that the sketch keeps.
     let geometry = sk.clone();
@@ -290,7 +310,7 @@ fn build(s: &F3dSketch, doc: &mut Document, unit: &Unit, native: bool) -> Result
             dropped.push(format!("{kind} {what}{o} {tried} {why} {}", at.join(" ")));
         }
     }
-    Ok((sk, kept, total, dropped))
+    Ok((sk, kept, total, dropped, references))
 }
 
 /// A constraint's entity in the sketch being built.

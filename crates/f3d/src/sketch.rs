@@ -61,6 +61,8 @@ pub struct Curve {
     pub shape: Shape,
     /// Construction or centre line, or a curve projected from the model.
     pub construction: bool,
+    /// Projected (or linked) from the model or another sketch.
+    pub reference: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -116,7 +118,11 @@ fn sketch(d: &SketchDetail, name: String, timeline_index: Option<i64>) -> Option
                 if let Some(id) = c.id.as_deref() {
                     index.insert(id, curves.len());
                 }
-                Curve { shape, construction: c.is_construction == Some(true) || c.is_center_line == Some(true) || c.is_reference == Some(true) }
+                Curve {
+                    shape,
+                    construction: c.is_construction == Some(true) || c.is_center_line == Some(true) || c.is_reference == Some(true),
+                    reference: c.is_reference == Some(true) || c.is_linked == Some(true),
+                }
             }),
             None => left_out.push(c.curve_type.clone().unwrap_or_else(|| "a curve of an unknown kind".into())),
         }
@@ -254,7 +260,7 @@ mod tests {
             origin: [0.0; 3],
             x,
             y,
-            curves: vec![Curve { shape: Shape::Line { a: [1.0, 2.0], b: [3.0, 4.0] }, construction: false }],
+            curves: vec![Curve { shape: Shape::Line { a: [1.0, 2.0], b: [3.0, 4.0] }, construction: false, reference: false }],
             constraints: vec![Constraint { kind: "Coincident".into(), entities: vec![Entity::Point([1.0, 2.0])], orientation: None, driving: true }],
             left_out: Vec::new(),
         };

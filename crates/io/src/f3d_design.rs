@@ -48,7 +48,7 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
         return Err(format!("{new_bodies} extrusions make a new body (1 to {MAX_BODIES} are rebuilt)"));
     }
     let unit = Unit::of(solidcraft_f3d::design_units(bytes, &name).as_deref());
-    let (sketches, ids) = crate::f3d_sketches::sketches_with_ids(bytes, file)?;
+    let (sketches, ids, projected) = crate::f3d_sketches::sketches_projected(bytes, file)?;
 
     // The file's own bodies, to compare with.
     let file_solids = crate::step_import_feature_named(bytes, file, crate::StepNames::Solid).map_err(|e| e.to_string())?;
@@ -150,7 +150,21 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
                     .collect();
                 let named = |i: usize| names.get(i).cloned().unwrap_or_else(|| temp(i));
                 let doc = build(&sketches.doc, &features, &picked, &ids, &unit, &named)?;
-                return Ok(NativeDesign { doc, warnings: sketches.warnings });
+                // The curves Fusion projected from a face, linked to that face so they follow
+                // the model: kept only when the design still builds the same bodies with them.
+                let mut warnings = sketches.warnings;
+                if !projected.is_empty() {
+                    let mut linked = doc.clone();
+                    link_projections(&mut linked, &features, &projected, &ids);
+                    let mut model = solidcraft_doc::Model::new();
+                    model.evaluate(&linked);
+                    let bodies: Vec<_> = model.state().bodies.iter().map(|b| b.body.clone()).collect();
+                    if model.results.iter().all(|r| r.error.is_none()) && crate::native_cad::match_against(&bodies, &theirs).is_ok() {
+                        return Ok(NativeDesign { doc: linked, warnings });
+                    }
+                    warnings.push("projected geometry came in fixed: linked to the model, it did not rebuild the same".into());
+                }
+                return Ok(NativeDesign { doc, warnings });
             }
             Err(e) => last_why = e,
         }
@@ -245,6 +259,93 @@ fn build(
         doc.features.sort_by_key(|f| place.get(&f.id).copied().unwrap_or(i64::MAX));
     }
     Ok(doc)
+}
+
+/// Each sketch's curves projected from the model, as one link to the face the sketch is on, so
+/// they follow it (and what is dimensioned to them follows too). Only where they make closed
+/// loops (a face's outline, as Fusion projects a face): others stay fixed. The face is found
+/// through a point just inside the outline's leftmost line, on the body the features before the
+/// sketch made last.
+fn link_projections(doc: &mut Document, features: &[Feature], projected: &HashMap<u64, Vec<String>>, ids: &HashMap<i64, u64>) {
+    use solidcraft_doc::sketch::{CurveKind, Link, LinkKind, LinkSource};
+    // The body each extrusion made or changed, by timeline place, named as `doc` names it.
+    let mut made: Vec<(i64, String)> = Vec::new();
+    for f in features {
+        if let Feature::Extrude(e) = f
+            && let Some(index) = e.index
+            && let Some(name) = doc.features.iter().find(|x| x.name == e.name).and_then(|x| {
+                x.body_names.first().cloned().or_else(|| match &x.kind {
+                    FeatureKind::Extrude { targets, .. } => targets.first().map(|t| t.to_string()),
+                    _ => None,
+                })
+            })
+        {
+            made.push((index, name));
+        }
+    }
+    for (sketch_id, curves) in projected {
+        let Some(index) = ids.iter().find(|(_, id)| *id == sketch_id).map(|(i, _)| *i) else { continue };
+        let Some(body) = made.iter().filter(|(i, _)| *i < index).max_by_key(|(i, _)| *i).map(|(_, b)| b.clone()) else { continue };
+        let Some(f) = doc.feature_mut(*sketch_id) else { continue };
+        let FeatureKind::Sketch { plane, sketch } = &mut f.kind else { continue };
+        let (origin, x, y) = match plane {
+            PlaneRef::Custom { plane } => (plane.origin, plane.x, plane.y),
+            PlaneRef::Origin { .. } => continue,
+            _ => continue,
+        };
+        let indices: Vec<usize> = curves.iter().filter_map(|id| sketch.curve_index(id)).collect();
+        if indices.len() != curves.len() {
+            continue;
+        }
+        // Closed loops: every end shared by exactly two of the curves.
+        let mut ends: HashMap<usize, usize> = HashMap::new();
+        let mut other = false;
+        for &ci in &indices {
+            match sketch.curves.get(ci).map(|c| &c.kind) {
+                Some(CurveKind::Line { a, b }) | Some(CurveKind::Arc { a, b, .. }) => {
+                    *ends.entry(*a).or_default() += 1;
+                    *ends.entry(*b).or_default() += 1;
+                }
+                Some(CurveKind::Circle { .. }) => {}
+                _ => other = true,
+            }
+        }
+        if other || ends.values().any(|n| *n != 2) {
+            continue;
+        }
+        // A point just inside the leftmost line, on the face.
+        let point = |i: usize| sketch.point(i);
+        let leftmost = indices
+            .iter()
+            .filter_map(|&ci| match sketch.curves.get(ci).map(|c| &c.kind) {
+                Some(CurveKind::Line { a, b }) => Some((point(*a)?, point(*b)?)),
+                _ => None,
+            })
+            .min_by(|p, q| ((p.0.x + p.1.x) / 2.0).total_cmp(&((q.0.x + q.1.x) / 2.0)));
+        let Some((a, b)) = leftmost else { continue };
+        let at = origin + x * ((a.x + b.x) / 2.0 + 0.01) + y * ((a.y + b.y) / 2.0);
+        let Ok(id) = sketch.fresh("j") else { continue };
+        sketch.links.push(Link::new(id.clone(), LinkKind::Project, LinkSource::Face { body, at }));
+        for &ci in &indices {
+            let pts: Vec<usize> = match sketch.curves.get(ci).map(|c| &c.kind) {
+                Some(CurveKind::Line { a, b }) => vec![*a, *b],
+                Some(CurveKind::Arc { c, a, b }) => vec![*c, *a, *b],
+                Some(CurveKind::Circle { c, .. }) => vec![*c],
+                _ => Vec::new(),
+            };
+            // They stay construction, as imported: the extrusions' profiles were picked without
+            // them.
+            if let Some(c) = sketch.curves.get_mut(ci) {
+                c.link = Some(id.clone());
+            }
+            for p in pts {
+                if let Some(sp) = sketch.points.get_mut(p) {
+                    sp.fixed = true;
+                    sp.link = Some(id.clone());
+                }
+            }
+        }
+    }
 }
 
 /// A pattern or mirror of features (the ones made here for the Fusion features it names) or of
