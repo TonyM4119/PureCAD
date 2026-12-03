@@ -14,7 +14,7 @@ use solidcraft_doc::{
     Dir, Direction, Document, Expr, Extent, ExtrudeConvention, FeatureId, FeatureKind, Operation, PatternKind, PlaneRef, Position, ProfileSel,
     SketchId,
 };
-use solidcraft_f3d::extrude::{Copies, Edges, Extent as F3dExtent, Feature, Layout, Operation as F3dOperation, Pattern, Side, Size};
+use solidcraft_f3d::extrude::{Copies, Edges, Extent as F3dExtent, Feature, Layout, Move, Operation as F3dOperation, Pattern, Side, Size};
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::api::record::{Plane, Vec3};
 
@@ -78,7 +78,7 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
                 choices.push(ways.iter().map(|&against| Choice { profiles: ProfileSel::All, against }).collect());
                 continue;
             }
-            Feature::Pattern(_) => {
+            Feature::Pattern(_) | Feature::Move(_) => {
                 choices.push(vec![Choice { profiles: ProfileSel::All, against: false }]);
                 continue;
             }
@@ -187,6 +187,13 @@ fn build(
             Feature::Pattern(p) => {
                 let id = pattern(&mut doc, p, &place, &body_of, last.as_deref(), unit)?;
                 if let Some(index) = p.index {
+                    place.insert(id, index);
+                }
+                continue;
+            }
+            Feature::Move(m) => {
+                let id = move_bodies(&mut doc, m, &place, &body_of, unit)?;
+                if let Some(index) = m.index {
                     place.insert(id, index);
                 }
                 continue;
@@ -319,6 +326,51 @@ fn pattern(
         }
     };
     doc.add_feature(kind, Some(&p.name)).map_err(|err| format!("{}: {err}", p.name))
+}
+
+/// A move of bodies: each the body the feature that made it made (for a pattern or mirror, the
+/// bodies it made here).
+fn move_bodies(doc: &mut Document, m: &Move, place: &HashMap<u64, i64>, body_of: &HashMap<i64, String>, unit: &Unit) -> Result<u64, String> {
+    let length = |mm: f64| Expr::from(unit.length(mm).as_str());
+    let mut bodies: Vec<String> = Vec::new();
+    let mut state = None;
+    for producer in &m.bodies {
+        let producer = producer.ok_or_else(|| format!("{}: a body it moves was not found", m.name))?;
+        if let Some(b) = body_of.get(&producer) {
+            bodies.push(b.clone());
+            continue;
+        }
+        // A body a pattern or mirror made: the bodies its feature here made.
+        let made: Vec<u64> = place.iter().filter(|(_, i)| **i == producer).map(|(id, _)| *id).collect();
+        let state = state.get_or_insert_with(|| {
+            let mut model = solidcraft_doc::Model::new();
+            model.evaluate(doc);
+            model.state().bodies.iter().map(|b| (b.feature, b.name.clone())).collect::<Vec<_>>()
+        });
+        let named: Vec<String> = state.iter().filter(|(f, _)| made.contains(f)).map(|(_, n)| n.clone()).collect();
+        if named.is_empty() {
+            return Err(format!("{}: a body it moves was not found", m.name));
+        }
+        bodies.extend(named);
+    }
+    bodies.dedup();
+    let (rotate_axis, angle) = match m.turn {
+        Some((axis, a)) => (Some(Dir(Vec3::new(axis[0], axis[1], axis[2]))), Some(Expr::from(format!("{} deg", round(a.to_degrees())).as_str()))),
+        None => (None, None),
+    };
+    let kind = FeatureKind::Move {
+        bodies: bodies.iter().map(|b| b.as_str().into()).collect(),
+        translate: [length(m.translate[0]), length(m.translate[1]), length(m.translate[2])],
+        rotate_axis,
+        rotate_about: None,
+        origin: m.turn.map(|_| solidcraft_doc::point_expr(Vec3::new(0.0, 0.0, 0.0))),
+        angle,
+        copy: false,
+        carry: Vec::new(),
+        leave: Vec::new(),
+        copy_frames: Vec::new(),
+    };
+    doc.add_feature(kind, Some(&m.name)).map_err(|err| format!("{}: {err}", m.name))
 }
 
 /// A fillet or chamfer: one feature for each of its edge groups, on the body the edges are on

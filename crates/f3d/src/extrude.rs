@@ -17,6 +17,20 @@ pub enum Feature {
     Extrude(Extrude),
     Edges(Edges),
     Pattern(Pattern),
+    Move(Move),
+}
+
+/// A move of bodies: a turn about an axis through the origin, then a shift.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Move {
+    pub name: String,
+    pub index: Option<i64>,
+    /// Each body by the timeline place of the feature that made it (where the file gives it).
+    pub bodies: Vec<Option<i64>>,
+    /// The shift (mm).
+    pub translate: [f64; 3],
+    /// The turn before it: a unit axis through the origin and an angle (radians).
+    pub turn: Option<([f64; 3], f64)>,
 }
 
 /// A rectangular or circular pattern, or a mirror, of features or bodies.
@@ -144,6 +158,9 @@ pub fn features(dump: &Dump) -> Result<Vec<Feature>, String> {
             Some(Detail::Chamfer(d)) => out.push(Feature::Edges(Edges { index: item.index, ..chamfer(d, &name)? })),
             Some(Detail::RectangularPattern(d)) => out.push(Feature::Pattern(Pattern { index: item.index, ..rectangular(d, &name)? })),
             Some(Detail::CircularPattern(d)) => out.push(Feature::Pattern(Pattern { index: item.index, ..circular(d, &name)? })),
+            Some(Detail::Other(map)) if item.object_type.clone().flatten().as_deref() == Some("MoveFeature") => {
+                out.push(Feature::Move(Move { index: item.index, ..moved(map, &name)? }))
+            }
             Some(Detail::Other(map)) if item.object_type.clone().flatten().as_deref() == Some("MirrorFeature") => {
                 out.push(Feature::Pattern(Pattern { index: item.index, ..mirror(map, &name)? }))
             }
@@ -437,6 +454,38 @@ fn mirror(map: &serde_json::Map<String, serde_json::Value>, name: &str) -> Resul
     .ok_or_else(|| format!("{name}: no mirror plane"))?;
     let combine = map.get("isCombine").and_then(|v| v.as_bool()).unwrap_or(false);
     Ok(Pattern { name: name.to_string(), index: None, copies: copies(Some(&inputs), name)?, layout: Layout::Mirror { origin, normal, combine } })
+}
+
+fn moved(map: &serde_json::Map<String, serde_json::Value>, name: &str) -> Result<Move, String> {
+    let inputs: Vec<Reference> = map
+        .get("inputEntities")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|v| v.as_object()).map(|m| Reference::from_map(m.clone())).collect())
+        .unwrap_or_default();
+    let Copies::Bodies(bodies) = copies(Some(&inputs), name)? else {
+        return Err(format!("{name}: a move of something other than bodies is not rebuilt yet"));
+    };
+    // The 4×4 matrix, rows of a turn and a shift (cm).
+    let rows: Vec<Vec<f64>> = map
+        .get("transform")
+        .and_then(|v| v.as_array())
+        .map(|rows| rows.iter().map(|r| r.as_array().map(|r| r.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default()).collect())
+        .unwrap_or_default();
+    let m = |r: usize, c: usize| rows.get(r).and_then(|row| row.get(c)).copied().filter(|v| v.is_finite());
+    let at = |r: usize, c: usize| m(r, c).ok_or_else(|| format!("{name}: how it moves was not found"));
+    let translate = [at(0, 3)? * MM, at(1, 3)? * MM, at(2, 3)? * MM];
+    let r = [[at(0, 0)?, at(0, 1)?, at(0, 2)?], [at(1, 0)?, at(1, 1)?, at(1, 2)?], [at(2, 0)?, at(2, 1)?, at(2, 2)?]];
+    let cos = ((r[0][0] + r[1][1] + r[2][2] - 1.0) / 2.0).clamp(-1.0, 1.0);
+    let angle = cos.acos();
+    let turn = if angle < 1e-9 {
+        None
+    } else if std::f64::consts::PI - angle < 1e-6 {
+        return Err(format!("{name}: a half-turn move is not rebuilt yet"));
+    } else {
+        let axis = unit([r[2][1] - r[1][2], r[0][2] - r[2][0], r[1][0] - r[0][1]]).ok_or_else(|| format!("{name}: how it turns was not found"))?;
+        Some((axis, angle))
+    };
+    Ok(Move { name: name.to_string(), index: None, bodies, translate, turn })
 }
 
 /// A parameter's value, in the file's units (cm, rad).
