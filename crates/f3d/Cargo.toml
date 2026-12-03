@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 # Mitcad's .f3d reader (MIT), vendored: vendor/mitcad, vendor/README.md.
 mitcad-f3d = { path = "../../vendor/mitcad/core/f3d" }
+serde_json.workspace = true
 
 [lints]
 workspace = true

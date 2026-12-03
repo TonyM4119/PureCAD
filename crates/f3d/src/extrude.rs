@@ -6,13 +6,49 @@
 //! The decoding names the sketch of the selected profiles and how many there are, not which
 //! ones: the caller finds them by building each choice and comparing with the file's bodies.
 
-use mitcad_f3d::design::ir::{ChamferDetail, Definition, Detail, Dump, EdgeSet, ExtrudeDetail, FilletDetail, Reference};
+use mitcad_f3d::design::ir::{
+    ChamferDetail, CircularPatternDetail, ConstructionRef, Definition, Detail, Dump, EdgeSet, ExtrudeDetail, FilletDetail, Geometry,
+    RectangularPatternDetail, Reference,
+};
 
 /// A feature of the design PureCAD rebuilds.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Feature {
     Extrude(Extrude),
     Edges(Edges),
+    Pattern(Pattern),
+}
+
+/// A rectangular or circular pattern, or a mirror, of features or bodies.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pattern {
+    pub name: String,
+    /// Its place in the timeline.
+    pub index: Option<i64>,
+    /// What it copies.
+    pub copies: Copies,
+    pub layout: Layout,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Copies {
+    /// Features, by their places in the timeline.
+    Features(Vec<i64>),
+    /// Bodies, each by the timeline place of the feature that made it (where the file gives it).
+    Bodies(Vec<Option<i64>>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Layout {
+    /// Along one or two directions: a unit direction, the count (the original included) and the
+    /// spacing between neighbours (mm).
+    Rectangular { one: ([f64; 3], u32, f64), two: Option<([f64; 3], u32, f64)> },
+    /// About an axis through `origin` (mm) along unit `axis`: the count and the total angle
+    /// (radians; a whole turn spaces them evenly).
+    Circular { origin: [f64; 3], axis: [f64; 3], count: u32, angle: f64 },
+    /// In the plane through `origin` (mm) square to unit `normal`; `combine`: a mirrored body is
+    /// joined with its original.
+    Mirror { origin: [f64; 3], normal: [f64; 3], combine: bool },
 }
 
 /// A fillet or chamfer: one group of edges for each of Fusion's edge sets.
@@ -106,6 +142,11 @@ pub fn features(dump: &Dump) -> Result<Vec<Feature>, String> {
             Some(Detail::Extrude(d)) => out.push(Feature::Extrude(extrude(d, &name, item.index)?)),
             Some(Detail::Fillet(d)) => out.push(Feature::Edges(Edges { index: item.index, ..fillet(d, &name)? })),
             Some(Detail::Chamfer(d)) => out.push(Feature::Edges(Edges { index: item.index, ..chamfer(d, &name)? })),
+            Some(Detail::RectangularPattern(d)) => out.push(Feature::Pattern(Pattern { index: item.index, ..rectangular(d, &name)? })),
+            Some(Detail::CircularPattern(d)) => out.push(Feature::Pattern(Pattern { index: item.index, ..circular(d, &name)? })),
+            Some(Detail::Other(map)) if item.object_type.clone().flatten().as_deref() == Some("MirrorFeature") => {
+                out.push(Feature::Pattern(Pattern { index: item.index, ..mirror(map, &name)? }))
+            }
             Some(
                 Detail::Sketch(_)
                 | Detail::ConstructionPlane(_)
@@ -257,6 +298,145 @@ fn group(set: &EdgeSet, name: &str, size: Size, chain: Option<bool>) -> Result<E
         return Err(format!("{name}: no edges"));
     }
     Ok(EdgeGroup { edges, producer, size, tangent_chain: set.is_tangent_chain.or(chain).unwrap_or(true), flipped: set.is_flipped.unwrap_or(false) })
+}
+
+/// What a pattern or mirror copies: features or bodies, not faces.
+fn copies(inputs: Option<&[Reference]>, name: &str) -> Result<Copies, String> {
+    let inputs = inputs.filter(|i| !i.is_empty()).ok_or_else(|| format!("{name}: nothing to copy"))?;
+    if inputs.iter().all(|r| matches!(r, Reference::Feature(_))) {
+        let features = inputs
+            .iter()
+            .map(|r| match r {
+                Reference::Feature(f) => f.timeline_index.flatten().ok_or_else(|| format!("{name}: a feature it copies was not found")),
+                _ => Err(format!("{name}: nothing to copy")),
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        return Ok(Copies::Features(features));
+    }
+    if inputs.iter().all(|r| matches!(r, Reference::Body(_))) {
+        let bodies = inputs
+            .iter()
+            .map(|r| match r {
+                Reference::Body(b) => b.f3d.as_ref().and_then(|f| f.producer),
+                _ => None,
+            })
+            .collect();
+        return Ok(Copies::Bodies(bodies));
+    }
+    Err(format!("{name}: a pattern or mirror of faces is not rebuilt yet"))
+}
+
+/// A count parameter's value.
+fn count(r: Option<&Reference>, name: &str) -> Result<u32, String> {
+    let n = value(r).ok_or_else(|| format!("{name}: no quantity"))?.round();
+    if (1.0..=10_000.0).contains(&n) { Ok(n as u32) } else { Err(format!("{name}: a quantity of {n}")) }
+}
+
+fn unit(v: [f64; 3]) -> Option<[f64; 3]> {
+    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    (l.is_finite() && l > 1e-12).then(|| [v[0] / l, v[1] / l, v[2] / l])
+}
+
+/// An origin axis's direction, or a construction axis's or straight edge's line (origin in mm).
+fn line(r: Option<&Reference>) -> Option<([f64; 3], [f64; 3])> {
+    let from_geometry = |g: &Geometry| -> Option<([f64; 3], [f64; 3])> {
+        let (origin, direction) = match (g.origin, g.direction, g.start_point, g.end_point) {
+            (Some(o), Some(d), _, _) => (o, d),
+            (_, _, Some(a), Some(b)) => (a, [b[0] - a[0], b[1] - a[1], b[2] - a[2]]),
+            _ => return None,
+        };
+        Some(([origin[0] * MM, origin[1] * MM, origin[2] * MM], unit(direction)?))
+    };
+    match r? {
+        Reference::ConstructionAxis(c) => origin_axis(c).or_else(|| c.geometry.as_ref().and_then(from_geometry)),
+        Reference::Edge(e) => e.geometry.as_ref().and_then(from_geometry),
+        _ => None,
+    }
+}
+
+fn origin_axis(c: &ConstructionRef) -> Option<([f64; 3], [f64; 3])> {
+    let d = match c.origin.clone().flatten()?.as_str() {
+        "X" => [1.0, 0.0, 0.0],
+        "Y" => [0.0, 1.0, 0.0],
+        "Z" => [0.0, 0.0, 1.0],
+        _ => return None,
+    };
+    Some(([0.0; 3], d))
+}
+
+fn rectangular(d: &RectangularPatternDetail, name: &str) -> Result<Pattern, String> {
+    let no = |what: &str| format!("{name}: {what} is not rebuilt yet");
+    if d.suppressed_elements_ids.as_ref().is_some_and(|s| !s.is_empty()) {
+        return Err(no("a pattern with copies left out"));
+    }
+    if d.is_symmetric_in_direction_one == Some(true) || d.is_symmetric_in_direction_two == Some(true) {
+        return Err(no("a symmetric pattern"));
+    }
+    let extent = d.pattern_distance_type.as_deref() == Some("ExtentPatternDistanceType");
+    let direction = |vector: Option<[f64; 3]>, entity: Option<&Reference>, quantity: Option<&Reference>, distance: Option<&Reference>| {
+        let n = count(quantity, name)?;
+        let along = vector.and_then(unit).or_else(|| line(entity).map(|l| l.1)).ok_or_else(|| format!("{name}: no direction"))?;
+        let d = value(distance).ok_or_else(|| format!("{name}: no distance"))? * MM;
+        // A distance below zero runs the other way; an extent runs from the first copy to the last.
+        let along = if d < 0.0 { along.map(|v| -v) } else { along };
+        let spacing = if extent && n > 1 { d.abs() / f64::from(n - 1) } else { d.abs() };
+        Ok::<_, String>((along, n, spacing))
+    };
+    let one = direction(d.direction_one, d.direction_one_entity.as_ref(), d.quantity_one.as_ref(), d.distance_one.as_ref())?;
+    let two = if d.direction_two_entity.is_some() && count(d.quantity_two.as_ref(), name).is_ok_and(|n| n > 1) {
+        Some(direction(d.direction_two, d.direction_two_entity.as_ref(), d.quantity_two.as_ref(), d.distance_two.as_ref())?)
+    } else {
+        None
+    };
+    Ok(Pattern { name: name.to_string(), index: None, copies: copies(d.input_entities.as_deref(), name)?, layout: Layout::Rectangular { one, two } })
+}
+
+fn circular(d: &CircularPatternDetail, name: &str) -> Result<Pattern, String> {
+    let no = |what: &str| format!("{name}: {what} is not rebuilt yet");
+    if d.suppressed_elements_ids.as_ref().is_some_and(|s| !s.is_empty()) {
+        return Err(no("a pattern with copies left out"));
+    }
+    if d.is_symmetric == Some(true) {
+        return Err(no("a symmetric pattern"));
+    }
+    // The axis' line, where the decoding stored it with the pattern.
+    let stored = d.other.get("_f3d_axis").and_then(|a| {
+        let v = |k: &str| -> Option<[f64; 3]> {
+            let a = a.get(k)?.as_array()?;
+            Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
+        };
+        Some((v("origin")?.map(|x| x * MM), unit(v("direction")?)?))
+    });
+    let (origin, axis) = line(d.axis.as_ref()).or(stored).ok_or_else(|| format!("{name}: no axis"))?;
+    let angle = value(d.total_angle.as_ref()).unwrap_or(std::f64::consts::TAU);
+    let layout = Layout::Circular { origin, axis, count: count(d.quantity.as_ref(), name)?, angle };
+    Ok(Pattern { name: name.to_string(), index: None, copies: copies(d.input_entities.as_deref(), name)?, layout })
+}
+
+fn mirror(map: &serde_json::Map<String, serde_json::Value>, name: &str) -> Result<Pattern, String> {
+    let reference = |k: &str| map.get(k).and_then(|v| v.as_object()).map(|m| Reference::from_map(m.clone()));
+    let inputs: Vec<Reference> = map
+        .get("inputEntities")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|v| v.as_object()).map(|m| Reference::from_map(m.clone())).collect())
+        .unwrap_or_default();
+    let plane = |g: &Geometry| -> Option<([f64; 3], [f64; 3])> {
+        let o = g.origin?;
+        Some(([o[0] * MM, o[1] * MM, o[2] * MM], unit(g.normal?)?))
+    };
+    let (origin, normal) = match reference("mirrorPlane") {
+        Some(Reference::ConstructionPlane(c)) => match c.origin.clone().flatten().as_deref() {
+            Some("XY") => Some(([0.0; 3], [0.0, 0.0, 1.0])),
+            Some("XZ") => Some(([0.0; 3], [0.0, 1.0, 0.0])),
+            Some("YZ") => Some(([0.0; 3], [1.0, 0.0, 0.0])),
+            _ => c.geometry.as_ref().and_then(plane),
+        },
+        Some(Reference::Face(f)) => f.geometry.as_ref().and_then(plane),
+        _ => None,
+    }
+    .ok_or_else(|| format!("{name}: no mirror plane"))?;
+    let combine = map.get("isCombine").and_then(|v| v.as_bool()).unwrap_or(false);
+    Ok(Pattern { name: name.to_string(), index: None, copies: copies(Some(&inputs), name)?, layout: Layout::Mirror { origin, normal, combine } })
 }
 
 /// A parameter's value, in the file's units (cm, rad).

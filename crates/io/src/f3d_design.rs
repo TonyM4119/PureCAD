@@ -10,9 +10,13 @@
 
 use std::collections::HashMap;
 
-use solidcraft_doc::{Direction, Document, Expr, Extent, ExtrudeConvention, FeatureKind, Operation, Position, ProfileSel, SketchId};
-use solidcraft_f3d::extrude::{Edges, Extent as F3dExtent, Feature, Operation as F3dOperation, Side, Size};
-use solidcraft_kernel::api::record::Vec3;
+use solidcraft_doc::{
+    Dir, Direction, Document, Expr, Extent, ExtrudeConvention, FeatureId, FeatureKind, Operation, PatternKind, PlaneRef, Position, ProfileSel,
+    SketchId,
+};
+use solidcraft_f3d::extrude::{Copies, Edges, Extent as F3dExtent, Feature, Layout, Operation as F3dOperation, Pattern, Side, Size};
+use solidcraft_geom::prelude::*;
+use solidcraft_kernel::api::record::{Plane, Vec3};
 
 use crate::NativeDesign;
 use crate::f3d_sketches::Unit;
@@ -72,6 +76,10 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
                 let uneven = t.groups.iter().any(|g| matches!(g.size, Size::TwoDistances(..) | Size::DistanceAngle(..)));
                 let ways: &[bool] = if uneven { &[false, true] } else { &[false] };
                 choices.push(ways.iter().map(|&against| Choice { profiles: ProfileSel::All, against }).collect());
+                continue;
+            }
+            Feature::Pattern(_) => {
+                choices.push(vec![Choice { profiles: ProfileSel::All, against: false }]);
                 continue;
             }
         };
@@ -176,6 +184,13 @@ fn build(
                 }
                 continue;
             }
+            Feature::Pattern(p) => {
+                let id = pattern(&mut doc, p, &place, &body_of, last.as_deref(), unit)?;
+                if let Some(index) = p.index {
+                    place.insert(id, index);
+                }
+                continue;
+            }
         };
         let sketch = *ids.get(&e.sketch).ok_or_else(|| format!("{}: its sketch was not imported", e.name))?;
         let (operation, targets, body) = match (e.operation, &last) {
@@ -221,6 +236,89 @@ fn build(
         doc.features.sort_by_key(|f| place.get(&f.id).copied().unwrap_or(i64::MAX));
     }
     Ok(doc)
+}
+
+/// A pattern or mirror of features (the ones made here for the Fusion features it names) or of
+/// bodies (the ones the features that made them made, else the last body made).
+fn pattern(
+    doc: &mut Document,
+    p: &Pattern,
+    place: &HashMap<u64, i64>,
+    body_of: &HashMap<i64, String>,
+    last: Option<&str>,
+    unit: &Unit,
+) -> Result<u64, String> {
+    let length = |mm: f64| Expr::from(unit.length(mm).as_str());
+    let number = |n: u32| Expr::from(n.to_string().as_str());
+    let dir = |v: [f64; 3]| Dir(Vec3::new(v[0], v[1], v[2]));
+    let (features, bodies) = match &p.copies {
+        Copies::Features(indices) => {
+            let mut features: Vec<(i64, u64)> = place.iter().filter(|(_, i)| indices.contains(i)).map(|(id, i)| (*i, *id)).collect();
+            // Every Fusion feature it copies must have been made here, in timeline order.
+            if indices.iter().any(|i| !features.iter().any(|(j, _)| j == i)) {
+                return Err(format!("{}: it copies a feature that was not rebuilt", p.name));
+            }
+            features.sort();
+            (features.into_iter().map(|(_, id)| FeatureId(id)).collect(), Vec::new())
+        }
+        Copies::Bodies(producers) => {
+            let bodies = producers
+                .iter()
+                .map(|p| p.and_then(|i| body_of.get(&i)).map(String::as_str).or(last).map(Into::into))
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| format!("{}: a body it copies was not found", p.name))?;
+            (Vec::new(), bodies)
+        }
+    };
+    let pattern = |kind: PatternKind| FeatureKind::Pattern {
+        body_name_template: None,
+        body_name_start: None,
+        features: features.clone(),
+        pattern: kind,
+        bodies: bodies.clone(),
+        placements: Vec::new(),
+        components: Vec::new(),
+        occurrences: Vec::new(),
+        join: false,
+    };
+    let kind = match &p.layout {
+        Layout::Rectangular { one, two } => pattern(PatternKind::Rectangular {
+            dir1: dir(one.0),
+            count1: number(one.1),
+            spacing1: length(one.2),
+            dir2: two.map(|t| dir(t.0)),
+            count2: two.map(|t| number(t.1)),
+            spacing2: two.map(|t| length(t.2)),
+            alignment: Default::default(),
+            alignment2: Default::default(),
+            reversed: false,
+            reversed2: false,
+            distance1: Default::default(),
+            distance2: Default::default(),
+            extent1: None,
+            extent2: None,
+            copy_at_end1: false,
+            copy_at_end2: false,
+            spacing_list1: Vec::new(),
+            spacing_list2: Vec::new(),
+        }),
+        Layout::Circular { origin, axis, count, angle } => pattern(PatternKind::Circular {
+            origin: solidcraft_doc::point_expr(Vec3::new(origin[0], origin[1], origin[2])),
+            axis: dir(*axis),
+            count: number(*count),
+            angle: Expr::from(format!("{} deg", round(angle.to_degrees())).as_str()),
+            alignment: Default::default(),
+            reversed: false,
+            axis_ref: None,
+            axis_feature: None,
+        }),
+        Layout::Mirror { origin, normal, combine } => {
+            let plane = Plane::from_normal(Vec3::new(origin[0], origin[1], origin[2]), Vec3::new(normal[0], normal[1], normal[2]))
+                .ok_or_else(|| format!("{}: a degenerate mirror plane", p.name))?;
+            FeatureKind::Mirror { features, plane: PlaneRef::Custom { plane }, bodies, combine: *combine, placements: Vec::new() }
+        }
+    };
+    doc.add_feature(kind, Some(&p.name)).map_err(|err| format!("{}: {err}", p.name))
 }
 
 /// A fillet or chamfer: one feature for each of its edge groups, on the body the edges are on

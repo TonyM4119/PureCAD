@@ -6490,6 +6490,7 @@ name = "solidcraft-f3d"
 version = "0.53.0"
 dependencies = [
  "mitcad-f3d",
+ "serde_json",
 ]
 
 [[package]]
