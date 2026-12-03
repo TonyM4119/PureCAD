@@ -1052,7 +1052,17 @@ fn add_rebuilt(
     bytes: &[u8],
 ) -> Result<Value> {
     let cname = import::component_name(path, name);
-    let (ids, placed) = import::add_design(s, design, &cname)?;
+    // A Fusion design opened on its own (into an empty design) keeps Fusion's layout: its bodies
+    // and sketches straight under the top level, not in a component of their own. Inserted into
+    // a design, it comes in as a component, like any import.
+    let top_level = solidcraft_io::is_f3d_path(path) && !options.y_up && s.doc.features.is_empty() && s.doc.components.is_empty();
+    let (ids, placed) = if top_level {
+        let top = s.active_component;
+        let ids = import::add_design_in(s, design, top)?;
+        (ids, import::Placed { component: top, occurrence: None, name: cname.clone(), components: 0, rigid_group: None })
+    } else {
+        import::add_design(s, design, &cname)?
+    };
     let turned = if options.y_up { turn_up(s, &placed)? } else { None };
     let created: Vec<String> = s.model.state().bodies.iter().filter(|b| ids.contains(&b.feature)).map(|b| b.name.clone()).collect();
     let feature = *ids.first().ok_or_else(|| EngineError::Other(format!("{path}: the rebuilt history made no feature")))?;
