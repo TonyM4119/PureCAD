@@ -1499,7 +1499,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-app
-          path: target/ci/solidcraft.exe
+          path: target/ci/purecad.exe
           retention-days: 1
 
   windows-startup:
@@ -1521,10 +1521,10 @@ jobs:
           path: target/ci
       - name: Start the app under different settings
         shell: pwsh
-        run: tools/windows-startup-smoke.ps1 -Exe target/ci/solidcraft.exe
+        run: tools/windows-startup-smoke.ps1 -Exe target/ci/purecad.exe
       - name: Resize border from the first frame
         shell: pwsh
-        run: tools/windows-resize-smoke.ps1 -Exe target/ci/solidcraft.exe
+        run: tools/windows-resize-smoke.ps1 -Exe target/ci/purecad.exe
 
   # Preserve the existing check name for branch protection, including docs-only PRs.
   # The kernel rig (kernel-rig.yml) on pull requests and merge groups, so `ci` fails when it does
@@ -1580,7 +1580,7 @@ jobs:
           endpoint=$(sed -n 's/^pub const ENDPOINT: &str = "\(.*\)";$/\1/p' crates/ui-egui/src/usage_stats.rs)
           test -n "$endpoint" || { echo "::error::ENDPOINT not found in crates/ui-egui/src/usage_stats.rs"; exit 1; }
           path=${endpoint#https://*/}
-          if grep -a -c -F -e "$endpoint" -e "/$path" target/ci/solidcraft; then
+          if grep -a -c -F -e "$endpoint" -e "/$path" target/ci/purecad; then
             echo "::error::the build without usage-stats still holds the endpoint ($endpoint)"; exit 1
           fi
           echo "no trace of $endpoint"
