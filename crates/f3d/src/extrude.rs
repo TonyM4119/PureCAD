@@ -61,8 +61,19 @@ pub enum Layout {
     /// (radians; a whole turn spaces them evenly).
     Circular { origin: [f64; 3], axis: [f64; 3], count: u32, angle: f64 },
     /// In the plane through `origin` (mm) square to unit `normal`; `combine`: a mirrored body is
-    /// joined with its original.
-    Mirror { origin: [f64; 3], normal: [f64; 3], combine: bool },
+    /// joined with its original. `on`: what the plane is in Fusion.
+    Mirror { origin: [f64; 3], normal: [f64; 3], combine: bool, on: MirrorPlane },
+}
+
+/// What a mirror's plane is in Fusion, so the rebuilt mirror refers to the same thing.
+#[derive(Clone, Debug, PartialEq)]
+pub enum MirrorPlane {
+    /// An origin plane: `XY`, `XZ` or `YZ`.
+    Origin(String),
+    /// A planar face of a body, with a point on it (mm).
+    Face { at: [f64; 3] },
+    /// A construction plane: kept where it is.
+    Fixed,
 }
 
 /// A fillet or chamfer: one group of edges for each of Fusion's edge sets.
@@ -441,19 +452,25 @@ fn mirror(map: &serde_json::Map<String, serde_json::Value>, name: &str) -> Resul
         let o = g.origin?;
         Some(([o[0] * MM, o[1] * MM, o[2] * MM], unit(g.normal?)?))
     };
-    let (origin, normal) = match reference("mirrorPlane") {
+    let origin_plane = |n: &str, normal: [f64; 3]| Some(([0.0; 3], normal, MirrorPlane::Origin(n.to_string())));
+    let (origin, normal, on) = match reference("mirrorPlane") {
         Some(Reference::ConstructionPlane(c)) => match c.origin.clone().flatten().as_deref() {
-            Some("XY") => Some(([0.0; 3], [0.0, 0.0, 1.0])),
-            Some("XZ") => Some(([0.0; 3], [0.0, 1.0, 0.0])),
-            Some("YZ") => Some(([0.0; 3], [1.0, 0.0, 0.0])),
-            _ => c.geometry.as_ref().and_then(plane),
+            Some("XY") => origin_plane("XY", [0.0, 0.0, 1.0]),
+            Some("XZ") => origin_plane("XZ", [0.0, 1.0, 0.0]),
+            Some("YZ") => origin_plane("YZ", [1.0, 0.0, 0.0]),
+            _ => c.geometry.as_ref().and_then(plane).map(|(o, n)| (o, n, MirrorPlane::Fixed)),
         },
-        Some(Reference::Face(f)) => f.geometry.as_ref().and_then(plane),
+        Some(Reference::Face(f)) => f.geometry.as_ref().and_then(plane).map(|(o, n)| {
+            // A point on the face (the plane's own origin can lie outside it).
+            let at = f.point_on_face.or(f.point).map_or(o, |p| [p[0] * MM, p[1] * MM, p[2] * MM]);
+            (o, n, MirrorPlane::Face { at })
+        }),
         _ => None,
     }
     .ok_or_else(|| format!("{name}: no mirror plane"))?;
     let combine = map.get("isCombine").and_then(|v| v.as_bool()).unwrap_or(false);
-    Ok(Pattern { name: name.to_string(), index: None, copies: copies(Some(&inputs), name)?, layout: Layout::Mirror { origin, normal, combine } })
+    let layout = Layout::Mirror { origin, normal, combine, on };
+    Ok(Pattern { name: name.to_string(), index: None, copies: copies(Some(&inputs), name)?, layout })
 }
 
 fn moved(map: &serde_json::Map<String, serde_json::Value>, name: &str) -> Result<Move, String> {

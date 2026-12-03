@@ -14,7 +14,9 @@ use solidcraft_doc::{
     Dir, Direction, Document, Expr, Extent, ExtrudeConvention, FeatureId, FeatureKind, Operation, PatternKind, PlaneRef, Position, ProfileSel,
     SketchId,
 };
-use solidcraft_f3d::extrude::{Copies, Edges, Extent as F3dExtent, Feature, Layout, Move, Operation as F3dOperation, Pattern, Side, Size};
+use solidcraft_f3d::extrude::{
+    Copies, Edges, Extent as F3dExtent, Feature, Layout, MirrorPlane, Move, Operation as F3dOperation, Pattern, Side, Size,
+};
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::api::record::{Plane, Vec3};
 
@@ -319,10 +321,17 @@ fn pattern(
             axis_ref: None,
             axis_feature: None,
         }),
-        Layout::Mirror { origin, normal, combine } => {
+        Layout::Mirror { origin, normal, combine, on } => {
             let plane = Plane::from_normal(Vec3::new(origin[0], origin[1], origin[2]), Vec3::new(normal[0], normal[1], normal[2]))
                 .ok_or_else(|| format!("{}: a degenerate mirror plane", p.name))?;
-            FeatureKind::Mirror { features, plane: PlaneRef::Custom { plane }, bodies, combine: *combine, placements: Vec::new() }
+            // The same thing Fusion mirrors in: the origin plane, or the body's face (found again
+            // on each rebuild, so the mirror follows it), else the plane where it is.
+            let plane = match on {
+                MirrorPlane::Origin(name) => PlaneRef::Origin { name: name.clone() },
+                MirrorPlane::Face { at } => PlaneRef::Face { plane, at: Vec3::new(at[0], at[1], at[2]), name: None, anchor: None },
+                MirrorPlane::Fixed => PlaneRef::Custom { plane },
+            };
+            FeatureKind::Mirror { features, plane, bodies, combine: *combine, placements: Vec::new() }
         }
     };
     doc.add_feature(kind, Some(&p.name)).map_err(|err| format!("{}: {err}", p.name))
