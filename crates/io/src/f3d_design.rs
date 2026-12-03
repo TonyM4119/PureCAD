@@ -1,0 +1,278 @@
+//! A Fusion design's history rebuilt as PureCAD features: its sketches ([`crate::f3d_sketches`])
+//! and the extrusions that use them ([`solidcraft_f3d::extrude`]), each an editable Extrude
+//! feature. The rebuild is kept only when it builds the file's own bodies (the volume, extent
+//! and centroid of each, as a FreeCAD rebuild is checked); else the caller imports the bodies
+//! as they are.
+//!
+//! The file names how many of a sketch's profiles an extrusion uses, not which: each choice is
+//! built and the one that makes the file's bodies is kept, as is the direction where the file
+//! does not give it.
+
+use solidcraft_doc::{Direction, Document, Expr, Extent, ExtrudeConvention, FeatureKind, Operation, ProfileSel, SketchId};
+use solidcraft_f3d::extrude::{Extent as F3dExtent, Extrude, Operation as F3dOperation, Side};
+
+use crate::NativeDesign;
+use crate::f3d_sketches::Unit;
+
+/// Choices built at most for one design (profile picks and directions together).
+const MAX_CHOICES: usize = 64;
+/// Bodies made at most: more and the rebuild is not tried.
+const MAX_BODIES: usize = 50;
+
+/// One way to build an extrusion: its profiles and, where the file does not say, its way.
+#[derive(Clone)]
+struct Choice {
+    profiles: ProfileSel,
+    against: bool,
+}
+
+/// The design rebuilt from its history, with the bodies named as in the file; the error says
+/// why it was not.
+pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
+    let name = std::path::Path::new(file).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| file.to_string());
+    let extrudes = solidcraft_kernel::guard("Fusion extrusions", || {
+        solidcraft_f3d::read_extrudes(bytes, &name).map_err(solidcraft_kernel::KernelError::Invalid)
+    })
+    .map_err(|e| e.to_string())?;
+    let new_bodies = extrudes.iter().filter(|e| e.operation == F3dOperation::NewBody).count();
+    if new_bodies == 0 || new_bodies > MAX_BODIES {
+        return Err(format!("{new_bodies} extrusions make a new body (1 to {MAX_BODIES} are rebuilt)"));
+    }
+    let unit = Unit::of(solidcraft_f3d::design_units(bytes, &name).as_deref());
+    let (sketches, ids) = crate::f3d_sketches::sketches_with_ids(bytes, file)?;
+
+    // The file's own bodies, to compare with.
+    let file_solids = crate::step_import_feature_named(bytes, file, crate::StepNames::Solid).map_err(|e| e.to_string())?;
+    let skip = match &file_solids.kind {
+        FeatureKind::Import { skip, .. } => skip.clone(),
+        _ => Vec::new(),
+    };
+    let (theirs, their_names): (Vec<_>, Vec<String>) = file_solids
+        .import
+        .bodies
+        .iter()
+        .zip(0u64..)
+        .filter(|(_, i)| !skip.contains(i))
+        .map(|(b, i)| (b.body.clone(), file_solids.body_names.get(i as usize).cloned().unwrap_or_else(|| format!("Body{}", i + 1))))
+        .unzip();
+
+    // Each extrusion's choices, from its sketch's profiles (the sketches stand on fixed planes:
+    // the extrusions do not change them).
+    let mut model = solidcraft_doc::Model::new();
+    model.evaluate(&sketches.doc);
+    let state = model.state();
+    let mut choices: Vec<Vec<Choice>> = Vec::new();
+    for e in &extrudes {
+        let sketch = *ids.get(&e.sketch).ok_or_else(|| format!("{}: its sketch was not imported", e.name))?;
+        let ss = state.sketch(sketch).ok_or_else(|| format!("{}: its sketch did not solve", e.name))?;
+        let n = ss.profiles.len();
+        if n == 0 {
+            return Err(format!("{}: its sketch has no closed profile", e.name));
+        }
+        let picks: Vec<ProfileSel> = if e.profiles == 0 || e.profiles >= n {
+            vec![ProfileSel::All]
+        } else {
+            combinations(n, e.profiles, MAX_CHOICES + 1)
+                .iter()
+                .filter_map(|indices| solidcraft_doc::capture_profile_selection(ss, indices).ok())
+                .collect()
+        };
+        let ways: &[bool] = if matches!(e.extent, F3dExtent::One { positive: None, .. }) { &[false, true] } else { &[false] };
+        let list: Vec<Choice> = picks.iter().flat_map(|p| ways.iter().map(|&against| Choice { profiles: p.clone(), against })).collect();
+        if list.is_empty() {
+            return Err(format!("{}: its profiles could not be picked", e.name));
+        }
+        choices.push(list);
+    }
+    let total = choices.iter().try_fold(1usize, |acc, c| acc.checked_mul(c.len()).filter(|t| *t <= MAX_CHOICES));
+    let Some(total) = total else {
+        return Err(format!("the extrusions' profiles could be picked in more than {MAX_CHOICES} ways"));
+    };
+
+    // Each combination of choices, until one builds the file's bodies.
+    let temp = |i: usize| format!("Body{}", i + 1);
+    let mut last_why = String::new();
+    for n in 0..total {
+        let mut rest = n;
+        let picked: Vec<&Choice> = choices
+            .iter()
+            .map(|c| {
+                let choice = &c[rest % c.len()];
+                rest /= c.len();
+                choice
+            })
+            .collect();
+        let doc = match build(&sketches.doc, &extrudes, &picked, &ids, &unit, &temp) {
+            Ok(doc) => doc,
+            Err(e) => {
+                last_why = e;
+                continue;
+            }
+        };
+        let mut model = solidcraft_doc::Model::new();
+        model.evaluate(&doc);
+        if let Some(r) = model.results.iter().find(|r| r.error.is_some()) {
+            last_why = format!("{}: {}", r.name, r.error.clone().unwrap_or_default());
+            continue;
+        }
+        let state = model.state();
+        let bodies = &state.bodies;
+        let rebuilt: Vec<_> = bodies.iter().map(|b| b.body.clone()).collect();
+        match crate::native_cad::match_against(&rebuilt, &theirs) {
+            Ok(matched) => {
+                // The bodies named as in the file: built again with those names.
+                let names: Vec<String> = (0..new_bodies)
+                    .map(|i| bodies.iter().zip(&matched).find(|(b, _)| b.name == temp(i)).map_or_else(|| temp(i), |(_, m)| their_names[*m].clone()))
+                    .collect();
+                let named = |i: usize| names.get(i).cloned().unwrap_or_else(|| temp(i));
+                let doc = build(&sketches.doc, &extrudes, &picked, &ids, &unit, &named)?;
+                return Ok(NativeDesign { doc, warnings: sketches.warnings });
+            }
+            Err(e) => last_why = e,
+        }
+    }
+    Err(format!("no choice of the extrusions' profiles builds the file's bodies ({last_why})"))
+}
+
+/// The sketches' design with the extrusions added, each as `picked` chooses; the `i`th new body
+/// named `name(i)`.
+fn build(
+    sketches: &Document,
+    extrudes: &[Extrude],
+    picked: &[&Choice],
+    ids: &std::collections::HashMap<i64, u64>,
+    unit: &Unit,
+    name: &dyn Fn(usize) -> String,
+) -> Result<Document, String> {
+    let mut doc = sketches.clone();
+    let mut made = 0usize;
+    let mut last: Option<String> = None;
+    for (e, choice) in extrudes.iter().zip(picked) {
+        let sketch = *ids.get(&e.sketch).ok_or_else(|| format!("{}: its sketch was not imported", e.name))?;
+        let (operation, targets, body) = match (e.operation, &last) {
+            (F3dOperation::NewBody, _) => {
+                let body = name(made);
+                made += 1;
+                (Operation::NewBody, Vec::new(), Some(body))
+            }
+            (_, None) => return Err(format!("{}: nothing to act on", e.name)),
+            (op, Some(target)) => {
+                let operation = match op {
+                    F3dOperation::Join => Operation::Join,
+                    F3dOperation::Cut => Operation::Cut,
+                    _ => Operation::Intersect,
+                };
+                (operation, vec![target.as_str().into()], None)
+            }
+        };
+        let kind = FeatureKind::Extrude {
+            sketch: SketchId(sketch),
+            profiles: choice.profiles.clone(),
+            extent: extent(&e.extent, choice.against, unit),
+            operation,
+            targets,
+            thin: None,
+        };
+        let id = doc.add_feature(kind, Some(&e.name)).map_err(|err| format!("{}: {err}", e.name))?;
+        if let Some(body) = body {
+            if let Some(f) = doc.feature_mut(id) {
+                f.body_names = vec![body.clone()];
+            }
+            last = Some(body);
+        }
+    }
+    Ok(doc)
+}
+
+fn extent(e: &F3dExtent, against: bool, unit: &Unit) -> Extent {
+    let length = |mm: f64| Expr::from(unit.length(mm).as_str());
+    let split = |s: &Side| match s {
+        Side::Distance(mm) => (Some(*mm), false),
+        Side::ThroughAll => (None, true),
+    };
+    let (direction, (first, through), second, convention) = match e {
+        F3dExtent::One { side, positive } => {
+            let forward = positive.unwrap_or(!against);
+            (if forward { Direction::Positive } else { Direction::Negative }, split(side), None, ExtrudeConvention::LegacyPerSide)
+        }
+        F3dExtent::Two { one, two } => {
+            let (a, b) = (split(one), split(two));
+            // Through all both ways is a symmetric through all here.
+            if a.1 && b.1 {
+                (Direction::Symmetric, a, None, ExtrudeConvention::TotalDistance)
+            } else {
+                (Direction::Positive, a, b.0, ExtrudeConvention::LegacyPerSide)
+            }
+        }
+        F3dExtent::Symmetric { side, whole } => {
+            (Direction::Symmetric, split(side), None, if *whole { ExtrudeConvention::TotalDistance } else { ExtrudeConvention::LegacyPerSide })
+        }
+    };
+    // A second side through all with a first side of a distance.
+    let through2 = matches!(e, F3dExtent::Two { one: Side::Distance(_), two: Side::ThroughAll });
+    Extent {
+        distance: length(first.unwrap_or(10.0)),
+        convention,
+        direction,
+        distance2: second.map(length),
+        start_offset: None,
+        symmetric_offset: false,
+        through_all: through,
+        taper: None,
+        taper2: None,
+        to: None,
+        to_offset: None,
+        from: None,
+        second_follows_first: false,
+        through_all_to_corner: through,
+        through_all_by_direction: false,
+        corner: None,
+        to_body_apart: false,
+        through_all2: through2,
+        to2: None,
+        to_offset2: None,
+        from_level: false,
+        pick_clamped: false,
+        from_curved_level: false,
+        picked_placements: Vec::new(),
+        one_sided_direction: None,
+        to_ref: None,
+        from_ref: None,
+        extend_to_face: false,
+        to_snapped_face: false,
+    }
+}
+
+/// The `k`-element subsets of `0..n`, in order, at most `cap` of them.
+fn combinations(n: usize, k: usize, cap: usize) -> Vec<Vec<usize>> {
+    let mut out = Vec::new();
+    let mut pick: Vec<usize> = (0..k).collect();
+    if k == 0 || k > n {
+        return out;
+    }
+    loop {
+        out.push(pick.clone());
+        if out.len() >= cap {
+            return out;
+        }
+        // The rightmost index that can still move up.
+        let Some(i) = (0..k).rev().find(|&i| pick[i] < n - k + i) else { return out };
+        pick[i] += 1;
+        for j in i + 1..k {
+            pick[j] = pick[j - 1] + 1;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::combinations;
+
+    #[test]
+    fn combinations_are_every_subset_once() {
+        assert_eq!(combinations(4, 2, 100), vec![vec![0, 1], vec![0, 2], vec![0, 3], vec![1, 2], vec![1, 3], vec![2, 3]]);
+        assert_eq!(combinations(3, 3, 100), vec![vec![0, 1, 2]]);
+        assert_eq!(combinations(5, 2, 3).len(), 3);
+        assert!(combinations(2, 3, 100).is_empty());
+    }
+}

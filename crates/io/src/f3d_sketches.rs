@@ -26,14 +26,14 @@ const MAX_CONSTRAINTS: usize = 2000;
 const KEPT: f64 = 1e-4;
 
 /// The unit a dimension's parameter is written in: the Fusion design's own.
-struct Unit {
+pub(crate) struct Unit {
     name: &'static str,
     /// Millimetres in one.
     mm: f64,
 }
 
 impl Unit {
-    fn of(design: Option<&str>) -> Unit {
+    pub(crate) fn of(design: Option<&str>) -> Unit {
         match design {
             Some("in") => Unit { name: "in", mm: 25.4 },
             Some("ft") => Unit { name: "ft", mm: 304.8 },
@@ -44,13 +44,18 @@ impl Unit {
     }
 
     /// A length (mm) as a parameter's expression, to the nano-unit.
-    fn length(&self, mm: f64) -> String {
+    pub(crate) fn length(&self, mm: f64) -> String {
         format!("{} {}", round(mm / self.mm), self.name)
     }
 }
 
 /// The sketches of a Fusion design, as a design of sketch features in its root component.
 pub fn f3d_sketches(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
+    sketches_with_ids(bytes, file).map(|(design, _)| design)
+}
+
+/// [`f3d_sketches`], with the feature each sketch became, by its place in Fusion's timeline.
+pub(crate) fn sketches_with_ids(bytes: &[u8], file: &str) -> Result<(NativeDesign, HashMap<i64, u64>), String> {
     let name = std::path::Path::new(file).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| file.to_string());
     let unit = Unit::of(solidcraft_f3d::design_units(bytes, &name).as_deref());
     let read =
@@ -58,20 +63,27 @@ pub fn f3d_sketches(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
             .map_err(|e| e.to_string())?;
     let mut doc = Document::new("Fusion");
     let mut warnings = Vec::new();
+    let mut ids = HashMap::new();
     for s in read.iter().take(MAX_SKETCHES) {
         if !s.left_out.is_empty() {
             warnings.push(format!("{}: {} curves were left out ({})", s.name, s.left_out.len(), kinds(&s.left_out)));
         }
         match add(&mut doc, s, &unit) {
-            Ok((kept, total)) if kept < total => warnings.push(format!("{}: {kept} of its {total} constraints and dimensions came over", s.name)),
-            Ok(_) => {}
+            Ok((kept, total, id)) => {
+                if let Some(index) = s.index {
+                    ids.insert(index, id);
+                }
+                if kept < total {
+                    warnings.push(format!("{}: {kept} of its {total} constraints and dimensions came over", s.name));
+                }
+            }
             Err(e) => warnings.push(format!("{}: not imported: {e}", s.name)),
         }
     }
     if read.len() > MAX_SKETCHES {
         warnings.push(format!("only the first {MAX_SKETCHES} of the design's {} sketches were imported", read.len()));
     }
-    Ok(NativeDesign { doc, warnings })
+    Ok((NativeDesign { doc, warnings }, ids))
 }
 
 /// The kinds left out, each once, in the order first met.
@@ -85,8 +97,8 @@ fn kinds(left_out: &[String]) -> String {
     seen.join(", ")
 }
 
-/// Adds the sketch → (constraints kept, constraints read).
-fn add(doc: &mut Document, s: &F3dSketch, unit: &Unit) -> Result<(usize, usize), String> {
+/// Adds the sketch → (constraints kept, constraints read, its feature).
+fn add(doc: &mut Document, s: &F3dSketch, unit: &Unit) -> Result<(usize, usize, u64), String> {
     let v = |p: [f64; 3]| Vec3::new(p[0], p[1], p[2]);
     let (origin, x, y) = (v(s.origin), v(s.x), v(s.y));
     let plane = Plane::new(origin, x, y).ok_or("a degenerate plane")?;
@@ -117,8 +129,8 @@ fn add(doc: &mut Document, s: &F3dSketch, unit: &Unit) -> Result<(usize, usize),
     // Temporary while the reader is new: the dropped constraints in the name, for a report.
     let base = if dropped.is_empty() { s.name.clone() } else { format!("{} [dropped {}]", s.name, dropped.join("; ")) };
     let name = if doc.name_clash(&kind, &base) { solidcraft_doc::copy_name(&base, |n| doc.name_clash(&kind, n)) } else { base };
-    doc.add_feature(kind, Some(&name)).map_err(|e| e.to_string())?;
-    Ok((kept, total))
+    let id = doc.add_feature(kind, Some(&name)).map_err(|e| e.to_string())?;
+    Ok((kept, total, id))
 }
 
 /// The sketch's curves on shared points (an end two curves meet at is one point), and the

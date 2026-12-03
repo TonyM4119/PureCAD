@@ -15,6 +15,7 @@ use mitcad_f3d::F3dFile;
 use mitcad_f3d::convert::{ConvertedBody, Options};
 use mitcad_f3d::design::ir::{Dump, Mat4, OccurrenceNode};
 
+pub mod extrude;
 pub mod sketch;
 pub mod step;
 
@@ -76,6 +77,14 @@ pub fn read_sketches(bytes: &[u8], file: &str) -> Result<Vec<sketch::Sketch>, St
     let doc = F3dFile::from_bytes(bytes.to_vec()).map_err(|e| format!("{file}: not a Fusion 360 design: {e}"))?;
     let dump = mitcad_f3d::design::decode_streams(&doc, file)?.dump.ok_or_else(|| format!("{file}: the design's timeline could not be found"))?;
     Ok(sketch::sketches(&dump))
+}
+
+/// The extrusions of a Fusion design ([`extrude`]), in timeline order. An error names the first
+/// timeline item that makes or changes a body and is not an extrusion PureCAD rebuilds.
+pub fn read_extrudes(bytes: &[u8], file: &str) -> Result<Vec<extrude::Extrude>, String> {
+    let doc = F3dFile::from_bytes(bytes.to_vec()).map_err(|e| format!("{file}: not a Fusion 360 design: {e}"))?;
+    let dump = mitcad_f3d::design::decode_streams(&doc, file)?.dump.ok_or_else(|| format!("{file}: the design's timeline could not be found"))?;
+    extrude::extrudes(&dump)
 }
 
 /// The length unit a Fusion design was made in (`mm`, `cm`, `m`, `in` or `ft`), where the file

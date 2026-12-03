@@ -22,6 +22,7 @@ mod dxf;
 mod dxf_out;
 mod e57;
 mod excellon;
+mod f3d_design;
 mod f3d_sketches;
 pub mod formats;
 mod gerber;
@@ -100,6 +101,7 @@ pub mod mjcf;
 #[cfg(test)]
 mod mutate;
 mod native_cad;
+pub use f3d_design::f3d_design;
 pub use f3d_sketches::f3d_sketches;
 pub use native_cad::CadmpegOptions;
 pub use native_cad::DecalPlan;

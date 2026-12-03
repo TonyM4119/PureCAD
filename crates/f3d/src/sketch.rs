@@ -17,6 +17,8 @@ const MM: f64 = 10.0;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sketch {
     pub name: String,
+    /// Its place in the design's timeline, which an extrusion's profile names it by.
+    pub index: Option<i64>,
     /// The sketch plane in model space (mm): its origin and its unit x and y axes.
     pub origin: [f64; 3],
     pub x: [f64; 3],
@@ -88,14 +90,14 @@ pub fn sketches(dump: &Dump) -> Vec<Sketch> {
         .filter_map(|item| match &item.detail {
             Some(Detail::Sketch(detail)) => {
                 let name = item.name.clone().flatten().or_else(|| detail.name.clone().flatten()).unwrap_or_else(|| "Sketch".into());
-                sketch(detail, name)
+                sketch(detail, name, item.index)
             }
             _ => None,
         })
         .collect()
 }
 
-fn sketch(d: &SketchDetail, name: String) -> Option<Sketch> {
+fn sketch(d: &SketchDetail, name: String, timeline_index: Option<i64>) -> Option<Sketch> {
     if d.is_3d == Some(true) {
         return None;
     }
@@ -151,7 +153,7 @@ fn sketch(d: &SketchDetail, name: String) -> Option<Sketch> {
             driving: k.is_driving != Some(false),
         }
     }));
-    Some(Sketch { name, origin: scaled(origin), x: unit(x)?, y: unit(y)?, curves, constraints, left_out })
+    Some(Sketch { name, index: timeline_index, origin: scaled(origin), x: unit(x)?, y: unit(y)?, curves, constraints, left_out })
 }
 
 fn curve(c: &SketchCurve, at: &dyn Fn(&Option<Option<String>>) -> Option<[f64; 2]>) -> Option<Shape> {

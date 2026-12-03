@@ -564,6 +564,7 @@ pub fn native_cad_sketches(bytes: &[u8], file: &str) -> Result<NativeDesign, Str
 
 mod design;
 pub use design::NativeDesign;
+pub(crate) use design::match_against;
 
 mod usd;
 pub use usd::{USD_EXTS, is_usd_path};

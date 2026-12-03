@@ -1175,7 +1175,12 @@ impl Ctx<'_> {
 /// Bodies match when each rebuilt body has the volume, extent and centroid of one of the file's
 /// solids.
 /// Returns why they do not.
-pub(super) fn check_against(rebuilt: &[solidcraft_doc::kernel::Body], file: &[solidcraft_doc::kernel::Body]) -> Result<(), String> {
+pub(crate) fn check_against(rebuilt: &[solidcraft_doc::kernel::Body], file: &[solidcraft_doc::kernel::Body]) -> Result<(), String> {
+    match_against(rebuilt, file).map(|_| ())
+}
+
+/// [`check_against`], giving for each rebuilt body the index of the file's solid it matches.
+pub(crate) fn match_against(rebuilt: &[solidcraft_doc::kernel::Body], file: &[solidcraft_doc::kernel::Body]) -> Result<Vec<usize>, String> {
     if rebuilt.len() != file.len() {
         return Err(format!("it rebuilds {} solids where the file has {}", rebuilt.len(), file.len()));
     }
@@ -1184,24 +1189,28 @@ pub(super) fn check_against(rebuilt: &[solidcraft_doc::kernel::Body], file: &[so
         Ok((m.volume, m.bbox.min, m.bbox.max, m.centroid))
     };
     let mut theirs: Vec<Option<(f64, Vec3, Vec3, Vec3)>> = file.iter().map(|b| key(b).ok()).collect();
+    let mut out = Vec::with_capacity(rebuilt.len());
     for b in rebuilt {
         let (v, lo, hi, c) = key(b)?;
         let size = (hi - lo).len().max(1.0);
         let close = |a: Vec3, b: Vec3| (a - b).len() < 1e-4 * size;
-        let found = theirs.iter_mut().find(|t| {
+        let found = theirs.iter_mut().enumerate().find(|(_, t)| {
             t.as_ref()
                 .is_some_and(|(tv, tlo, thi, tc)| (v - tv).abs() <= 1e-4 * tv.abs().max(1.0) && close(lo, *tlo) && close(hi, *thi) && close(c, *tc))
         });
         match found {
-            Some(slot) => *slot = None,
+            Some((i, slot)) => {
+                *slot = None;
+                out.push(i);
+            }
             None => return Err(format!("a rebuilt solid (volume {:.3} mm³) matches none of the file's", v)),
         }
     }
-    Ok(())
+    Ok(out)
 }
 
 /// Bodies the document builds, by name, in its order.
-pub(super) fn evaluate(doc: &Document) -> Result<Vec<solidcraft_doc::kernel::Body>, String> {
+pub(crate) fn evaluate(doc: &Document) -> Result<Vec<solidcraft_doc::kernel::Body>, String> {
     let mut model = solidcraft_doc::Model::new();
     model.evaluate(doc);
     if let Some(r) = model.results.iter().find(|r| r.error.is_some()) {

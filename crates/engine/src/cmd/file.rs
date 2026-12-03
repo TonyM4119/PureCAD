@@ -733,7 +733,7 @@ pub(super) fn add_step(s: &mut Session, path: &str, name: Option<&str>, options:
     Ok(with_memory_warning(reply, warning))
 }
 
-/// Add a STEP, IGES or native CAD file's `bytes`. A FreeCAD file's sketches and features come in
+/// Add a STEP, IGES or native CAD file's `bytes`. A FreeCAD or Fusion file's sketches and features come in
 /// when they can all be rebuilt and build what the file holds; else its solids, saying why.
 fn add_step_bytes(
     s: &mut Session,
@@ -744,8 +744,10 @@ fn add_step_bytes(
     profiled: Option<solidcraft_profile::Mark>,
 ) -> Result<Value> {
     let mut not_rebuilt = None;
-    if options.history && solidcraft_io::is_freecad_path(path) {
-        match solidcraft_io::native_cad_design(bytes, path) {
+    let f3d = solidcraft_io::is_f3d_path(path);
+    if options.history && (f3d || solidcraft_io::is_freecad_path(path)) {
+        let rebuilt = if f3d { solidcraft_io::f3d_design(bytes, path) } else { solidcraft_io::native_cad_design(bytes, path) };
+        match rebuilt {
             // Inserting the rebuilt design can still fail: the target design may be at its
             // feature limit, or a rebuilt feature may not build beside what it holds. The
             // file's solids then come in as before, with the reason, and the design stays as
@@ -765,12 +767,12 @@ fn add_step_bytes(
     }
     let mut sf = solidcraft_io::step_import_feature_selection(bytes, path, options.names, options.reader, options.body_index)
         .map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
-    let freecad_history = not_rebuilt.is_some();
+    let freecad_history = not_rebuilt.is_some() && !f3d;
     sf.warnings.splice(0..0, not_rebuilt);
     let mut reply = add_read_step(s, path, name, options, sf, bytes, profiled)?;
     if freecad_history {
         add_file_sketches(s, solidcraft_io::native_cad_sketches(bytes, path), &mut reply);
-    } else if solidcraft_io::is_f3d_path(path) {
+    } else if f3d {
         add_file_sketches(s, solidcraft_io::f3d_sketches(bytes, path), &mut reply);
         sketches_before_import(s, &mut reply);
     }
@@ -1056,7 +1058,7 @@ fn add_rebuilt(
         features_added: Some(ids),
         // A rebuilt history has no restated STEP header to take it from: name the program the
         // file was read from.
-        system: "FreeCAD".to_string(),
+        system: if solidcraft_io::is_f3d_path(path) { "Fusion 360" } else { "FreeCAD" }.to_string(),
         content_sha256: {
             use sha2::{Digest, Sha256};
             format!("{:x}", Sha256::digest(bytes))
