@@ -153,7 +153,45 @@ fn sketch(d: &SketchDetail, name: String, timeline_index: Option<i64>) -> Option
             driving: k.is_driving != Some(false),
         }
     }));
-    Some(Sketch { name, index: timeline_index, origin: scaled(origin), x: unit(x)?, y: unit(y)?, curves, constraints, left_out })
+    Some(upright(Sketch { name, index: timeline_index, origin: scaled(origin), x: unit(x)?, y: unit(y)?, curves, constraints, left_out }))
+}
+
+/// The sketch turned half a turn in its plane when its y axis points down: Fusion can put a
+/// sketch on a face with its axes the other way round (x along world -X, y along world -Y on a
+/// top face), and editing it then turned the view upside down. Up is world +Y on a level plane
+/// and world +Z on any other. Half a turn keeps the sketch's handedness, so arcs keep their way
+/// round and horizontal and vertical stay so; only the coordinates change sign.
+fn upright(mut sk: Sketch) -> Sketch {
+    let n = [sk.x[1] * sk.y[2] - sk.x[2] * sk.y[1], sk.x[2] * sk.y[0] - sk.x[0] * sk.y[2], sk.x[0] * sk.y[1] - sk.x[1] * sk.y[0]];
+    let up = if n[2].abs() > 0.7 { [0.0, 1.0, 0.0] } else { [0.0, 0.0, 1.0] };
+    if sk.y[0] * up[0] + sk.y[1] * up[1] + sk.y[2] * up[2] >= -1e-9 {
+        return sk;
+    }
+    let turn = |p: &mut [f64; 2]| *p = [-p[0], -p[1]];
+    sk.x = sk.x.map(|v| -v);
+    sk.y = sk.y.map(|v| -v);
+    for c in &mut sk.curves {
+        match &mut c.shape {
+            Shape::Line { a, b } => {
+                turn(a);
+                turn(b);
+            }
+            Shape::Circle { c, .. } => turn(c),
+            Shape::Arc { c, a, b } => {
+                turn(c);
+                turn(a);
+                turn(b);
+            }
+        }
+    }
+    for k in &mut sk.constraints {
+        for e in &mut k.entities {
+            if let Entity::Point(p) = e {
+                turn(p);
+            }
+        }
+    }
+    sk
 }
 
 fn curve(c: &SketchCurve, at: &dyn Fn(&Option<Option<String>>) -> Option<[f64; 2]>) -> Option<Shape> {
@@ -206,5 +244,27 @@ mod tests {
         assert_eq!(scaled([0.0, 1.0, 2.5]), [0.0, 10.0, 25.0]);
         assert_eq!(unit([0.0, 3.0, 4.0]), Some([0.0, 0.6, 0.8]));
         assert_eq!(unit([0.0, 0.0, 0.0]), None);
+    }
+
+    #[test]
+    fn a_sketch_with_its_y_axis_down_is_turned_half_a_turn() {
+        let sketch = |x: [f64; 3], y: [f64; 3]| Sketch {
+            name: "S".into(),
+            index: None,
+            origin: [0.0; 3],
+            x,
+            y,
+            curves: vec![Curve { shape: Shape::Line { a: [1.0, 2.0], b: [3.0, 4.0] }, construction: false }],
+            constraints: vec![Constraint { kind: "Coincident".into(), entities: vec![Entity::Point([1.0, 2.0])], orientation: None, driving: true }],
+            left_out: Vec::new(),
+        };
+        // On a top face with x along -X and y along -Y: turned, the same points in the model.
+        let turned = upright(sketch([-1.0, 0.0, 0.0], [0.0, -1.0, 0.0]));
+        assert_eq!((turned.x, turned.y), ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]));
+        assert_eq!(turned.curves[0].shape, Shape::Line { a: [-1.0, -2.0], b: [-3.0, -4.0] });
+        assert_eq!(turned.constraints[0].entities[0], Entity::Point([-1.0, -2.0]));
+        // Already upright, and a wall with its y up: unchanged.
+        assert_eq!(upright(sketch([1.0, 0.0, 0.0], [0.0, 1.0, 0.0])).x, [1.0, 0.0, 0.0]);
+        assert_eq!(upright(sketch([1.0, 0.0, 0.0], [0.0, 0.0, 1.0])).y, [0.0, 0.0, 1.0]);
     }
 }
