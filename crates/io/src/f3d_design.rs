@@ -277,7 +277,7 @@ fn extent(e: &F3dExtent, against: bool, unit: &Unit) -> Extent {
     let length = |mm: f64| Expr::from(unit.length(mm).as_str());
     let split = |s: &Side| match s {
         Side::Distance(mm) => (Some(*mm), false),
-        Side::ThroughAll => (None, true),
+        Side::ThroughAll | Side::ToObject => (None, true),
     };
     let (direction, (first, through), second, convention) = match e {
         F3dExtent::One { side, positive } => {
@@ -298,7 +298,7 @@ fn extent(e: &F3dExtent, against: bool, unit: &Unit) -> Extent {
         }
     };
     // A second side through all with a first side of a distance.
-    let through2 = matches!(e, F3dExtent::Two { one: Side::Distance(_), two: Side::ThroughAll });
+    let through2 = matches!(e, F3dExtent::Two { one: Side::Distance(_), two: Side::ThroughAll | Side::ToObject });
     Extent {
         distance: length(first.unwrap_or(10.0)),
         convention,

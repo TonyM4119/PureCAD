@@ -84,11 +84,14 @@ pub enum Extent {
     Symmetric { side: Side, whole: bool },
 }
 
-/// A side's distance (mm), or through all.
+/// A side's distance (mm), through all, or up to a face or body ("To Object").
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Side {
     Distance(f64),
     ThroughAll,
+    /// Up to an object the decoding does not name: the caller builds it through all, which is the
+    /// same where the object is the far face of the body, and keeps it only if it matches.
+    ToObject,
 }
 
 /// The design's extrusions, fillets and chamfers, in timeline order, leaving out those rolled
@@ -178,6 +181,7 @@ fn extrude(d: &ExtrudeDetail, name: &str, index: Option<i64>) -> Result<Extrude,
                 value(def.distance.as_ref()).map(|cm| Side::Distance(cm.abs() * MM)).ok_or_else(|| format!("{name}: no distance"))
             }
             Some("ThroughAllExtentDefinition") => Ok(Side::ThroughAll),
+            Some("ToEntityExtentDefinition") => Ok(Side::ToObject),
             Some(other) => Err(no(&format!("an extent {}", other.trim_end_matches("ExtentDefinition")))),
             None => Err(format!("{name}: no extent")),
         }
