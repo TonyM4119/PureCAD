@@ -692,7 +692,7 @@ fn box_iges(native: &str) -> String {
     let field = "7Hbox.igs,7HPureCAD,16H";
     assert!(global.contains(field), "{global}");
     let holl = if native.is_empty() { String::new() } else { format!("{}H{native}", native.len()) };
-    let global: Vec<char> = global.replacen(field, &format!("7Hbox.igs,{holl},19H"), 1).chars().collect();
+    let global: Vec<char> = global.replacen(field, &format!("7Hbox.igs,{holl},16H"), 1).chars().collect();
     let mut out = String::new();
     let mut lines = 0;
     for l in text.lines() {

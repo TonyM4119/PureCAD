@@ -432,7 +432,7 @@ fn shape_problems_are_issues() {
     assert_eq!(long, vec!["`through_all` must be true or false"]);
     assert_eq!(messages(&c.check(&json!([1, 2, 3]))), vec!["parameters must be an object"]);
     assert!(c.check(&json!(null)).is_empty(), "null is read as {{}}, which the handler then judges");
-    let many: serde_json::Map<String, Value> = (0..70).map(|i| (format!("k{i}"), json!(1))).collect();
+    let many: serde_json::Map<String, Value> = (0..200).map(|i| (format!("k{i}"), json!(1))).collect();
     assert!(messages(&c.check(&Value::Object(many))).iter().any(|m| m.starts_with("too many parameters")));
 }
 
