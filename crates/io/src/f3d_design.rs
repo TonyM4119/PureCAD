@@ -89,7 +89,9 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
                 .filter_map(|indices| solidcraft_doc::capture_profile_selection(ss, indices).ok())
                 .collect()
         };
-        let ways: &[bool] = if matches!(e.extent, F3dExtent::One { positive: None, .. }) { &[false, true] } else { &[false] };
+        // A one-sided extrusion is tried the way the file gives too: what the decoding reads as
+        // its direction is not certain (a cut through all from a sketch on a face).
+        let ways: &[bool] = if matches!(e.extent, F3dExtent::One { .. }) { &[false, true] } else { &[false] };
         let list: Vec<Choice> = picks.iter().flat_map(|p| ways.iter().map(|&against| Choice { profiles: p.clone(), against })).collect();
         if list.is_empty() {
             return Err(format!("{}: its profiles could not be picked", e.name));
@@ -265,7 +267,7 @@ fn extent(e: &F3dExtent, against: bool, unit: &Unit) -> Extent {
     };
     let (direction, (first, through), second, convention) = match e {
         F3dExtent::One { side, positive } => {
-            let forward = positive.unwrap_or(!against);
+            let forward = positive.unwrap_or(true) != against;
             (if forward { Direction::Positive } else { Direction::Negative }, split(side), None, ExtrudeConvention::LegacyPerSide)
         }
         F3dExtent::Two { one, two } => {
