@@ -896,6 +896,15 @@ pub(crate) fn add_design_in(s: &mut Session, design: &solidcraft_io::NativeDesig
     let mut bodies: BTreeMap<String, String> = BTreeMap::new();
     let mut used: BTreeSet<String> = s.model.state().bodies.iter().map(|b| b.name.clone()).collect();
     let mut made = Vec::new();
+    // The file's own named parameters (a Fusion design's `width`), which its dimensions and
+    // features use by name: one the design already has is used as it is.
+    for p in source.params.iter().filter(|p| !p.model) {
+        if s.doc.param(&p.name).is_none() {
+            let unit = (!p.unit.is_empty()).then_some(p.unit.as_str());
+            let comment = (!p.comment.is_empty()).then_some(p.comment.as_str());
+            s.doc_mut().add_user_param(&p.name, &p.expr, unit, comment)?;
+        }
+    }
     for f in &source.features {
         let mut kind = f.kind.clone();
         kind.remap_refs(&sketches, &names);

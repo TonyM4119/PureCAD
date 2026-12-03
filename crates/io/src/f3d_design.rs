@@ -15,7 +15,7 @@ use solidcraft_doc::{
     SketchId,
 };
 use solidcraft_f3d::extrude::{
-    Copies, Edges, Extent as F3dExtent, Feature, Layout, MirrorPlane, Move, Operation as F3dOperation, Pattern, Side, Size,
+    Copies, Edges, Extent as F3dExtent, Extrude, Feature, Layout, MirrorPlane, Move, Operation as F3dOperation, Pattern, Side, Size,
 };
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::api::record::{Plane, Vec3};
@@ -47,8 +47,10 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
     if new_bodies == 0 || new_bodies > MAX_BODIES {
         return Err(format!("{new_bodies} extrusions make a new body (1 to {MAX_BODIES} are rebuilt)"));
     }
-    let unit = Unit::of(solidcraft_f3d::design_units(bytes, &name).as_deref());
+    let mut unit = Unit::of(solidcraft_f3d::design_units(bytes, &name).as_deref());
     let (sketches, ids, projected) = crate::f3d_sketches::sketches_projected(bytes, file)?;
+    // Fusion's user parameters, brought in with the sketches: an extrusion's distance may use them.
+    unit.params = sketches.doc.params.iter().filter(|p| !p.model).map(|p| p.name.clone()).collect();
 
     // The file's own bodies, to compare with.
     let file_solids = crate::step_import_feature_named(bytes, file, crate::StepNames::Solid).map_err(|e| e.to_string())?;
@@ -235,7 +237,7 @@ fn build(
         let kind = FeatureKind::Extrude {
             sketch: SketchId(sketch),
             profiles: choice.profiles.clone(),
-            extent: extent(&e.extent, choice.against, unit),
+            extent: extent(&e.extent, choice.against, unit, &expressions(&mut doc, e, unit)),
             operation,
             targets,
             thin: None,
@@ -533,8 +535,32 @@ fn round(v: f64) -> f64 {
     (v * 1e9).round() / 1e9
 }
 
-fn extent(e: &F3dExtent, against: bool, unit: &Unit) -> Extent {
+/// An extrusion's distances as typed in Fusion (`border / 2`), first side then second, where
+/// one uses a user parameter and gives the distance.
+fn expressions(doc: &mut Document, e: &Extrude, unit: &Unit) -> [Option<String>; 2] {
+    let mm = |s: Side| match s {
+        Side::Distance(mm) => Some(mm),
+        _ => None,
+    };
+    let sides = match e.extent {
+        F3dExtent::One { side, .. } | F3dExtent::Symmetric { side, .. } => [mm(side), None],
+        F3dExtent::Two { one, two } => [mm(one), mm(two)],
+    };
+    let mut out = [None, None];
+    for (i, slot) in out.iter_mut().enumerate() {
+        let (Some(value), Some(expr)) = (sides[i], unit.fusion(e.expressions[i].as_deref())) else { continue };
+        // A trial parameter only: kept out of the design.
+        if let Some(name) = crate::f3d_sketches::model_param_valued(doc, &expr, "mm", value) {
+            let _ = doc.remove_param(&name);
+            *slot = Some(expr);
+        }
+    }
+    out
+}
+
+fn extent(e: &F3dExtent, against: bool, unit: &Unit, typed: &[Option<String>; 2]) -> Extent {
     let length = |mm: f64| Expr::from(unit.length(mm).as_str());
+    let side = |i: usize, mm: f64| typed[i].as_deref().map_or_else(|| length(mm), Expr::from);
     let split = |s: &Side| match s {
         Side::Distance(mm) => (Some(*mm), false),
         Side::ThroughAll | Side::ToObject => (None, true),
@@ -560,10 +586,10 @@ fn extent(e: &F3dExtent, against: bool, unit: &Unit) -> Extent {
     // A second side through all with a first side of a distance.
     let through2 = matches!(e, F3dExtent::Two { one: Side::Distance(_), two: Side::ThroughAll | Side::ToObject });
     Extent {
-        distance: length(first.unwrap_or(10.0)),
+        distance: first.map_or_else(|| length(10.0), |mm| side(0, mm)),
         convention,
         direction,
-        distance2: second.map(length),
+        distance2: second.map(|mm| side(1, mm)),
         start_offset: None,
         symmetric_offset: false,
         through_all: through,

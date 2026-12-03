@@ -123,6 +123,9 @@ pub struct Extrude {
     pub profiles: usize,
     pub operation: Operation,
     pub extent: Extent,
+    /// The expressions of its distances as typed in Fusion (`border / 2`), first side then the
+    /// second, where the file has them.
+    pub expressions: [Option<String>; 2],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -269,7 +272,18 @@ fn extrude(d: &ExtrudeDetail, name: &str, index: Option<i64>) -> Result<Extrude,
         let one = d.extent_one.as_ref();
         Extent::One { side: side(one)?, positive: one.and_then(|x| x.is_positive_direction) }
     };
-    Ok(Extrude { name: name.to_string(), index, sketch, profiles: profiles.len(), operation, extent })
+    let expression = |def: Option<&Definition>| match def.and_then(|d| d.distance.as_ref()) {
+        Some(Reference::Parameter(p)) => p.expression.clone(),
+        _ => None,
+    };
+    let expressions = if d.extent_type.as_deref() == Some("SymmetricFeatureExtentType") {
+        [expression(d.symmetric_extent.as_ref().or(d.extent_one.as_ref())), None]
+    } else if matches!(extent, Extent::Two { .. }) && d.extent_one.as_ref().and_then(|x| x.is_positive_direction) == Some(false) {
+        [expression(d.extent_two.as_ref()), expression(d.extent_one.as_ref())]
+    } else {
+        [expression(d.extent_one.as_ref()), expression(d.extent_two.as_ref())]
+    };
+    Ok(Extrude { name: name.to_string(), index, sketch, expressions, profiles: profiles.len(), operation, extent })
 }
 
 fn fillet(d: &FilletDetail, name: &str) -> Result<Edges, String> {

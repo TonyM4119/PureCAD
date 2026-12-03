@@ -42,6 +42,8 @@ pub struct Constraint {
     pub orientation: Option<String>,
     /// False for a dimension Fusion only shows (driven); constraints are always true.
     pub driving: bool,
+    /// A dimension's expression as typed in Fusion (`width / 2`, `12 in`), where the file has it.
+    pub expression: Option<String>,
 }
 
 /// What a constraint holds.
@@ -147,7 +149,9 @@ fn sketch(d: &SketchDetail, name: String, timeline_index: Option<i64>) -> Option
         .as_deref()
         .unwrap_or(&[])
         .iter()
-        .filter_map(|k| Some(Constraint { kind: k.constraint_type.clone()?, entities: entities(&k.refs), orientation: None, driving: true }))
+        .filter_map(|k| {
+            Some(Constraint { kind: k.constraint_type.clone()?, entities: entities(&k.refs), orientation: None, driving: true, expression: None })
+        })
         .collect();
     constraints.extend(d.dimensions.as_deref().unwrap_or(&[]).iter().map(|k| {
         Constraint {
@@ -157,6 +161,10 @@ fn sketch(d: &SketchDetail, name: String, timeline_index: Option<i64>) -> Option
             entities: entities(&k.refs),
             orientation: k.props.as_ref().and_then(|p| p.get("orientation")).and_then(|o| o.as_str()).map(str::to_string),
             driving: k.is_driving != Some(false),
+            expression: k.parameter.clone().flatten().and_then(|r| match r {
+                mitcad_f3d::design::ir::Reference::Parameter(p) => p.expression,
+                _ => None,
+            }),
         }
     }));
     Some(upright(Sketch { name, index: timeline_index, origin: scaled(origin), x: unit(x)?, y: unit(y)?, curves, constraints, left_out }))
@@ -261,7 +269,13 @@ mod tests {
             x,
             y,
             curves: vec![Curve { shape: Shape::Line { a: [1.0, 2.0], b: [3.0, 4.0] }, construction: false, reference: false }],
-            constraints: vec![Constraint { kind: "Coincident".into(), entities: vec![Entity::Point([1.0, 2.0])], orientation: None, driving: true }],
+            constraints: vec![Constraint {
+                kind: "Coincident".into(),
+                entities: vec![Entity::Point([1.0, 2.0])],
+                orientation: None,
+                driving: true,
+                expression: None,
+            }],
             left_out: Vec::new(),
         };
         // On a top face with x along -X and y along -Y: turned, the same points in the model.

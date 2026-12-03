@@ -765,8 +765,15 @@ fn add_step_bytes(
             Err(why) => not_rebuilt = Some(format!("the feature history was not rebuilt, so the file's solids were imported instead: {why}")),
         }
     }
-    let mut sf = solidcraft_io::step_import_feature_selection(bytes, path, options.names, options.reader, options.body_index)
-        .map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
+    let mut sf = match solidcraft_io::step_import_feature_selection(bytes, path, options.names, options.reader, options.body_index) {
+        Ok(sf) => sf,
+        // A Fusion design with sketches and no body yet: its sketches, on their own.
+        Err(e) if f3d => match solidcraft_io::f3d_sketches(bytes, path) {
+            Ok(design) if !design.doc.features.is_empty() => return add_rebuilt(s, path, name, options, &design, bytes),
+            _ => return Err(EngineError::Other(format!("{path}: {e}"))),
+        },
+        Err(e) => return Err(EngineError::Other(format!("{path}: {e}"))),
+    };
     let freecad_history = not_rebuilt.is_some() && !f3d;
     // Temporary while the Fusion rebuild is new: why it was not rebuilt, in the import's name,
     // where the history bar shows it after the warning has gone.

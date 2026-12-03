@@ -79,6 +79,35 @@ pub fn read_sketches(bytes: &[u8], file: &str) -> Result<Vec<sketch::Sketch>, St
     Ok(sketch::sketches(&dump))
 }
 
+/// A user parameter of a Fusion design: its name, its expression as typed (`12 in`,
+/// `width / 6`), its unit (`in`, `deg`, empty) and its comment.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Parameter {
+    pub name: String,
+    pub expression: String,
+    pub unit: String,
+    pub comment: String,
+}
+
+/// The design's user parameters, in the file's order (one may use those before it).
+pub fn read_parameters(bytes: &[u8], file: &str) -> Result<Vec<Parameter>, String> {
+    let doc = F3dFile::from_bytes(bytes.to_vec()).map_err(|e| format!("{file}: not a Fusion 360 design: {e}"))?;
+    let design = mitcad_f3d::design::decode_streams(&doc, file)?;
+    let Some(dump) = design.dump.as_ref() else { return Ok(Vec::new()) };
+    let user = dump.parameters.as_ref().and_then(|p| p.user.as_deref()).unwrap_or(&[]);
+    Ok(user
+        .iter()
+        .filter_map(|p| {
+            Some(Parameter {
+                name: p.name.clone()?,
+                expression: p.expression.clone()?,
+                unit: p.unit.clone().unwrap_or_default(),
+                comment: p.comment.clone().unwrap_or_default(),
+            })
+        })
+        .collect())
+}
+
 /// The extrusions, fillets and chamfers of a Fusion design ([`extrude`]), in timeline order,
 /// with their edges found in the bodies' history. An error names the first timeline item that
 /// makes or changes a body and is not one PureCAD rebuilds.
@@ -171,6 +200,13 @@ fn parts(doc: &F3dFile, dump: Option<&Dump>, options: &Options, warnings: &mut V
         } else {
             slot.1 = Some(b.entry);
         }
+    }
+    // A design with no bodies at all (only sketches): every component lists none and the design
+    // names no body. The file can still hold a blob (a sketch's filled profiles, a body since
+    // deleted), which is not a body of the design.
+    let components = dump.and_then(|d| d.components.as_deref()).unwrap_or(&[]);
+    if looks.is_empty() && !components.is_empty() && components.iter().all(|c| c.bodies.as_ref().is_some_and(|b| b.is_empty())) {
+        return BTreeMap::new();
     }
     let mut unnamed = 0usize;
     for (guid, (history, plain)) in blobs {

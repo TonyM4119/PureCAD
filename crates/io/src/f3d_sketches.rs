@@ -30,17 +30,41 @@ pub(crate) struct Unit {
     name: &'static str,
     /// Millimetres in one.
     mm: f64,
+    /// The design's user parameters (Fusion's, brought in), which a dimension's or a feature's
+    /// expression as typed in Fusion may use.
+    pub(crate) params: HashSet<String>,
 }
 
 impl Unit {
     pub(crate) fn of(design: Option<&str>) -> Unit {
         match design {
-            Some("in") => Unit { name: "in", mm: 25.4 },
-            Some("ft") => Unit { name: "ft", mm: 304.8 },
-            Some("cm") => Unit { name: "cm", mm: 10.0 },
-            Some("m") => Unit { name: "m", mm: 1000.0 },
-            _ => Unit { name: "mm", mm: 1.0 },
+            Some("in") => Unit { name: "in", mm: 25.4, params: HashSet::new() },
+            Some("ft") => Unit { name: "ft", mm: 304.8, params: HashSet::new() },
+            Some("cm") => Unit { name: "cm", mm: 10.0, params: HashSet::new() },
+            Some("m") => Unit { name: "m", mm: 1000.0, params: HashSet::new() },
+            _ => Unit { name: "mm", mm: 1.0, params: HashSet::new() },
         }
+    }
+
+    /// Fusion's expression for a value, when it uses one of the design's user parameters
+    /// (`width / 2`), so the value keeps following it: every name in it is a parameter, a unit
+    /// or a function. The caller still checks it gives the value.
+    pub(crate) fn fusion(&self, expression: Option<&str>) -> Option<String> {
+        const WORDS: &[&str] = &[
+            "mm", "cm", "m", "um", "km", "in", "inch", "ft", "foot", "yd", "mi", "deg", "rad", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan",
+            "abs", "min", "max", "floor", "ceil", "round", "exp", "ln", "log", "pi", "PI",
+        ];
+        let e = expression?.trim();
+        if e.is_empty() || e.len() > 500 {
+            return None;
+        }
+        let names: Vec<&str> = e
+            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .filter(|w| w.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_'))
+            .collect();
+        let uses = names.iter().any(|n| self.params.contains(*n));
+        let known = names.iter().all(|n| self.params.contains(*n) || WORDS.contains(n));
+        (uses && known).then(|| e.to_string())
     }
 
     /// A length (mm) as a parameter's expression, to the nano-unit.
@@ -69,6 +93,17 @@ pub(crate) fn sketches_projected(bytes: &[u8], file: &str) -> Result<(NativeDesi
             .map_err(|e| e.to_string())?;
     let mut doc = Document::new("Fusion");
     let mut warnings = Vec::new();
+    // Fusion's user parameters, by name, before the sketches that use them.
+    let mut unit = unit;
+    for p in solidcraft_f3d::read_parameters(bytes, &name).unwrap_or_default().iter().take(1000) {
+        let unit_name = (!p.unit.is_empty() && p.unit != "Text").then_some(p.unit.as_str());
+        match doc.add_user_param(&p.name, &p.expression, unit_name, (!p.comment.is_empty()).then_some(p.comment.as_str())) {
+            Ok(()) => {
+                unit.params.insert(p.name.clone());
+            }
+            Err(e) => warnings.push(format!("parameter {}: not brought in: {e}", p.name)),
+        }
+    }
     let mut ids = HashMap::new();
     let mut projected = HashMap::new();
     for s in read.iter().take(MAX_SKETCHES) {
@@ -168,7 +203,10 @@ fn build(s: &F3dSketch, doc: &mut Document, unit: &Unit, native: bool) -> Result
         points.insert(key, i);
         Ok(i)
     };
-    let plans = if native { offset_plans(s) } else { Vec::new() };
+    let mut plans = if native { offset_plans(s) } else { Vec::new() };
+    for plan in &mut plans {
+        plan.expression = offset_expression(s, unit);
+    }
     let outputs: HashSet<usize> = plans.iter().filter(|p| !p.lines).flat_map(|p| p.outputs.iter().copied()).collect();
     let mut curve_of: Vec<usize> = Vec::with_capacity(s.curves.len());
     for (index, c) in s.curves.iter().enumerate() {
@@ -266,8 +304,9 @@ fn build(s: &F3dSketch, doc: &mut Document, unit: &Unit, native: bool) -> Result
         let tried = readings.len();
         let mut done = false;
         let mut why = String::new();
+        let expr = unit.fusion(k.expression.as_deref());
         for candidate in readings {
-            if let Some((d, _)) = try_add_with(&mut sk, doc, candidate, dof, &geometry, None, &mut why, unit)? {
+            if let Some((d, _)) = try_add_with(&mut sk, doc, candidate, dof, &geometry, expr.clone(), &mut why, unit)? {
                 dof = d;
                 kept += 1;
                 done = true;
@@ -498,7 +537,13 @@ fn try_add_with(
     let param = match k.value() {
         Some(v) => {
             let (e, kind) = if k.is_angle() { (format!("{} deg", round(v.to_degrees())), "deg") } else { (unit.length(v), "mm") };
-            Some(doc.new_model_param(&expr.unwrap_or(e), kind).map_err(|e| e.to_string())?)
+            // Another expression (a parameter's name, Fusion's `width / 2`) only where it gives
+            // the value: else the value.
+            let given = expr.and_then(|x| model_param_valued(doc, &x, kind, v));
+            match given {
+                Some(name) => Some(name),
+                None => Some(doc.new_model_param(&e, kind).map_err(|e| e.to_string())?),
+            }
         }
         None => None,
     };
@@ -532,6 +577,30 @@ fn try_add_with(
     Ok(None)
 }
 
+/// A model parameter written as `expr`, when it parses and gives `value` (mm or radians) → its
+/// name; else none is left behind.
+pub(crate) fn model_param_valued(doc: &mut Document, expr: &str, kind: &str, value: f64) -> Option<String> {
+    model_param_exact(doc, expr, kind, value).or_else(|| {
+        // An inward offset is `-border` in Fusion and a distance with a side here: the
+        // expression without its sign, when that gives the distance.
+        let unsigned = expr.trim().strip_prefix('-')?.trim();
+        model_param_exact(doc, unsigned, kind, value)
+    })
+}
+
+fn model_param_exact(doc: &mut Document, expr: &str, kind: &str, value: f64) -> Option<String> {
+    if expr.trim().is_empty() {
+        return None;
+    }
+    let name = doc.new_model_param(expr, kind).ok()?;
+    let got = doc.param_values().0.get(&name).map(|v| v.v);
+    if got.is_some_and(|g| (g - value).abs() <= 1e-6 * value.abs().max(1.0)) {
+        return Some(name);
+    }
+    let _ = doc.remove_param(&name);
+    None
+}
+
 /// A value as a parameter's expression writes it: to the nanometre (or nano-degree).
 fn round(v: f64) -> f64 {
     let r = (v * 1e9).round() / 1e9;
@@ -547,6 +616,14 @@ struct OffsetPlan {
     /// Every curve a line: Fusion's output lines are kept and become the offset's
     /// ([`polygon_offset`]); otherwise the offset makes its own curves ([`native_offset`]).
     lines: bool,
+    /// The offset distance's expression as typed in Fusion, when it uses a user parameter.
+    expression: Option<String>,
+}
+
+/// The expression of the sketch's offset distance as typed in Fusion (`border`), when it uses a
+/// user parameter: the first offset dimension's.
+fn offset_expression(s: &F3dSketch, unit: &Unit) -> Option<String> {
+    s.constraints.iter().filter(|k| k.kind == "SketchOffsetCurvesDimension").find_map(|k| unit.fusion(k.expression.as_deref()))
 }
 
 /// Fusion's offsets, each split into its sources and its outputs: the offset's curves fall into
@@ -609,7 +686,7 @@ fn offset_plans(s: &F3dSketch) -> Vec<OffsetPlan> {
             let (a, b) = (loops.swap_remove(0), loops.swap_remove(0));
             let (sources, outputs) = if held(&a) >= held(&b) { (a, b) } else { (b, a) };
             let lines = curves.iter().all(|c| matches!(s.curves.get(*c).map(|c| c.shape), Some(Shape::Line { .. })));
-            Some(OffsetPlan { constraint: i, sources, outputs, lines })
+            Some(OffsetPlan { constraint: i, sources, outputs, lines, expression: None })
         })
         .collect()
 }
@@ -699,7 +776,10 @@ fn native_offset(sk: &mut Sketch, doc: &mut Document, s: &F3dSketch, plan: &Offs
             }
         }
         let output = created.curves.first().cloned().ok_or("the offset made no curves")?;
-        let param = doc.new_model_param(&unit.length(distance), "mm").map_err(|e| e.to_string())?;
+        let param = match model_param_valued(doc, &offset_expression(s, unit).unwrap_or_default(), "mm", distance) {
+            Some(p) => p,
+            None => doc.new_model_param(&unit.length(distance), "mm").map_err(|e| e.to_string())?,
+        };
         trial
             .add_constraint(ConstraintKind::OffsetDistance { output, value: distance, reverse: d < 0.0 }, Some(param.clone()))
             .map_err(|e| e.to_string())?;
@@ -765,7 +845,10 @@ fn polygon_offset(sk: &mut Sketch, doc: &mut Document, plan: &OffsetPlan, curve_
     trial.offsets.push(solidcraft_doc::sketch::OffsetChain { sources, outputs: outputs.clone(), distance: d, closed: true, topology: None });
     trial.refresh_offsets().map_err(|e| e.to_string())?;
     let output = outputs.first().cloned().ok_or("the offset has no lines")?;
-    let param = doc.new_model_param(&unit.length(d.abs()), "mm").map_err(|e| e.to_string())?;
+    let param = match model_param_valued(doc, &plan.expression.clone().unwrap_or_default(), "mm", d.abs()) {
+        Some(p) => p,
+        None => doc.new_model_param(&unit.length(d.abs()), "mm").map_err(|e| e.to_string())?,
+    };
     trial
         .add_constraint(ConstraintKind::OffsetDistance { output, value: d.abs(), reverse: d < 0.0 }, Some(param.clone()))
         .map_err(|e| e.to_string())?;
