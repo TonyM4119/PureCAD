@@ -797,9 +797,10 @@ pub struct Dialog {
     /// Hidden face-profile sources shown only for this editor's lifetime. Visibility itself is
     /// unchanged, so OK, Cancel, failed apply and replacing the dialog cannot leak an override.
     pub(crate) edit_source_bodies: Vec<String>,
-    /// The Origin, shown while this editor is open because the feature refers to one of its
-    /// planes (a Mirror in YZ, ...), as for hidden source bodies: visibility itself is unchanged.
-    pub(crate) edit_shows_origin: bool,
+    /// The origin plane the edited feature refers to (a Mirror in YZ), drawn while this editor is
+    /// open even when the Origin is hidden, as for hidden source bodies: visibility itself is
+    /// unchanged.
+    pub(crate) edit_origin_plane: Option<String>,
     /// Values at the start of a face manipulator gesture, discarded when the drag ends.
     face_drag: Option<std::sync::Arc<transform_face::DragStart>>,
     /// A user pick or clear makes the profile selector explicit, even if all are reselected.
@@ -1203,7 +1204,7 @@ impl Dialog {
             error: None,
             editing: None,
             edit_source_bodies: Vec::new(),
-            edit_shows_origin: false,
+            edit_origin_plane: None,
             face_drag: None,
             profile_selection_changed: false,
             focus: true,
@@ -11959,7 +11960,7 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
     // origin plane, the body for one of its faces.
     if let FeatureKind::Mirror { plane, .. } = &f.kind {
         match plane_sel(s, plane) {
-            Some(Sel::Plane { name }) if matches!(name.as_str(), "XY" | "XZ" | "YZ") => d.edit_shows_origin = true,
+            Some(Sel::Plane { name }) if matches!(name.as_str(), "XY" | "XZ" | "YZ") => d.edit_origin_plane = Some(name),
             Some(Sel::Face { body, .. }) if st.body(&body).is_some() && (!s.body_visible(&body) || s.display_opacity(&body) <= 0.0) => {
                 d.edit_source_bodies.push(body);
             }

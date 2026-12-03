@@ -4407,9 +4407,9 @@ impl SolveApp {
     /// model (a plane inside a body stays visible), even when the browser hides it — except the
     /// origin planes for Project ([`SolveApp::picking_project_geometry`], #10778), which keep a
     /// hidden Origin hidden. A dialog editing a feature that refers to an origin plane (a Mirror
-    /// in YZ) shows it too while it is open, as Fusion does.
+    /// in YZ) draws that one plane while it is open ([`viewport::origin_planes`]).
     pub fn origin_visible(&self) -> bool {
-        self.origin_shown() || self.picking_plane() || self.dialog.as_ref().is_some_and(|d| d.edit_shows_origin)
+        self.origin_shown() || self.picking_plane()
     }
 
     /// Is Create Sketch open, waiting for its plane?

@@ -4714,6 +4714,15 @@ pub(crate) fn origin_axis_size_at(app: &SolveApp, at: Vec3) -> f64 {
 
 /// Origin planes and axes currently shown, sized for the view: (name, normal, quad).
 pub fn origin_planes(app: &SolveApp) -> Vec<(&'static str, Vec3, [Vec3; 4])> {
+    // A dialog editing a feature that refers to an origin plane (a Mirror in YZ) draws that plane
+    // while it is open, as Fusion does, even with the Origin hidden.
+    let edited = app.dialog.as_ref().and_then(|d| d.edit_origin_plane.as_deref());
+    if let Some(name) = edited
+        && !app.origin_shown()
+        && !app.picking_plane()
+    {
+        return origin_quads(origin_plane_size(app)).into_iter().filter(|(n, _, _)| *n == name).collect();
+    }
     if !app.origin_visible() {
         return Vec::new();
     }
