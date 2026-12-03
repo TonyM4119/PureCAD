@@ -146,7 +146,7 @@ fn build(s: &F3dSketch, doc: &mut Document, unit: &Unit, native: bool) -> Result
         Ok(i)
     };
     let plans = if native { offset_plans(s) } else { Vec::new() };
-    let outputs: HashSet<usize> = plans.iter().flat_map(|p| p.outputs.iter().copied()).collect();
+    let outputs: HashSet<usize> = plans.iter().filter(|p| !p.lines).flat_map(|p| p.outputs.iter().copied()).collect();
     let mut curve_of: Vec<usize> = Vec::with_capacity(s.curves.len());
     for (index, c) in s.curves.iter().enumerate() {
         // An offset's output comes from the offset itself.
@@ -167,7 +167,11 @@ fn build(s: &F3dSketch, doc: &mut Document, unit: &Unit, native: bool) -> Result
     }
 
     for plan in &plans {
-        native_offset(&mut sk, doc, s, plan, &mut curve_of, unit)?;
+        if plan.lines {
+            polygon_offset(&mut sk, doc, plan, &curve_of, unit)?;
+        } else {
+            native_offset(&mut sk, doc, s, plan, &mut curve_of, unit)?;
+        }
     }
 
     // Constraints: the first of each one's readings that the sketch keeps.
@@ -508,6 +512,9 @@ struct OffsetPlan {
     constraint: usize,
     sources: Vec<usize>,
     outputs: Vec<usize>,
+    /// Every curve a line: Fusion's output lines are kept and become the offset's
+    /// ([`polygon_offset`]); otherwise the offset makes its own curves ([`native_offset`]).
+    lines: bool,
 }
 
 /// Fusion's offsets, each split into its sources and its outputs: the offset's curves fall into
@@ -569,7 +576,8 @@ fn offset_plans(s: &F3dSketch) -> Vec<OffsetPlan> {
             let held = |l: &Vec<usize>| l.iter().map(|c| uses.get(c).copied().unwrap_or(0)).sum::<usize>();
             let (a, b) = (loops.swap_remove(0), loops.swap_remove(0));
             let (sources, outputs) = if held(&a) >= held(&b) { (a, b) } else { (b, a) };
-            Some(OffsetPlan { constraint: i, sources, outputs })
+            let lines = curves.iter().all(|c| matches!(s.curves.get(*c).map(|c| c.shape), Some(Shape::Line { .. })));
+            Some(OffsetPlan { constraint: i, sources, outputs, lines })
         })
         .collect()
 }
@@ -674,4 +682,96 @@ fn native_offset(sk: &mut Sketch, doc: &mut Document, s: &F3dSketch, plan: &Offs
         return Ok(());
     }
     Err("no offset of the sources lands on Fusion's".into())
+}
+
+/// Fusion's offset of a loop of lines as a PureCAD offset of it, as the sketch's Offset makes one
+/// with sharp corners: each of Fusion's output lines parallel to its source line, all of them one
+/// offset chain at one driving distance. An error where the lines do not pair up at one distance
+/// on one side.
+fn polygon_offset(sk: &mut Sketch, doc: &mut Document, plan: &OffsetPlan, curve_of: &[usize], unit: &Unit) -> Result<(), String> {
+    let at = |list: &[usize]| -> Vec<usize> { list.iter().filter_map(|i| curve_of.get(*i).copied()).filter(|c| *c != usize::MAX).collect() };
+    let order = walk(sk, &at(&plan.sources))?;
+    let mut free: Vec<usize> = at(&plan.outputs);
+    if free.len() != order.len() {
+        return Err("the offset's lines do not pair up with its sources".into());
+    }
+    // Each source, walked, and its output: the parallel line beside it; the side (left of the
+    // walk, positive) and distance must be the same for all.
+    let mut pairs: Vec<(usize, bool, usize)> = Vec::new();
+    let mut signed: Option<f64> = None;
+    for &(c, forward) in &order {
+        let (a, b) = ends(sk, c).ok_or("a source that is not a line")?;
+        let (pa, pb) = if forward { (sk.point(a), sk.point(b)) } else { (sk.point(b), sk.point(a)) };
+        let (pa, pb) = (pa.ok_or("a missing point")?, pb.ok_or("a missing point")?);
+        let (dx, dy) = (pb.x - pa.x, pb.y - pa.y);
+        let len = dx.hypot(dy);
+        if len < 1e-9 {
+            return Err("a source line of no length".into());
+        }
+        let found = free.iter().enumerate().find_map(|(k, &o)| {
+            let (oa, ob) = ends(sk, o)?;
+            let (qa, qb) = (sk.point(oa)?, sk.point(ob)?);
+            let (ex, ey) = (qb.x - qa.x, qb.y - qa.y);
+            let parallel = (dx * ey - dy * ex).abs() <= 1e-9 * len * ex.hypot(ey);
+            // Left of the walk is positive.
+            let side = (dx * (qa.y - pa.y) - dy * (qa.x - pa.x)) / len;
+            (parallel && side.abs() > KEPT && signed.is_none_or(|d| (d - side).abs() < KEPT)).then_some((k, side))
+        });
+        let (k, side) = found.ok_or("an offset line without its source beside it")?;
+        signed.get_or_insert(side);
+        pairs.push((c, forward, free.remove(k)));
+    }
+    let d = signed.ok_or("no offset distance")?;
+    let id = |sk: &Sketch, c: usize| sk.curves.get(c).map(|cu| cu.id.clone());
+    let sources: Vec<(String, bool)> = pairs.iter().map(|(c, f, _)| id(sk, *c).map(|i| (i, *f))).collect::<Option<_>>().ok_or("a curve vanished")?;
+    let outputs: Vec<String> = pairs.iter().map(|(_, _, o)| id(sk, *o)).collect::<Option<_>>().ok_or("a curve vanished")?;
+    let before = sk.clone();
+    let mut trial = sk.clone();
+    for (c, _, o) in &pairs {
+        trial.add_constraint(ConstraintKind::Parallel { a: *c, b: *o }, None).map_err(|e| e.to_string())?;
+    }
+    trial.offsets.push(solidcraft_doc::sketch::OffsetChain { sources, outputs: outputs.clone(), distance: d, closed: true, topology: None });
+    trial.refresh_offsets().map_err(|e| e.to_string())?;
+    let output = outputs.first().cloned().ok_or("the offset has no lines")?;
+    let param = doc.new_model_param(&unit.length(d.abs()), "mm").map_err(|e| e.to_string())?;
+    trial
+        .add_constraint(ConstraintKind::OffsetDistance { output, value: d.abs(), reverse: d < 0.0 }, Some(param.clone()))
+        .map_err(|e| e.to_string())?;
+    let rep = solidcraft_doc::sketch::solve(&mut trial);
+    let moved = trial.points.iter().zip(&before.points).any(|(a, b)| a.pos.dist(b.pos) > KEPT);
+    if !rep.ok() || moved {
+        let _ = doc.remove_param(&param);
+        return Err(format!("the offset does not solve where Fusion has it ({})", if rep.ok() { "it moves the lines" } else { "unsolved" }));
+    }
+    *sk = trial;
+    Ok(())
+}
+
+/// A closed loop of the sketch's lines and arcs, walked: each curve with whether it runs from
+/// its start.
+fn walk(sk: &Sketch, pool: &[usize]) -> Result<Vec<(usize, bool)>, String> {
+    let first = *pool.first().ok_or("no source curves")?;
+    let (start, mut end) = ends(sk, first).ok_or("a source that is not a line or an arc")?;
+    let mut order = vec![(first, true)];
+    let mut used: HashSet<usize> = HashSet::from([first]);
+    while end != start {
+        let next = pool.iter().filter(|c| !used.contains(*c)).find_map(|&c| {
+            let (a, b) = ends(sk, c)?;
+            if a == end {
+                Some((c, true, b))
+            } else if b == end {
+                Some((c, false, a))
+            } else {
+                None
+            }
+        });
+        let (c, forward, to) = next.ok_or("the source curves do not close a loop")?;
+        order.push((c, forward));
+        used.insert(c);
+        end = to;
+    }
+    if used.len() != pool.len() {
+        return Err("the source curves are more than one loop".into());
+    }
+    Ok(order)
 }
