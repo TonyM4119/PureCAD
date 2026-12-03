@@ -343,11 +343,37 @@ fn the_reader_option_chooses_the_iges_reader() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// IGES text with `from` replaced by `to` in its global section, the section laid out again in
+/// lines of 72 columns (a name longer than PureCAD's own pushes the rest along) and the
+/// terminate section's count of its lines kept right.
+fn iges_global_replaced(text: &str, from: &str, to: &str) -> String {
+    let section = |l: &str| l.get(72..73).unwrap_or("").to_string();
+    let global: String = text.lines().filter(|l| section(l) == "G").map(|l| l[..72].trim_end()).collect();
+    assert!(global.contains(from), "{global}");
+    let global: Vec<char> = global.replacen(from, to, 1).chars().collect();
+    let mut out = String::new();
+    let mut lines = 0;
+    for l in text.lines() {
+        match section(l).as_str() {
+            "G" if lines == 0 => {
+                for chunk in global.chunks(72) {
+                    lines += 1;
+                    out.push_str(&format!("{:<72}G{lines:>7}\n", chunk.iter().collect::<String>()));
+                }
+            }
+            "G" => {}
+            "T" => out.push_str(&format!("{}G{lines:>7}{}\n", &l[..8], &l[16..])),
+            _ => out.push_str(&format!("{l}\n")),
+        }
+    }
+    out
+}
+
 /// The program a STEP or IGES file names is read the same with either reader, so the window makes
 /// the same stand-up offer: the reply's `system`, and `exporter` and `exporter_up`, which say a
 /// SolidWorks file has Y up and SolidCraft's own Z up (another program says nothing). STEP: the
 /// FILE_NAME preprocessor version and originating system, or FILE_DESCRIPTION, written here; IGES:
-/// the global section's native system ID (field 5), written over SolidCraft's at the same width.
+/// the global section's native system ID (field 5), written over PureCAD's.
 #[test]
 fn either_reader_names_the_program_and_its_up_axis() {
     let dir = std::env::temp_dir().join(format!("solidcraft-native-cad-producer-{}", std::process::id()));
@@ -378,7 +404,7 @@ fn either_reader_names_the_program_and_its_up_axis() {
         ("SolidWorks", ("SolidWorks", Some(("y", "SolidWorks")))),
         ("ExampleCAD", ("ExampleCAD", None)),
     ] {
-        files.push(("igs", iges.replacen(native, &format!("10H{system},19H"), 1), want));
+        files.push(("igs", iges_global_replaced(&iges, native, &format!("{}H{system},16H", system.len())), want));
     }
     for (k, (ext, contents, (system, up))) in files.into_iter().enumerate() {
         let path = dir.join(format!("part{k}.{ext}"));

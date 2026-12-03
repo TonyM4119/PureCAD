@@ -1096,6 +1096,16 @@ jobs:
           cli="${CARGO_TARGET_DIR:-target}/ci/purecad-cli"
           [ -x "$cli" ] || cargo build -p purecad-cli --profile ci --locked
           scripts/ci/typescript-client.sh "$cli"
+      # PureCAD: a shard past the first needs nothing more of its build once its tests have run,
+      # and a full run can fill GitHub's runner disk (the 4th shard did, 2026-12-03, and failed
+      # uploading its results): the build goes, the test results (nextest/) stay for the upload.
+      - name: Free disk space
+        if: always() && matrix.shard >= 2
+        run: |
+          target="${CARGO_TARGET_DIR:-target}"
+          [ -d "$target" ] && find "$target" -mindepth 1 -maxdepth 1 ! -name nextest -exec rm -rf {} +
+          rm -rf /tmp/solidcraft-* /tmp/purecad-* 2>/dev/null || true
+          df -h / || true
       - name: Compiler cache statistics
         if: always()
         run: if command -v sccache >/dev/null; then sccache --show-stats; else echo "sccache was not set up; built without it"; fi
