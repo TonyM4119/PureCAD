@@ -1,11 +1,49 @@
-//! A Fusion design's extrusions, as the design's timeline holds them (Mitcad's decoding of the
-//! design streams): the sketch each extrudes, how many of its profiles, the operation and the
-//! extent, in millimetres.
+//! A Fusion design's extrusions, fillets and chamfers, as the design's timeline holds them
+//! (Mitcad's decoding of the design streams): for an extrusion the sketch it extrudes, how many
+//! of its profiles, the operation and the extent; for a fillet or chamfer its edges (a point on
+//! each, found in the body's history) and its size. In millimetres and radians.
 //!
 //! The decoding names the sketch of the selected profiles and how many there are, not which
 //! ones: the caller finds them by building each choice and comparing with the file's bodies.
 
-use mitcad_f3d::design::ir::{Definition, Detail, Dump, ExtrudeDetail, Reference};
+use mitcad_f3d::design::ir::{ChamferDetail, Definition, Detail, Dump, EdgeSet, ExtrudeDetail, FilletDetail, Reference};
+
+/// A feature of the design PureCAD rebuilds.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Feature {
+    Extrude(Extrude),
+    Edges(Edges),
+}
+
+/// A fillet or chamfer: one group of edges for each of Fusion's edge sets.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Edges {
+    pub name: String,
+    pub fillet: bool,
+    pub groups: Vec<EdgeGroup>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct EdgeGroup {
+    /// A point on each edge (the middle of it), in model space (mm).
+    pub edges: Vec<[f64; 3]>,
+    /// The timeline place of the feature that made the body the edges are on, where the file
+    /// gives it.
+    pub producer: Option<i64>,
+    pub size: Size,
+    pub tangent_chain: bool,
+    /// An uneven chamfer's sides swapped.
+    pub flipped: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Size {
+    Radius(f64),
+    Distance(f64),
+    TwoDistances(f64, f64),
+    /// A distance and an angle (radians).
+    DistanceAngle(f64, f64),
+}
 
 /// Millimetres in one of the file's units (cm).
 const MM: f64 = 10.0;
@@ -14,6 +52,8 @@ const MM: f64 = 10.0;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Extrude {
     pub name: String,
+    /// Its place in the timeline, by which a fillet's edges name the body it made.
+    pub index: Option<i64>,
     /// The timeline place of the sketch whose profiles it extrudes.
     pub sketch: i64,
     /// How many of that sketch's profiles it extrudes.
@@ -49,16 +89,18 @@ pub enum Side {
     ThroughAll,
 }
 
-/// The design's extrusions, in timeline order, leaving out those rolled back or suppressed.
-/// An error for anything else that makes or changes a body, and for an extrusion PureCAD does
-/// not rebuild (tapered, thin, to an object, from an offset).
-pub fn extrudes(dump: &Dump) -> Result<Vec<Extrude>, String> {
+/// The design's extrusions, fillets and chamfers, in timeline order, leaving out those rolled
+/// back or suppressed. An error for anything else that makes or changes a body, and for one
+/// PureCAD does not rebuild (a tapered extrusion, a variable fillet, an edge not found, ...).
+pub fn features(dump: &Dump) -> Result<Vec<Feature>, String> {
     let items = dump.timeline.as_ref().and_then(|t| t.items.as_deref()).unwrap_or(&[]);
     let mut out = Vec::new();
     for item in items.iter().filter(|i| i.is_rolled_back != Some(true) && i.is_suppressed != Some(true)) {
         let name = item.name.clone().flatten().unwrap_or_else(|| "Extrude".into());
         match &item.detail {
-            Some(Detail::Extrude(d)) => out.push(extrude(d, &name)?),
+            Some(Detail::Extrude(d)) => out.push(Feature::Extrude(extrude(d, &name, item.index)?)),
+            Some(Detail::Fillet(d)) => out.push(Feature::Edges(fillet(d, &name)?)),
+            Some(Detail::Chamfer(d)) => out.push(Feature::Edges(chamfer(d, &name)?)),
             Some(
                 Detail::Sketch(_)
                 | Detail::ConstructionPlane(_)
@@ -78,13 +120,13 @@ pub fn extrudes(dump: &Dump) -> Result<Vec<Extrude>, String> {
             }
         }
     }
-    if out.is_empty() {
+    if !out.iter().any(|f| matches!(f, Feature::Extrude(_))) {
         return Err("the design has no extrusion to rebuild".into());
     }
     Ok(out)
 }
 
-fn extrude(d: &ExtrudeDetail, name: &str) -> Result<Extrude, String> {
+fn extrude(d: &ExtrudeDetail, name: &str, index: Option<i64>) -> Result<Extrude, String> {
     let no = |what: &str| format!("{name}: {what} is not rebuilt yet");
     if d.is_thin_extrude == Some(true) {
         return Err(no("a thin extrusion"));
@@ -148,7 +190,63 @@ fn extrude(d: &ExtrudeDetail, name: &str) -> Result<Extrude, String> {
         let one = d.extent_one.as_ref();
         Extent::One { side: side(one)?, positive: one.and_then(|x| x.is_positive_direction) }
     };
-    Ok(Extrude { name: name.to_string(), sketch, profiles: profiles.len(), operation, extent })
+    Ok(Extrude { name: name.to_string(), index, sketch, profiles: profiles.len(), operation, extent })
+}
+
+fn fillet(d: &FilletDetail, name: &str) -> Result<Edges, String> {
+    let sets = d.edge_sets.as_deref().filter(|s| !s.is_empty()).ok_or_else(|| format!("{name}: no edges"))?;
+    let groups = sets
+        .iter()
+        .map(|set| {
+            if set.edge_set_type.as_deref().is_some_and(|t| t != "ConstantRadiusFilletEdgeSet") {
+                return Err(format!("{name}: a {} is not rebuilt yet", set.edge_set_type.as_deref().unwrap_or("fillet")));
+            }
+            let r = value(set.radius.as_ref()).ok_or_else(|| format!("{name}: no radius"))?;
+            group(set, name, Size::Radius(r * MM), d.is_tangent_chain)
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(Edges { name: name.to_string(), fillet: true, groups })
+}
+
+fn chamfer(d: &ChamferDetail, name: &str) -> Result<Edges, String> {
+    let sets = d.edge_sets.as_deref().filter(|s| !s.is_empty()).ok_or_else(|| format!("{name}: no edges"))?;
+    let groups = sets
+        .iter()
+        .map(|set| {
+            let length = |r: &Option<Reference>| value(r.as_ref()).map(|cm| cm * MM).ok_or_else(|| format!("{name}: no size"));
+            let size = match d.chamfer_type.as_deref() {
+                Some("TwoDistancesChamferType") => Size::TwoDistances(length(&set.distance_one)?, length(&set.distance_two)?),
+                Some("DistanceAndAngleChamferType") => {
+                    Size::DistanceAngle(length(&set.distance)?, value(set.angle.as_ref()).ok_or_else(|| format!("{name}: no angle"))?)
+                }
+                _ => Size::Distance(length(&set.distance)?),
+            };
+            group(set, name, size, d.is_tangent_chain)
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(Edges { name: name.to_string(), fillet: false, groups })
+}
+
+/// A set's edges, each a point on it as the file's history placed it.
+fn group(set: &EdgeSet, name: &str, size: Size, chain: Option<bool>) -> Result<EdgeGroup, String> {
+    let mut edges = Vec::new();
+    let mut producer = None;
+    for e in set.edges.as_deref().unwrap_or(&[]) {
+        let Reference::Edge(fp) = e else { return Err(format!("{name}: an input that is not an edge is not rebuilt yet")) };
+        let mid = fp.mid_point.ok_or_else(|| format!("{name}: an edge it acts on was not found in the body's history"))?;
+        if mid.iter().any(|v| !v.is_finite()) {
+            return Err(format!("{name}: an edge it acts on was not found in the body's history"));
+        }
+        if fp.f3d.as_ref().and_then(|f| f.component).is_some() {
+            return Err(format!("{name}: an edge in another component is not rebuilt yet"));
+        }
+        producer = producer.or(fp.f3d.as_ref().and_then(|f| f.producer));
+        edges.push([mid[0] * MM, mid[1] * MM, mid[2] * MM]);
+    }
+    if edges.is_empty() {
+        return Err(format!("{name}: no edges"));
+    }
+    Ok(EdgeGroup { edges, producer, size, tangent_chain: set.is_tangent_chain.or(chain).unwrap_or(true), flipped: set.is_flipped.unwrap_or(false) })
 }
 
 /// A parameter's value, in the file's units (cm, rad).

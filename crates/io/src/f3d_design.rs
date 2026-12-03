@@ -1,15 +1,18 @@
 //! A Fusion design's history rebuilt as PureCAD features: its sketches ([`crate::f3d_sketches`])
-//! and the extrusions that use them ([`solidcraft_f3d::extrude`]), each an editable Extrude
-//! feature. The rebuild is kept only when it builds the file's own bodies (the volume, extent
+//! the extrusions that use them and the fillets and chamfers on their bodies
+//! ([`solidcraft_f3d::extrude`]), each an editable feature. The rebuild is kept only when it builds the file's own bodies (the volume, extent
 //! and centroid of each, as a FreeCAD rebuild is checked); else the caller imports the bodies
 //! as they are.
 //!
 //! The file names how many of a sketch's profiles an extrusion uses, not which: each choice is
 //! built and the one that makes the file's bodies is kept, as is the direction where the file
-//! does not give it.
+//! does not give it and the sides of an uneven chamfer.
 
-use solidcraft_doc::{Direction, Document, Expr, Extent, ExtrudeConvention, FeatureKind, Operation, ProfileSel, SketchId};
-use solidcraft_f3d::extrude::{Extent as F3dExtent, Extrude, Operation as F3dOperation, Side};
+use std::collections::HashMap;
+
+use solidcraft_doc::{Direction, Document, Expr, Extent, ExtrudeConvention, FeatureKind, Operation, Position, ProfileSel, SketchId};
+use solidcraft_f3d::extrude::{Edges, Extent as F3dExtent, Feature, Operation as F3dOperation, Side, Size};
+use solidcraft_kernel::api::record::Vec3;
 
 use crate::NativeDesign;
 use crate::f3d_sketches::Unit;
@@ -19,7 +22,8 @@ const MAX_CHOICES: usize = 64;
 /// Bodies made at most: more and the rebuild is not tried.
 const MAX_BODIES: usize = 50;
 
-/// One way to build an extrusion: its profiles and, where the file does not say, its way.
+/// One way to build a feature: an extrusion's profiles and, where the file does not say, its
+/// way; for a fillet or chamfer, an uneven chamfer's sides swapped from the file's.
 #[derive(Clone)]
 struct Choice {
     profiles: ProfileSel,
@@ -30,11 +34,10 @@ struct Choice {
 /// why it was not.
 pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
     let name = std::path::Path::new(file).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| file.to_string());
-    let extrudes = solidcraft_kernel::guard("Fusion extrusions", || {
-        solidcraft_f3d::read_extrudes(bytes, &name).map_err(solidcraft_kernel::KernelError::Invalid)
-    })
-    .map_err(|e| e.to_string())?;
-    let new_bodies = extrudes.iter().filter(|e| e.operation == F3dOperation::NewBody).count();
+    let features =
+        solidcraft_kernel::guard("Fusion features", || solidcraft_f3d::read_features(bytes, &name).map_err(solidcraft_kernel::KernelError::Invalid))
+            .map_err(|e| e.to_string())?;
+    let new_bodies = features.iter().filter(|f| matches!(f, Feature::Extrude(e) if e.operation == F3dOperation::NewBody)).count();
     if new_bodies == 0 || new_bodies > MAX_BODIES {
         return Err(format!("{new_bodies} extrusions make a new body (1 to {MAX_BODIES} are rebuilt)"));
     }
@@ -62,7 +65,16 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
     model.evaluate(&sketches.doc);
     let state = model.state();
     let mut choices: Vec<Vec<Choice>> = Vec::new();
-    for e in &extrudes {
+    for f in &features {
+        let e = match f {
+            Feature::Extrude(e) => e,
+            Feature::Edges(t) => {
+                let uneven = t.groups.iter().any(|g| matches!(g.size, Size::TwoDistances(..) | Size::DistanceAngle(..)));
+                let ways: &[bool] = if uneven { &[false, true] } else { &[false] };
+                choices.push(ways.iter().map(|&against| Choice { profiles: ProfileSel::All, against }).collect());
+                continue;
+            }
+        };
         let sketch = *ids.get(&e.sketch).ok_or_else(|| format!("{}: its sketch was not imported", e.name))?;
         let ss = state.sketch(sketch).ok_or_else(|| format!("{}: its sketch did not solve", e.name))?;
         let n = ss.profiles.len();
@@ -102,7 +114,7 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
                 choice
             })
             .collect();
-        let doc = match build(&sketches.doc, &extrudes, &picked, &ids, &unit, &temp) {
+        let doc = match build(&sketches.doc, &features, &picked, &ids, &unit, &temp) {
             Ok(doc) => doc,
             Err(e) => {
                 last_why = e;
@@ -125,7 +137,7 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
                     .map(|i| bodies.iter().zip(&matched).find(|(b, _)| b.name == temp(i)).map_or_else(|| temp(i), |(_, m)| their_names[*m].clone()))
                     .collect();
                 let named = |i: usize| names.get(i).cloned().unwrap_or_else(|| temp(i));
-                let doc = build(&sketches.doc, &extrudes, &picked, &ids, &unit, &named)?;
+                let doc = build(&sketches.doc, &features, &picked, &ids, &unit, &named)?;
                 return Ok(NativeDesign { doc, warnings: sketches.warnings });
             }
             Err(e) => last_why = e,
@@ -134,20 +146,29 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
     Err(format!("no choice of the extrusions' profiles builds the file's bodies ({last_why})"))
 }
 
-/// The sketches' design with the extrusions added, each as `picked` chooses; the `i`th new body
+/// The sketches' design with the features added, each as `picked` chooses; the `i`th new body
 /// named `name(i)`.
 fn build(
     sketches: &Document,
-    extrudes: &[Extrude],
+    features: &[Feature],
     picked: &[&Choice],
-    ids: &std::collections::HashMap<i64, u64>,
+    ids: &HashMap<i64, u64>,
     unit: &Unit,
     name: &dyn Fn(usize) -> String,
 ) -> Result<Document, String> {
     let mut doc = sketches.clone();
     let mut made = 0usize;
     let mut last: Option<String> = None;
-    for (e, choice) in extrudes.iter().zip(picked) {
+    // The body each extrusion made or changed, by its timeline place.
+    let mut body_of: HashMap<i64, String> = HashMap::new();
+    for (f, choice) in features.iter().zip(picked) {
+        let e = match f {
+            Feature::Extrude(e) => e,
+            Feature::Edges(t) => {
+                edges(&mut doc, t, choice.against, &body_of, last.as_deref(), unit)?;
+                continue;
+            }
+        };
         let sketch = *ids.get(&e.sketch).ok_or_else(|| format!("{}: its sketch was not imported", e.name))?;
         let (operation, targets, body) = match (e.operation, &last) {
             (F3dOperation::NewBody, _) => {
@@ -180,8 +201,60 @@ fn build(
             }
             last = Some(body);
         }
+        if let (Some(index), Some(body)) = (e.index, &last) {
+            body_of.insert(index, body.clone());
+        }
     }
     Ok(doc)
+}
+
+/// A fillet or chamfer: one feature for each of its edge groups, on the body the edges are on
+/// (the one the feature that made it made, else the last body made). `swap`: an uneven
+/// chamfer's sides the other way from the file's.
+fn edges(doc: &mut Document, t: &Edges, swap: bool, body_of: &HashMap<i64, String>, last: Option<&str>, unit: &Unit) -> Result<(), String> {
+    let length = |mm: f64| Expr::from(unit.length(mm).as_str());
+    for (i, g) in t.groups.iter().enumerate() {
+        let body = g.producer.and_then(|p| body_of.get(&p)).map(String::as_str).or(last).ok_or_else(|| format!("{}: no body to act on", t.name))?;
+        let points = g.edges.iter().map(|p| Position(Vec3::new(p[0], p[1], p[2]))).collect();
+        let kind = match g.size {
+            Size::Radius(r) => FeatureKind::Fillet {
+                edge_radii: Vec::new(),
+                edges: points,
+                radius: length(r),
+                body: Some(body.into()),
+                style: Default::default(),
+                fit: Default::default(),
+                corner: Default::default(),
+                setbacks: Vec::new(),
+                turn: Default::default(),
+                tangent_chain: g.tangent_chain,
+            },
+            size => {
+                let (distance, distance2, angle) = match size {
+                    Size::TwoDistances(a, b) => (length(a), Some(length(b)), None),
+                    Size::DistanceAngle(d, a) => (length(d), None, Some(Expr::from(format!("{} deg", round(a.to_degrees())).as_str()))),
+                    Size::Distance(d) | Size::Radius(d) => (length(d), None, None),
+                };
+                FeatureKind::Chamfer {
+                    edges: points,
+                    distance,
+                    distance2,
+                    angle,
+                    flip: g.flipped != swap,
+                    body: Some(body.into()),
+                    tangent_chain: g.tangent_chain,
+                }
+            }
+        };
+        let label = if t.groups.len() > 1 { format!("{} {}", t.name, i + 1) } else { t.name.clone() };
+        doc.add_feature(kind, Some(&label)).map_err(|err| format!("{label}: {err}"))?;
+    }
+    Ok(())
+}
+
+/// To a billionth: what the file's floating point leaves past it is noise.
+fn round(v: f64) -> f64 {
+    (v * 1e9).round() / 1e9
 }
 
 fn extent(e: &F3dExtent, against: bool, unit: &Unit) -> Extent {

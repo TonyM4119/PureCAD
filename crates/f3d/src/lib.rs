@@ -79,12 +79,23 @@ pub fn read_sketches(bytes: &[u8], file: &str) -> Result<Vec<sketch::Sketch>, St
     Ok(sketch::sketches(&dump))
 }
 
-/// The extrusions of a Fusion design ([`extrude`]), in timeline order. An error names the first
-/// timeline item that makes or changes a body and is not an extrusion PureCAD rebuilds.
-pub fn read_extrudes(bytes: &[u8], file: &str) -> Result<Vec<extrude::Extrude>, String> {
+/// The extrusions, fillets and chamfers of a Fusion design ([`extrude`]), in timeline order,
+/// with their edges found in the bodies' history. An error names the first timeline item that
+/// makes or changes a body and is not one PureCAD rebuilds.
+pub fn read_features(bytes: &[u8], file: &str) -> Result<Vec<extrude::Feature>, String> {
     let doc = F3dFile::from_bytes(bytes.to_vec()).map_err(|e| format!("{file}: not a Fusion 360 design: {e}"))?;
-    let dump = mitcad_f3d::design::decode_streams(&doc, file)?.dump.ok_or_else(|| format!("{file}: the design's timeline could not be found"))?;
-    extrude::extrudes(&dump)
+    let mut design = mitcad_f3d::design::decode_streams(&doc, file)?;
+    let dump = design.dump.as_ref().ok_or_else(|| format!("{file}: the design's timeline could not be found"))?;
+    // A first look without the history: a design with something not rebuilt is refused before
+    // its edges are looked for (the longest part of the decoding).
+    match extrude::features(dump) {
+        Ok(features) if !features.iter().any(|f| matches!(f, extrude::Feature::Edges(_))) => return Ok(features),
+        Err(e) if !e.contains("not found in the body's history") && !e.contains("no edges") => return Err(e),
+        _ => {}
+    }
+    mitcad_f3d::design::resolve_inputs(&mut design, &doc, 1);
+    let dump = design.dump.as_ref().ok_or_else(|| format!("{file}: the design's timeline could not be found"))?;
+    extrude::features(dump)
 }
 
 /// The length unit a Fusion design was made in (`mm`, `cm`, `m`, `in` or `ft`), where the file
