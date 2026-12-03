@@ -99,13 +99,19 @@ fn add(doc: &mut Document, s: &F3dSketch, unit: &Unit) -> Result<(usize, usize),
     // Fusion's offsets as PureCAD's own (one driving distance), on a copy of the design's
     // parameters; where one does not fit, the sketch is built again with linked distances.
     let mut trial = doc.clone();
-    let (sketch, kept, total, dropped) = match build(s, &mut trial, unit, true) {
+    let (sketch, kept, total, mut dropped) = match build(s, &mut trial, unit, true) {
         Ok(built) => {
             *doc = trial;
             built
         }
-        Err(_) => build(s, doc, unit, false)?,
+        Err(e) => {
+            let mut built = build(s, doc, unit, false)?;
+            // Temporary while the reader is new: why the offset stayed linked distances.
+            built.3.push(format!("offset not native: {e}"));
+            built
+        }
     };
+    dropped.retain(|d| !d.is_empty());
     let kind = FeatureKind::Sketch { plane: plane_ref, sketch };
     // Fusion names may repeat across components; PureCAD's sketches may not.
     // Temporary while the reader is new: the dropped constraints in the name, for a report.
@@ -504,20 +510,66 @@ struct OffsetPlan {
     outputs: Vec<usize>,
 }
 
-/// Fusion's offsets, each split into its sources and its outputs: an output carries nothing but
-/// the offset (and its distance), a source has the sketch's other constraints and dimensions.
+/// Fusion's offsets, each split into its sources and its outputs: the offset's curves fall into
+/// connected loops (curves that share ends), and the source is the loop the sketch's other
+/// constraints and dimensions hold most (an output carries the offset, and at most a few
+/// constraints such as a midpoint on it).
 fn offset_plans(s: &F3dSketch) -> Vec<OffsetPlan> {
     let offsetting = |k: &Constraint| k.kind == "OffsetConstraint" || k.kind == "SketchOffsetCurvesDimension";
     let curves_of =
         |k: &Constraint| -> Vec<usize> { k.entities.iter().filter_map(|e| if let Entity::Curve(c) = e { Some(*c) } else { None }).collect() };
-    let held_elsewhere: HashSet<usize> = s.constraints.iter().filter(|k| !offsetting(k)).flat_map(curves_of).collect();
+    let mut uses: HashMap<usize, usize> = HashMap::new();
+    for c in s.constraints.iter().filter(|k| !offsetting(k)).flat_map(curves_of) {
+        *uses.entry(c).or_default() += 1;
+    }
+    let ends = |c: usize| -> Option<[[f64; 2]; 2]> {
+        match s.curves.get(c)?.shape {
+            Shape::Line { a, b } | Shape::Arc { a, b, .. } => Some([a, b]),
+            Shape::Circle { .. } => None,
+        }
+    };
+    let meet = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]) < KEPT;
     s.constraints
         .iter()
         .enumerate()
         .filter(|(_, k)| k.kind == "OffsetConstraint")
         .filter_map(|(i, k)| {
-            let (sources, outputs): (Vec<usize>, Vec<usize>) = curves_of(k).into_iter().partition(|c| held_elsewhere.contains(c));
-            (!sources.is_empty() && !outputs.is_empty()).then_some(OffsetPlan { constraint: i, sources, outputs })
+            // The loops: grown from each curve not yet placed, through shared ends.
+            let curves = curves_of(k);
+            let mut loops: Vec<Vec<usize>> = Vec::new();
+            let mut placed: HashSet<usize> = HashSet::new();
+            for &c in &curves {
+                if !placed.insert(c) {
+                    continue;
+                }
+                let mut group = vec![c];
+                let mut grew = true;
+                while grew {
+                    grew = false;
+                    for &d in &curves {
+                        if placed.contains(&d) {
+                            continue;
+                        }
+                        let touches = group.iter().any(|g| match (ends(*g), ends(d)) {
+                            (Some(x), Some(y)) => x.iter().any(|p| y.iter().any(|q| meet(*p, *q))),
+                            _ => false,
+                        });
+                        if touches {
+                            placed.insert(d);
+                            group.push(d);
+                            grew = true;
+                        }
+                    }
+                }
+                loops.push(group);
+            }
+            if loops.len() != 2 {
+                return None;
+            }
+            let held = |l: &Vec<usize>| l.iter().map(|c| uses.get(c).copied().unwrap_or(0)).sum::<usize>();
+            let (a, b) = (loops.swap_remove(0), loops.swap_remove(0));
+            let (sources, outputs) = if held(&a) >= held(&b) { (a, b) } else { (b, a) };
+            Some(OffsetPlan { constraint: i, sources, outputs })
         })
         .collect()
 }
