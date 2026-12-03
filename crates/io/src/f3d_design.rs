@@ -43,6 +43,15 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
     let features =
         solidcraft_kernel::guard("Fusion features", || solidcraft_f3d::read_features(bytes, &name).map_err(solidcraft_kernel::KernelError::Invalid))
             .map_err(|e| e.to_string())?;
+    // A design of sketches only, with no body: its sketches, and no body made from whatever the
+    // file still keeps (a sketch's filled profiles, a deleted body's blob).
+    if features.is_empty() {
+        let (sketches, _, _) = crate::f3d_sketches::sketches_projected(bytes, file)?;
+        if sketches.doc.features.is_empty() {
+            return Err("the design has no sketch or feature to rebuild".into());
+        }
+        return Ok(sketches);
+    }
     let new_bodies = features.iter().filter(|f| matches!(f, Feature::Extrude(e) if e.operation == F3dOperation::NewBody)).count();
     if new_bodies == 0 || new_bodies > MAX_BODIES {
         return Err(format!("{new_bodies} extrusions make a new body (1 to {MAX_BODIES} are rebuilt)"));

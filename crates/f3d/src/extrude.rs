@@ -197,7 +197,9 @@ pub fn features(dump: &Dump) -> Result<Vec<Feature>, String> {
             }
         }
     }
-    if !out.iter().any(|f| matches!(f, Feature::Extrude(_))) {
+    // No feature at all: the design is only sketches (any other feature stopped above). The caller
+    // brings the sketches in on their own.
+    if !out.is_empty() && !out.iter().any(|f| matches!(f, Feature::Extrude(_))) {
         return Err("the design has no extrusion to rebuild".into());
     }
     Ok(out)
