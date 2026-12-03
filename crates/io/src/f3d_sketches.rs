@@ -7,7 +7,7 @@
 //! where Fusion put it. A dimension's value is measured on the geometry, so it is Fusion's to the
 //! precision of the file; its parameter's name and expression are not read yet.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use solidcraft_doc::sketch::{ConstraintKind, CurveKind, Sketch};
 use solidcraft_doc::{Document, FeatureKind, PlaneRef};
@@ -25,9 +25,34 @@ const MAX_CONSTRAINTS: usize = 2000;
 /// micrometre, as a solve through a distance or a midpoint lands to within its tolerance.
 const KEPT: f64 = 1e-4;
 
+/// The unit a dimension's parameter is written in: the Fusion design's own.
+struct Unit {
+    name: &'static str,
+    /// Millimetres in one.
+    mm: f64,
+}
+
+impl Unit {
+    fn of(design: Option<&str>) -> Unit {
+        match design {
+            Some("in") => Unit { name: "in", mm: 25.4 },
+            Some("ft") => Unit { name: "ft", mm: 304.8 },
+            Some("cm") => Unit { name: "cm", mm: 10.0 },
+            Some("m") => Unit { name: "m", mm: 1000.0 },
+            _ => Unit { name: "mm", mm: 1.0 },
+        }
+    }
+
+    /// A length (mm) as a parameter's expression, to the nano-unit.
+    fn length(&self, mm: f64) -> String {
+        format!("{} {}", round(mm / self.mm), self.name)
+    }
+}
+
 /// The sketches of a Fusion design, as a design of sketch features in its root component.
 pub fn f3d_sketches(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
     let name = std::path::Path::new(file).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| file.to_string());
+    let unit = Unit::of(solidcraft_f3d::design_units(bytes, &name).as_deref());
     let read =
         solidcraft_kernel::guard("Fusion sketches", || solidcraft_f3d::read_sketches(bytes, &name).map_err(solidcraft_kernel::KernelError::Invalid))
             .map_err(|e| e.to_string())?;
@@ -37,7 +62,7 @@ pub fn f3d_sketches(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
         if !s.left_out.is_empty() {
             warnings.push(format!("{}: {} curves were left out ({})", s.name, s.left_out.len(), kinds(&s.left_out)));
         }
-        match add(&mut doc, s) {
+        match add(&mut doc, s, &unit) {
             Ok((kept, total)) if kept < total => warnings.push(format!("{}: {kept} of its {total} constraints and dimensions came over", s.name)),
             Ok(_) => {}
             Err(e) => warnings.push(format!("{}: not imported: {e}", s.name)),
@@ -61,7 +86,7 @@ fn kinds(left_out: &[String]) -> String {
 }
 
 /// Adds the sketch → (constraints kept, constraints read).
-fn add(doc: &mut Document, s: &F3dSketch) -> Result<(usize, usize), String> {
+fn add(doc: &mut Document, s: &F3dSketch, unit: &Unit) -> Result<(usize, usize), String> {
     let v = |p: [f64; 3]| Vec3::new(p[0], p[1], p[2]);
     let (origin, x, y) = (v(s.origin), v(s.x), v(s.y));
     let plane = Plane::new(origin, x, y).ok_or("a degenerate plane")?;
@@ -71,7 +96,16 @@ fn add(doc: &mut Document, s: &F3dSketch) -> Result<(usize, usize), String> {
     } else {
         PlaneRef::Custom { plane }
     };
-    let (sketch, kept, total, dropped) = build(s, doc)?;
+    // Fusion's offsets as PureCAD's own (one driving distance), on a copy of the design's
+    // parameters; where one does not fit, the sketch is built again with linked distances.
+    let mut trial = doc.clone();
+    let (sketch, kept, total, dropped) = match build(s, &mut trial, unit, true) {
+        Ok(built) => {
+            *doc = trial;
+            built
+        }
+        Err(_) => build(s, doc, unit, false)?,
+    };
     let kind = FeatureKind::Sketch { plane: plane_ref, sketch };
     // Fusion names may repeat across components; PureCAD's sketches may not.
     // Temporary while the reader is new: the dropped constraints in the name, for a report.
@@ -82,8 +116,10 @@ fn add(doc: &mut Document, s: &F3dSketch) -> Result<(usize, usize), String> {
 }
 
 /// The sketch's curves on shared points (an end two curves meet at is one point), and the
-/// constraints it keeps → (sketch, constraints kept, constraints read).
-fn build(s: &F3dSketch, doc: &mut Document) -> Result<(Sketch, usize, usize, Vec<String>), String> {
+/// constraints it keeps → (sketch, constraints kept, constraints read). With `native`, each of
+/// Fusion's offsets becomes a PureCAD offset of its source curves ([`native_offset`]), or the
+/// build fails so the caller builds again without.
+fn build(s: &F3dSketch, doc: &mut Document, unit: &Unit, native: bool) -> Result<(Sketch, usize, usize, Vec<String>), String> {
     if s.curves.len() > MAX_CURVES {
         return Err(format!("{} curves, more than {MAX_CURVES}", s.curves.len()));
     }
@@ -103,8 +139,15 @@ fn build(s: &F3dSketch, doc: &mut Document) -> Result<(Sketch, usize, usize, Vec
         points.insert(key, i);
         Ok(i)
     };
+    let plans = if native { offset_plans(s) } else { Vec::new() };
+    let outputs: HashSet<usize> = plans.iter().flat_map(|p| p.outputs.iter().copied()).collect();
     let mut curve_of: Vec<usize> = Vec::with_capacity(s.curves.len());
-    for c in &s.curves {
+    for (index, c) in s.curves.iter().enumerate() {
+        // An offset's output comes from the offset itself.
+        if outputs.contains(&index) {
+            curve_of.push(usize::MAX);
+            continue;
+        }
         let kind = match c.shape {
             Shape::Line { a, b } => CurveKind::Line { a: point(&mut sk, a)?, b: point(&mut sk, b)? },
             Shape::Circle { c, r } => CurveKind::Circle { c: point(&mut sk, c)?, r },
@@ -117,19 +160,32 @@ fn build(s: &F3dSketch, doc: &mut Document) -> Result<(Sketch, usize, usize, Vec
         curve_of.push(i);
     }
 
+    for plan in &plans {
+        native_offset(&mut sk, doc, s, plan, &mut curve_of, unit)?;
+    }
+
     // Constraints: the first of each one's readings that the sketch keeps.
     let geometry = sk.clone();
     let mut dof = solidcraft_doc::sketch::solve(&mut sk.clone()).dof;
     let mut kept = 0;
     let mut total = 0;
     let mut dropped: Vec<String> = Vec::new();
-    for k in s.constraints.iter().take(MAX_CONSTRAINTS) {
+    for (ki, k) in s.constraints.iter().enumerate().take(MAX_CONSTRAINTS) {
+        // An offset made a PureCAD offset, with its distance: kept.
+        if plans.iter().any(|p| p.constraint == ki) {
+            total += 1;
+            kept += 1;
+            continue;
+        }
+        if !plans.is_empty() && k.kind == "SketchOffsetCurvesDimension" {
+            continue;
+        }
         let mut held = Vec::with_capacity(k.entities.len());
         let before = sk.points.len();
         for e in &k.entities {
             held.push(match *e {
                 Entity::Point(p) => Held::Point(point(&mut sk, p)?),
-                Entity::Curve(i) => curve_of.get(i).map_or(Held::Other, |c| Held::Curve(*c)),
+                Entity::Curve(i) => curve_of.get(i).filter(|c| **c != usize::MAX).map_or(Held::Other, |c| Held::Curve(*c)),
                 Entity::Other => Held::Other,
             });
         }
@@ -144,7 +200,7 @@ fn build(s: &F3dSketch, doc: &mut Document) -> Result<(Sketch, usize, usize, Vec
         }
         if k.kind == "OffsetConstraint" {
             total += 1;
-            if offset(&mut sk, doc, &held, &mut dof, &geometry)? {
+            if offset(&mut sk, doc, &held, &mut dof, &geometry, unit)? {
                 kept += 1;
             }
             continue;
@@ -169,7 +225,7 @@ fn build(s: &F3dSketch, doc: &mut Document) -> Result<(Sketch, usize, usize, Vec
         let mut done = false;
         let mut why = String::new();
         for candidate in readings {
-            if let Some((d, _)) = try_add_with(&mut sk, doc, candidate, dof, &geometry, None, &mut why)? {
+            if let Some((d, _)) = try_add_with(&mut sk, doc, candidate, dof, &geometry, None, &mut why, unit)? {
                 dof = d;
                 kept += 1;
                 done = true;
@@ -329,7 +385,7 @@ fn readings(k: &Constraint, held: &[Held], sk: &Sketch) -> Option<Vec<Constraint
 /// distance, which every pair shares (the first pair's parameter; the others are that parameter),
 /// so changing it moves all of them, as in Fusion. Lines only (an offset arc or circle is left
 /// as drawn) → whether a distance was kept.
-fn offset(sk: &mut Sketch, doc: &mut Document, held: &[Held], dof: &mut usize, geometry: &Sketch) -> Result<bool, String> {
+fn offset(sk: &mut Sketch, doc: &mut Document, held: &[Held], dof: &mut usize, geometry: &Sketch, unit: &Unit) -> Result<bool, String> {
     let pos = |sk: &Sketch, p: usize| sk.points.get(p).map(|pt| pt.pos);
     let line = |sk: &Sketch, l: usize| match sk.curves.get(l).map(|c| &c.kind) {
         Some(CurveKind::Line { a, b }) => Some((*a, *b)),
@@ -366,12 +422,12 @@ fn offset(sk: &mut Sketch, doc: &mut Document, held: &[Held], dof: &mut usize, g
             continue;
         }
         let mut why = String::new();
-        if let Some((left, _)) = try_add_with(sk, doc, ConstraintKind::Parallel { a, b }, *dof, geometry, None, &mut why)? {
+        if let Some((left, _)) = try_add_with(sk, doc, ConstraintKind::Parallel { a, b }, *dof, geometry, None, &mut why, unit)? {
             *dof = left;
         }
-        let expr = shared.clone().unwrap_or_else(|| format!("{} mm", round(d)));
+        let expr = shared.clone().unwrap_or_else(|| unit.length(d));
         if let Some((left, param)) =
-            try_add_with(sk, doc, ConstraintKind::PointLineDistance { p, l: b, value: d }, *dof, geometry, Some(expr), &mut why)?
+            try_add_with(sk, doc, ConstraintKind::PointLineDistance { p, l: b, value: d }, *dof, geometry, Some(expr), &mut why, unit)?
         {
             *dof = left;
             if shared.is_none() {
@@ -392,14 +448,15 @@ fn try_add_with(
     geometry: &Sketch,
     expr: Option<String>,
     why: &mut String,
+    unit: &Unit,
 ) -> Result<Option<(usize, Option<String>)>, String> {
     if k.value().is_some_and(|v| !v.is_finite()) {
         return Ok(None);
     }
     let param = match k.value() {
         Some(v) => {
-            let (e, unit) = if k.is_angle() { (format!("{} deg", round(v.to_degrees())), "deg") } else { (format!("{} mm", round(v)), "mm") };
-            Some(doc.new_model_param(&expr.unwrap_or(e), unit).map_err(|e| e.to_string())?)
+            let (e, kind) = if k.is_angle() { (format!("{} deg", round(v.to_degrees())), "deg") } else { (unit.length(v), "mm") };
+            Some(doc.new_model_param(&expr.unwrap_or(e), kind).map_err(|e| e.to_string())?)
         }
         None => None,
     };
@@ -437,4 +494,132 @@ fn try_add_with(
 fn round(v: f64) -> f64 {
     let r = (v * 1e9).round() / 1e9;
     if r == 0.0 { 0.0 } else { r }
+}
+
+/// One of Fusion's offsets: its constraint, the curves it was made from and the curves it made
+/// (indices of the Fusion sketch's curves).
+struct OffsetPlan {
+    constraint: usize,
+    sources: Vec<usize>,
+    outputs: Vec<usize>,
+}
+
+/// Fusion's offsets, each split into its sources and its outputs: an output carries nothing but
+/// the offset (and its distance), a source has the sketch's other constraints and dimensions.
+fn offset_plans(s: &F3dSketch) -> Vec<OffsetPlan> {
+    let offsetting = |k: &Constraint| k.kind == "OffsetConstraint" || k.kind == "SketchOffsetCurvesDimension";
+    let curves_of =
+        |k: &Constraint| -> Vec<usize> { k.entities.iter().filter_map(|e| if let Entity::Curve(c) = e { Some(*c) } else { None }).collect() };
+    let held_elsewhere: HashSet<usize> = s.constraints.iter().filter(|k| !offsetting(k)).flat_map(curves_of).collect();
+    s.constraints
+        .iter()
+        .enumerate()
+        .filter(|(_, k)| k.kind == "OffsetConstraint")
+        .filter_map(|(i, k)| {
+            let (sources, outputs): (Vec<usize>, Vec<usize>) = curves_of(k).into_iter().partition(|c| held_elsewhere.contains(c));
+            (!sources.is_empty() && !outputs.is_empty()).then_some(OffsetPlan { constraint: i, sources, outputs })
+        })
+        .collect()
+}
+
+/// The ends of a line or an arc of the sketch.
+fn ends(sk: &Sketch, c: usize) -> Option<(usize, usize)> {
+    match sk.curves.get(c).map(|c| &c.kind) {
+        Some(CurveKind::Line { a, b } | CurveKind::Arc { a, b, .. }) => Some((*a, *b)),
+        _ => None,
+    }
+}
+
+/// A PureCAD offset of the plan's source loop that lands on Fusion's output curves, with one
+/// driving distance, as the sketch's Offset makes; each Fusion output curve maps to the offset's
+/// curve on it. An error where it does not fit (an open or non-convex chain, another shape).
+fn native_offset(sk: &mut Sketch, doc: &mut Document, s: &F3dSketch, plan: &OffsetPlan, curve_of: &mut [usize], unit: &Unit) -> Result<(), String> {
+    // The source loop, walked: each curve with whether it runs from its start.
+    let pool: Vec<usize> = plan.sources.iter().filter_map(|i| curve_of.get(*i).copied()).filter(|c| *c != usize::MAX).collect();
+    let first = *pool.first().ok_or("no source curves")?;
+    let (start, mut end) = ends(sk, first).ok_or("a source that is not a line or an arc")?;
+    let mut order = vec![(first, true)];
+    let mut used: HashSet<usize> = HashSet::from([first]);
+    while end != start {
+        let next = pool.iter().filter(|c| !used.contains(*c)).find_map(|&c| {
+            let (a, b) = ends(sk, c)?;
+            if a == end {
+                Some((c, true, b))
+            } else if b == end {
+                Some((c, false, a))
+            } else {
+                None
+            }
+        });
+        let (c, forward, to) = next.ok_or("the source curves do not close a loop")?;
+        order.push((c, forward));
+        used.insert(c);
+        end = to;
+    }
+    if used.len() != pool.len() {
+        return Err("the source curves are more than one loop".into());
+    }
+    let sources: Vec<(String, bool)> =
+        order.iter().map(|(c, f)| sk.curves.get(*c).map(|cu| (cu.id.clone(), *f))).collect::<Option<_>>().ok_or("a source curve vanished")?;
+    // Fusion's output curves' ends, and the distance: an output end's distance to the nearest
+    // source line.
+    let output_ends: Vec<[f64; 2]> = plan
+        .outputs
+        .iter()
+        .filter_map(|o| s.curves.get(*o))
+        .flat_map(|c| match c.shape {
+            Shape::Line { a, b } | Shape::Arc { a, b, .. } => vec![a, b],
+            Shape::Circle { .. } => vec![],
+        })
+        .collect();
+    let first_end = *output_ends.first().ok_or("an offset of circles")?;
+    let distance = order
+        .iter()
+        .filter_map(|(c, _)| {
+            let (a, b) = ends(sk, *c)?;
+            let (pa, pb) = (sk.point(a)?, sk.point(b)?);
+            let (dx, dy) = (pb.x - pa.x, pb.y - pa.y);
+            let len = (dx * dx + dy * dy).sqrt();
+            (len > 1e-9).then(|| ((first_end[0] - pa.x) * dy - (first_end[1] - pa.y) * dx).abs() / len)
+        })
+        .reduce(f64::min)
+        .filter(|d| *d > KEPT)
+        .ok_or("no offset distance")?;
+    let on = |p: [f64; 2], q: Vec2| (p[0] - q.x).hypot(p[1] - q.y) < KEPT * 10.0;
+    for d in [distance, -distance] {
+        let mut trial = sk.clone();
+        let Ok(created) = trial.add_convex_offset(sources.clone(), d) else { continue };
+        let made: Vec<usize> = created.curves.iter().filter_map(|id| trial.curve_index(id)).collect();
+        let made_points: Vec<Vec2> = made.iter().filter_map(|c| ends(&trial, *c)).flat_map(|(a, b)| [a, b]).filter_map(|p| trial.point(p)).collect();
+        if !output_ends.iter().all(|p| made_points.iter().any(|q| on(*p, *q))) {
+            continue;
+        }
+        // Each Fusion output curve: the offset's curve with the same ends.
+        for o in &plan.outputs {
+            let Some(Shape::Line { a, b } | Shape::Arc { a, b, .. }) = s.curves.get(*o).map(|c| c.shape) else { continue };
+            let found = made.iter().copied().find(|c| {
+                ends(&trial, *c)
+                    .and_then(|(x, y)| Some((trial.point(x)?, trial.point(y)?)))
+                    .is_some_and(|(x, y)| (on(a, x) && on(b, y)) || (on(a, y) && on(b, x)))
+            });
+            if let (Some(slot), Some(c)) = (curve_of.get_mut(*o), found) {
+                *slot = c;
+            }
+        }
+        let output = created.curves.first().cloned().ok_or("the offset made no curves")?;
+        let param = doc.new_model_param(&unit.length(distance), "mm").map_err(|e| e.to_string())?;
+        trial
+            .add_constraint(ConstraintKind::OffsetDistance { output, value: distance, reverse: d < 0.0 }, Some(param.clone()))
+            .map_err(|e| e.to_string())?;
+        let before = trial.clone();
+        let rep = solidcraft_doc::sketch::solve(&mut trial);
+        let moved = trial.points.iter().zip(&before.points).any(|(a, b)| a.pos.dist(b.pos) > KEPT);
+        if !rep.ok() || moved {
+            let _ = doc.remove_param(&param);
+            return Err("the offset does not solve where Fusion has it".into());
+        }
+        *sk = trial;
+        return Ok(());
+    }
+    Err("no offset of the sources lands on Fusion's".into())
 }
