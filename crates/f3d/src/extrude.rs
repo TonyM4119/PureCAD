@@ -19,6 +19,8 @@ pub enum Feature {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Edges {
     pub name: String,
+    /// Its place in the timeline.
+    pub index: Option<i64>,
     pub fillet: bool,
     pub groups: Vec<EdgeGroup>,
 }
@@ -99,8 +101,8 @@ pub fn features(dump: &Dump) -> Result<Vec<Feature>, String> {
         let name = item.name.clone().flatten().unwrap_or_else(|| "Extrude".into());
         match &item.detail {
             Some(Detail::Extrude(d)) => out.push(Feature::Extrude(extrude(d, &name, item.index)?)),
-            Some(Detail::Fillet(d)) => out.push(Feature::Edges(fillet(d, &name)?)),
-            Some(Detail::Chamfer(d)) => out.push(Feature::Edges(chamfer(d, &name)?)),
+            Some(Detail::Fillet(d)) => out.push(Feature::Edges(Edges { index: item.index, ..fillet(d, &name)? })),
+            Some(Detail::Chamfer(d)) => out.push(Feature::Edges(Edges { index: item.index, ..chamfer(d, &name)? })),
             Some(
                 Detail::Sketch(_)
                 | Detail::ConstructionPlane(_)
@@ -139,8 +141,12 @@ fn extrude(d: &ExtrudeDetail, name: &str, index: Option<i64>) -> Result<Extrude,
             return Err(no("a tapered extrusion"));
         }
     }
+    // A start offset by nothing is on the profile's plane (the file can hold a zero offset, or a
+    // start on the face the sketch is drawn on); the comparison with the file's bodies catches
+    // one that is not.
     if let Some(start) = &d.start_extent
         && start.definition_type.as_deref().is_some_and(|t| t != "ProfilePlaneStartDefinition")
+        && value(start.offset.as_ref()).is_none_or(|o| o.abs() > 1e-9)
     {
         return Err(no("an extrusion that starts off its sketch plane"));
     }
@@ -205,7 +211,7 @@ fn fillet(d: &FilletDetail, name: &str) -> Result<Edges, String> {
             group(set, name, Size::Radius(r * MM), d.is_tangent_chain)
         })
         .collect::<Result<Vec<_>, String>>()?;
-    Ok(Edges { name: name.to_string(), fillet: true, groups })
+    Ok(Edges { name: name.to_string(), index: None, fillet: true, groups })
 }
 
 fn chamfer(d: &ChamferDetail, name: &str) -> Result<Edges, String> {
@@ -224,7 +230,7 @@ fn chamfer(d: &ChamferDetail, name: &str) -> Result<Edges, String> {
             group(set, name, size, d.is_tangent_chain)
         })
         .collect::<Result<Vec<_>, String>>()?;
-    Ok(Edges { name: name.to_string(), fillet: false, groups })
+    Ok(Edges { name: name.to_string(), index: None, fillet: false, groups })
 }
 
 /// A set's edges, each a point on it as the file's history placed it.

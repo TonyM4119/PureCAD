@@ -163,11 +163,17 @@ fn build(
     let mut last: Option<String> = None;
     // The body each extrusion made or changed, by its timeline place.
     let mut body_of: HashMap<i64, String> = HashMap::new();
+    // Each feature's place in Fusion's timeline, by its id here: the sketches are made first,
+    // and the timeline is put in Fusion's order at the end.
+    let mut place: HashMap<u64, i64> = ids.iter().map(|(index, id)| (*id, *index)).collect();
     for (f, choice) in features.iter().zip(picked) {
         let e = match f {
             Feature::Extrude(e) => e,
             Feature::Edges(t) => {
-                edges(&mut doc, t, choice.against, &body_of, last.as_deref(), unit)?;
+                let added = edges(&mut doc, t, choice.against, &body_of, last.as_deref(), unit)?;
+                if let Some(index) = t.index {
+                    place.extend(added.into_iter().map(|id| (id, index)));
+                }
                 continue;
             }
         };
@@ -206,6 +212,13 @@ fn build(
         if let (Some(index), Some(body)) = (e.index, &last) {
             body_of.insert(index, body.clone());
         }
+        if let Some(index) = e.index {
+            place.insert(id, index);
+        }
+    }
+    // Fusion's order; a feature with no place keeps its own (a stable sort).
+    if doc.features.iter().all(|f| place.contains_key(&f.id)) {
+        doc.features.sort_by_key(|f| place.get(&f.id).copied().unwrap_or(i64::MAX));
     }
     Ok(doc)
 }
@@ -213,7 +226,8 @@ fn build(
 /// A fillet or chamfer: one feature for each of its edge groups, on the body the edges are on
 /// (the one the feature that made it made, else the last body made). `swap`: an uneven
 /// chamfer's sides the other way from the file's.
-fn edges(doc: &mut Document, t: &Edges, swap: bool, body_of: &HashMap<i64, String>, last: Option<&str>, unit: &Unit) -> Result<(), String> {
+fn edges(doc: &mut Document, t: &Edges, swap: bool, body_of: &HashMap<i64, String>, last: Option<&str>, unit: &Unit) -> Result<Vec<u64>, String> {
+    let mut added = Vec::new();
     let length = |mm: f64| Expr::from(unit.length(mm).as_str());
     for (i, g) in t.groups.iter().enumerate() {
         let body = g.producer.and_then(|p| body_of.get(&p)).map(String::as_str).or(last).ok_or_else(|| format!("{}: no body to act on", t.name))?;
@@ -249,9 +263,9 @@ fn edges(doc: &mut Document, t: &Edges, swap: bool, body_of: &HashMap<i64, Strin
             }
         };
         let label = if t.groups.len() > 1 { format!("{} {}", t.name, i + 1) } else { t.name.clone() };
-        doc.add_feature(kind, Some(&label)).map_err(|err| format!("{label}: {err}"))?;
+        added.push(doc.add_feature(kind, Some(&label)).map_err(|err| format!("{label}: {err}"))?);
     }
-    Ok(())
+    Ok(added)
 }
 
 /// To a billionth: what the file's floating point leaves past it is noise.
