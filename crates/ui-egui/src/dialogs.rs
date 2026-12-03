@@ -797,6 +797,9 @@ pub struct Dialog {
     /// Hidden face-profile sources shown only for this editor's lifetime. Visibility itself is
     /// unchanged, so OK, Cancel, failed apply and replacing the dialog cannot leak an override.
     pub(crate) edit_source_bodies: Vec<String>,
+    /// The Origin, shown while this editor is open because the feature refers to one of its
+    /// planes (a Mirror in YZ, ...), as for hidden source bodies: visibility itself is unchanged.
+    pub(crate) edit_shows_origin: bool,
     /// Values at the start of a face manipulator gesture, discarded when the drag ends.
     face_drag: Option<std::sync::Arc<transform_face::DragStart>>,
     /// A user pick or clear makes the profile selector explicit, even if all are reselected.
@@ -1200,6 +1203,7 @@ impl Dialog {
             error: None,
             editing: None,
             edit_source_bodies: Vec::new(),
+            edit_shows_origin: false,
             face_drag: None,
             profile_selection_changed: false,
             focus: true,
@@ -11950,6 +11954,17 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             *value = crate::length_input::stored(&s.doc, value);
         }
         crate::length_input::extra(&mut d.extra, |e| crate::length_input::stored(&s.doc, e));
+    }
+    // What a Mirror mirrors in, shown while it is edited when it is hidden: the Origin for an
+    // origin plane, the body for one of its faces.
+    if let FeatureKind::Mirror { plane, .. } = &f.kind {
+        match plane_sel(s, plane) {
+            Some(Sel::Plane { name }) if matches!(name.as_str(), "XY" | "XZ" | "YZ") => d.edit_shows_origin = true,
+            Some(Sel::Face { body, .. }) if st.body(&body).is_some() && (!s.body_visible(&body) || s.display_opacity(&body) <= 0.0) => {
+                d.edit_source_bodies.push(body);
+            }
+            _ => {}
+        }
     }
     if let FeatureKind::Extrude { sketch, .. } = &f.kind
         && let Some(FeatureKind::Sketch { plane, .. }) = s.doc.feature(sketch.0).map(|f| &f.kind)
