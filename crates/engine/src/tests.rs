@@ -1674,6 +1674,10 @@ fn hostile_params_never_panic() {
                         let _ = start.execute("solid.box", &json!({"length": 10, "width": 10, "height": 10}));
                         let _ = start.execute("sketch.create", &json!({"plane": "XY"}));
                         let _ = start.execute("sketch.rectangle.two_point", &json!({"p0": [0, 0], "p1": [5, 5]}));
+                        // PureCAD: on GitHub's 4-core runner this test outran a 45-minute limit; a
+                        // command that takes long is named as it finishes, so a stopped run still
+                        // shows where its time went.
+                        let began = std::time::Instant::now();
                         for v in hostile_values() {
                             for k in keys {
                                 if k == "path"
@@ -1704,6 +1708,10 @@ fn hostile_params_never_panic() {
                                     internal.push(format!("{id} {v}: {msg}"));
                                 }
                             }
+                        }
+                        let took = began.elapsed().as_secs();
+                        if took >= 20 {
+                            eprintln!("hostile_params_never_panic: {id} took {took} s");
                         }
                     }
                     internal

@@ -1090,7 +1090,8 @@ jobs:
             rm -f "$junit"
             ps=0
             "${capped[@]}" timeout --kill-after=60 45m cargo nextest run "${scope[@]}" --cargo-profile ci --locked --profile ci \
-              --no-tests=pass --partition "hash:$part/16" --ignore-default-filter -E "($base) & not ($excluded)" || ps=$?
+              --no-tests=pass --partition "hash:$part/16" --ignore-default-filter \
+              -E "($base) & not ($excluded) & not (package(solidcraft-engine) & test(=tests::hostile_params_never_panic))" || ps=$?
             echo "::endgroup::"
             # The disk and memory left after each part, for a runner lost anyway.
             df -h / | tail -1; free -m | sed -n 2p
@@ -1103,6 +1104,27 @@ jobs:
               *) echo "::error::Tests part $part of 16 ended with code $ps."; broken+=("$part") ;;
             esac
           done
+          # The engine's hostile-parameter test (every command, every hostile value) takes most of
+          # an hour on this runner: it runs alone, last, with a longer limit, in the shard its hash
+          # puts it in, and names the commands that take long.
+          hostile='package(solidcraft-engine) & test(=tests::hostile_params_never_panic)'
+          if cargo nextest list "${scope[@]}" --cargo-profile ci --locked --profile ci --partition "hash:$SHARD/4" \
+               --ignore-default-filter -E "($base) & not ($excluded) & ($hostile)" 2>/dev/null | grep -q hostile_params_never_panic; then
+            echo "::group::The hostile-parameter test, alone"
+            rm -f "$junit"
+            ps=0
+            "${capped[@]}" timeout --kill-after=60 150m cargo nextest run "${scope[@]}" --cargo-profile ci --locked --profile ci \
+              --no-tests=pass --ignore-default-filter -E "($base) & not ($excluded) & ($hostile)" || ps=$?
+            echo "::endgroup::"
+            if [ -f "$junit" ]; then cp "$junit" "$junit.hostile.xml"; junits+=(--junit "$junit.hostile.xml"); fi
+            case "$ps" in
+              0) ;;
+              100) status=100 ;;
+              124) echo "::error::The hostile-parameter test ran past 150 minutes and was stopped (its slow commands are named above)."; broken+=(hostile) ;;
+              137) echo "::error::The hostile-parameter test was killed (out of memory)."; broken+=(hostile) ;;
+              *) echo "::error::The hostile-parameter test ended with code $ps."; broken+=(hostile) ;;
+            esac
+          fi
           if [ "${#junits[@]}" -gt 0 ]; then cargo xtask known-failing "${junits[@]}" --nextest-exit "$status"; fi
           if [ "${#broken[@]}" -gt 0 ]; then echo "Parts stopped: ${broken[*]}"; exit 1; fi
       # Every command label needs an English catalog entry (#8542). The label table is the CLI's
