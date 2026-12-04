@@ -1949,7 +1949,7 @@ mod tests {
         let linux = Policy::from_json(include_str!(concat!(env!("OUT_DIR"), "/package-inputs/packaging/linux/policies/policy.json")));
         assert_eq!(linux.locked(), ["check_updates", "usage_statistics"]);
         assert_eq!(linux.organization(), Some("Example Corp"));
-        assert_eq!(linux.update_feed_url(), Some("https://updates.example.org/solidcraft/latest.json"));
+        assert_eq!(linux.update_feed_url(), Some("https://updates.example.org/purecad/latest.json"));
         let admx = include_str!(concat!(env!("OUT_DIR"), "/package-inputs/packaging/windows/policies/purecad.admx"));
         let mobileconfig = include_str!(concat!(env!("OUT_DIR"), "/package-inputs/packaging/macos/policies/purecad.mobileconfig"));
         for name in [CHECK_FOR_UPDATES, USAGE_STATISTICS, UPDATE_CHECK_INTERVAL, ORGANIZATION_NAME, UPDATE_FEED_URL] {
