@@ -77,8 +77,8 @@ on:
     # run, not Run workflow: GitHub counts only a push run's `ci` toward main's required check when
     # the batch's tip is pushed to main.
     branches: [main, develop, "batch/**"]
-  schedule:
-    - cron: "17 6 * * *"
+  # PureCAD: no nightly run. The full suite (every test, the action matrix, the archive build) is
+  # sized for SolidCraft's large runners; here it runs only when started by hand.
   workflow_dispatch:
     inputs:
       cross_compile:
