@@ -37,6 +37,7 @@ const FILE_COMMANDS: &[&str] = &[
     "cam.library.put",
     "file.export",
     "file.save",
+    "file.save_all",
     "file.save_as",
     "file.save_mesh",
 ];
