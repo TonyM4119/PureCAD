@@ -16,7 +16,7 @@ use solidcraft_doc::{
 };
 use solidcraft_f3d::extrude::{
     Copies, Edges, Extent as F3dExtent, Extrude, Feature, Hole, Layout, MirrorPlane, Move, Operation as F3dOperation, Pattern, Shell, Side, Size,
-    TurnAngle, TurnAxis,
+    ThinSide as F3dThinSide, TurnAngle, TurnAxis,
 };
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::api::record::{Plane, Vec3};
@@ -35,6 +35,9 @@ const MAX_BODIES: usize = 50;
 struct Choice {
     profiles: ProfileSel,
     against: bool,
+    /// The other reading of a sign the file's encoding leaves uncertain: an extrusion's taper,
+    /// its thin wall's side and its start offset.
+    flip: bool,
 }
 
 /// The design rebuilt from its history, with the bodies named as in the file; the error says
@@ -99,17 +102,17 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
             Feature::Edges(t) => {
                 let uneven = t.groups.iter().any(|g| matches!(g.size, Size::TwoDistances(..) | Size::DistanceAngle(..)));
                 let ways: &[bool] = if uneven { &[false, true] } else { &[false] };
-                choices.push(ways.iter().map(|&against| Choice { profiles: ProfileSel::All, against }).collect());
+                choices.push(ways.iter().map(|&against| Choice { profiles: ProfileSel::All, against, flip: false }).collect());
                 continue;
             }
             // A hole is tried drilling the other way too: which way the file's face points is
             // read from the history.
             Feature::Hole(_) => {
-                choices.push([false, true].iter().map(|&against| Choice { profiles: ProfileSel::All, against }).collect());
+                choices.push([false, true].iter().map(|&against| Choice { profiles: ProfileSel::All, against, flip: false }).collect());
                 continue;
             }
             Feature::Pattern(_) | Feature::Move(_) | Feature::Shell(_) => {
-                choices.push(vec![Choice { profiles: ProfileSel::All, against: false }]);
+                choices.push(vec![Choice { profiles: ProfileSel::All, against: false, flip: false }]);
                 continue;
             }
         };
@@ -137,7 +140,12 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
             None if matches!(e.extent, F3dExtent::One { .. }) => &[false, true],
             None => &[false],
         };
-        let list: Vec<Choice> = picks.iter().flat_map(|p| ways.iter().map(|&against| Choice { profiles: p.clone(), against })).collect();
+        let uncertain = e.taper.is_some() || e.start_offset.is_some() || e.thin.is_some_and(|t| t.side != F3dThinSide::Center);
+        let flips: &[bool] = if uncertain { &[false, true] } else { &[false] };
+        let list: Vec<Choice> = picks
+            .iter()
+            .flat_map(|p| ways.iter().flat_map(move |&against| flips.iter().map(move |&flip| Choice { profiles: p.clone(), against, flip })))
+            .collect();
         if list.is_empty() {
             return Err(format!("{}: its profiles could not be picked", e.name));
         }
@@ -289,14 +297,32 @@ fn build(
             }
         };
         let kind = match &e.turn {
-            None => FeatureKind::Extrude {
-                sketch: SketchId(sketch),
-                profiles: choice.profiles.clone(),
-                extent: extent(&e.extent, choice.against, unit, &expressions(&mut doc, e, unit)),
-                operation,
-                targets,
-                thin: None,
-            },
+            None => {
+                let mut ext = extent(&e.extent, choice.against, unit, &expressions(&mut doc, e, unit));
+                let sign = if choice.flip { -1.0 } else { 1.0 };
+                ext.taper = e.taper.map(|a| Expr::from(format!("{} deg", round(sign * a.to_degrees())).as_str()));
+                ext.start_offset = e.start_offset.map(|mm| Expr::from(unit.length(sign * mm).as_str()));
+                let thin = match e.thin {
+                    Some(t) => {
+                        let curves: Vec<String> = doc
+                            .sketch(sketch)
+                            .map_err(|err| format!("{}: {err}", e.name))?
+                            .curves
+                            .iter()
+                            .filter(|c| !c.construction)
+                            .map(|c| c.id.clone())
+                            .collect();
+                        let side = match (t.side, choice.flip) {
+                            (F3dThinSide::Center, _) => solidcraft_doc::ThinSide::Center,
+                            (F3dThinSide::One, false) | (F3dThinSide::Two, true) => solidcraft_doc::ThinSide::Inside,
+                            _ => solidcraft_doc::ThinSide::Outside,
+                        };
+                        Some(solidcraft_doc::ThinWall { curves, thickness: Expr::from(unit.length(t.thickness).as_str()), side, thickness2: None })
+                    }
+                    None => None,
+                };
+                FeatureKind::Extrude { sketch: SketchId(sketch), profiles: choice.profiles.clone(), extent: ext, operation, targets, thin }
+            }
             Some(t) => {
                 let axis = axes.get(&e.name).cloned().ok_or_else(|| format!("{}: its axis was not found", e.name))?;
                 let typed = angle_expressions(&mut doc, e, unit);

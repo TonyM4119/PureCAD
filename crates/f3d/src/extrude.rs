@@ -175,6 +175,26 @@ pub struct Extrude {
     /// A revolve: its profiles turned about an axis instead of pushed along the normal (its
     /// `extent` is then not used).
     pub turn: Option<Turn>,
+    /// The first side's taper angle (radians, as Fusion signs it).
+    pub taper: Option<f64>,
+    /// A thin extrusion's wall.
+    pub thin: Option<Thin>,
+    /// Where it starts off its sketch plane, along the normal (mm).
+    pub start_offset: Option<f64>,
+}
+
+/// A thin extrusion's wall: its thickness (mm) and which side of the curves it lies.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Thin {
+    pub thickness: f64,
+    pub side: ThinSide,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ThinSide {
+    One,
+    Two,
+    Center,
 }
 
 /// How a revolve turns its profiles.
@@ -284,25 +304,40 @@ pub fn features(dump: &Dump) -> Result<Vec<Feature>, String> {
 
 fn extrude(d: &ExtrudeDetail, name: &str, index: Option<i64>) -> Result<Extrude, String> {
     let no = |what: &str| format!("{name}: {what} is not rebuilt yet");
-    if d.is_thin_extrude == Some(true) {
-        return Err(no("a thin extrusion"));
-    }
+    let thin = if d.is_thin_extrude == Some(true) {
+        if d.has_two_extents == Some(true) {
+            return Err(no("a thin extrusion of two sides"));
+        }
+        let thickness =
+            value(d.thin_extrude_wall_thickness_one.as_ref()).map(|cm| cm.abs() * MM).ok_or_else(|| format!("{name}: no wall thickness"))?;
+        let side = match d.thin_extrude_wall_location_one.as_deref().unwrap_or("") {
+            l if l.contains("Center") => ThinSide::Center,
+            l if l.contains('2') || l.contains("Two") => ThinSide::Two,
+            _ => ThinSide::One,
+        };
+        Some(Thin { thickness, side })
+    } else {
+        None
+    };
     if d.is_solid == Some(false) {
         return Err(no("a surface extrusion"));
     }
-    for taper in [&d.taper_angle_one, &d.taper_angle_two] {
-        if value(taper.as_ref()).is_some_and(|a| a.abs() > 1e-12) {
-            return Err(no("a tapered extrusion"));
-        }
+    let taper = value(d.taper_angle_one.as_ref()).filter(|a| a.abs() > 1e-12);
+    if value(d.taper_angle_two.as_ref()).is_some_and(|a| a.abs() > 1e-12) {
+        return Err(no("a second side's taper"));
     }
     // A start offset by nothing is on the profile's plane (the file can hold a zero offset, or a
     // start on the face the sketch is drawn on); the comparison with the file's bodies catches
     // one that is not.
+    let mut start_offset = None;
     if let Some(start) = &d.start_extent
         && start.definition_type.as_deref().is_some_and(|t| t != "ProfilePlaneStartDefinition")
-        && value(start.offset.as_ref()).is_none_or(|o| o.abs() > 1e-9)
     {
-        return Err(no("an extrusion that starts off its sketch plane"));
+        match (start.definition_type.as_deref(), value(start.offset.as_ref())) {
+            (_, Some(o)) if o.abs() <= 1e-9 => {}
+            (Some("OffsetStartDefinition"), Some(o)) => start_offset = Some(o * MM),
+            _ => return Err(no("an extrusion that starts on an object")),
+        }
     }
     let profiles = d.profile.as_deref().unwrap_or(&[]);
     let mut sketch = None;
@@ -362,7 +397,19 @@ fn extrude(d: &ExtrudeDetail, name: &str, index: Option<i64>) -> Result<Extrude,
     } else {
         [expression(d.extent_one.as_ref()), expression(d.extent_two.as_ref())]
     };
-    Ok(Extrude { name: name.to_string(), index, sketch, expressions, profiles: profiles.len(), operation, extent, turn: None })
+    Ok(Extrude {
+        name: name.to_string(),
+        index,
+        sketch,
+        expressions,
+        profiles: profiles.len(),
+        operation,
+        extent,
+        turn: None,
+        taper,
+        thin,
+        start_offset,
+    })
 }
 
 /// A shell: its open faces by a point on each, and one wall, inside or outside.
@@ -527,6 +574,9 @@ fn revolve(d: &RevolveDetail, name: &str, index: Option<i64>, dump: &Dump) -> Re
         extent: Extent::One { side: Side::Distance(0.0), positive: None },
         expressions,
         turn: Some(Turn { axis, angle }),
+        taper: None,
+        thin: None,
+        start_offset: None,
     })
 }
 
