@@ -1048,22 +1048,51 @@ jobs:
           # that passes. nextest's exit code 100 is "tests failed"; any other is its own error
           # (a build error, a bad filter) and fails the step at once.
           status=0
-          # PureCAD: a shard of the tests, one at a time, on GitHub's 4-vCPU, 16 GB runner.
-          partition=()
-          if [ "$SHARD" != 0 ]; then
-            partition=(--partition "hash:$SHARD/4")
-            export NEXTEST_TEST_THREADS=1
-            # Build first, without a limit (rustc needs the memory), then cap every process the
-            # run starts at 9 GB of address space: a test that would take the runner fails on its
-            # own, by name, instead.
-            cargo nextest list "${scope[@]}" --cargo-profile ci --locked --profile ci "${partition[@]}" >/dev/null
-            ulimit -v $((9 * 1024 * 1024))
-            echo "Each test may use at most 9 GB of address space (ulimit -v)."
+          if [ "$SHARD" = 0 ]; then
+            cargo nextest run "${scope[@]}" --cargo-profile ci --locked --profile ci --no-tests=pass \
+              --ignore-default-filter -E "($base) & not ($excluded)" || status=$?
+            if [ "$status" -ne 0 ] && [ "$status" -ne 100 ]; then exit "$status"; fi
+            cargo xtask known-failing --junit "$junit" --nextest-exit "$status"
+            exit 0
           fi
-          cargo nextest run "${scope[@]}" --cargo-profile ci --locked --profile ci --no-tests=pass \
-            "${partition[@]}" --ignore-default-filter -E "($base) & not ($excluded)" || status=$?
-          if [ "$status" -ne 0 ] && [ "$status" -ne 100 ]; then exit "$status"; fi
-          cargo xtask known-failing --junit "$junit" --nextest-exit "$status"
+          # PureCAD: a shard of the tests, one at a time, on GitHub's 4-vCPU, 16 GB runner. Twice
+          # the shard lost its runner mid-run with no log left (2026-12-03), so it runs in four
+          # parts of its own (parts SHARD, SHARD+4, ... of 16), each in a memory-capped cgroup and
+          # under a time limit: a part that runs out of memory or hangs is stopped and named, its
+          # log up to the test that did it is kept, and the other parts still run.
+          export NEXTEST_TEST_THREADS=1
+          # Build first, without a limit (rustc needs the memory).
+          cargo nextest list "${scope[@]}" --cargo-profile ci --locked --profile ci --partition "hash:$SHARD/4" >/dev/null
+          ulimit -v $((9 * 1024 * 1024))
+          echo "Each test may use at most 9 GB of address space (ulimit -v)."
+          capped=()
+          if sudo -n systemd-run --scope --quiet -p MemoryMax=13G -p MemorySwapMax=0 -- true 2>/dev/null; then
+            capped=(sudo -n -E env "PATH=$PATH" "HOME=$HOME" systemd-run --scope --quiet --uid="$(id -u)" --gid="$(id -g)" -p MemoryMax=13G -p MemorySwapMax=0 --)
+            echo "Each part may use at most 13 GB of memory in all (a cgroup)."
+          fi
+          junits=()
+          broken=()
+          for g in 0 1 2 3; do
+            part=$(( SHARD + 4 * g ))
+            echo "::group::Tests, part $part of 16"
+            rm -f "$junit"
+            ps=0
+            "${capped[@]}" timeout --kill-after=60 45m cargo nextest run "${scope[@]}" --cargo-profile ci --locked --profile ci \
+              --no-tests=pass --partition "hash:$part/16" --ignore-default-filter -E "($base) & not ($excluded)" || ps=$?
+            echo "::endgroup::"
+            # The disk and memory left after each part, for a runner lost anyway.
+            df -h / | tail -1; free -m | sed -n 2p
+            if [ -f "$junit" ]; then cp "$junit" "$junit.$part.xml"; junits+=(--junit "$junit.$part.xml"); fi
+            case "$ps" in
+              0) ;;
+              100) status=100 ;;
+              124) echo "::error::Tests part $part of 16 ran past 45 minutes and was stopped: its last test in the log above hung."; broken+=("$part") ;;
+              137) echo "::error::Tests part $part of 16 was killed (out of memory): its last test in the log above took it."; broken+=("$part") ;;
+              *) echo "::error::Tests part $part of 16 ended with code $ps."; broken+=("$part") ;;
+            esac
+          done
+          if [ "${#junits[@]}" -gt 0 ]; then cargo xtask known-failing "${junits[@]}" --nextest-exit "$status"; fi
+          if [ "${#broken[@]}" -gt 0 ]; then echo "Parts stopped: ${broken[*]}"; exit 1; fi
       # Every command label needs an English catalog entry (#8542). The label table is the CLI's
       # command registry, so this reads it from the CLI the test build made: the tests build the
       # whole workspace, and the CLI's integration tests (CARGO_BIN_EXE) build its binary.
