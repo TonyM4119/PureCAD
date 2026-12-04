@@ -840,6 +840,12 @@ jobs:
       RUSTC_WRAPPER: sccache
       SCCACHE_DIR: /home/runner/.cache/sccache
       SCCACHE_CACHE_SIZE: 20G
+      # PureCAD, GitHub's small runner: the full runs' heavy jobs lost their runners (or rust-lld
+      # died with a bus error, 2026-12-04) linking the biggest test binaries. No line tables for
+      # our crates either (their size is most of those links), and lld writes its output from
+      # memory instead of a mapped file.
+      CARGO_PROFILE_CI_DEBUG: "false"
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-Wl,--no-mmap-output-file"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Size parallel compiles to the job's memory
@@ -943,6 +949,12 @@ jobs:
       RUSTC_WRAPPER: sccache
       SCCACHE_DIR: /home/runner/.cache/sccache
       SCCACHE_CACHE_SIZE: 20G
+      # PureCAD, GitHub's small runner: the full runs' heavy jobs lost their runners (or rust-lld
+      # died with a bus error, 2026-12-04) linking the biggest test binaries. No line tables for
+      # our crates either (their size is most of those links), and lld writes its output from
+      # memory instead of a mapped file.
+      CARGO_PROFILE_CI_DEBUG: "false"
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-Wl,--no-mmap-output-file"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # Two commits: `cargo xtask app-geometry` (and its workspace test) judges what HEAD adds to
