@@ -8,7 +8,7 @@
 
 use mitcad_f3d::design::ir::{
     ChamferDetail, CircularPatternDetail, ConstructionRef, Definition, Detail, Dump, EdgeSet, ExtrudeDetail, FilletDetail, Geometry,
-    RectangularPatternDetail, Reference,
+    RectangularPatternDetail, Reference, RevolveDetail,
 };
 
 /// A feature of the design PureCAD rebuilds.
@@ -124,8 +124,36 @@ pub struct Extrude {
     pub operation: Operation,
     pub extent: Extent,
     /// The expressions of its distances as typed in Fusion (`border / 2`), first side then the
-    /// second, where the file has them.
+    /// second, where the file has them (a revolve's: its angles).
     pub expressions: [Option<String>; 2],
+    /// A revolve: its profiles turned about an axis instead of pushed along the normal (its
+    /// `extent` is then not used).
+    pub turn: Option<Turn>,
+}
+
+/// How a revolve turns its profiles.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Turn {
+    pub axis: TurnAxis,
+    pub angle: TurnAngle,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum TurnAxis {
+    /// An origin axis: `X`, `Y` or `Z`.
+    Origin(String),
+    /// A line of a sketch: its sketch's timeline place and its two ends in model space (mm).
+    Line { sketch: i64, a: [f64; 3], b: [f64; 3] },
+}
+
+/// A revolve's angles (radians).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TurnAngle {
+    One(f64),
+    /// Half each way.
+    Symmetric(f64),
+    /// One way, then the other.
+    Two(f64, f64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -168,6 +196,7 @@ pub fn features(dump: &Dump) -> Result<Vec<Feature>, String> {
         let name = item.name.clone().flatten().unwrap_or_else(|| "Extrude".into());
         match &item.detail {
             Some(Detail::Extrude(d)) => out.push(Feature::Extrude(extrude(d, &name, item.index)?)),
+            Some(Detail::Revolve(d)) => out.push(Feature::Extrude(revolve(d, &name, item.index, dump)?)),
             Some(Detail::Fillet(d)) => out.push(Feature::Edges(Edges { index: item.index, ..fillet(d, &name)? })),
             Some(Detail::Chamfer(d)) => out.push(Feature::Edges(Edges { index: item.index, ..chamfer(d, &name)? })),
             Some(Detail::RectangularPattern(d)) => out.push(Feature::Pattern(Pattern { index: item.index, ..rectangular(d, &name)? })),
@@ -285,7 +314,78 @@ fn extrude(d: &ExtrudeDetail, name: &str, index: Option<i64>) -> Result<Extrude,
     } else {
         [expression(d.extent_one.as_ref()), expression(d.extent_two.as_ref())]
     };
-    Ok(Extrude { name: name.to_string(), index, sketch, expressions, profiles: profiles.len(), operation, extent })
+    Ok(Extrude { name: name.to_string(), index, sketch, expressions, profiles: profiles.len(), operation, extent, turn: None })
+}
+
+/// A revolve, as an [`Extrude`] with its [`Turn`].
+fn revolve(d: &RevolveDetail, name: &str, index: Option<i64>, dump: &Dump) -> Result<Extrude, String> {
+    let no = |what: &str| format!("{name}: {what} is not rebuilt yet");
+    if d.is_solid == Some(false) {
+        return Err(no("a surface revolve"));
+    }
+    let profiles = d.profile.as_deref().unwrap_or(&[]);
+    let mut sketch = None;
+    for p in profiles {
+        match p {
+            Reference::Profile(r) => match r.sketch_timeline_index.flatten() {
+                Some(i) if sketch.is_none_or(|s| s == i) => sketch = Some(i),
+                Some(_) => return Err(no("a revolve of profiles of several sketches")),
+                None => return Err(format!("{name}: its sketch was not found")),
+            },
+            _ => return Err(no("a revolve of a face")),
+        }
+    }
+    let sketch = sketch.ok_or_else(|| format!("{name}: no profile"))?;
+    let operation = match d.operation.as_deref() {
+        Some("NewBodyFeatureOperation") | None => Operation::NewBody,
+        Some("JoinFeatureOperation") => Operation::Join,
+        Some("CutFeatureOperation") => Operation::Cut,
+        Some("IntersectFeatureOperation") => Operation::Intersect,
+        Some(other) => return Err(no(&format!("the {} operation", other.trim_end_matches("FeatureOperation")))),
+    };
+    let axis = match d.axis.as_ref() {
+        Some(Reference::ConstructionAxis(c)) => match c.origin.clone().flatten() {
+            Some(o) if matches!(o.as_str(), "X" | "Y" | "Z") => TurnAxis::Origin(o),
+            _ => return Err(no("a revolve about a construction axis")),
+        },
+        Some(Reference::SketchEntity(r)) => {
+            let (Some(at), Some(id)) = (r.sketch_timeline_index.flatten(), r.id.clone().flatten()) else {
+                return Err(format!("{name}: its axis was not found"));
+            };
+            let (a, b) = crate::sketch::line_in_model(dump, at, &id).ok_or_else(|| no("a revolve about a curve that is not a line"))?;
+            TurnAxis::Line { sketch: at, a, b }
+        }
+        Some(_) => return Err(no("a revolve about an edge or face")),
+        None => return Err(format!("{name}: its axis was not found")),
+    };
+    let angle = |r: Option<&Reference>| value(r).map(f64::abs).ok_or_else(|| format!("{name}: no angle"));
+    let typed = |r: Option<&Reference>| match r {
+        Some(Reference::Parameter(p)) => p.expression.clone(),
+        _ => None,
+    };
+    let def = d.extent_definition.as_ref().or(d.extent_one.as_ref()).ok_or_else(|| format!("{name}: no angle"))?;
+    let (angle, expressions) = match def.definition_type.as_deref() {
+        Some("TwoSidesAngleExtentDefinition") => (
+            TurnAngle::Two(angle(def.angle_one.as_ref())?, angle(def.angle_two.as_ref())?),
+            [typed(def.angle_one.as_ref()), typed(def.angle_two.as_ref())],
+        ),
+        Some("AngleExtentDefinition") | None => {
+            let a = angle(def.angle.as_ref())?;
+            let turn = if def.is_symmetric == Some(true) { TurnAngle::Symmetric(a) } else { TurnAngle::One(a) };
+            (turn, [typed(def.angle.as_ref()), None])
+        }
+        Some(other) => return Err(no(&format!("a revolve extent {}", other.trim_end_matches("ExtentDefinition")))),
+    };
+    Ok(Extrude {
+        name: name.to_string(),
+        index,
+        sketch,
+        profiles: profiles.len(),
+        operation,
+        extent: Extent::One { side: Side::Distance(0.0), positive: None },
+        expressions,
+        turn: Some(Turn { axis, angle }),
+    })
 }
 
 fn fillet(d: &FilletDetail, name: &str) -> Result<Edges, String> {

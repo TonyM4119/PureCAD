@@ -235,6 +235,24 @@ fn curve(c: &SketchCurve, at: &dyn Fn(&Option<Option<String>>) -> Option<[f64; 2
 }
 
 /// A sketch-space point (cm) in sketch coordinates (mm), dropping its zero z.
+/// The line `id` of the sketch at timeline place `index`, its two ends in model space (mm):
+/// where a revolve's axis is a sketch line.
+pub fn line_in_model(dump: &Dump, index: i64, id: &str) -> Option<([f64; 3], [f64; 3])> {
+    let items = dump.timeline.as_ref()?.items.as_deref()?;
+    let d = items.iter().find(|i| i.index == Some(index)).and_then(|i| match &i.detail {
+        Some(Detail::Sketch(d)) => Some(d),
+        _ => None,
+    })?;
+    let frame = d.model_frame.as_ref()?;
+    let (origin, x, y) = (scaled(frame.origin?), unit(frame.x_axis?)?, unit(frame.y_axis?)?);
+    let points: HashMap<&str, [f64; 3]> = d.points.as_deref().unwrap_or(&[]).iter().filter_map(|p| Some((p.id.as_deref()?, p.xyz?))).collect();
+    let at = |id: &Option<Option<String>>| id.as_ref().and_then(Option::as_deref).and_then(|id| points.get(id)).map(|p| flat(*p));
+    let c = d.curves.as_deref()?.iter().find(|c| c.id.as_deref() == Some(id))?;
+    let Shape::Line { a, b } = curve(c, &at)? else { return None };
+    let world = |p: [f64; 2]| [0, 1, 2].map(|k| origin[k] + x[k] * p[0] + y[k] * p[1]);
+    Some((world(a), world(b)))
+}
+
 fn flat(p: [f64; 3]) -> [f64; 2] {
     [p[0] * MM, p[1] * MM]
 }

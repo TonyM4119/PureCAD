@@ -1,5 +1,5 @@
 //! A Fusion design's history rebuilt as PureCAD features: its sketches ([`crate::f3d_sketches`])
-//! the extrusions that use them and the fillets and chamfers on their bodies
+//! the extrusions and revolves that use them and the fillets and chamfers on their bodies
 //! ([`solidcraft_f3d::extrude`]), each an editable feature. The rebuild is kept only when it builds the file's own bodies (the volume, extent
 //! and centroid of each, as a FreeCAD rebuild is checked); else the caller imports the bodies
 //! as they are.
@@ -11,11 +11,12 @@
 use std::collections::HashMap;
 
 use solidcraft_doc::{
-    Dir, Direction, Document, Expr, Extent, ExtrudeConvention, FeatureId, FeatureKind, Operation, PatternKind, PlaneRef, Position, ProfileSel,
-    SketchId,
+    AxisRef, Dir, Direction, Document, Expr, Extent, ExtrudeConvention, FeatureId, FeatureKind, Operation, PatternKind, PlaneRef, Position,
+    ProfileSel, SketchId,
 };
 use solidcraft_f3d::extrude::{
-    Copies, Edges, Extent as F3dExtent, Extrude, Feature, Layout, MirrorPlane, Move, Operation as F3dOperation, Pattern, Side, Size,
+    Copies, Edges, Extent as F3dExtent, Extrude, Feature, Layout, MirrorPlane, Move, Operation as F3dOperation, Pattern, Side, Size, TurnAngle,
+    TurnAxis,
 };
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::api::record::{Plane, Vec3};
@@ -82,6 +83,16 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
     model.evaluate(&sketches.doc);
     let state = model.state();
     let mut choices: Vec<Vec<Choice>> = Vec::new();
+    // Each revolve's axis, found once in the solved sketches.
+    let mut axes: HashMap<String, AxisRef> = HashMap::new();
+    for f in &features {
+        if let Feature::Extrude(e) = f
+            && let Some(t) = &e.turn
+        {
+            let sketch = *ids.get(&e.sketch).ok_or_else(|| format!("{}: its sketch was not imported", e.name))?;
+            axes.insert(e.name.clone(), turn_axis(&state, &t.axis, sketch, &ids).ok_or_else(|| format!("{}: its axis line was not found", e.name))?);
+        }
+    }
     for f in &features {
         let e = match f {
             Feature::Extrude(e) => e,
@@ -111,8 +122,15 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
                 .collect()
         };
         // A one-sided extrusion is tried the way the file gives too: what the decoding reads as
-        // its direction is not certain (a cut through all from a sketch on a face).
-        let ways: &[bool] = if matches!(e.extent, F3dExtent::One { .. }) { &[false, true] } else { &[false] };
+        // its direction is not certain (a cut through all from a sketch on a face). A revolve
+        // short of a whole turn is tried both ways round, a two-sided one with its sides swapped.
+        let ways: &[bool] = match e.turn.as_ref().map(|t| t.angle) {
+            Some(TurnAngle::One(a)) if a < std::f64::consts::TAU - 1e-9 => &[false, true],
+            Some(TurnAngle::Two(..)) => &[false, true],
+            Some(_) => &[false],
+            None if matches!(e.extent, F3dExtent::One { .. }) => &[false, true],
+            None => &[false],
+        };
         let list: Vec<Choice> = picks.iter().flat_map(|p| ways.iter().map(|&against| Choice { profiles: p.clone(), against })).collect();
         if list.is_empty() {
             return Err(format!("{}: its profiles could not be picked", e.name));
@@ -137,7 +155,7 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
                 choice
             })
             .collect();
-        let doc = match build(&sketches.doc, &features, &picked, &ids, &unit, &temp) {
+        let doc = match build(&sketches.doc, &features, &picked, &ids, &axes, &unit, &temp) {
             Ok(doc) => doc,
             Err(e) => {
                 last_why = e;
@@ -160,7 +178,7 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
                     .map(|i| bodies.iter().zip(&matched).find(|(b, _)| b.name == temp(i)).map_or_else(|| temp(i), |(_, m)| their_names[*m].clone()))
                     .collect();
                 let named = |i: usize| names.get(i).cloned().unwrap_or_else(|| temp(i));
-                let doc = build(&sketches.doc, &features, &picked, &ids, &unit, &named)?;
+                let doc = build(&sketches.doc, &features, &picked, &ids, &axes, &unit, &named)?;
                 // The curves Fusion projected from a face, linked to that face so they follow
                 // the model: kept only when the design still builds the same bodies with them.
                 let mut warnings = sketches.warnings;
@@ -190,6 +208,7 @@ fn build(
     features: &[Feature],
     picked: &[&Choice],
     ids: &HashMap<i64, u64>,
+    axes: &HashMap<String, AxisRef>,
     unit: &Unit,
     name: &dyn Fn(usize) -> String,
 ) -> Result<Document, String> {
@@ -243,13 +262,43 @@ fn build(
                 (operation, vec![target.as_str().into()], None)
             }
         };
-        let kind = FeatureKind::Extrude {
-            sketch: SketchId(sketch),
-            profiles: choice.profiles.clone(),
-            extent: extent(&e.extent, choice.against, unit, &expressions(&mut doc, e, unit)),
-            operation,
-            targets,
-            thin: None,
+        let kind = match &e.turn {
+            None => FeatureKind::Extrude {
+                sketch: SketchId(sketch),
+                profiles: choice.profiles.clone(),
+                extent: extent(&e.extent, choice.against, unit, &expressions(&mut doc, e, unit)),
+                operation,
+                targets,
+                thin: None,
+            },
+            Some(t) => {
+                let axis = axes.get(&e.name).cloned().ok_or_else(|| format!("{}: its axis was not found", e.name))?;
+                let typed = angle_expressions(&mut doc, e, unit);
+                let angle = |i: usize, radians: f64| {
+                    typed[i].as_deref().map_or_else(|| Expr::from(format!("{} deg", round(radians.to_degrees())).as_str()), Expr::from)
+                };
+                // The other way round: nothing on the first side, the angle on the second.
+                let (angle, angle2, symmetric) = match (t.angle, choice.against) {
+                    (TurnAngle::One(a), false) => (angle(0, a), None, false),
+                    (TurnAngle::One(a), true) => (Expr::from("0 deg"), Some(angle(0, a)), false),
+                    (TurnAngle::Symmetric(a), _) => (angle(0, a), None, true),
+                    (TurnAngle::Two(a, b), false) => (angle(0, a), Some(angle(1, b)), false),
+                    (TurnAngle::Two(a, b), true) => (angle(1, b), Some(angle(0, a)), false),
+                };
+                FeatureKind::Revolve {
+                    sketch: SketchId(sketch),
+                    profiles: choice.profiles.clone(),
+                    axis,
+                    angle,
+                    operation,
+                    targets,
+                    angle2,
+                    symmetric,
+                    convention: solidcraft_doc::RevolveConvention::SketchNormal,
+                    join_profile_arcs: false,
+                    to: None,
+                }
+            }
         };
         let id = doc.add_feature(kind, Some(&e.name)).map_err(|err| format!("{}: {err}", e.name))?;
         if let Some(body) = body {
@@ -286,7 +335,7 @@ fn link_projections(doc: &mut Document, features: &[Feature], projected: &HashMa
             && let Some(index) = e.index
             && let Some(name) = doc.features.iter().find(|x| x.name == e.name).and_then(|x| {
                 x.body_names.first().cloned().or_else(|| match &x.kind {
-                    FeatureKind::Extrude { targets, .. } => targets.first().map(|t| t.to_string()),
+                    FeatureKind::Extrude { targets, .. } | FeatureKind::Revolve { targets, .. } => targets.first().map(|t| t.to_string()),
                     _ => None,
                 })
             })
@@ -565,6 +614,44 @@ fn expressions(doc: &mut Document, e: &Extrude, unit: &Unit) -> [Option<String>;
         }
     }
     out
+}
+
+/// A revolve's angles as typed in Fusion, where they give its angles here.
+fn angle_expressions(doc: &mut Document, e: &Extrude, unit: &Unit) -> [Option<String>; 2] {
+    let angles = match e.turn.as_ref().map(|t| t.angle) {
+        Some(TurnAngle::One(a) | TurnAngle::Symmetric(a)) => [Some(a), None],
+        Some(TurnAngle::Two(a, b)) => [Some(a), Some(b)],
+        None => [None, None],
+    };
+    let mut out = [None, None];
+    for (i, slot) in out.iter_mut().enumerate() {
+        let (Some(value), Some(expr)) = (angles[i], unit.fusion(e.expressions[i].as_deref())) else { continue };
+        if let Some(name) = crate::f3d_sketches::model_param_valued(doc, &expr, "deg", value) {
+            let _ = doc.remove_param(&name);
+            *slot = Some(expr);
+        }
+    }
+    out
+}
+
+/// A revolve's axis here: an origin axis, or the line of a sketch whose ends are the file's
+/// (the profile's own sketch's line, or another sketch's).
+fn turn_axis(state: &solidcraft_doc::ModelState, axis: &TurnAxis, sketch: u64, ids: &HashMap<i64, u64>) -> Option<AxisRef> {
+    let (owner, a, b) = match axis {
+        TurnAxis::Origin(o) => return Some(AxisRef::World { axis: o.clone() }),
+        TurnAxis::Line { sketch: at, a, b } => (*ids.get(at)?, *a, *b),
+    };
+    let ss = state.sketch(owner)?;
+    let near = |p: Vec3, q: [f64; 3]| (p.x - q[0]).abs() < 1e-3 && (p.y - q[1]).abs() < 1e-3 && (p.z - q[2]).abs() < 1e-3;
+    let curve = ss.sketch.curves.iter().find(|c| match c.kind {
+        solidcraft_sketch::CurveKind::Line { a: i, b: j } => {
+            let (Some(p), Some(q)) = (ss.sketch.points.get(i), ss.sketch.points.get(j)) else { return false };
+            let (p, q) = (ss.plane.to_world(p.pos), ss.plane.to_world(q.pos));
+            (near(p, a) && near(q, b)) || (near(p, b) && near(q, a))
+        }
+        _ => false,
+    })?;
+    Some(AxisRef::SketchLine { curve: curve.id.clone(), sketch: (owner != sketch).then_some(owner) })
 }
 
 fn extent(e: &F3dExtent, against: bool, unit: &Unit, typed: &[Option<String>; 2]) -> Extent {
