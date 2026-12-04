@@ -25,7 +25,7 @@ Work: ROADMAP.md, CONTRIBUTING.md ("Where help is wanted most"), `help wanted`, 
 - Changed UX defaults (not kernel results): preserve old designs via a format legacy value; runtime choices in tool options; fill `Changes a default:`.
 - Regression tests in existing area files, never per-bug files (#3226).
 - Check open PRs, claim by draft (lowest number wins), one topic, English, newcomer-readable title, own screenshots for visible UI/model changes: `.agents/skills/solidcraft-contributing/SKILL.md`.
-- Upstream: merge release tags only (`git merge vX.Y.Z`), never its main.
+- Upstream: merge release tags only (`git merge vX.Y.Z`), never its main. Keep CI's nightly schedule out of `.github/workflows/ci.yml` (PureCAD runs the full suite by hand only).
 - Before pushing: `cargo xtask ci`, which runs what your change needs. `cargo xtask skills` checks router and both skill folders.
 
 ## Skills: read the one for your task

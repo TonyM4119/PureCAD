@@ -1,0 +1,26 @@
+{
+  "en": {
+    "cmd.cam.operation.chains": "Operation Chains",
+    "cmd.cam.operation.heights": "Operation Heights"
+  },
+  "ar": {
+    "cmd.cam.operation.chains": "سلاسل العملية",
+    "cmd.cam.operation.heights": "ارتفاعات العملية"
+  },
+  "he": {
+    "cmd.cam.operation.chains": "שרשראות הפעולה",
+    "cmd.cam.operation.heights": "גובהי הפעולה"
+  },
+  "ja": {
+    "cmd.cam.operation.chains": "工程のチェーン",
+    "cmd.cam.operation.heights": "工程の高さ"
+  },
+  "vi": {
+    "cmd.cam.operation.chains": "Chuỗi nguyên công",
+    "cmd.cam.operation.heights": "Chiều cao nguyên công"
+  },
+  "zh": {
+    "cmd.cam.operation.chains": "工序链",
+    "cmd.cam.operation.heights": "工序高度"
+  }
+}

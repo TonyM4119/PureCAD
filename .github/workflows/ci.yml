@@ -77,8 +77,8 @@ on:
     # run, not Run workflow: GitHub counts only a push run's `ci` toward main's required check when
     # the batch's tip is pushed to main.
     branches: [main, develop, "batch/**"]
-  schedule:
-    - cron: "17 6 * * *"
+  # PureCAD: no nightly run. The full suite (every test, the action matrix, the archive build) is
+  # sized for SolidCraft's large runners; here it runs only when started by hand.
   workflow_dispatch:
     inputs:
       cross_compile:
@@ -840,6 +840,12 @@ jobs:
       RUSTC_WRAPPER: sccache
       SCCACHE_DIR: /home/runner/.cache/sccache
       SCCACHE_CACHE_SIZE: 20G
+      # PureCAD, GitHub's small runner: the full runs' heavy jobs lost their runners (or rust-lld
+      # died with a bus error, 2026-12-04) linking the biggest test binaries. No line tables for
+      # our crates either (their size is most of those links), and lld writes its output from
+      # memory instead of a mapped file.
+      CARGO_PROFILE_CI_DEBUG: "false"
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-Wl,--no-mmap-output-file"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Size parallel compiles to the job's memory
@@ -864,6 +870,14 @@ jobs:
       - uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
         with:
           tool: cargo-nextest
+      # PureCAD: compiling every test of the workspace fills GitHub's runner disk (the runner then
+      # stops the job, exit code 143). The runner's preinstalled SDKs this build does not use go.
+      - name: Make room on the runner's disk
+        if: vars.CI_RUNNER == ''
+        run: |
+          df -h / || true
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          df -h / || true
       - name: Compile tests into a nextest archive
         env:
           FULL: ${{ needs.changes.outputs.full }}
@@ -872,7 +886,13 @@ jobs:
           # Pull requests archive only the affected packages (scripts/ci/affected.py).
           scope=(--workspace)
           if [ "$FULL" != true ]; then scope=(); for p in $PACKAGES; do scope+=(-p "$p"); done; fi
-          cargo nextest archive "${scope[@]}" --cargo-profile ci --locked --archive-file tests.tar.zst
+          # PureCAD, GitHub's small runner: a capped cgroup at low priority keeps a core and memory
+          # free for the runner process (full runs lost runners here, 2026-12-04).
+          lim=()
+          if sudo -n systemd-run --scope --quiet -p MemoryMax=12G -p CPUQuota=300% -- true 2>/dev/null; then
+            lim=(sudo -n -E env "PATH=$PATH" "HOME=$HOME" systemd-run --scope --quiet --uid="$(id -u)" --gid="$(id -g)" -p MemoryMax=12G -p CPUQuota=300% -- nice -n 10)
+          fi
+          "${lim[@]}" cargo nextest archive "${scope[@]}" --cargo-profile ci --locked --archive-file tests.tar.zst
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nextest-archive
@@ -925,6 +945,12 @@ jobs:
       RUSTC_WRAPPER: sccache
       SCCACHE_DIR: /home/runner/.cache/sccache
       SCCACHE_CACHE_SIZE: 20G
+      # PureCAD, GitHub's small runner: the full runs' heavy jobs lost their runners (or rust-lld
+      # died with a bus error, 2026-12-04) linking the biggest test binaries. No line tables for
+      # our crates either (their size is most of those links), and lld writes its output from
+      # memory instead of a mapped file.
+      CARGO_PROFILE_CI_DEBUG: "false"
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-Wl,--no-mmap-output-file"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # Two commits: `cargo xtask app-geometry` (and its workspace test) judges what HEAD adds to
@@ -948,6 +974,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libegl1 libegl-mesa0 libgl1-mesa-dri
+      # PureCAD: a full run's test build fills GitHub's runner disk and the runner is lost (the
+      # nightly's 2nd shard, 2026-12-03). The runner's preinstalled SDKs the tests do not use go.
+      - name: Make room on the runner's disk
+        if: vars.CI_RUNNER == ''
+        run: |
+          df -h / || true
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          df -h / || true
       - name: Size parallel compiles to the job's memory
         # PureCAD: one compile at a time on GitHub's 16 GB runner (no vars.CI_RUNNER): with four
         # the test build lost its runner twice, and with two (6 GB a job) it still did, every shard
@@ -1032,22 +1066,79 @@ jobs:
           # that passes. nextest's exit code 100 is "tests failed"; any other is its own error
           # (a build error, a bad filter) and fails the step at once.
           status=0
-          # PureCAD: a shard of the tests, one at a time, on GitHub's 4-vCPU, 16 GB runner.
-          partition=()
-          if [ "$SHARD" != 0 ]; then
-            partition=(--partition "hash:$SHARD/4")
-            export NEXTEST_TEST_THREADS=1
-            # Build first, without a limit (rustc needs the memory), then cap every process the
-            # run starts at 9 GB of address space: a test that would take the runner fails on its
-            # own, by name, instead.
-            cargo nextest list "${scope[@]}" --cargo-profile ci --locked --profile ci "${partition[@]}" >/dev/null
-            ulimit -v $((9 * 1024 * 1024))
-            echo "Each test may use at most 9 GB of address space (ulimit -v)."
+          if [ "$SHARD" = 0 ]; then
+            cargo nextest run "${scope[@]}" --cargo-profile ci --locked --profile ci --no-tests=pass \
+              --ignore-default-filter -E "($base) & not ($excluded)" || status=$?
+            if [ "$status" -ne 0 ] && [ "$status" -ne 100 ]; then exit "$status"; fi
+            cargo xtask known-failing --junit "$junit" --nextest-exit "$status"
+            exit 0
           fi
-          cargo nextest run "${scope[@]}" --cargo-profile ci --locked --profile ci --no-tests=pass \
-            "${partition[@]}" --ignore-default-filter -E "($base) & not ($excluded)" || status=$?
-          if [ "$status" -ne 0 ] && [ "$status" -ne 100 ]; then exit "$status"; fi
-          cargo xtask known-failing --junit "$junit" --nextest-exit "$status"
+          # PureCAD: a shard of the tests, one at a time, on GitHub's 4-vCPU, 16 GB runner. Twice
+          # the shard lost its runner mid-run with no log left (2026-12-03), so it runs in four
+          # parts of its own (parts SHARD, SHARD+4, ... of 16), each in a memory-capped cgroup and
+          # under a time limit: a part that runs out of memory or hangs is stopped and named, its
+          # log up to the test that did it is kept, and the other parts still run.
+          export NEXTEST_TEST_THREADS=1
+          # Even capped, all four shards lost their runners again (2026-12-04, "starves it for
+          # CPU/Memory"): the build and every part now run at low priority, with three of the
+          # four cores and 11 GB at most, so GitHub's runner process always keeps a core and room.
+          build_capped=()
+          capped=()
+          if sudo -n systemd-run --scope --quiet -p MemoryMax=12G -p CPUQuota=300% -- true 2>/dev/null; then
+            limit=(sudo -n -E env "PATH=$PATH" "HOME=$HOME" systemd-run --scope --quiet --uid="$(id -u)" --gid="$(id -g)" -p CPUQuota=300%)
+            build_capped=("${limit[@]}" -p MemoryMax=12G -- nice -n 10)
+            capped=("${limit[@]}" -p MemoryMax=11G -p MemorySwapMax=0 -- nice -n 10)
+            echo "The build may use at most 12 GB and three cores; each part 11 GB (no swap) and three cores, at low priority."
+          fi
+          # Build first, without the address-space limit (rustc needs the memory).
+          "${build_capped[@]}" cargo nextest list "${scope[@]}" --cargo-profile ci --locked --profile ci --partition "hash:$SHARD/4" >/dev/null
+          ulimit -v $((9 * 1024 * 1024))
+          echo "Each test may use at most 9 GB of address space (ulimit -v)."
+          junits=()
+          broken=()
+          for g in 0 1 2 3; do
+            part=$(( SHARD + 4 * g ))
+            echo "::group::Tests, part $part of 16"
+            rm -f "$junit"
+            ps=0
+            "${capped[@]}" timeout --kill-after=60 45m cargo nextest run "${scope[@]}" --cargo-profile ci --locked --profile ci \
+              --no-tests=pass --partition "hash:$part/16" --ignore-default-filter \
+              -E "($base) & not ($excluded) & not (package(solidcraft-engine) & test(=tests::hostile_params_never_panic))" || ps=$?
+            echo "::endgroup::"
+            # The disk and memory left after each part, for a runner lost anyway.
+            df -h / | tail -1; free -m | sed -n 2p
+            if [ -f "$junit" ]; then cp "$junit" "$junit.$part.xml"; junits+=(--junit "$junit.$part.xml"); fi
+            case "$ps" in
+              0) ;;
+              100) status=100 ;;
+              124) echo "::error::Tests part $part of 16 ran past 45 minutes and was stopped: its last test in the log above hung."; broken+=("$part") ;;
+              137) echo "::error::Tests part $part of 16 was killed (out of memory): its last test in the log above took it."; broken+=("$part") ;;
+              *) echo "::error::Tests part $part of 16 ended with code $ps."; broken+=("$part") ;;
+            esac
+          done
+          # The engine's hostile-parameter test (every command, every hostile value) takes most of
+          # an hour on this runner: it runs alone, last, with a longer limit, in the shard its hash
+          # puts it in, and names the commands that take long.
+          hostile='package(solidcraft-engine) & test(=tests::hostile_params_never_panic)'
+          if cargo nextest list "${scope[@]}" --cargo-profile ci --locked --profile ci --partition "hash:$SHARD/4" \
+               --ignore-default-filter -E "($base) & not ($excluded) & ($hostile)" 2>/dev/null | grep -q hostile_params_never_panic; then
+            echo "::group::The hostile-parameter test, alone"
+            rm -f "$junit"
+            ps=0
+            "${capped[@]}" timeout --kill-after=60 150m cargo nextest run "${scope[@]}" --cargo-profile ci --locked --profile ci \
+              --no-tests=pass --ignore-default-filter -E "($base) & not ($excluded) & ($hostile)" || ps=$?
+            echo "::endgroup::"
+            if [ -f "$junit" ]; then cp "$junit" "$junit.hostile.xml"; junits+=(--junit "$junit.hostile.xml"); fi
+            case "$ps" in
+              0) ;;
+              100) status=100 ;;
+              124) echo "::error::The hostile-parameter test ran past 150 minutes and was stopped (its slow commands are named above)."; broken+=(hostile) ;;
+              137) echo "::error::The hostile-parameter test was killed (out of memory)."; broken+=(hostile) ;;
+              *) echo "::error::The hostile-parameter test ended with code $ps."; broken+=(hostile) ;;
+            esac
+          fi
+          if [ "${#junits[@]}" -gt 0 ]; then cargo xtask known-failing "${junits[@]}" --nextest-exit "$status"; fi
+          if [ "${#broken[@]}" -gt 0 ]; then echo "Parts stopped: ${broken[*]}"; exit 1; fi
       # Every command label needs an English catalog entry (#8542). The label table is the CLI's
       # command registry, so this reads it from the CLI the test build made: the tests build the
       # whole workspace, and the CLI's integration tests (CARGO_BIN_EXE) build its binary.
@@ -1499,7 +1590,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-app
-          path: target/ci/solidcraft.exe
+          path: target/ci/purecad.exe
           retention-days: 1
 
   windows-startup:
@@ -1521,10 +1612,10 @@ jobs:
           path: target/ci
       - name: Start the app under different settings
         shell: pwsh
-        run: tools/windows-startup-smoke.ps1 -Exe target/ci/solidcraft.exe
+        run: tools/windows-startup-smoke.ps1 -Exe target/ci/purecad.exe
       - name: Resize border from the first frame
         shell: pwsh
-        run: tools/windows-resize-smoke.ps1 -Exe target/ci/solidcraft.exe
+        run: tools/windows-resize-smoke.ps1 -Exe target/ci/purecad.exe
 
   # Preserve the existing check name for branch protection, including docs-only PRs.
   # The kernel rig (kernel-rig.yml) on pull requests and merge groups, so `ci` fails when it does
@@ -1573,14 +1664,20 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' }}
       - name: Build the app and the web app without the feature
         run: |
-          cargo build -p purecad --no-default-features --profile ci --locked
-          cargo check -p solidcraft-web --target wasm32-unknown-unknown --no-default-features --locked
+          # PureCAD, GitHub's small runner: a capped cgroup at low priority keeps a core and memory
+          # free for the runner process (full runs lost runners here, 2026-12-04).
+          lim=()
+          if sudo -n systemd-run --scope --quiet -p MemoryMax=12G -p CPUQuota=300% -- true 2>/dev/null; then
+            lim=(sudo -n -E env "PATH=$PATH" "HOME=$HOME" systemd-run --scope --quiet --uid="$(id -u)" --gid="$(id -g)" -p MemoryMax=12G -p CPUQuota=300% -- nice -n 10)
+          fi
+          "${lim[@]}" cargo build -p purecad --no-default-features --profile ci --locked
+          "${lim[@]}" cargo check -p solidcraft-web --target wasm32-unknown-unknown --no-default-features --locked
       - name: The binary has no usage statistics endpoint
         run: |
           endpoint=$(sed -n 's/^pub const ENDPOINT: &str = "\(.*\)";$/\1/p' crates/ui-egui/src/usage_stats.rs)
           test -n "$endpoint" || { echo "::error::ENDPOINT not found in crates/ui-egui/src/usage_stats.rs"; exit 1; }
           path=${endpoint#https://*/}
-          if grep -a -c -F -e "$endpoint" -e "/$path" target/ci/solidcraft; then
+          if grep -a -c -F -e "$endpoint" -e "/$path" target/ci/purecad; then
             echo "::error::the build without usage-stats still holds the endpoint ($endpoint)"; exit 1
           fi
           echo "no trace of $endpoint"

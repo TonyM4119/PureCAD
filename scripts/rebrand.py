@@ -41,6 +41,9 @@ FILES = [
     # test ids name the renamed crates (purecad-cli, the purecad binary)
     "tests/KNOWN_FAILING_TESTS",
     "tests/QUARANTINED_TESTS",
+    # the Windows start-up checks look for the purecad.exe process, its window and its settings
+    "tools/windows-startup-smoke.ps1",
+    "tools/windows-resize-smoke.ps1",
 ]
 TEXT = {".sh", ".ps1", ".py", ".yml", ".yaml", ".xml", ".in", ".desktop", ".wxs", ".wxi", ".wxl", ".plist",
         ".mobileconfig", ".json", ".webmanifest", ".html", ".js", ".css", ".nix", ".txt", ".conf", ".admx",
