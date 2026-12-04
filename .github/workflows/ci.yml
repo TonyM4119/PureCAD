@@ -1073,15 +1073,21 @@ jobs:
           # under a time limit: a part that runs out of memory or hangs is stopped and named, its
           # log up to the test that did it is kept, and the other parts still run.
           export NEXTEST_TEST_THREADS=1
-          # Build first, without a limit (rustc needs the memory).
-          cargo nextest list "${scope[@]}" --cargo-profile ci --locked --profile ci --partition "hash:$SHARD/4" >/dev/null
+          # Even capped, all four shards lost their runners again (2026-12-04, "starves it for
+          # CPU/Memory"): the build and every part now run at low priority, with three of the
+          # four cores and 11 GB at most, so GitHub's runner process always keeps a core and room.
+          build_capped=()
+          capped=()
+          if sudo -n systemd-run --scope --quiet -p MemoryMax=12G -p CPUQuota=300% -- true 2>/dev/null; then
+            limit=(sudo -n -E env "PATH=$PATH" "HOME=$HOME" systemd-run --scope --quiet --uid="$(id -u)" --gid="$(id -g)" -p CPUQuota=300%)
+            build_capped=("${limit[@]}" -p MemoryMax=12G -- nice -n 10)
+            capped=("${limit[@]}" -p MemoryMax=11G -p MemorySwapMax=0 -- nice -n 10)
+            echo "The build may use at most 12 GB and three cores; each part 11 GB (no swap) and three cores, at low priority."
+          fi
+          # Build first, without the address-space limit (rustc needs the memory).
+          "${build_capped[@]}" cargo nextest list "${scope[@]}" --cargo-profile ci --locked --profile ci --partition "hash:$SHARD/4" >/dev/null
           ulimit -v $((9 * 1024 * 1024))
           echo "Each test may use at most 9 GB of address space (ulimit -v)."
-          capped=()
-          if sudo -n systemd-run --scope --quiet -p MemoryMax=13G -p MemorySwapMax=0 -- true 2>/dev/null; then
-            capped=(sudo -n -E env "PATH=$PATH" "HOME=$HOME" systemd-run --scope --quiet --uid="$(id -u)" --gid="$(id -g)" -p MemoryMax=13G -p MemorySwapMax=0 --)
-            echo "Each part may use at most 13 GB of memory in all (a cgroup)."
-          fi
           junits=()
           broken=()
           for g in 0 1 2 3; do
