@@ -15,8 +15,8 @@ use solidcraft_doc::{
     ProfileSel, SketchId,
 };
 use solidcraft_f3d::extrude::{
-    Copies, Edges, Extent as F3dExtent, Extrude, Feature, Hole, Layout, MirrorPlane, Move, Operation as F3dOperation, Pattern, Side, Size, TurnAngle,
-    TurnAxis,
+    Copies, Edges, Extent as F3dExtent, Extrude, Feature, Hole, Layout, MirrorPlane, Move, Operation as F3dOperation, Pattern, Shell, Side, Size,
+    TurnAngle, TurnAxis,
 };
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::api::record::{Plane, Vec3};
@@ -108,7 +108,7 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
                 choices.push([false, true].iter().map(|&against| Choice { profiles: ProfileSel::All, against }).collect());
                 continue;
             }
-            Feature::Pattern(_) | Feature::Move(_) => {
+            Feature::Pattern(_) | Feature::Move(_) | Feature::Shell(_) => {
                 choices.push(vec![Choice { profiles: ProfileSel::All, against: false }]);
                 continue;
             }
@@ -240,6 +240,16 @@ fn build(
                 let id = pattern(&mut doc, p, &place, &body_of, last.as_deref(), unit)?;
                 if let Some(index) = p.index {
                     place.insert(id, index);
+                }
+                continue;
+            }
+            Feature::Shell(sh) => {
+                let id = shell(&mut doc, sh, last.clone(), unit)?;
+                if let Some(index) = sh.index {
+                    place.insert(id, index);
+                    if let Some(body) = &last {
+                        body_of.insert(index, body.clone());
+                    }
                 }
                 continue;
             }
@@ -630,6 +640,25 @@ fn expressions(doc: &mut Document, e: &Extrude, unit: &Unit) -> [Option<String>;
         }
     }
     out
+}
+
+/// A shell of the body made last (where it opens no face, that body named).
+fn shell(doc: &mut Document, sh: &Shell, body: Option<String>, unit: &Unit) -> Result<u64, String> {
+    let thickness = match unit
+        .fusion(sh.expression.as_deref())
+        .filter(|x| crate::f3d_sketches::model_param_valued(doc, x, "mm", sh.thickness).map(|name| doc.remove_param(&name)).is_some())
+    {
+        Some(x) => Expr::from(x.as_str()),
+        None => Expr::from(unit.length(sh.thickness).as_str()),
+    };
+    let kind = FeatureKind::Shell {
+        faces: sh.faces.iter().map(|p| solidcraft_doc::FacePick(Vec3::new(p[0], p[1], p[2]))).collect(),
+        thickness,
+        body: if sh.faces.is_empty() { body.map(solidcraft_doc::BodyName::from) } else { None },
+        direction: if sh.outside { "outside".into() } else { String::new() },
+        tangent_chain: sh.tangent_chain,
+    };
+    doc.add_feature(kind, Some(&sh.name)).map_err(|e| format!("{}: {e}", sh.name))
 }
 
 /// A simple hole, drilled the way the file gives (or the other way: `against`).

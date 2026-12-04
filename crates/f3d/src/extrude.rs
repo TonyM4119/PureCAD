@@ -8,7 +8,7 @@
 
 use mitcad_f3d::design::ir::{
     ChamferDetail, CircularPatternDetail, ConstructionRef, Definition, Detail, Dump, EdgeSet, ExtrudeDetail, FilletDetail, Geometry, HoleDetail,
-    RectangularPatternDetail, Reference, RevolveDetail,
+    RectangularPatternDetail, Reference, RevolveDetail, ShellDetail,
 };
 
 /// A feature of the design PureCAD rebuilds.
@@ -19,6 +19,22 @@ pub enum Feature {
     Pattern(Pattern),
     Move(Move),
     Hole(Hole),
+    Shell(Shell),
+}
+
+/// A body hollowed out, open at some of its faces.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shell {
+    pub name: String,
+    pub index: Option<i64>,
+    /// A point on each face it opens (mm); none: the whole body hollowed, closed.
+    pub faces: Vec<[f64; 3]>,
+    /// The wall's thickness (mm), and whether it grows outside the body instead of inside.
+    pub thickness: f64,
+    pub outside: bool,
+    pub tangent_chain: bool,
+    /// The thickness's expression as typed in Fusion.
+    pub expression: Option<String>,
 }
 
 /// A simple hole drilled into a face.
@@ -218,6 +234,7 @@ pub fn features(dump: &Dump) -> Result<Vec<Feature>, String> {
             Some(Detail::Extrude(d)) => out.push(Feature::Extrude(extrude(d, &name, item.index)?)),
             Some(Detail::Revolve(d)) => out.push(Feature::Extrude(revolve(d, &name, item.index, dump)?)),
             Some(Detail::Hole(d)) => out.push(Feature::Hole(hole(d, &name, item.index)?)),
+            Some(Detail::Shell(d)) => out.push(Feature::Shell(shell(d, &name, item.index)?)),
             Some(Detail::Fillet(d)) => out.push(Feature::Edges(Edges { index: item.index, ..fillet(d, &name)? })),
             Some(Detail::Chamfer(d)) => out.push(Feature::Edges(Edges { index: item.index, ..chamfer(d, &name)? })),
             Some(Detail::RectangularPattern(d)) => out.push(Feature::Pattern(Pattern { index: item.index, ..rectangular(d, &name)? })),
@@ -336,6 +353,36 @@ fn extrude(d: &ExtrudeDetail, name: &str, index: Option<i64>) -> Result<Extrude,
         [expression(d.extent_one.as_ref()), expression(d.extent_two.as_ref())]
     };
     Ok(Extrude { name: name.to_string(), index, sketch, expressions, profiles: profiles.len(), operation, extent, turn: None })
+}
+
+/// A shell: its open faces by a point on each, and one wall, inside or outside.
+fn shell(d: &ShellDetail, name: &str, index: Option<i64>) -> Result<Shell, String> {
+    let no = |what: &str| format!("{name}: {what} is not rebuilt yet");
+    let mut faces = Vec::new();
+    for r in d.input_entities.as_deref().unwrap_or(&[]) {
+        match r {
+            Reference::Face(f) => match f.point_on_face {
+                Some(p) => faces.push(p.map(|v| v * MM)),
+                // Read from the history on the second look.
+                None => return Err(format!("{name}: a face was not found in the body's history")),
+            },
+            Reference::Body(_) => {}
+            _ => return Err(no("a shell of this kind of input")),
+        }
+    }
+    let typed = |r: Option<&Reference>| match r {
+        Some(Reference::Parameter(p)) => p.expression.clone(),
+        _ => None,
+    };
+    let inside = value(d.inside_thickness.as_ref()).filter(|t| t.abs() > 1e-9);
+    let outside = value(d.outside_thickness.as_ref()).filter(|t| t.abs() > 1e-9);
+    let (thickness, outside, expression) = match (inside, outside) {
+        (Some(t), None) => (t.abs() * MM, false, typed(d.inside_thickness.as_ref())),
+        (None, Some(t)) => (t.abs() * MM, true, typed(d.outside_thickness.as_ref())),
+        (Some(_), Some(_)) => return Err(no("a shell with walls both inside and outside")),
+        (None, None) => return Err(format!("{name}: no thickness")),
+    };
+    Ok(Shell { name: name.to_string(), index, faces, thickness, outside, tangent_chain: d.is_tangent_chain.unwrap_or(true), expression })
 }
 
 /// A simple hole: one position, on a planar face whose normal the history gives.

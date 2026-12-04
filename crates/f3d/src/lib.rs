@@ -119,7 +119,11 @@ pub fn read_features(bytes: &[u8], file: &str) -> Result<Vec<extrude::Feature>, 
     // its edges are looked for (the longest part of the decoding).
     match extrude::features(dump) {
         // Edges and a hole's face are found in the history: those wait for it.
-        Ok(features) if !features.iter().any(|f| matches!(f, extrude::Feature::Edges(_) | extrude::Feature::Hole(_))) => return Ok(features),
+        Ok(features)
+            if !features.iter().any(|f| matches!(f, extrude::Feature::Edges(_) | extrude::Feature::Hole(_) | extrude::Feature::Shell(_))) =>
+        {
+            return Ok(features);
+        }
         Err(e) if !e.contains("not found in the body's history") && !e.contains("no edges") => return Err(e),
         _ => {}
     }
