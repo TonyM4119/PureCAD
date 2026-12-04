@@ -682,9 +682,23 @@ fn hole(doc: &mut Document, h: &Hole, against: bool, unit: &Unit) -> Result<u64,
         direction: solidcraft_doc::dir_expr(d),
         diameter,
         depth,
-        hole: match h.tip {
-            Some(a) => solidcraft_doc::HoleKind::Drilled { tip_angle: Expr::from(format!("{} deg", round(a.to_degrees())).as_str()) },
-            None => solidcraft_doc::HoleKind::Simple,
+        hole: {
+            let tip = h.tip.map(|a| Expr::from(format!("{} deg", round(a.to_degrees())).as_str()));
+            match (h.seat, tip) {
+                (solidcraft_f3d::extrude::Seat::None, Some(tip_angle)) => solidcraft_doc::HoleKind::Drilled { tip_angle },
+                (solidcraft_f3d::extrude::Seat::None, None) => solidcraft_doc::HoleKind::Simple,
+                (solidcraft_f3d::extrude::Seat::Counterbore { diameter, depth }, tip_angle) => solidcraft_doc::HoleKind::Counterbore {
+                    cb_diameter: Expr::from(unit.length(diameter).as_str()),
+                    cb_depth: Expr::from(unit.length(depth).as_str()),
+                    tip_angle,
+                    bridge: None,
+                },
+                (solidcraft_f3d::extrude::Seat::Countersink { diameter, angle }, tip_angle) => solidcraft_doc::HoleKind::Countersink {
+                    cs_diameter: Expr::from(unit.length(diameter).as_str()),
+                    cs_angle: Expr::from(format!("{} deg", round(angle.to_degrees())).as_str()),
+                    tip_angle,
+                },
+            }
         },
         points: None,
         auto_thread_diameter: false,

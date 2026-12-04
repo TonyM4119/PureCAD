@@ -37,6 +37,14 @@ pub struct Shell {
     pub expression: Option<String>,
 }
 
+/// A hole's seat at its start (mm, radians).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Seat {
+    None,
+    Counterbore { diameter: f64, depth: f64 },
+    Countersink { diameter: f64, angle: f64 },
+}
+
 /// A simple hole drilled into a face.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hole {
@@ -52,6 +60,8 @@ pub struct Hole {
     pub depth: Option<f64>,
     /// A blind hole's drill point angle (radians).
     pub tip: Option<f64>,
+    /// A counterbore or countersink at its start.
+    pub seat: Seat,
     /// The diameter's and the depth's expressions as typed in Fusion.
     pub expressions: [Option<String>; 2],
 }
@@ -388,12 +398,19 @@ fn shell(d: &ShellDetail, name: &str, index: Option<i64>) -> Result<Shell, Strin
 /// A simple hole: one position, on a planar face whose normal the history gives.
 fn hole(d: &HoleDetail, name: &str, index: Option<i64>) -> Result<Hole, String> {
     let no = |what: &str| format!("{name}: {what} is not rebuilt yet");
-    match d.hole_type.as_deref() {
-        Some("SimpleHoleType") | None => {}
-        Some("CounterboreHoleType") => return Err(no("a counterbore hole")),
-        Some("CountersinkHoleType") => return Err(no("a countersink hole")),
+    let mm = |r: Option<&Reference>, what: &str| value(r).map(|cm| cm.abs() * MM).ok_or_else(|| format!("{name}: no {what}"));
+    let seat = match d.hole_type.as_deref() {
+        Some("SimpleHoleType") | None => Seat::None,
+        Some("CounterboreHoleType") => Seat::Counterbore {
+            diameter: mm(d.counterbore_diameter.as_ref(), "counterbore diameter")?,
+            depth: mm(d.counterbore_depth.as_ref(), "counterbore depth")?,
+        },
+        Some("CountersinkHoleType") => Seat::Countersink {
+            diameter: mm(d.countersink_diameter.as_ref(), "countersink diameter")?,
+            angle: value(d.countersink_angle.as_ref()).map(f64::abs).ok_or_else(|| format!("{name}: no countersink angle"))?,
+        },
         Some(other) => return Err(no(&format!("a {other}"))),
-    }
+    };
     if d.is_tapped == Some(true) || d.thread.as_ref().is_some_and(|t| !t.is_null()) {
         return Err(no("a tapped hole"));
     }
@@ -437,6 +454,7 @@ fn hole(d: &HoleDetail, name: &str, index: Option<i64>) -> Result<Hole, String> 
         diameter,
         depth,
         tip,
+        seat,
         expressions: [typed(d.hole_diameter.as_ref()), typed(def.and_then(|x| x.distance.as_ref()))],
     })
 }
