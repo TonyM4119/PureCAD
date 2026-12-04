@@ -15,7 +15,7 @@ use solidcraft_doc::{
     ProfileSel, SketchId,
 };
 use solidcraft_f3d::extrude::{
-    Copies, Edges, Extent as F3dExtent, Extrude, Feature, Layout, MirrorPlane, Move, Operation as F3dOperation, Pattern, Side, Size, TurnAngle,
+    Copies, Edges, Extent as F3dExtent, Extrude, Feature, Hole, Layout, MirrorPlane, Move, Operation as F3dOperation, Pattern, Side, Size, TurnAngle,
     TurnAxis,
 };
 use solidcraft_geom::prelude::*;
@@ -100,6 +100,12 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
                 let uneven = t.groups.iter().any(|g| matches!(g.size, Size::TwoDistances(..) | Size::DistanceAngle(..)));
                 let ways: &[bool] = if uneven { &[false, true] } else { &[false] };
                 choices.push(ways.iter().map(|&against| Choice { profiles: ProfileSel::All, against }).collect());
+                continue;
+            }
+            // A hole is tried drilling the other way too: which way the file's face points is
+            // read from the history.
+            Feature::Hole(_) => {
+                choices.push([false, true].iter().map(|&against| Choice { profiles: ProfileSel::All, against }).collect());
                 continue;
             }
             Feature::Pattern(_) | Feature::Move(_) => {
@@ -234,6 +240,16 @@ fn build(
                 let id = pattern(&mut doc, p, &place, &body_of, last.as_deref(), unit)?;
                 if let Some(index) = p.index {
                     place.insert(id, index);
+                }
+                continue;
+            }
+            Feature::Hole(h) => {
+                let id = hole(&mut doc, h, choice.against, unit)?;
+                if let Some(index) = h.index {
+                    place.insert(id, index);
+                    if let Some(body) = &last {
+                        body_of.insert(index, body.clone());
+                    }
                 }
                 continue;
             }
@@ -614,6 +630,51 @@ fn expressions(doc: &mut Document, e: &Extrude, unit: &Unit) -> [Option<String>;
         }
     }
     out
+}
+
+/// A simple hole, drilled the way the file gives (or the other way: `against`).
+fn hole(doc: &mut Document, h: &Hole, against: bool, unit: &Unit) -> Result<u64, String> {
+    let typed = |doc: &mut Document, i: usize, mm: f64| -> Expr {
+        match unit
+            .fusion(h.expressions[i].as_deref())
+            .filter(|x| crate::f3d_sketches::model_param_valued(doc, x, "mm", mm).map(|name| doc.remove_param(&name)).is_some())
+        {
+            Some(x) => Expr::from(x.as_str()),
+            None => Expr::from(unit.length(mm).as_str()),
+        }
+    };
+    let diameter = typed(doc, 0, h.diameter);
+    let depth = h.depth.map(|d| typed(doc, 1, d));
+    let way = if against { -1.0 } else { 1.0 };
+    let d = Vec3::new(h.direction[0] * way, h.direction[1] * way, h.direction[2] * way);
+    let kind = FeatureKind::Hole {
+        position: solidcraft_doc::FacePick(Vec3::new(h.at[0], h.at[1], h.at[2])),
+        at: None,
+        direction: solidcraft_doc::dir_expr(d),
+        diameter,
+        depth,
+        hole: match h.tip {
+            Some(a) => solidcraft_doc::HoleKind::Drilled { tip_angle: Expr::from(format!("{} deg", round(a.to_degrees())).as_str()) },
+            None => solidcraft_doc::HoleKind::Simple,
+        },
+        points: None,
+        auto_thread_diameter: false,
+        saved_drill_for: None,
+        thread: None,
+        thread_depth: None,
+        hand: Default::default(),
+        thread_class: None,
+        modeled: false,
+        ease_out: None,
+        face_as_drawn: false,
+        to: None,
+        references: Vec::new(),
+        old_surface_start: false,
+        measure_from: Default::default(),
+        hardware: None,
+        far: None,
+    };
+    doc.add_feature(kind, Some(&h.name)).map_err(|e| format!("{}: {e}", h.name))
 }
 
 /// A revolve's angles as typed in Fusion, where they give its angles here.

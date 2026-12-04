@@ -7,7 +7,7 @@
 //! ones: the caller finds them by building each choice and comparing with the file's bodies.
 
 use mitcad_f3d::design::ir::{
-    ChamferDetail, CircularPatternDetail, ConstructionRef, Definition, Detail, Dump, EdgeSet, ExtrudeDetail, FilletDetail, Geometry,
+    ChamferDetail, CircularPatternDetail, ConstructionRef, Definition, Detail, Dump, EdgeSet, ExtrudeDetail, FilletDetail, Geometry, HoleDetail,
     RectangularPatternDetail, Reference, RevolveDetail,
 };
 
@@ -18,6 +18,26 @@ pub enum Feature {
     Edges(Edges),
     Pattern(Pattern),
     Move(Move),
+    Hole(Hole),
+}
+
+/// A simple hole drilled into a face.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hole {
+    pub name: String,
+    pub index: Option<i64>,
+    /// Where it starts, on the face (mm).
+    pub at: [f64; 3],
+    /// The way it drills (unit; into the material, as the file gives it).
+    pub direction: [f64; 3],
+    /// Its diameter (mm).
+    pub diameter: f64,
+    /// Its depth to the shoulder (mm); `None`: through all.
+    pub depth: Option<f64>,
+    /// A blind hole's drill point angle (radians).
+    pub tip: Option<f64>,
+    /// The diameter's and the depth's expressions as typed in Fusion.
+    pub expressions: [Option<String>; 2],
 }
 
 /// A move of bodies: a turn about an axis through the origin, then a shift.
@@ -197,6 +217,7 @@ pub fn features(dump: &Dump) -> Result<Vec<Feature>, String> {
         match &item.detail {
             Some(Detail::Extrude(d)) => out.push(Feature::Extrude(extrude(d, &name, item.index)?)),
             Some(Detail::Revolve(d)) => out.push(Feature::Extrude(revolve(d, &name, item.index, dump)?)),
+            Some(Detail::Hole(d)) => out.push(Feature::Hole(hole(d, &name, item.index)?)),
             Some(Detail::Fillet(d)) => out.push(Feature::Edges(Edges { index: item.index, ..fillet(d, &name)? })),
             Some(Detail::Chamfer(d)) => out.push(Feature::Edges(Edges { index: item.index, ..chamfer(d, &name)? })),
             Some(Detail::RectangularPattern(d)) => out.push(Feature::Pattern(Pattern { index: item.index, ..rectangular(d, &name)? })),
@@ -315,6 +336,62 @@ fn extrude(d: &ExtrudeDetail, name: &str, index: Option<i64>) -> Result<Extrude,
         [expression(d.extent_one.as_ref()), expression(d.extent_two.as_ref())]
     };
     Ok(Extrude { name: name.to_string(), index, sketch, expressions, profiles: profiles.len(), operation, extent, turn: None })
+}
+
+/// A simple hole: one position, on a planar face whose normal the history gives.
+fn hole(d: &HoleDetail, name: &str, index: Option<i64>) -> Result<Hole, String> {
+    let no = |what: &str| format!("{name}: {what} is not rebuilt yet");
+    match d.hole_type.as_deref() {
+        Some("SimpleHoleType") | None => {}
+        Some("CounterboreHoleType") => return Err(no("a counterbore hole")),
+        Some("CountersinkHoleType") => return Err(no("a countersink hole")),
+        Some(other) => return Err(no(&format!("a {other}"))),
+    }
+    if d.is_tapped == Some(true) || d.thread.as_ref().is_some_and(|t| !t.is_null()) {
+        return Err(no("a tapped hole"));
+    }
+    if d.other.get("_f3d_positions").and_then(|p| p.as_array()).is_some_and(|p| p.len() > 1) {
+        return Err(no("a hole at several points"));
+    }
+    let at = d.position.map(|p| p.map(|v| v * MM)).ok_or_else(|| format!("{name}: its position was not found"))?;
+    let normal = match d.hole_position_definition.as_ref().and_then(|h| h.planar_entity.as_ref()) {
+        Some(Reference::Face(f)) => f.normal_at_point.or_else(|| f.geometry.as_ref().and_then(|g| g.normal)),
+        _ => None,
+    };
+    let normal = normal.and_then(|n| {
+        let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        (len > 1e-9 && len.is_finite()).then(|| n.map(|v| v / len))
+    });
+    // Without the history read (the first look), the face is not known yet: the caller reads it
+    // and looks again.
+    let normal = normal.ok_or_else(|| format!("{name}: the hole's face was not found in the body's history"))?;
+    // Into the material, against the face's outward normal, unless the hole is flipped.
+    let direction = if d.is_default_direction == Some(false) { normal } else { normal.map(|v| -v) };
+    let diameter = value(d.hole_diameter.as_ref()).map(|cm| cm * MM).ok_or_else(|| format!("{name}: no diameter"))?;
+    let def = d.extent_definition.as_ref();
+    let depth = match def.and_then(|x| x.definition_type.as_deref()) {
+        Some("DistanceExtentDefinition") | None => {
+            Some(value(def.and_then(|x| x.distance.as_ref())).map(|cm| cm.abs() * MM).ok_or_else(|| format!("{name}: no depth"))?)
+        }
+        // Up to an object: through all, kept only where it builds the file's body.
+        Some("AllExtentDefinition" | "OneSideToExtentDefinition") => None,
+        Some(other) => return Err(no(&format!("a hole extent {}", other.trim_end_matches("ExtentDefinition")))),
+    };
+    let tip = depth.and(value(d.tip_angle.as_ref())).filter(|a| *a > 1e-6 && *a < std::f64::consts::PI - 1e-6);
+    let typed = |r: Option<&Reference>| match r {
+        Some(Reference::Parameter(p)) => p.expression.clone(),
+        _ => None,
+    };
+    Ok(Hole {
+        name: name.to_string(),
+        index,
+        at,
+        direction,
+        diameter,
+        depth,
+        tip,
+        expressions: [typed(d.hole_diameter.as_ref()), typed(def.and_then(|x| x.distance.as_ref()))],
+    })
 }
 
 /// A revolve, as an [`Extrude`] with its [`Turn`].
