@@ -328,3 +328,6 @@ prefer a documentation or small isolated task, targeted tests and existing build
 artifacts; explain any missing checks. Preserve work before temporary storage
 expires and ask before publishing it. Always push only to the person's fork,
 never to upstream.
+
+## PureCAD: SolidCraft upstream
+PureCAD merges SolidCraft's release tags only (`git merge vX.Y.Z`, on an `upstream-vX.Y.Z` branch), never its main. PureCAD's CI has no nightly schedule: keep `schedule:` out of `.github/workflows/ci.yml` when merging.
