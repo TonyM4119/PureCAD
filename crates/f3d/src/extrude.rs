@@ -20,6 +20,8 @@ pub enum Feature {
     Move(Move),
     Hole(Hole),
     Shell(Shell),
+    /// A construction plane or axis.
+    Construct(crate::construct::Construct),
 }
 
 /// A body hollowed out, open at some of its faces.
@@ -105,7 +107,8 @@ pub enum Layout {
     Rectangular { one: ([f64; 3], u32, f64), two: Option<([f64; 3], u32, f64)> },
     /// About an axis through `origin` (mm) along unit `axis`: the count and the total angle
     /// (radians; a whole turn spaces them evenly).
-    Circular { origin: [f64; 3], axis: [f64; 3], count: u32, angle: f64 },
+    /// `on`: the construction axis it turns about, by its timeline place.
+    Circular { origin: [f64; 3], axis: [f64; 3], count: u32, angle: f64, on: Option<i64> },
     /// In the plane through `origin` (mm) square to unit `normal`; `combine`: a mirrored body is
     /// joined with its original. `on`: what the plane is in Fusion.
     Mirror { origin: [f64; 3], normal: [f64; 3], combine: bool, on: MirrorPlane },
@@ -118,8 +121,8 @@ pub enum MirrorPlane {
     Origin(String),
     /// A planar face of a body, with a point on it (mm).
     Face { at: [f64; 3] },
-    /// A construction plane: kept where it is.
-    Fixed,
+    /// A construction plane, by its timeline place where the file gives it.
+    Construction(Option<i64>),
 }
 
 /// A fillet or chamfer: one group of edges for each of Fusion's edge sets.
@@ -275,13 +278,12 @@ pub fn features(dump: &Dump) -> Result<Vec<Feature>, String> {
             Some(Detail::Other(map)) if item.object_type.clone().flatten().as_deref() == Some("MirrorFeature") => {
                 out.push(Feature::Pattern(Pattern { index: item.index, ..mirror(map, &name)? }))
             }
-            Some(
-                Detail::Sketch(_)
-                | Detail::ConstructionPlane(_)
-                | Detail::ConstructionAxis(_)
-                | Detail::ConstructionPoint(_)
-                | Detail::JointOrigin(_),
-            ) => {}
+            Some(d @ (Detail::ConstructionPlane(_) | Detail::ConstructionAxis(_))) => {
+                if let Some(c) = crate::construct::construct(d, &name, item.index) {
+                    out.push(Feature::Construct(c));
+                }
+            }
+            Some(Detail::Sketch(_) | Detail::ConstructionPoint(_) | Detail::JointOrigin(_)) => {}
             Some(Detail::Other(_)) | None => {
                 let kind = item.object_type.clone().flatten().unwrap_or_default();
                 if kind.ends_with("Feature") {
@@ -294,11 +296,20 @@ pub fn features(dump: &Dump) -> Result<Vec<Feature>, String> {
             }
         }
     }
-    // No feature at all: the design is only sketches (any other feature stopped above). The caller
-    // brings the sketches in on their own.
-    if !out.is_empty() && !out.iter().any(|f| matches!(f, Feature::Extrude(_))) {
+    // No feature but construction planes and axes: the design is only sketches (any other
+    // feature stopped above). The caller brings the sketches in, with the construction features.
+    let solid = out.iter().filter(|f| !matches!(f, Feature::Construct(_))).count();
+    if solid > 0 && !out.iter().any(|f| matches!(f, Feature::Extrude(_))) {
         return Err("the design has no extrusion to rebuild".into());
     }
+    let mut constructs: Vec<&mut crate::construct::Construct> = out
+        .iter_mut()
+        .filter_map(|f| match f {
+            Feature::Construct(c) => Some(c),
+            _ => None,
+        })
+        .collect();
+    crate::construct::attach_sketches(dump, &mut constructs);
     Ok(out)
 }
 
@@ -745,7 +756,11 @@ fn circular(d: &CircularPatternDetail, name: &str) -> Result<Pattern, String> {
     });
     let (origin, axis) = line(d.axis.as_ref()).or(stored).ok_or_else(|| format!("{name}: no axis"))?;
     let angle = value(d.total_angle.as_ref()).unwrap_or(std::f64::consts::TAU);
-    let layout = Layout::Circular { origin, axis, count: count(d.quantity.as_ref(), name)?, angle };
+    let on = match d.axis.as_ref() {
+        Some(Reference::ConstructionAxis(c)) if c.origin.clone().flatten().is_none() => c.timeline_index.flatten(),
+        _ => None,
+    };
+    let layout = Layout::Circular { origin, axis, count: count(d.quantity.as_ref(), name)?, angle, on };
     Ok(Pattern { name: name.to_string(), index: None, copies: copies(d.input_entities.as_deref(), name)?, layout })
 }
 
@@ -766,7 +781,7 @@ fn mirror(map: &serde_json::Map<String, serde_json::Value>, name: &str) -> Resul
             Some("XY") => origin_plane("XY", [0.0, 0.0, 1.0]),
             Some("XZ") => origin_plane("XZ", [0.0, 1.0, 0.0]),
             Some("YZ") => origin_plane("YZ", [1.0, 0.0, 0.0]),
-            _ => c.geometry.as_ref().and_then(plane).map(|(o, n)| (o, n, MirrorPlane::Fixed)),
+            _ => c.geometry.as_ref().and_then(plane).map(|(o, n)| (o, n, MirrorPlane::Construction(c.timeline_index.flatten()))),
         },
         Some(Reference::Face(f)) => f.geometry.as_ref().and_then(plane).map(|(o, n)| {
             // A point on the face (the plane's own origin can lie outside it).

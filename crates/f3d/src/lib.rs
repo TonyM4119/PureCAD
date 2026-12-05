@@ -15,6 +15,7 @@ use mitcad_f3d::F3dFile;
 use mitcad_f3d::convert::{ConvertedBody, Options};
 use mitcad_f3d::design::ir::{Dump, Mat4, OccurrenceNode};
 
+pub mod construct;
 pub mod extrude;
 pub mod sketch;
 pub mod step;
@@ -120,7 +121,11 @@ pub fn read_features(bytes: &[u8], file: &str) -> Result<Vec<extrude::Feature>, 
     match extrude::features(dump) {
         // Edges and a hole's face are found in the history: those wait for it.
         Ok(features)
-            if !features.iter().any(|f| matches!(f, extrude::Feature::Edges(_) | extrude::Feature::Hole(_) | extrude::Feature::Shell(_))) =>
+            if !features.iter().any(|f| match f {
+                extrude::Feature::Edges(_) | extrude::Feature::Hole(_) | extrude::Feature::Shell(_) => true,
+                extrude::Feature::Construct(c) => c.wants_history,
+                _ => false,
+            }) =>
         {
             return Ok(features);
         }

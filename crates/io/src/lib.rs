@@ -22,6 +22,7 @@ mod dxf;
 mod dxf_out;
 mod e57;
 mod excellon;
+mod f3d_construct;
 mod f3d_design;
 mod f3d_sketches;
 pub mod formats;

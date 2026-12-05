@@ -49,11 +49,36 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
             .map_err(|e| e.to_string())?;
     // A design of sketches only, with no body: its sketches, and no body made from whatever the
     // file still keeps (a sketch's filled profiles, a deleted body's blob).
-    if features.is_empty() {
-        let (sketches, _, _) = crate::f3d_sketches::sketches_projected(bytes, file)?;
+    if features.iter().all(|f| matches!(f, Feature::Construct(_))) {
+        // A body the timeline does not make is never dropped: the caller imports the file's
+        // bodies as they are.
+        if crate::step_import_feature_named(bytes, file, crate::StepNames::Solid).is_ok_and(|f| !f.import.bodies.is_empty()) {
+            return Err("the design's timeline holds no feature that makes its bodies".into());
+        }
+        let (mut sketches, ids, _) = crate::f3d_sketches::sketches_projected(bytes, file)?;
         if sketches.doc.features.is_empty() {
             return Err("the design has no sketch or feature to rebuild".into());
         }
+        let unit = Unit::of(solidcraft_f3d::design_units(bytes, &name).as_deref());
+        let all: Vec<_> = features
+            .iter()
+            .filter_map(|f| match f {
+                Feature::Construct(c) => Some(c.clone()),
+                _ => None,
+            })
+            .collect();
+        let mut place: HashMap<u64, i64> = ids.iter().map(|(index, id)| (*id, *index)).collect();
+        for c in &all {
+            if let (Ok(id), Some(index)) = (crate::f3d_construct::add(&mut sketches.doc, c), c.index) {
+                place.insert(id, index);
+            }
+        }
+        if sketches.doc.features.iter().all(|f| place.contains_key(&f.id)) {
+            sketches.doc.features.sort_by_key(|f| place.get(&f.id).copied().unwrap_or(i64::MAX));
+        }
+        let (doc, warning) = crate::f3d_construct::settle(sketches.doc, &features, &ids, &unit, &|_| true);
+        sketches.doc = doc;
+        sketches.warnings.extend(warning);
         return Ok(sketches);
     }
     let new_bodies = features.iter().filter(|f| matches!(f, Feature::Extrude(e) if e.operation == F3dOperation::NewBody)).count();
@@ -111,7 +136,7 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
                 choices.push([false, true].iter().map(|&against| Choice { profiles: ProfileSel::All, against, flip: false }).collect());
                 continue;
             }
-            Feature::Pattern(_) | Feature::Move(_) | Feature::Shell(_) => {
+            Feature::Pattern(_) | Feature::Move(_) | Feature::Shell(_) | Feature::Construct(_) => {
                 choices.push(vec![Choice { profiles: ProfileSel::All, against: false, flip: false }]);
                 continue;
             }
@@ -193,9 +218,19 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
                     .collect();
                 let named = |i: usize| names.get(i).cloned().unwrap_or_else(|| temp(i));
                 let doc = build(&sketches.doc, &features, &picked, &ids, &axes, &unit, &named)?;
+                // The construction planes and axes where the file puts them, and what is drawn on
+                // them or made about them linked to them where that builds the same bodies.
+                let same = |d: &Document| {
+                    let mut model = solidcraft_doc::Model::new();
+                    model.evaluate(d);
+                    let bodies: Vec<_> = model.state().bodies.iter().map(|b| b.body.clone()).collect();
+                    model.results.iter().all(|r| r.error.is_none()) && crate::native_cad::match_against(&bodies, &theirs).is_ok()
+                };
+                let (doc, construct_warning) = crate::f3d_construct::settle(doc, &features, &ids, &unit, &same);
                 // The curves Fusion projected from a face, linked to that face so they follow
                 // the model: kept only when the design still builds the same bodies with them.
                 let mut warnings = sketches.warnings;
+                warnings.extend(construct_warning);
                 if !projected.is_empty() {
                     let mut linked = doc.clone();
                     link_projections(&mut linked, &features, &projected, &ids);
@@ -268,6 +303,13 @@ fn build(
                     if let Some(body) = &last {
                         body_of.insert(index, body.clone());
                     }
+                }
+                continue;
+            }
+            Feature::Construct(c) => {
+                let id = crate::f3d_construct::add(&mut doc, c)?;
+                if let Some(index) = c.index {
+                    place.insert(id, index);
                 }
                 continue;
             }
@@ -528,7 +570,7 @@ fn pattern(
             skip: Vec::new(),
             skip_members: Vec::new(),
         }),
-        Layout::Circular { origin, axis, count, angle } => pattern(PatternKind::Circular {
+        Layout::Circular { origin, axis, count, angle, .. } => pattern(PatternKind::Circular {
             origin: solidcraft_doc::point_expr(Vec3::new(origin[0], origin[1], origin[2])),
             axis: dir(*axis),
             count: number(*count),
@@ -548,7 +590,7 @@ fn pattern(
             let plane = match on {
                 MirrorPlane::Origin(name) => PlaneRef::Origin { name: name.clone() },
                 MirrorPlane::Face { at } => PlaneRef::Face { plane, at: Vec3::new(at[0], at[1], at[2]), name: None, anchor: None },
-                MirrorPlane::Fixed => PlaneRef::Custom { plane },
+                MirrorPlane::Construction(_) => PlaneRef::Custom { plane },
             };
             FeatureKind::Mirror { features, plane, bodies, combine: *combine, placements: Vec::new() }
         }
