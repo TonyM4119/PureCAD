@@ -3,7 +3,7 @@
 # D3D12 alone on Windows (no Vulkan or OpenGL driver is loaded), so the default cases run on WARP
 # like the D3D12 ones. The cases run on our own window runner (the default) unless they name eframe's.
 #
-# Usage: tools/windows-startup-smoke.ps1 -Exe target\ci\solidcraft.exe
+# Usage: tools/windows-startup-smoke.ps1 -Exe target\ci\purecad.exe
 param([Parameter(Mandatory = $true)][string]$Exe)
 $ErrorActionPreference = 'Stop'
 
@@ -13,7 +13,7 @@ $cases = @(
     @{ Name = 'default, warm'; Graphics = $null; Env = @{}; Args = @(); Expect = 'runs on its own runner' },
     @{ Name = 'saved 8x anti-aliasing'; Graphics = '{"msaa":8}'; Env = @{}; Args = @(); Expect = '(requested 8x)' },
     @{ Name = 'saved 2x, backend preference dx12'; Graphics = '{"msaa":2,"backend":"dx12"}'; Env = @{}; Args = @(); Expect = '(requested 2x)' },
-    @{ Name = 'damaged graphics.json'; Graphics = '{"msaa":'; Env = @{}; Args = @(); Expect = 'SolidCraft graphics: ' },
+    @{ Name = 'damaged graphics.json'; Graphics = '{"msaa":'; Env = @{}; Args = @(); Expect = 'PureCAD graphics: ' },
     @{ Name = 'WGPU_BACKEND=dx12 with FXC'; Graphics = $null; Env = @{ WGPU_BACKEND = 'dx12'; WGPU_DX12_COMPILER = 'fxc' }; Args = @(); Expect = 'graphics: Dx12' },
     @{ Name = 'safe mode'; Graphics = '{"msaa":8,"backend":"vulkan"}'; Env = @{}; Args = @('--safe-mode'); Expect = 'graphics: Dx12' },
     # The graphics start-up test's child crashes, or hangs past its limit: the app still opens, on
@@ -21,7 +21,7 @@ $cases = @(
     @{ Name = 'start-up test crashes'; Graphics = $null; Env = @{ SOLIDCRAFT_GPU_PROBE = 'always'; SOLIDCRAFT_GPU_PROBE_FAKE = 'crash' }; Args = @(); Expect = 'start-up test failed' },
     @{ Name = 'start-up test hangs'; Graphics = $null; Env = @{ SOLIDCRAFT_GPU_PROBE = 'always'; SOLIDCRAFT_GPU_PROBE_FAKE = 'hang'; SOLIDCRAFT_GPU_PROBE_TIMEOUT_MS = '2000' }; Args = @(); Expect = 'start-up test failed' },
     # eframe's window runner, the escape hatch from our own (the default, which the cases above run).
-    @{ Name = 'eframe window runner'; Graphics = $null; Env = @{ SOLIDCRAFT_WINDOW_RUNNER = 'eframe' }; Args = @(); Expect = 'SolidCraft graphics: ' },
+    @{ Name = 'eframe window runner'; Graphics = $null; Env = @{ SOLIDCRAFT_WINDOW_RUNNER = 'eframe' }; Args = @(); Expect = 'PureCAD graphics: ' },
     # The device lost three times on our own runner (the default): each time a new one draws, the
     # design is unchanged, and the session ends on the software renderer (WARP here).
     @{ Name = 'device lost three times'; Graphics = $null; Env = @{}; Args = @(); Expect = 'making a new one'; Lose = 3 }
@@ -35,7 +35,7 @@ foreach ($case in $cases) {
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
     # eframe asks Windows for the roaming folder (not %APPDATA%), so the settings go in the
     # runner's real one, emptied for each case.
-    $settings = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'SolidCraft\data'
+    $settings = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'PureCAD\data'
     Remove-Item -Recurse -Force $settings -ErrorAction SilentlyContinue
     $local = Join-Path $root 'local'
     $crashes = Join-Path $root 'crashes'
@@ -123,7 +123,7 @@ foreach ($case in $cases) {
         # The whole tree: an app that started a successor (a restart after a lost device) leaves it
         # holding the output pipes, which would keep the reads below waiting for ever.
         if (-not $p.HasExited) { $p.Kill($true); $p.WaitForExit() }
-        foreach ($left in @(Get-CimInstance Win32_Process -Filter "Name = 'solidcraft.exe'" -ErrorAction SilentlyContinue)) {
+        foreach ($left in @(Get-CimInstance Win32_Process -Filter "Name = 'purecad.exe'" -ErrorAction SilentlyContinue)) {
             Stop-Process -Id $left.ProcessId -Force -ErrorAction SilentlyContinue
             if ($ok) { $ok = $false; $why = 'a second app process was still running' }
         }
@@ -170,7 +170,7 @@ $name = 'watchdog: a crash starts it again'
 $port += 1
 $root = Join-Path $env:RUNNER_TEMP ("smoke-" + $port)
 Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
-$settings = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'SolidCraft\data'
+$settings = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'PureCAD\data'
 Remove-Item -Recurse -Force $settings -ErrorAction SilentlyContinue
 $local = Join-Path $root 'local'
 $crashes = Join-Path $root 'crashes'

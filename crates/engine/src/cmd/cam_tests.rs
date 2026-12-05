@@ -33,14 +33,14 @@ fn a_setup_frames_the_stock_and_puts_the_origin_on_its_top_corner() {
     assert_eq!(generated["stock"]["max"], json!([102.0, 62.0, 11.0]));
     assert_eq!(generated["origin"], json!([-2.0, -2.0, 11.0]), "top front left of the stock");
     // Saved with the design, and undone as one step.
-    run(&mut s, "undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
     assert!(s.doc.cam.setups.is_empty());
 }
 
 #[test]
 fn face_pocket_contour_and_drill_make_toolpaths_and_g_code() {
     let (mut s, sketch) = plate();
-    run(&mut s, "cam.setup.new", json!({"stock_top": 1, "dialect": "grbl"}));
+    run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 1, "dialect": "grbl"}));
     run(&mut s, "cam.2d.face", json!({"tool_diameter": 12}));
     // The sketch's profiles: the rectangle, the two circles and nothing else (no outer frame).
     let profile = rect_profile(&s, sketch);
@@ -686,14 +686,17 @@ fn the_rest_of_the_passes_tab_sets_depths_floor_stock_and_slower_corners() {
     // Axial stock leaves the floor 0.25 up.
     run(&mut s, "cam.operation.edit", json!({"operation": op, "finishing_step_down": 0, "more_passes": {"axial_stock": 0.25}}));
     assert!((levels(&mut s, &op).last().copied().unwrap_or(0.0) + 6.75).abs() < 1e-6);
-    // Feed optimization slows some of the cut.
+    // Feed optimization slows some of the cut: the 6 mm tool rounds the rectangle's corners
+    // with arcs of its 3 mm radius, tangent to the sides (no sharp turn), so they are slowed as
+    // arcs tighter than the radius asked (4 mm; at 1 mm nothing on this path would be).
     run(
         &mut s,
         "cam.operation.edit",
-        json!({"operation": op, "more_passes": {"feed_optimization": {"max_angle": 25, "radius": 1, "distance": 2, "feed": 50, "inner_only": false}}}),
+        json!({"operation": op, "more_passes": {"feed_optimization": {"max_angle": 25, "radius": 4, "distance": 2, "feed": 50, "inner_only": false}}}),
     );
     let posted = run(&mut s, "cam.post", json!({}))["gcode"].as_str().unwrap().to_string();
-    assert!(posted.contains("F50"), "the slower feed is written");
+    let feeds: std::collections::BTreeSet<&str> = posted.split_whitespace().filter(|w| w.starts_with('F')).collect();
+    assert!(posted.contains("F50"), "the slower feed is written: {feeds:?}");
     for bad in [
         json!({"spiral": true}),
         json!({"wall_taper": 95}),
@@ -878,5 +881,13 @@ fn multiple_depths_off_cuts_the_whole_depth_in_one_pass() {
     let mut levels: Vec<i64> = pts.iter().filter(|p| p[2] < -0.5).map(|p| (p[2] * 1000.0).round() as i64).collect();
     levels.sort_unstable();
     levels.dedup();
-    assert_eq!(levels, vec![-4000], "{levels:?}");
+    assert_eq!(levels, vec![-4000], "ok {} error {} moves {}", g["operations"][0]["ok"], g["operations"][0]["error"], g["operations"][0]["moves"]);
+    // Cut as asked, with a warning that the one pass is deeper than the flutes.
+    let warning = g["operations"][0]["warning"].as_str().unwrap_or_default();
+    assert!(warning.contains("deeper than the tool's flutes"), "{}", g["operations"][0]);
+    // With Multiple Depths on, each step is held to the flutes: no warning.
+    let op = g["operations"][0]["id"].clone();
+    run(&mut s, "cam.operation.edit", json!({"operation": op, "step_down": 2}));
+    let g = run(&mut s, "cam.generate", json!({}));
+    assert!(g["operations"][0]["warning"].is_null(), "{}", g["operations"][0]);
 }

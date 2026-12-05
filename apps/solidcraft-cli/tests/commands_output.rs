@@ -91,9 +91,11 @@ fn commands_with_schemas_for_bindings() {
     for id in unconverted.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
         assert!(find(id)["input"].is_null(), "{id} is listed as unconverted but has an input schema");
     }
-    // Most commands are converted, so a missing schema stays the exception.
-    let without = full.iter().filter(|c| c["input"].is_null()).count();
-    assert!(without * 10 < full.len(), "{without} of {} commands have no input schema", full.len());
+    // Most commands are converted, so a missing schema stays the exception. A planned placeholder
+    // (PureCAD's Manufacture buttons still to come) takes no parameters to describe.
+    let built: Vec<&serde_json::Value> = full.iter().filter(|c| c["planned"].is_null()).collect();
+    let without = built.iter().filter(|c| c["input"].is_null()).count();
+    assert!(without * 10 < built.len(), "{without} of {} commands have no input schema", built.len());
 
     assert_eq!(cli_output(&["commands", "--schemas"]).stdout, output.stdout, "a second run printed different bytes");
 

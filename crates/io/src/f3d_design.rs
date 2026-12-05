@@ -523,6 +523,10 @@ fn pattern(
             copy_at_end2: false,
             spacing_list1: Vec::new(),
             spacing_list2: Vec::new(),
+            reference1: None,
+            reference2: None,
+            skip: Vec::new(),
+            skip_members: Vec::new(),
         }),
         Layout::Circular { origin, axis, count, angle } => pattern(PatternKind::Circular {
             origin: solidcraft_doc::point_expr(Vec3::new(origin[0], origin[1], origin[2])),
@@ -533,6 +537,8 @@ fn pattern(
             reversed: false,
             axis_ref: None,
             axis_feature: None,
+            skip: Vec::new(),
+            skip_members: Vec::new(),
         }),
         Layout::Mirror { origin, normal, combine, on } => {
             let plane = Plane::from_normal(Vec3::new(origin[0], origin[1], origin[2]), Vec3::new(normal[0], normal[1], normal[2]))
@@ -606,6 +612,7 @@ fn edges(doc: &mut Document, t: &Edges, swap: bool, body_of: &HashMap<i64, Strin
         let points = g.edges.iter().map(|p| Position(Vec3::new(p[0], p[1], p[2]))).collect();
         let kind = match g.size {
             Size::Radius(r) => FeatureKind::Fillet {
+                faces: Vec::new(),
                 edge_radii: Vec::new(),
                 edges: points,
                 radius: length(r),
@@ -706,6 +713,9 @@ fn hole(doc: &mut Document, h: &Hole, against: bool, unit: &Unit) -> Result<u64,
         position: solidcraft_doc::FacePick(Vec3::new(h.at[0], h.at[1], h.at[2])),
         at: None,
         direction: solidcraft_doc::dir_expr(d),
+        from_position: false,
+        position_in_component: false,
+        mirror_outward: false,
         diameter,
         depth,
         hole: {
@@ -723,6 +733,7 @@ fn hole(doc: &mut Document, h: &Hole, against: bool, unit: &Unit) -> Result<u64,
                     cs_diameter: Expr::from(unit.length(diameter).as_str()),
                     cs_angle: Expr::from(format!("{} deg", round(angle.to_degrees())).as_str()),
                     tip_angle,
+                    head_clearance: None,
                 },
             }
         },

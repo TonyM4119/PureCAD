@@ -104,7 +104,7 @@ fn an_unknown_feature_kind_opens_the_rest_and_reports_that_feature() {
     assert_eq!(bodies.len(), 1, "the pad after it still builds");
     assert!(errors[0].is_none() && errors[2].is_none(), "{errors:?}");
     let why = errors[1].as_deref().unwrap();
-    assert!(why.contains("newer SolidCraft") && why.contains("gyroid_lattice"), "{why}");
+    assert!(why.contains("newer PureCAD") && why.contains("gyroid_lattice"), "{why}");
 }
 
 #[test]
@@ -203,7 +203,7 @@ fn a_feature_this_version_reads_wrongly_is_kept_whole() {
     file["features"][1]["operation"] = json!("weave");
     let opened = Document::from_json(&file.to_string()).unwrap();
     assert!(matches!(&opened.features[1].kind, FeatureKind::NewerFileFeature { raw } if raw.kind() == "extrude"));
-    assert!(built(&opened).1[1].as_deref().unwrap().contains("newer SolidCraft"));
+    assert!(built(&opened).1[1].as_deref().unwrap().contains("newer PureCAD"));
     assert_eq!(saved(&opened)["features"][1], file["features"][1]);
 }
 

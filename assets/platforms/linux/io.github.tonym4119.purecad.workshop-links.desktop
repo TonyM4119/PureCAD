@@ -12,5 +12,4 @@ Icon=io.github.tonym4119.purecad
 Terminal=false
 NoDisplay=true
 StartupNotify=true
-StartupWMClass=io.github.tonym4119.purecad
 MimeType=x-scheme-handler/purecad;

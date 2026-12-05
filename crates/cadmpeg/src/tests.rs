@@ -77,6 +77,26 @@ fn the_api_names_no_cadmpeg_type_outside_staged() {
     }
 }
 
+/// The staged CADIR writer is solidcore-cadir's: a box's record is written as solidcore-cadir
+/// writes it, and a record CADIR cannot hold is refused with solidcore's words whole.
+#[test]
+fn the_staged_writer_is_solidcore_cadirs() {
+    use cadmpeg_ir::document::Model;
+    use solidcraft_kernel::api::Vec3;
+    let block = solidcraft_kernel::box_solid(Vec3::ZERO, Vec3::new(10.0, 20.0, 30.0)).unwrap();
+    let record = solidcraft_kernel::brep_record(&block).unwrap();
+    let (mut staged_model, mut direct) = (Model::default(), Model::default());
+    let w = export_build::write_body(&mut staged_model, &record, "solidcraft:part-1", Some("box")).unwrap();
+    let d = solidcore_cadir::write_body(&mut direct, &record, "solidcraft:part-1", Some("box")).unwrap();
+    assert_eq!(staged_model, direct);
+    assert_eq!((&w.body, &w.regions, &w.faces, &w.edges), (&d.body, &d.regions, &d.faces, &d.edges));
+    assert_eq!((w.faces.iter().flatten().count(), w.edges.iter().flatten().count()), (6, 12));
+    let mut bad = record.clone();
+    bad.faces.clear();
+    let words = solidcore_cadir::write_body(&mut Model::default(), &bad, "solidcraft:part-2", None).unwrap_err().to_string();
+    assert_eq!(export_build::write_body(&mut Model::default(), &bad, "solidcraft:part-2", None).unwrap_err(), words);
+}
+
 #[test]
 fn formats_name_their_extensions() {
     let names: Vec<(&str, &[&str])> = formats().iter().map(|f| (f.name, f.extensions)).collect();
@@ -131,7 +151,7 @@ fn an_iges_box_reads_as_one_solid() {
     let bytes = box_iges();
     let imported = import(&bytes, Format::Iges, &ImportOptions::new("box.igs")).unwrap();
     assert_one_box(&imported, 6000.0, "box.igs");
-    assert_eq!(imported.records.system, "SolidCraft");
+    assert_eq!(imported.records.system, "PureCAD");
     // A caller's own reading of the global section names the writer.
     let options = ImportOptions { iges_system: |_| "named by the caller".into(), ..ImportOptions::new("box.iges") };
     assert_eq!(import(&bytes, Format::Iges, &options).unwrap().records.system, "named by the caller");
@@ -146,7 +166,7 @@ fn an_iges_file_name_that_is_not_utf8_keeps_the_program() {
     bytes[start..start + 7].copy_from_slice(&[0xa5, 0x44, 0xb6, 0x62, b'.', b'i', b'g']);
     let imported = import(&bytes, Format::Iges, &ImportOptions::new("box.igs")).unwrap();
     assert_one_box(&imported, 6000.0, "box.igs");
-    assert_eq!(imported.records.system, "SolidCraft");
+    assert_eq!(imported.records.system, "PureCAD");
 }
 
 /// An OpenUSD layer's cube: one solid of 1000 mm³, up the way the layer says.

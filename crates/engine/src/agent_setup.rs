@@ -735,7 +735,7 @@ pub fn quiet(env: &Env, exe: &str, remove: bool) -> Quiet {
 mod tests {
     use super::*;
 
-    const EXE: &str = "/opt/solidcraft/solidcraft-cli";
+    const EXE: &str = "/opt/purecad/purecad-cli";
 
     fn edit(text: &str, shape: Shape) -> (String, Vec<(&'static str, Change)>) {
         let mut t = text.to_owned();
@@ -779,7 +779,7 @@ mod tests {
         assert_eq!(v["mcpServers"]["purecad"]["env"], json!({"A": "1"}), "other fields stay");
 
         // The user added an argument: theirs.
-        let custom = r#"{"mcpServers": {"purecad": {"command": "/x/solidcraft-cli", "args": ["mcp", "--allow-any-path"]}}}"#;
+        let custom = r#"{"mcpServers": {"purecad": {"command": "/x/purecad-cli", "args": ["mcp", "--allow-any-path"]}}}"#;
         let (t, c) = edit(custom, Shape::McpServers);
         assert_eq!(c, [("purecad", Change::Custom)]);
         assert_eq!(t.trim_end(), custom);
@@ -797,7 +797,7 @@ mod tests {
         let (t, _) = edit("{\"mcp\": {}}", Shape::OpenCode);
         let v: Value = serde_json::from_str(&t).unwrap();
         assert_eq!(v["mcp"]["purecad"], json!({"type": "local", "command": [EXE, "mcp"], "enabled": true}));
-        let stale = r#"{"mcp": {"purecad": {"type": "local", "command": ["/old/solidcraft-cli", "mcp"], "enabled": false}}}"#;
+        let stale = r#"{"mcp": {"purecad": {"type": "local", "command": ["/old/purecad-cli", "mcp"], "enabled": false}}}"#;
         let (t, c) = edit(stale, Shape::OpenCode);
         assert_eq!(c, [("purecad", Change::Updated)]);
         let v: Value = serde_json::from_str(&t).unwrap();
@@ -821,10 +821,10 @@ mod tests {
         assert!(t.starts_with(src), "{t}");
         assert!(t.contains("[mcp_servers.purecad]") && t.contains(&format!("command = \"{EXE}\"")), "{t}");
         // Stale path, then a user-changed entry.
-        let mut stale = "[mcp_servers.purecad]\ncommand = \"/old/solidcraft-cli\"\nargs = [\"mcp\"]\nstartup_timeout_sec = 30\n".to_owned();
+        let mut stale = "[mcp_servers.purecad]\ncommand = \"/old/purecad-cli\"\nargs = [\"mcp\"]\nstartup_timeout_sec = 30\n".to_owned();
         assert_eq!(edit_toml(&mut stale, EXE, false, Mode::Add).unwrap(), [("purecad", Change::Updated)]);
         assert!(stale.contains("startup_timeout_sec = 30") && stale.contains(EXE), "{stale}");
-        let mut custom = "[mcp_servers.purecad]\ncommand = \"/x/solidcraft-cli\"\nargs = [\"mcp\", \"--headless\"]\n".to_owned();
+        let mut custom = "[mcp_servers.purecad]\ncommand = \"/x/purecad-cli\"\nargs = [\"mcp\", \"--headless\"]\n".to_owned();
         let before = custom.clone();
         assert_eq!(edit_toml(&mut custom, EXE, false, Mode::Add).unwrap(), [("purecad", Change::Custom)]);
         assert_eq!(custom, before);
@@ -836,7 +836,7 @@ mod tests {
 
     #[test]
     fn removing_takes_out_only_our_entries_and_keeps_the_rest() {
-        let src = "{\n  \"mcpServers\": {\n    \"a\": {\"command\": \"x\"},\n    \"purecad\": {\"command\": \"/old/solidcraft-cli\", \"args\": [\"mcp\"]},\n    \"purecad-live\": {\"command\": \"/old/solidcraft-cli\", \"args\": [\"mcp\", \"--connect\", \"127.0.0.1:7878\"]}\n  },\n  \"k\": 1\n}\n";
+        let src = "{\n  \"mcpServers\": {\n    \"a\": {\"command\": \"x\"},\n    \"purecad\": {\"command\": \"/old/purecad-cli\", \"args\": [\"mcp\"]},\n    \"purecad-live\": {\"command\": \"/old/purecad-cli\", \"args\": [\"mcp\", \"--connect\", \"127.0.0.1:7878\"]}\n  },\n  \"k\": 1\n}\n";
         let mut t = src.to_owned();
         let c = edit_json(&mut t, Shape::McpServers, EXE, true, Mode::Remove).unwrap();
         assert_eq!(c, [("purecad", Change::Removed), ("purecad-live", Change::Removed)]);
@@ -852,8 +852,7 @@ mod tests {
         assert!(edit_json(&mut none, Shape::McpServers, EXE, true, Mode::Remove).unwrap().is_empty());
         assert_eq!(none.trim_end(), "{\"k\": 1}");
         // TOML.
-        let mut toml =
-            "[mcp_servers.other]\ncommand = \"o\"\n\n[mcp_servers.purecad]\ncommand = \"/old/solidcraft-cli\"\nargs = [\"mcp\"]\n".to_owned();
+        let mut toml = "[mcp_servers.other]\ncommand = \"o\"\n\n[mcp_servers.purecad]\ncommand = \"/old/purecad-cli\"\nargs = [\"mcp\"]\n".to_owned();
         assert_eq!(edit_toml(&mut toml, EXE, false, Mode::Remove).unwrap(), [("purecad", Change::Removed)]);
         assert!(toml.contains("[mcp_servers.other]") && !toml.contains("purecad"), "{toml}");
     }
@@ -876,16 +875,16 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&backup).unwrap(), original);
         let changed_by_client = std::fs::read_to_string(&target.file).unwrap().replace("true", "false");
         std::fs::write(&target.file, &changed_by_client).unwrap();
-        configure_file(&target, "/new/solidcraft-cli", false, false, Mode::Add).unwrap();
+        configure_file(&target, "/new/purecad-cli", false, false, Mode::Add).unwrap();
         assert_eq!(std::fs::read_to_string(&backup).unwrap(), changed_by_client);
         let current = std::fs::read_to_string(&target.file).unwrap();
-        assert!(current.contains("false") && current.contains("/new/solidcraft-cli"));
+        assert!(current.contains("false") && current.contains("/new/purecad-cli"));
         // A no-op or dry run must leave both the file and its backup alone.
-        configure_file(&target, "/new/solidcraft-cli", false, false, Mode::Add).unwrap();
-        configure_file(&target, "/future/solidcraft-cli", false, true, Mode::Add).unwrap();
+        configure_file(&target, "/new/purecad-cli", false, false, Mode::Add).unwrap();
+        configure_file(&target, "/future/purecad-cli", false, true, Mode::Add).unwrap();
         assert_eq!(std::fs::read_to_string(&target.file).unwrap(), current);
         assert_eq!(std::fs::read_to_string(&backup).unwrap(), changed_by_client);
-        configure_file(&target, "/new/solidcraft-cli", false, false, Mode::Remove).unwrap();
+        configure_file(&target, "/new/purecad-cli", false, false, Mode::Remove).unwrap();
         assert_eq!(std::fs::read_to_string(&backup).unwrap(), current);
         assert!(!std::fs::read_to_string(&target.file).unwrap().contains("purecad"));
         std::fs::remove_dir_all(dir).unwrap();
@@ -962,7 +961,7 @@ mod tests {
         // A second run changes nothing and names nobody.
         assert_eq!(quiet(&env, EXE, false), Quiet::default());
         // An old path is refreshed without being called new.
-        std::fs::write(h.join(".cursor/mcp.json"), t.replace(EXE, "/gone/solidcraft-cli")).unwrap();
+        std::fs::write(h.join(".cursor/mcp.json"), t.replace(EXE, "/gone/purecad-cli")).unwrap();
         assert_eq!(quiet(&env, EXE, false), Quiet::default());
         assert!(std::fs::read_to_string(h.join(".cursor/mcp.json")).unwrap().contains(EXE));
         // Turning it off takes the entries out again.

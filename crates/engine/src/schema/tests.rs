@@ -432,7 +432,7 @@ fn shape_problems_are_issues() {
     assert_eq!(long, vec!["`through_all` must be true or false"]);
     assert_eq!(messages(&c.check(&json!([1, 2, 3]))), vec!["parameters must be an object"]);
     assert!(c.check(&json!(null)).is_empty(), "null is read as {{}}, which the handler then judges");
-    let many: serde_json::Map<String, Value> = (0..70).map(|i| (format!("k{i}"), json!(1))).collect();
+    let many: serde_json::Map<String, Value> = (0..200).map(|i| (format!("k{i}"), json!(1))).collect();
     assert!(messages(&c.check(&Value::Object(many))).iter().any(|m| m.starts_with("too many parameters")));
 }
 
@@ -1193,7 +1193,13 @@ fn picks_are_still_looked_up_one_at_a_time() {
         "invalid parameters for `solid.fillet`: Body1 has no edge 999"
     );
     let far = error(&mut s, "solid.fillet", fillet(json!([[100, 100, 100], [1, 2]])));
-    assert!(far.starts_with("invalid parameters for `solid.fillet`: no edge at [100, 100, 100]"), "{far}");
+    assert!(far.starts_with("invalid parameters for `solid.fillet`: edge pick 1 of 2: no edge at [100, 100, 100]"), "{far}");
+    // In a long list the refusal says which entry it is, not only where (#26245); a lone pick
+    // needs no number.
+    let second = error(&mut s, "solid.fillet", fillet(json!([{"body": "Body1", "index": 0}, [100, 100, 100], [1, 2]])));
+    assert!(second.starts_with("invalid parameters for `solid.fillet`: edge pick 2 of 3: no edge at [100, 100, 100]"), "{second}");
+    let lone = error(&mut s, "solid.fillet", fillet(json!([[100, 100, 100]])));
+    assert!(lone.starts_with("invalid parameters for `solid.fillet`: no edge at [100, 100, 100]"), "{lone}");
     let unknown = error(&mut s, "solid.shell", json!({"thickness": 1, "faces": ["NoSuchFace"]}));
     assert!(!unknown.is_empty());
     assert_eq!(error(&mut s, "solid.shell", json!({"thickness": 1, "faces": ["NoSuchFace", true]})), unknown, "the name is looked up first");
@@ -1511,21 +1517,28 @@ fn step_and_component_link_schema_keys_and_replies() {
     assert_keys(
         input_schema_for::<InsertStepParams>(),
         &[
+            "angle",
+            "axis",
             "body_index",
             "envelope",
             "flatten",
             "folder",
+            "format",
             "history",
             "link",
             "matrix",
             "name",
             "names",
+            "options",
+            "origin",
             "overwrite",
+            "parent",
             "path",
             "reader",
             "split_folder",
             "split_to_files",
             "tolerance",
+            "translate",
             "up",
         ],
     );

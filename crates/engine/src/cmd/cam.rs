@@ -3185,8 +3185,12 @@ fn generate(s: &mut Session, p: &Value) -> Result<Value> {
                     points.extend(along);
                     at = m.to();
                 }
-                let warning =
+                let fixture =
                     fixture_hit(&setup, &frame, op, &points).map(|name| format!("{} comes within the clearance of fixture {name}", op.name));
+                let warning = match (fixture, deeper_than_flutes(s, &setup, &frame, op)) {
+                    (Some(a), Some(b)) => Some(format!("{a}; {b}")),
+                    (a, b) => a.or(b),
+                };
                 json!({
                     "id": op.id, "name": op.name, "ok": true, "moves": path.moves.len(),
                     "cut_length": path.cut_length(), "time": path.duration(RAPID) * 60.0, "points": points, "rapid": rapid,
@@ -3213,6 +3217,22 @@ fn generate(s: &mut Session, p: &Value) -> Result<Value> {
 /// radial clearance (and the tool's radius), and anywhere below its top plus the axial clearance
 /// (the tool's shank is over its tip). Moves are the straight lines between the toolpath's
 /// points (work mm), checked whole against each fixture's box.
+/// With Multiple Depths off a milling operation cuts its whole depth in one pass, as asked: when
+/// that is deeper than the tool's flutes are long, the warning that says so.
+fn deeper_than_flutes(s: &Session, setup: &CamSetup, frame: &Frame, op: &CamOperation) -> Option<String> {
+    if op.step_down.is_some() || matches!(op.kind, CamOperationKind::Drill { .. }) {
+        return None;
+    }
+    let (_, top, bottom, _) = resolve_heights(s, "cam.generate", setup, frame, op).ok()?;
+    let depth = top - bottom;
+    (depth > op.tool.flute_length + 1e-9).then(|| {
+        format!(
+            "{}: one pass {depth:.3} mm deep is deeper than the tool's flutes are long ({:.3} mm); turn on Multiple Depths to cut it in steps",
+            op.name, op.tool.flute_length
+        )
+    })
+}
+
 fn fixture_hit<'a>(setup: &CamSetup, frame: &'a Frame, op: &CamOperation, points: &[[f64; 3]]) -> Option<&'a str> {
     let grow = setup.fixture_radial + op.tool.diameter / 2.0;
     frame.fixtures.iter().find_map(|(name, (lo, hi))| {
