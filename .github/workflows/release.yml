@@ -782,7 +782,7 @@ jobs:
         run: |
           missing=()
           for arch in x86_64 aarch64; do
-            test -s "solidcraft-$VERSION-linux-$arch.flatpak" || missing+=("$arch")
+            test -s "purecad-$VERSION-linux-$arch.flatpak" || missing+=("$arch")
           done
           if [ "${#missing[@]}" = 0 ]; then exit 0; fi
           echo "::warning title=Flatpak left out::No ${missing[*]} Flatpak bundle (the Flatpak job: $FLATPAK_RESULT). Everything else is staged. To add it while the release is a draft: Re-run failed jobs on this run (gh run rerun $GITHUB_RUN_ID --failed). See docs/releasing.md."
