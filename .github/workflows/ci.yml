@@ -73,7 +73,9 @@ on:
     # queue's run: every job below treats a push to batch/** as a merge group. It has to be a push
     # run, not Run workflow: GitHub counts only a push run's `ci` toward main's required check when
     # the batch's tip is pushed to main.
-    branches: [main, develop, "batch/**"]
+    # PureCAD: upstream-v*: a SolidCraft release merged on its own branch, release-*: the release
+    # branches (release-0.2.0, the Fusion import), get main's push checks.
+    branches: [main, develop, "batch/**", "upstream-v*", "release-*"]
   # PureCAD: no nightly run. The full suite (every test, the action matrix, the archive build) is
   # sized for SolidCraft's large runners; here it runs only when started by hand.
   workflow_dispatch:
