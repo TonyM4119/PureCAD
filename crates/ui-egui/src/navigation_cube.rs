@@ -209,7 +209,7 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui, rect: Rect) {
     arrows(app, ui, &painter, c, scale, active, t);
     home(app, ui, &painter, c, scale, active, t);
     let fit = Rect::from_center_size(c + vec2(67.0, 67.0) * scale, vec2(22.0, 22.0) * scale);
-    let fit_hover = control(app, ui, fit, "fit", "Fit model in view");
+    let fit_hover = control(app, ui, fit, "fit", None, "Fit model in view");
     if active {
         painter.circle(fit.center(), 6.0 * scale, if fit_hover { t.accent_soft } else { t.navigator_face }, Stroke::new(1.0, t.navigator_border));
     }

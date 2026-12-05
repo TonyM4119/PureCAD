@@ -20,22 +20,22 @@ If you only want an interactive chat docked inside the desktop window—with vie
 per-message undo, and built-in **Ask / Edits / All** approvals—use the in-app
 [Agent chat](agent-chat.md) panel instead of configuring an external MCP client.
 
-Use `purecad-cli mcp` (or `uvx solidcraft mcp`) directly when you want an external coding agent
+Use `solidcraft-cli mcp` (or `uvx solidcraft mcp`) directly when you want an external coding agent
 (Claude Code, Codex, Cursor, Claude Desktop, OpenCode, VS Code, Zed, etc.) or your own program to
 drive SolidCraft:
 
 | Mode | Command | When to use |
 |---|---|---|
-| **Auto (default)** | `uvx solidcraft mcp` or `purecad-cli mcp` | Everyday use with an external coding agent. Bridges to the running desktop app if **Preferences → Assistant → Agents through MCP → Let AI agents connect** is on; otherwise starts a headless session and upgrades to the app on the next call as long as no design work has happened yet. |
-| **Bridged (explicit)** | `purecad-cli mcp --connect 127.0.0.1:7878` | Watch an agent model live in a specific desktop window (`solidcraft --control 7878`), or start the MCP server before launching SolidCraft without falling back to headless. Supports window screenshots, selection context, and desktop app management tools. |
-| **Headless** | `purecad-cli mcp --headless` (or `--in part.sc`) | Deterministic automation, CI, multi-part batch generation, or machines without a desktop window. Runs in-process with no GUI; add `--structured` for programmatic clients and `--render-gpu` when headless GPU render jobs are needed. |
+| **Auto (default)** | `uvx solidcraft mcp` or `solidcraft-cli mcp` | Everyday use with an external coding agent. Bridges to the running desktop app if **Preferences → Assistant → Agents through MCP → Let AI agents connect** is on; otherwise starts a headless session and upgrades to the app on the next call as long as no design work has happened yet. |
+| **Bridged (explicit)** | `solidcraft-cli mcp --connect 127.0.0.1:7878` | Watch an agent model live in a specific desktop window (`solidcraft --control 7878`), or start the MCP server before launching SolidCraft without falling back to headless. Supports window screenshots, selection context, and desktop app management tools. |
+| **Headless** | `solidcraft-cli mcp --headless` (or `--in part.sc`) | Deterministic automation, CI, multi-part batch generation, or machines without a desktop window. Runs in-process with no GUI; add `--structured` for programmatic clients and `--render-gpu` when headless GPU render jobs are needed. |
 
 ## Start it
 
 With [uv](https://docs.astral.sh/uv/) there is nothing to install first: `uvx solidcraft mcp` runs
 the MCP server over stdio from the `solidcraft` package on PyPI, whose wheel carries
-`purecad-cli` on Linux (x86_64, aarch64), macOS and Windows (elsewhere the package finds an
-installed `purecad-cli` on `PATH` or through `SOLIDCRAFT_CLI`) (`pip install solidcraft` installs the same `solidcraft`
+`solidcraft-cli` on Linux (x86_64, aarch64), macOS and Windows (elsewhere the package finds an
+installed `solidcraft-cli` on `PATH` or through `SOLIDCRAFT_CLI`) (`pip install solidcraft` installs the same `solidcraft`
 command). Any MCP client takes it as command `uvx`, args `["solidcraft", "mcp"]`:
 
 ```json
@@ -46,49 +46,49 @@ command). Any MCP client takes it as command `uvx`, args `["solidcraft", "mcp"]`
 }
 ```
 
-`uvx solidcraft <args>` is `purecad-cli <args>`, so every flag below works the same way.
+`uvx solidcraft <args>` is `solidcraft-cli <args>`, so every flag below works the same way.
 Claude Code: `claude mcp add solidcraft -- uvx solidcraft mcp`.
 
 ```sh
 # Headless: an in-process design session, no window (screenshots are drawn on the GPU).
-purecad-cli mcp
+solidcraft-cli mcp
 
 # Headless, starting from a design file or a command script.
-purecad-cli mcp --in part.sc
+solidcraft-cli mcp --in part.sc
 
 # Bridged to the running app, so you can watch the agent model. Turn on the app's control
 # channel first (see below); then no flag is needed on either side:
 solidcraft &
-purecad-cli mcp          # finds the running app; headless when none runs (--headless forces that)
+solidcraft-cli mcp          # finds the running app; headless when none runs (--headless forces that)
 
 # A fixed port, or a second app: name it.
 solidcraft --control 7878 &
-purecad-cli mcp --connect 127.0.0.1:7878
+solidcraft-cli mcp --connect 127.0.0.1:7878
 
 # Local Streamable HTTP server: multiple local clients share one warm headless session
 # (for example a large .sc assembly kept hot in RAM, optionally with --render-gpu).
-purecad-cli mcp --http 127.0.0.1:8765 --http-info-file ~/.cache/solidcraft-mcp.json --in assembly.sc --render-gpu
+solidcraft-cli mcp --http 127.0.0.1:8765 --http-info-file ~/.cache/solidcraft-mcp.json --in assembly.sc --render-gpu
 ```
 
 ### Streamable HTTP (`--http`)
 
-`purecad-cli mcp --http <addr>` serves the standard MCP Streamable HTTP transport on `/mcp` so
+`solidcraft-cli mcp --http <addr>` serves the standard MCP Streamable HTTP transport on `/mcp` so
 multiple local MCP clients (Claude Code sessions, Codex, Python scripts) can share **one**
 persistent warm SolidCraft session in RAM without reloading a large `.sc` assembly per client:
 
 ```sh
 # Fixed loopback port + generated bearer token written to an info file
 # (stderr logs the ready URL and info-file path; generated tokens are never printed to stderr).
-purecad-cli mcp --http 127.0.0.1:8765 --http-info-file ~/.cache/solidcraft-mcp.json --in assembly.sc --render-gpu
+solidcraft-cli mcp --http 127.0.0.1:8765 --http-info-file ~/.cache/solidcraft-mcp.json --in assembly.sc --render-gpu
 
 # Ephemeral loopback port + connection metadata file:
 # writes {"url": "http://127.0.0.1:<port>/mcp", "token": "...", "pid": ...}.
-purecad-cli mcp --http 127.0.0.1:0 --http-info-file ~/.cache/solidcraft-mcp.json --in assembly.sc
+solidcraft-cli mcp --http 127.0.0.1:0 --http-info-file ~/.cache/solidcraft-mcp.json --in assembly.sc
 
 # Explicit bearer token from a file or environment variable (no --http-info-file required;
 # preferred over command-line arguments).
-purecad-cli mcp --http 127.0.0.1:8765 --http-token-file ~/.config/solidcraft/mcp.token --in assembly.sc
-SOLIDCRAFT_MCP_TOKEN="..." purecad-cli mcp --http 127.0.0.1:8765 --in assembly.sc
+solidcraft-cli mcp --http 127.0.0.1:8765 --http-token-file ~/.config/solidcraft/mcp.token --in assembly.sc
+SOLIDCRAFT_MCP_TOKEN="..." solidcraft-cli mcp --http 127.0.0.1:8765 --in assembly.sc
 ```
 
 Security model:
@@ -141,7 +141,7 @@ See `ui.pick` in the [control protocol](control-protocol.md) for pixel and ray p
 
 ### Reuse a headless session from another program
 
-For a program that makes many parts, keep one `purecad-cli mcp --headless`
+For a program that makes many parts, keep one `solidcraft-cli mcp --headless`
 process running and use its stdio connection for successive tool calls. The
 server holds one active design, including its parameters and history, until
 the process exits. Use `new_design` or `open` between independent jobs,
@@ -166,7 +166,7 @@ async def main():
     output = Path("headless-parts").resolve()
     output.mkdir()  # A fresh directory: do not overwrite an earlier job.
     server = StdioServerParameters(
-        command="purecad-cli",
+        command="solidcraft-cli",
         args=["mcp", "--headless", "--allow-path", str(output),
               "--require-allow-path"],
     )
@@ -219,7 +219,7 @@ one is taken) when Preferences > Assistant > Agents through MCP > "Let AI agents
 off for a new install; the setting and its port take effect at once. It is reachable from this
 computer only, and every connection must show the token made fresh for that launch, readable only
 by your user account ([control-protocol.md](control-protocol.md#token)). The app writes the port to
-`control/current.port` in the same folder as its token file; `purecad-cli mcp` with no
+`control/current.port` in the same folder as its token file; `solidcraft-cli mcp` with no
 arguments reads it. `--control PORT` and `SOLIDCRAFT_CONTROL_PORT` still choose the port and apply
 even when the setting is off. With the setting off and no flag, the app listens on nothing.
 
@@ -333,13 +333,13 @@ A hard link inside an allowed folder can't be told apart from an ordinary file, 
 to a file elsewhere is reachable through it; don't keep such links in a folder you allow.
 
 ```sh
-purecad-cli mcp --allow-path ~/designs --allow-path ~/exports
-purecad-cli mcp --allow-any-path   # no limit (the behaviour before this option existed)
+solidcraft-cli mcp --allow-path ~/designs --allow-path ~/exports
+solidcraft-cli mcp --allow-any-path   # no limit (the behaviour before this option existed)
 ```
 
 When a `save` (or any other call) is refused with `… outside the folders this agent may use …`,
 add the folder to the server's `args` in your MCP client's configuration (the `mcpServers`
-entries below, or what `purecad-cli mcp setup` wrote), for example
+entries below, or what `solidcraft-cli mcp setup` wrote), for example
 `"args": ["mcp", "--allow-path", "/Users/NAME/Documents/Designs"]`, and restart the client.
 An agent should ask you to do that rather than save through the app's control port, which
 knows nothing of these folders.
@@ -361,7 +361,7 @@ behaves as described below. Any one of these turns it on:
   the [control channel](control-protocol.md)) when the agent first lists or calls a tool, and
   keeps the answer for the session, so the tools it listed keep their shape: a change applies to
   agent sessions started after it. An app that is not running yet is asked again on the next call.
-- `purecad-cli mcp --compact`.
+- `solidcraft-cli mcp --compact`.
 - The environment variable `SOLIDCRAFT_MCP_COMPACT=1` (`true`, `yes` and `on` work too; `0`,
   `false`, `no`, `off` or empty leave it off; any other value is an error at start-up).
 
@@ -378,13 +378,13 @@ The command line can only turn it on: with the preference on, a server started w
 - Tool results that are JSON are compact, not pretty-printed.
 
 ```sh
-purecad-cli mcp --connect 127.0.0.1:7878 --compact
-SOLIDCRAFT_MCP_COMPACT=1 purecad-cli mcp --connect 127.0.0.1:7878
+solidcraft-cli mcp --connect 127.0.0.1:7878 --compact
+SOLIDCRAFT_MCP_COMPACT=1 solidcraft-cli mcp --connect 127.0.0.1:7878
 ```
 
 ### Core tools
 
-`purecad-cli mcp` lists eight tools: `find_commands` and `call_command`, which reach every
+`solidcraft-cli mcp` lists eight tools: `find_commands` and `call_command`, which reach every
 command, and `batch`, `measure`, `inspect_design`, `body_topology`, `skill_reference` and
 `pending` (when connected to the running desktop app for an external client, the six `assistant_*`
 tools are listed alongside them as well; headless sessions and the in-app Assistant omit them).
@@ -395,7 +395,7 @@ every request, and most of the tools it never calls. Measured with Claude Sonnet
 the core listing and its instructions cost about 6,800 tokens against 18,900 for the full one.
 
 ```sh
-purecad-cli mcp --all-tools
+solidcraft-cli mcp --all-tools
 ```
 
 - `find_commands {query, limit?, detail?}` ranks the commands by the query's words (in the id
@@ -414,7 +414,7 @@ purecad-cli mcp --all-tools
 
 ### Structured results
 
-`purecad-cli mcp --structured` is for programs that call the tools, such as a Python client,
+`solidcraft-cli mcp --structured` is for programs that call the tools, such as a Python client,
 rather than for chat clients. Every tool result then also carries its reply as data, in MCP's
 `structuredContent`:
 
@@ -520,18 +520,18 @@ not read-only, `destructiveHint` and `openWorldHint` are true.
 
 ### Client configuration
 
-`purecad-cli` is on `PATH` after every package install: the Windows installer adds its folder, the deb, rpm and FreeBSD packages install it in `/usr/bin`, the Homebrew cask links it, the AppImage writes a small `purecad-cli` launcher into `~/.local/bin` on its first run, and the macOS app links it into `/opt/homebrew/bin` or `/usr/local/bin` when it starts (Help > Install purecad-cli command does it with an administrator prompt when those are not writable). Two packages keep it out of `PATH` by design: Snap exposes it as `solidcraft.cli`, and Flatpak runs it as `flatpak run --command=purecad-cli io.github.tonym4119.purecad`; use those as the client's `command` (with `mcp` as the arguments).
+`solidcraft-cli` is on `PATH` after every package install: the Windows installer adds its folder, the deb, rpm and FreeBSD packages install it in `/usr/bin`, the Homebrew cask links it, the AppImage writes a small `solidcraft-cli` launcher into `~/.local/bin` on its first run (also the command SolidCraft and `mcp setup` put into your AI apps when they run from the AppImage; without that launcher they change nothing there), and the macOS app links it into `/opt/homebrew/bin` or `/usr/local/bin` when it starts (Help > Install solidcraft-cli command does it with an administrator prompt when those are not writable). Two packages keep it out of `PATH` by design: Snap exposes it as `solidcraft.cli`, and Flatpak runs it as `flatpak run --command=solidcraft-cli io.tangencylabs.solidcraft`; use those as the client's `command` (with `mcp` as the arguments).
 
 The quickest way: **Help > Connect AI assistants…** in the app, or
 
 ```sh
-purecad-cli mcp setup            # every client found on this computer
-purecad-cli mcp setup --dry-run  # show what it would write, change nothing
-purecad-cli mcp setup --client opencode --live
+solidcraft-cli mcp setup            # every client found on this computer
+solidcraft-cli mcp setup --dry-run  # show what it would write, change nothing
+solidcraft-cli mcp setup --client opencode --live
 ```
 
 (`mcp install` is the same.) It adds a `solidcraft` server, using the full path of the
-`purecad-cli` that runs it, so nothing has to be on `PATH`. A client counts as installed when its
+`solidcraft-cli` that runs it, so nothing has to be on `PATH`. A client counts as installed when its
 configuration folder exists, and no client program is started. Supported:
 
 | `--client` | Configuration file |
@@ -572,21 +572,21 @@ To configure a client by hand instead, these are the entries. OpenCode (`opencod
 }
 ```
 
-Claude Code (project `.mcp.json`, or `claude mcp add solidcraft -- purecad-cli mcp`; a setup
+Claude Code (project `.mcp.json`, or `claude mcp add solidcraft -- solidcraft-cli mcp`; a setup
 added under the previous name keeps working, see the [compatibility notes](https://github.com/bherbruck/solidcraft/blob/main/docs/compatibility.md#mcp)):
 
 ```json
 {
   "mcpServers": {
-    "solidcraft": { "command": "purecad-cli", "args": ["mcp"] }
+    "solidcraft": { "command": "solidcraft-cli", "args": ["mcp"] }
   }
 }
 ```
 
-If a terminal doesn't find `purecad-cli` (older Windows installers don't put its folder on
+If a terminal doesn't find `solidcraft-cli` (older Windows installers don't put its folder on
 `PATH`; see below for where it is), give its full path (by default
-`C:\Program Files\SolidCraft\purecad-cli.exe`):
-`claude mcp add solidcraft -- "C:\Program Files\SolidCraft\purecad-cli.exe" mcp`.
+`C:\Program Files\SolidCraft\solidcraft-cli.exe`):
+`claude mcp add solidcraft -- "C:\Program Files\SolidCraft\solidcraft-cli.exe" mcp`.
 
 Claude Desktop (`claude_desktop_config.json`), bridged to a running app:
 
@@ -598,7 +598,7 @@ Claude Desktop (`claude_desktop_config.json`), bridged to a running app:
 }
 ```
 
-On Windows the installer puts `purecad-cli.exe` next to `solidcraft.exe` in
+On Windows the installer puts `solidcraft-cli.exe` next to `solidcraft.exe` in
 `C:\Program Files\SolidCraft` (the portable zip has both too). Give the full path, with each
 backslash doubled in JSON. This configuration declares two servers: `solidcraft` models
 headless (no window; steadier for timings), `solidcraft-live` drives the app you have open, so
@@ -609,11 +609,11 @@ export; it must already exist.
 {
   "mcpServers": {
     "solidcraft": {
-      "command": "C:\\Program Files\\SolidCraft\\purecad-cli.exe",
+      "command": "C:\\Program Files\\SolidCraft\\solidcraft-cli.exe",
       "args": ["mcp", "--allow-path", "C:\\Users\\NAME\\SolidCraft-Agent"]
     },
     "solidcraft-live": {
-      "command": "C:\\Program Files\\SolidCraft\\purecad-cli.exe",
+      "command": "C:\\Program Files\\SolidCraft\\solidcraft-cli.exe",
       "args": ["mcp", "--connect", "127.0.0.1:7878", "--allow-path", "C:\\Users\\NAME\\SolidCraft-Agent"]
     }
   }
@@ -699,7 +699,7 @@ builds it.
 | `body_topology` | `body`, `faces?` (`all`, `cylinders`; default `all`), `face_normal?`: [x,y,z], `edges?`: {min_length?, max_length?} | Edges (index, midpoint, length, ends) and faces (index, name, area, centroid, normal, `point`, and for a cylindrical face its `cylinder`: `origin`, `axis`, `radius`; `surface_type`: `plane`, `cylinder`, `cone`, `sphere`, `torus`, `spline` or `other`, as the kernel recognises the face; for a cone, sphere or torus face its `cone`: `apex`, `axis`, `half_angle_deg`, its `sphere`: `center`, `radius`, or its `torus`: `center`, `axis`, `major`, `minor`). An edge midpoint is the `[x,y,z]` that picks that edge for fillet and chamfer. A face's `point` lies on it and picks it (its centroid may not: that of a face with a hole is in the hole); a face's `name` picks it for the commands that take faces (`face.delete`, `solid.shell`, `solid.draft`, `solid.offset_face`, `solid.split_face`, `solid.replace_face`, and `face` of `sheet.convert`). `faces: "cylinders"` replies `cylinders` instead of `edges` and `faces`: one entry per cylinder, `{radius, origin, axis, extent, names}`, the halves the kernel splits a cylinder into merged (same radius, same axis line; `origin` and `axis` as the first half's `cylinder` gives them), `extent` the `[min, max]` distance along `axis` from `origin` that the body's points on the cylinder span (the faces' `point`s and the ends of the edges lying on it; left out when none were found), and `names` the merged faces' names, any of which picks the face. Enough to check where every hole and boss is, in a few lines instead of the whole topology. `face_normal` returns only planar faces with the given outward direction (instead of `faces`). The edge filter returns only edges in the inclusive length range (mm). Use both filters together, or either alone to omit the other kind of geometry. |
 | `set_parameter` | `name`, `value` or `expression` (number or expression), `unit?`, `comment?` | Create or change a user parameter and recompute. `expression` is another name for `value` (the one `parameters.change` uses): give one of them, or both only when they agree; neither, or two that differ, is an error. Reports `recomputed` (features rebuilt), `restored` (features whose earlier result for the same inputs was reused, e.g. a value set back) and features that now fail. An expression `new_name = expression` renames the parameter as it sets it; in any other tool's expression parameter it adds the user parameter `new_name` and the input uses it (`defined`, `definitions` in the reply). |
 | `check_parameters` | `set: {name: value}` (a number or an expression each, as `set_parameter`'s `value`), `report?` (`measure`, `cylinders`, `errors`; default all three), `bodies?` (a list of body names: only those are measured and their cylinders listed; default all), `summary?` (`measure` as the `measure` tool's `summary: true`; default false) | Try parameter values without keeping them: one `edit.checkpoint`, every value set in one `parameters.change {changes}` (one rebuild; an app without `changes` gets one change per name), the reports read, then `edit.restore_checkpoint`, so the design, its parameters and its undo history are exactly as before. The reply has `values` (each parameter's value with the tried expressions in), `recomputed`, `measure` (volume, bbox, bodies and faces per body, as the `measure` tool reports them), `errors` and `warnings` (the features that fail or warn: `{feature, name, error}`) with `parameter_errors` (the parameters that don't evaluate), `cylinders` (every cylindrical face of every body as `{body, radius, origin, axis, faces, name, area}`; the halves a kernel splits one cylinder into are one entry, `origin` is the axis point closest to the world origin and `axis` points so that its first non-zero component is positive) and `restored: true`. On a large design, `bodies` with the bodies a change touches and `summary: true` keep the reply small. A name the design has no parameter of, a value that is not a number or a string, an expression that does not evaluate, an unknown report item or a `bodies` that is not a list of names is an error, and nothing changes; a body name the design does not have after the change is an error after the design is put back. If the checkpoint cannot be restored the call is an error with `restored: false`, `restore_error` and a note that the tried values are still in the design: set them back before saving. Replaces the loop `set_parameter`, `measure`, `body_topology`, `set_parameter` back, which cost every agent session three to five calls and up to 16 s of rebuilds. Not a `batch` step. |
-| `screenshot` | `view?` (iso, top, front, back, bottom, left, right, home, fit, or a named view saved with `view.save`), `camera?` (`{target, yaw, pitch, distance, fov?}`, as `view.apply`), `path?`, `width?`, `height?`, `source?` (window, model), `grid?`, `axes?` | A PNG image content block. Headless: a render with the viewport's pipelines on a headless GPU device (see `purecad-cli gpu`; with no adapter, the CPU rasterizer, without analysis colours), fitted to the model, or from the named view or camera; the reply's `renderer` says which (`gpu`, `gpu-software`, `cpu`, with a `warning` for `cpu`). Bridged: the app window (default) or a model render with the app's camera; a named view or camera moves the app's viewport there first (`execute` `view.apply` does the same without a screenshot). `grid: false` and `axes: false` leave the ground grid (it lies on Z 0 and cuts through a part that straddles it) and the origin's axes out of a model render; axes hidden with `browser.visibility` stay out whatever `axes` says. Bridged, a screenshot that gives `grid` or `axes` is a model render, which follows the app's Grid and Origin switches for what it does not give; `source: "window"` with either is an error. A window that is minimised or on another macOS Space presents no frame: with no `source` the reply is a model render and says so (`fallback`); `source: "window"` is an error saying why, at once. Agents that don't need the app's chrome can ask for `source: "model"`. |
+| `screenshot` | `view?` (iso, top, front, back, bottom, left, right, home, fit, or a named view saved with `view.save`), `camera?` (`{target, yaw, pitch, distance, fov?}`, as `view.apply`), `path?`, `width?`, `height?`, `source?` (window, model), `grid?`, `axes?` | A PNG image content block. Headless: a render with the viewport's pipelines on a headless GPU device (see `solidcraft-cli gpu`; with no adapter, the CPU rasterizer, without analysis colours), fitted to the model, or from the named view or camera; the reply's `renderer` says which (`gpu`, `gpu-software`, `cpu`, with a `warning` for `cpu`). Bridged: the app window (default) or a model render with the app's camera; a named view or camera moves the app's viewport there first (`execute` `view.apply` does the same without a screenshot). `grid: false` and `axes: false` leave the ground grid (it lies on Z 0 and cuts through a part that straddles it) and the origin's axes out of a model render; axes hidden with `browser.visibility` stay out whatever `axes` says. Bridged, a screenshot that gives `grid` or `axes` is a model render, which follows the app's Grid and Origin switches for what it does not give; `source: "window"` with either is an error. A window that is minimised or on another macOS Space presents no frame: with no `source` the reply is a model render and says so (`fallback`); `source: "window"` is an error saying why, at once. Agents that don't need the app's chrome can ask for `source: "model"`. |
 | `compare_picture` | `reference`, `view?`, `camera?`, `bodies?`, `crop_px?`, `crop_fraction?`, `part_fills_crop?`, `fit?` (width, height, both; default width), `rows?` | Compare the model's outline with the part in a reference picture (a PNG or JPEG inside the server's folders, read through the same path rules as `screenshot`). A JPEG's EXIF orientation is applied, so a phone photo is measured as every viewer shows it (#19138). The compare is outline only: holes are not compared — both the picture's and the model's holes are filled. The model's outline is `inspect.silhouette` seen from `view` (default front) or `camera`; the picture's part is found by growing the background in from the border through small colour steps, filling holes and keeping the largest piece, so a backdrop's shading stays background and labels on a board drop out; a part touching the border, a white part on a light grey backdrop, and a part on a transparent background all separate. `crop_px` (`[x, y, w, h]` in pixels) or `crop_fraction` (the same as fractions 0..1) takes one view off a board; with `part_fills_crop: true` the crop box is the part itself and no background search runs, for a crop that tightly frames the part; `fit` names the dimension the one uniform scale comes from, never stretched per axis (`both` scales by width and reports `aspect_mismatch`). Returns an image content block (the overlay PNG: model red, picture blue) and text: `overlap` (0..1) and the model's top, bottom, left and right edges against the picture's in mm at nine stations, positive where the model reaches past the picture, null where a station misses one of the two. As a `batch` step it runs `inspect.compare_picture` without the overlay. |
 | `export` | `path`, `format?` (step, stp, iges, igs, 3mf, 3mf-tagged, stl, stla, obj, glb, usd, usda, usdc, usdz, 3dm, urdf, mjcf, sdf), `bodies?`, `quality?` (standard, fine, finest; default standard), `chord?` (mm, 0.001–1000; instead of quality), `writer?` (STEP and IGES: solidcraft, the default, or cadmpeg), `lay_on_print_faces?` (STL, ASCII STL and 3MF, default false), `mesh_prefix?`, `place_meshes?`, `effort?`, `velocity?`, `hierarchy?`, `mimic?`, `physics?` (OpenUSD, default false), `render_setup?` (OpenUSD, default none), `images?` (URDF and OpenUSD, default false), `purpose?` (OpenUSD: interchange, the default, or distribution), `exact_brep?` (OpenUSD, default from `purpose`) | STEP, IGES, 3MF or mesh export; GLB writes binary glTF in metres with Y up, with each body's colours, metallic, roughness and opacity (alpha blended when not opaque) and the Glass a render setup gives it (glTF transmission, IOR and volume), and each occurrence a named node holding its part's bodies (`hierarchy: false`: every body flat in world coordinates, as 0.40 did); URDF writes the whole assembly with its meshes next to it, or where `mesh_prefix` points with `place_meshes` (`docs/urdf.md`), and MJCF (`format: mjcf`) the same assembly as a MuJoCo model (`docs/mjcf.md`); OpenUSD writes each body's exact shape beside its mesh, the assembly as prims; Rhino (`3dm`, Rhino 8) writes each body where the design shows it, as its exact shape when every face is planar and every edge straight, else as its mesh, with warnings for what the file leaves out. OpenUSD's `physics: true` also writes the joints, grounded parts and each component's mass as physics, for a simulator. `render_setup` names the saved render setup whose image textures a `.usdz` package holds. `images: true` also writes the pictures shown on the model (OpenUSD: in a `.usdz` package only). OpenUSD's `purpose: distribution` writes meshes only, with the pictures shown on the model (`images` then defaults to true and `exact_brep` to false); a given `images` or `exact_brep` overrides the purpose. `writer: cadmpeg` writes STEP and IGES through cadmpeg instead of SolidCraft's own writers. `lay_on_print_faces: true` writes each body that has a print face (`body.print_face`) laid on it, as a slicer export lays it, and the reply's `print_faces` names the bodies laid; other formats refuse it. |
 | `undo`, `redo` | — | Undo / redo one change. |
@@ -709,7 +709,7 @@ builds it.
 | `running` | - | What the app is running or has queued, for every client (`control.running`, see [control-protocol.md](control-protocol.md#limits)): each request's connection and id, method, command id or a batch's step count, `running_s` and `queued`, never its parameters. Answers at once while the app is busy, also while another call from this client, such as a long `batch`, is still waiting for its reply: bridged, it is then asked on a connection of its own (its `self` marks no request) and its reply comes before that call's. Ask it when a call timed out before sending a change again. Headless: always `{"running": []}`. |
 | `new_design` | `name?`, `new_tab?` | Start an empty design. With `new_tab: true` in the desktop app it opens in a tab of its own and becomes the active design, and the design that was open stays open; the reply names it (`document_id`). Every later call acts on the active design. `execute` `document.list` lists the open designs and which is active, and `execute` `document.activate {document_id}` shows one ([design tabs](control-protocol.md#design-tabs-and-the-active-design)). When `document.list` says `start_page: true`, the File / Start page covers the design: `document.activate` with the active design's id brings it into view before you tell the user it is on screen. |
 | `cancel` | — | Bridged: cancel this server's request that was still running in the app when its call returned (`control.cancel`, see [Cancelling a request](#cancelling-a-request)). Headless: an error, as nothing is ever left running. Not a `batch` step. |
-| `open` | `path`, `new_tab?`, `up?`, `names?`, `geometry?`, and for a KiCad board `thickness?`, `components?`, `copper?`, `silkscreen?`, `color?`, `representation?` | Open a `.sc` design (or a `.solidcraft` one from an earlier release), a STEP file (`.step`/`.stp`) as a new design holding its bodies (an Import base feature), a 3MF/STL file as mesh bodies, or a KiCad board (`.kicad_pcb`, or the project's `.kicad_pro`) with its copper, silkscreen and component models; the KiCad options are `doc.open`'s own, the same as `execute` with `doc.open` takes, and the reply's `warnings` name each component model that could not be read, and why. With `new_tab: true` in the desktop app the file opens in a tab of its own and the design that was open stays open. Unlike `new_design`, its reply does not name the design: `execute` `document.revision` gives the id of the design that is active, `document.list` shows which design is active (a person busy in a dialog or tool at the window gets the new tab behind the active one), and `execute` `document.activate {document_id}` shows it before you edit. |
+| `open` | `path`, `new_tab?`, `up?`, `names?`, `geometry?`, and for a KiCad board `thickness?`, `components?`, `copper?`, `silkscreen?`, `holes?`, `color?`, `representation?` | Open a `.sc` design (or a `.solidcraft` one from an earlier release), a STEP file (`.step`/`.stp`) as a new design holding its bodies (an Import base feature), a 3MF/STL file as mesh bodies, or a KiCad board (`.kicad_pcb`, or the project's `.kicad_pro`) with its copper, silkscreen and component models; the KiCad options are `doc.open`'s own, the same as `execute` with `doc.open` takes, and the reply's `warnings` name each component model that could not be read, and why. With `new_tab: true` in the desktop app the file opens in a tab of its own and the design that was open stays open. Unlike `new_design`, its reply does not name the design: `execute` `document.revision` gives the id of the design that is active, `document.list` shows which design is active (a person busy in a dialog or tool at the window gets the new tab behind the active one), and `execute` `document.activate {document_id}` shows it before you edit. |
 | `save` | `path?`, `format?` (container, json), `overwrite?` (default false) | Save the design (to its current file without `path`). A save over a design file that another program or computer changed since it was opened or saved is refused; `overwrite: true` replaces it. |
 
 The `export` tool and an `export` step in `batch` take the same mesh options:
@@ -847,7 +847,7 @@ The server advertises `"resources": {"subscribe": true, "listChanged": true}` in
   `list_commands`, `describe_command`, `version`, `running`, `pending`, `skill_reference`,
   `crash_reports`), failed edits, rolled-back batches, and `check_parameters` leave the design
   revision unchanged and emit neither notification.
-- **Live desktop changes (`--connect`):** once initialized or subscribed, `purecad-cli mcp`
+- **Live desktop changes (`--connect`):** once initialized or subscribed, `solidcraft-cli mcp`
   also observes `document.revision` on the connected desktop app while idle, so edits made directly
   in the SolidCraft window or by the built-in Assistant emit `notifications/resources/list_changed`
   and `notifications/resources/updated` without waiting for the next MCP tool call.
@@ -915,7 +915,7 @@ A checkpoint restores the design data across `file.new` in the same tab or a hea
 
 A long batch, such as a polyline of hundreds of points, can be written to a JSON file and run with
 `path` instead of `commands`, so the steps don't have to go through the chat. The file holds an array
-of steps or `{"commands": [...]}`, the format `purecad-cli run` takes and `purecad-cli script`
+of steps or `{"commands": [...]}`, the format `solidcraft-cli run` takes and `solidcraft-cli script`
 writes. The server reads it (at most 32 MB), within the folders the agent may use, and runs the steps
 as if they had been sent inline: the same tool steps, rollback and reply. `path` and `commands` can't
 both be given, and a file that can't be read, isn't JSON or has no steps fails before anything is sent.
@@ -1010,7 +1010,7 @@ still succeeds. Combine numeric and visual checks after each stage:
 
 ### Reusing a persistent headless session
 
-For automated pipelines that generate or inspect many parts, start one `purecad-cli mcp --headless`
+For automated pipelines that generate or inspect many parts, start one `solidcraft-cli mcp --headless`
 process and reuse its stdio connection across jobs with `new_design` or `open` between parts—see
 [Reuse a headless session from another program](#reuse-a-headless-session-from-another-program).
 Add `--structured` when your host program prefers parsed `structuredContent`, and
@@ -1018,11 +1018,11 @@ Add `--structured` when your host program prefers parsed `structuredContent`, an
 
 ## Camera and close-up recipe
 
-The `camera` of `screenshot` (the object `view.apply`, `view.save` and `purecad-cli snapshot --camera` take too) is an orbit camera, `{target, yaw, pitch, distance, fov?}`, in millimetres and **radians**. Unlike the `angle` of `solid.move`, a bare number is not degrees here. The eye is at `target + distance * (-sin(yaw) * cos(pitch), -cos(yaw) * cos(pitch), sin(pitch))`, looking at `target` with Z up on the screen. So `yaw: 0, pitch: 0` is the front view: the eye at -Y, looking along +Y, with +X to the right. A yaw of π/2 looks from -X, π from +Y and -π/2 from +X. The pitch is the elevation angle up from the XY plane, and π/2 looks straight down with +X to the right and +Y up; `view.apply` refuses a pitch past ±π/2. A positive `roll` turns the picture clockwise. The app's View angles readout (`view.angle_readout`) shows the same yaw, pitch and roll in degrees. `fov` is the vertical field of view in radians. `0`, or no `fov`, is an orthographic view whose visible half-height is 0.4 × `distance`; with a perspective `fov` the half-height at the target is `distance * tan(fov / 2)`. `inspect.section` removes what lies on the side its normal points to: it keeps the points `p` with `n · p < d`, where `d = n · origin` (`flip: true` keeps the other side, the plane staying put). `offset` moves the cut against the normal you give, so a positive offset cuts more away: from a face's outward normal it goes into the part. To look into the cut, put the eye on the removed side. With `add: true` the plane joins the section's others (up to six): each plane removes what lies beyond it, so the section keeps only what every plane keeps (a quarter for two planes square to each other), and a plane added on a face at offset 0 changes nothing; `replace: <id>` moves that plane to the new `plane` and keeps the others, `remove: <id>` takes one plane out, `hide` and `show` (an id or a list) keep a plane in the section without cutting, `folder: false` hides the browser's Analysis folder (the planes on show stop cutting until `folder: true`; meanwhile `hide` and `show` change only which come back), and the reply's `planes` lists every plane with its id and `hidden`, and `folder` the ids that come back with the hidden folder (null while it is shown). Each change is an undo step (`edit.undo` brings the section back), and none is saved with the design.
+The `camera` of `screenshot` (the object `view.apply`, `view.save` and `solidcraft-cli snapshot --camera` take too) is an orbit camera, `{target, yaw, pitch, distance, fov?}`, in millimetres and **radians**. Unlike the `angle` of `solid.move`, a bare number is not degrees here. The eye is at `target + distance * (-sin(yaw) * cos(pitch), -cos(yaw) * cos(pitch), sin(pitch))`, looking at `target` with Z up on the screen. So `yaw: 0, pitch: 0` is the front view: the eye at -Y, looking along +Y, with +X to the right. A yaw of π/2 looks from -X, π from +Y and -π/2 from +X. The pitch is the elevation angle up from the XY plane, and π/2 looks straight down with +X to the right and +Y up; `view.apply` refuses a pitch past ±π/2. A positive `roll` turns the picture clockwise. The app's View angles readout (`view.angle_readout`) shows the same yaw, pitch and roll in degrees. `fov` is the vertical field of view in radians. `0`, or no `fov`, is an orthographic view whose visible half-height is 0.4 × `distance`; with a perspective `fov` the half-height at the target is `distance * tan(fov / 2)`. `inspect.section` removes what lies on the side its normal points to: it keeps the points `p` with `n · p < d`, where `d = n · origin` (`flip: true` keeps the other side, the plane staying put). `offset` moves the cut against the normal you give, so a positive offset cuts more away: from a face's outward normal it goes into the part. To look into the cut, put the eye on the removed side. With `add: true` the plane joins the section's others (up to six): each plane removes what lies beyond it, so the section keeps only what every plane keeps (a quarter for two planes square to each other), and a plane added on a face at offset 0 changes nothing; `replace: <id>` moves that plane to the new `plane` and keeps the others, `remove: <id>` takes one plane out, `hide` and `show` (an id or a list) keep a plane in the section without cutting, `folder: false` hides the browser's Analysis folder (the planes on show stop cutting until `folder: true`; meanwhile `hide` and `show` change only which come back), and the reply's `planes` lists every plane with its id and `hidden`, and `folder` the ids that come back with the hidden folder (null while it is shown). Each change is an undo step (`edit.undo` brings the section back), and none is saved with the design.
 
 To look closely at one part of a large model, such as a STEP assembly, work in a headless session. These steps change only the open design in memory:
 
-1. Open the model with `purecad-cli mcp --in assembly.step` (or the `open` tool, which also takes `up` and `names`, see step 4 and [STEP import](step-import.md)). `inspect_design` lists the bodies with their names and bounding boxes.
+1. Open the model with `solidcraft-cli mcp --in assembly.step` (or the `open` tool, which also takes `up` and `names`, see step 4 and [STEP import](step-import.md)). `inspect_design` lists the bodies with their names and bounding boxes.
 2. Remove what is in the way with `solid.remove`, e.g. `{"bodies": ["Cover"]}`.
 3. Cut the region out of the rest with `solid.box`, e.g. `{"corner": [40, 0, -45], "length": 20, "width": 50, "height": 45, "operation": "intersect", "targets": ["Housing", "Plate"]}`. Each listed body is trimmed to the box, and one that lies wholly outside the box is removed. The box itself is not kept.
 4. If the model lies on its back (many STEP files have +Y up), open it with `up: "y"` (the `open` tool, `doc.open`, `file.insert_step`), which turns the file's bodies a quarter turn about X (Y becomes Z). One already open is stood Z up with `solid.move`, listing every body you keep, e.g. `{"bodies": ["Housing", "Plate"], "axis": [1, 0, 0], "angle": 90}`. It turns the bodies about the world origin, and a bare angle is in degrees. A turn of +90° about X takes +Y to +Z.
@@ -1084,7 +1084,7 @@ engine's reply directly, without an additional design-inspection request.
 
 - **Check whether you are connected to the live app or headless (`version`).** Call `version {}`:
   it returns `{version, commit, mode}` where `mode` is `"app"` when bridged to the desktop window
-  and `"headless"` when running in-process. Remember that `purecad-cli mcp` without `--connect`
+  and `"headless"` when running in-process. Remember that `solidcraft-cli mcp` without `--connect`
   or `--headless` automatically bridges only while the headless session has no design work yet—if
   you started creating features before opening SolidCraft (or before turning on **Preferences →
   Assistant → Agents through MCP → Let AI agents connect**), it stays headless. Start SolidCraft
@@ -1109,7 +1109,7 @@ engine's reply directly, without an additional design-inspection request.
     return an error in headless mode.
   - `screenshot` with `source: "window"` and `execute` `view.pick` with `pixels` require a
     connected desktop app (`view.pick` with world `rays` works headless too; headless screenshots
-    render offscreen on the GPU or fall back to CPU with `renderer: "cpu"`—run `purecad-cli gpu`
+    render offscreen on the GPU or fall back to CPU with `renderer: "cpu"`—run `solidcraft-cli gpu`
     to check available adapters).
   - In bridged desktop mode, a rollback `batch` is confined to one design tab (tab switches,
     `open`, `file.import`, and `new_tab: true` are refused unless `rollback: false`), and relative
@@ -1125,7 +1125,7 @@ engine's reply directly, without an additional design-inspection request.
 ## Demo: an enclosure built over MCP
 
 `examples/demo/enclosure_mcp.py` is a small MCP client. It drives a running app (`solidcraft
---control PORT`) through `purecad-cli mcp --connect` and builds an electronics enclosure one
+--control PORT`) through `solidcraft-cli mcp --connect` and builds an electronics enclosure one
 `execute` call at a time (`enclosure_steps.json`): a rounded box, shelled open at the top, a
 USB port cut through a side wall, four screw bosses, and then a change of the `width`
 parameter that the timeline rebuilds. `examples/demo/record.sh` records the run with ffmpeg,
@@ -1187,3 +1187,25 @@ The tests in `crates/mcp/src/tests.rs` run sessions like this (box → fillet �
 batch rollback, hostile arguments) and check the results only through MCP.
 
 For a compact sheet-metal flat pattern, call `execute {command: "sheet.flat_pattern", params: {summary: true}}`. The result keeps the size, bends and `cutout_shapes`, returns `outline_shapes` (circles, lines and arcs (free-form outlines fitted within 0.001 mm)), and omits the duplicate outline and cut-out point lists. Pockets keep their depth and shape data. The default reply is unchanged.
+
+## Trace canvas regions with independent tolerances
+
+`canvas.to_sketch` accepts `regions` when selected regions need different colour
+tolerances. Each entry supplies a canvas-plane point in millimetres and a tolerance
+from 0 to 100. Supply one to 64 entries. The command creates one sketch from their
+union. For example:
+
+```json
+{"canvas": "Logo", "regions": [{"at": [10, 5], "tolerance": 12}, {"at": [25, 5], "tolerance": 30}]}
+```
+
+Do not combine `regions` with `at` or the top-level `tolerance`. Existing single-point
+and point-list `at` calls keep their global tolerance and existing behaviour. The
+working resolution remains 512 pixels on the longest side.
+For explicit `regions` calls, set `"keep_small_contours": true` to retain small
+contours. Omitting the option or setting it to false preserves existing filtering. Programmatic calls do
+not open the Trace Region card.
+
+The interactive Trace Region card keeps its shared slider: edits apply to all
+selected regions, and additional picks inherit the current tolerance. Independent
+tolerances in this version are supplied programmatically through `regions`.
