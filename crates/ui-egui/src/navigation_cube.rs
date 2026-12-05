@@ -162,7 +162,7 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui, rect: Rect) {
     crate::scenario::publish_rect("axis_view:outer", outer);
     let scale = outer.width() / DESIGN_SIZE;
     let c = axis_center(app, rect);
-    let orbiting = axis_view_orbit(app, ui, rect);
+    let orbiting = axis_view_orbit(app, ui, rect, false);
     let active = orbiting || ui.rect_contains_pointer(outer);
     let t = Tokens::get().navigator(active);
     crate::scenario::publish_count("navigation_cube:active", f64::from(u8::from(active)));
@@ -203,7 +203,7 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui, rect: Rect) {
                 if app.preferences.free_orbit { "" } else { "; hold Shift to snap" }
             ));
         if ui.input(|i| i.pointer.primary_clicked()) {
-            navigate(app, None, Some(face.direction));
+            navigate(app, None, Some(face.direction), None, None);
         }
     }
     arrows(app, ui, &painter, c, scale, active, t);
