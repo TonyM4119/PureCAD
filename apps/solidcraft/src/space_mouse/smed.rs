@@ -68,7 +68,7 @@ pub fn read(
     mut display: impl FnMut(bool) -> Vec<ClientMessage>,
 ) -> bool {
     let started = Instant::now();
-    let hello = ClientMessage::Hello { api: API_VERSION, client: "solidcraft".into() };
+    let hello = ClientMessage::Hello { api: API_VERSION, client: "purecad".into() };
     if let Err(error) = stream.write_all(to_line(&hello).as_bytes()) {
         log::info!("3D mouse: smed: {error}");
         return false;
@@ -197,7 +197,7 @@ mod tests {
             let mut writer = server;
             let mut hello = String::new();
             reader.read_line(&mut hello).unwrap();
-            assert!(hello.contains(r#""type":"hello""#) && hello.contains(r#""client":"solidcraft""#), "{hello}");
+            assert!(hello.contains(r#""type":"hello""#) && hello.contains(r#""client":"purecad""#), "{hello}");
             writer.write_all(format!("{{\"type\":\"hello\",\"api\":{api},\"server\":\"smed test\"}}\n").as_bytes()).unwrap();
             for line in lines {
                 writer.write_all(line.as_bytes()).unwrap();
