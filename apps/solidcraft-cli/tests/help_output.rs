@@ -143,12 +143,12 @@ fn the_top_level_usage_still_lists_every_command() {
 #[test]
 fn skill_prints_the_built_in_guides_and_the_usage_names_it_first() {
     let run = |args: &[&str]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_solidcraft-cli")).args(args).output().unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_purecad-cli")).args(args).output().unwrap();
         (output.status.success(), String::from_utf8_lossy(&output.stdout).into_owned(), String::from_utf8_lossy(&output.stderr).into_owned())
     };
     let (ok, usage, _) = run(&["--help"]);
     assert!(ok);
-    assert!(usage.starts_with("usage:\n  solidcraft-cli skill "), "{usage}");
+    assert!(usage.starts_with("usage:\n  purecad-cli skill "), "{usage}");
 
     let (ok, list, stderr) = run(&["skill"]);
     assert!(ok, "{stderr}");

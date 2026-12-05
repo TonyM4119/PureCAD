@@ -783,8 +783,16 @@ jobs:
           if [ "$FULL" != true ] && [ "$WARM_DISK" != true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
             scope=(); for p in $PACKAGES; do scope+=(-p "$p"); done
           fi
-          if [ "$SMALL_RUNNER" = true ]; then export CARGO_BUILD_JOBS=2; fi
-          cargo clippy "${scope[@]}" --all-targets --profile ci --locked -- -D warnings
+          # PureCAD: and in a capped, low-priority cgroup (12 GB, three cores), so a cold lint (a
+          # SolidCraft release merge rebuilds everything) leaves the runner process room.
+          lim=()
+          if [ "$SMALL_RUNNER" = true ]; then
+            export CARGO_BUILD_JOBS=2
+            if sudo -n systemd-run --scope --quiet -p MemoryMax=12G -p CPUQuota=300% -- true 2>/dev/null; then
+              lim=(sudo -n -E env "PATH=$PATH" "HOME=$HOME" systemd-run --scope --quiet --uid="$(id -u)" --gid="$(id -g)" -p MemoryMax=12G -p CPUQuota=300% -- nice -n 10)
+            fi
+          fi
+          "${lim[@]}" cargo clippy "${scope[@]}" --all-targets --profile ci --locked -- -D warnings
       - name: Seal the build directory
         if: success() && github.ref == 'refs/heads/main'
         run: python3 -I scripts/ci/warm_target.py seal --target target
