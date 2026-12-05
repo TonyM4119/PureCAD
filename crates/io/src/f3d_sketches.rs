@@ -451,7 +451,7 @@ fn readings(k: &Constraint, held: &[Held], sk: &Sketch) -> Option<Vec<Constraint
         ("SketchDiameterDimension", [C(c)]) => all(radius(*c).map(|r| vec![K::Diameter { c: *c, value: 2.0 * r }])),
         ("SketchAngularDimension", [C(a), C(b)]) => all((|| {
             let (da, db) = (dir(*a)?, dir(*b)?);
-            let turn = (da.x * db.y - da.y * db.x).atan2(da.x * db.x + da.y * db.y).abs();
+            let turn = da.angle_between(db);
             let other = std::f64::consts::PI - turn;
             Some([turn, other].into_iter().flat_map(|value| [false, true].map(|flip| K::Angle { a: *a, b: *b, value, flip })).collect())
         })()),
@@ -644,7 +644,7 @@ fn offset_plans(s: &F3dSketch) -> Vec<OffsetPlan> {
             Shape::Circle { .. } => None,
         }
     };
-    let meet = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]) < KEPT;
+    let meet = |p: [f64; 2], q: [f64; 2]| Vec2::new(p[0], p[1]).dist(Vec2::new(q[0], q[1])) < KEPT;
     s.constraints
         .iter()
         .enumerate()
@@ -754,7 +754,7 @@ fn native_offset(sk: &mut Sketch, doc: &mut Document, s: &F3dSketch, plan: &Offs
         .reduce(f64::min)
         .filter(|d| *d > KEPT)
         .ok_or("no offset distance")?;
-    let on = |p: [f64; 2], q: Vec2| (p[0] - q.x).hypot(p[1] - q.y) < KEPT * 10.0;
+    let on = |p: [f64; 2], q: Vec2| Vec2::new(p[0], p[1]).dist(q) < KEPT * 10.0;
     for d in [distance, -distance] {
         let mut trial = sk.clone();
         let Ok(created) = trial.add_convex_offset(sources.clone(), d) else { continue };
@@ -816,7 +816,7 @@ fn polygon_offset(sk: &mut Sketch, doc: &mut Document, plan: &OffsetPlan, curve_
         let (pa, pb) = if forward { (sk.point(a), sk.point(b)) } else { (sk.point(b), sk.point(a)) };
         let (pa, pb) = (pa.ok_or("a missing point")?, pb.ok_or("a missing point")?);
         let (dx, dy) = (pb.x - pa.x, pb.y - pa.y);
-        let len = dx.hypot(dy);
+        let len = Vec2::new(dx, dy).len();
         if len < 1e-9 {
             return Err("a source line of no length".into());
         }
@@ -824,7 +824,7 @@ fn polygon_offset(sk: &mut Sketch, doc: &mut Document, plan: &OffsetPlan, curve_
             let (oa, ob) = ends(sk, o)?;
             let (qa, qb) = (sk.point(oa)?, sk.point(ob)?);
             let (ex, ey) = (qb.x - qa.x, qb.y - qa.y);
-            let parallel = (dx * ey - dy * ex).abs() <= 1e-9 * len * ex.hypot(ey);
+            let parallel = (dx * ey - dy * ex).abs() <= 1e-9 * len * Vec2::new(ex, ey).len();
             // Left of the walk is positive.
             let side = (dx * (qa.y - pa.y) - dy * (qa.x - pa.x)) / len;
             (parallel && side.abs() > KEPT && signed.is_none_or(|d| (d - side).abs() < KEPT)).then_some((k, side))
