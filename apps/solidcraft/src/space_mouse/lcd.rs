@@ -9,15 +9,15 @@ use std::collections::BTreeMap;
 
 /// The one environment's id. Its name is the Buttons section's, translated.
 const ENVIRONMENT: &str = "buttons";
-/// SolidCraft's icon in the display's header, by the id it is sent under.
-const APP_ICON: &str = "solidcraft";
-const APP_SVG: &str = include_str!("../../../../assets/branding/logo/solidcraft-mark.svg");
+/// PureCAD's icon in the display's header, by the id it is sent under.
+const APP_ICON: &str = "purecad";
+const APP_SVG: &str = include_str!("../../../../assets/branding/logo/purecad-icon-small.svg");
 
 /// What the display shows: plain data, compared every frame, with icons by name only (their SVG is
 /// looked up when the page is sent).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Page {
-    /// The environment's name, in the header next to "SolidCraft".
+    /// The environment's name, in the header next to "PureCAD".
     pub name: String,
     /// The keys 1–12 that have a job, in order.
     pub tiles: Vec<Tile>,
@@ -83,7 +83,7 @@ pub fn messages(page: &Page) -> Vec<ClientMessage> {
             commands.push(command);
         }
     }
-    messages.push(ClientMessage::SetCommands { app: App::new("SolidCraft").with_icon(APP_ICON), commands });
+    messages.push(ClientMessage::SetCommands { app: App::new("PureCAD").with_icon(APP_ICON), commands });
     messages.push(environments(page));
     messages.push(ClientMessage::SetEnvironment { id: ENVIRONMENT.into() });
     messages
@@ -200,11 +200,11 @@ mod tests {
         let lines: Vec<String> = messages(&page).iter().map(smed_client::to_line).collect();
         let types: Vec<&str> = lines.iter().map(|line| line.split('"').nth(3).unwrap_or_default()).collect();
         assert_eq!(types, ["set_icon", "set_icon", "set_commands", "set_environments", "set_environment"]);
-        assert!(lines[0].contains(r#""id":"solidcraft""#) && lines[0].contains("<svg"), "{}", lines[0]);
+        assert!(lines[0].contains(r#""id":"purecad""#) && lines[0].contains("<svg"), "{}", lines[0]);
         assert!(lines[1].contains(r#""id":"prefs_mouse3d""#) && lines[1].contains("<svg"), "{}", lines[1]);
         assert_eq!(
             lines[2].trim_end(),
-            r#"{"type":"set_commands","app":{"name":"SolidCraft","icon":"solidcraft"},"commands":[{"id":"settings","label":"Settings","icon":"prefs_mouse3d"},{"id":"view.front","label":"View(\"front\")"}]}"#
+            r#"{"type":"set_commands","app":{"name":"PureCAD","icon":"purecad"},"commands":[{"id":"settings","label":"Settings","icon":"prefs_mouse3d"},{"id":"view.front","label":"View(\"front\")"}]}"#
         );
         assert_eq!(
             lines[3].trim_end(),
