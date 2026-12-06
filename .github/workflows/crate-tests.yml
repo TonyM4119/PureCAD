@@ -1,0 +1,109 @@
+# PureCAD: test chosen crates on GitHub's runner, started by hand (Actions > Test chosen crates >
+# Run workflow, or `gh workflow run crate-tests.yml -r <branch> [-f packages="a b"]`). Never on a
+# push. A quick, reliable check of what a branch changes (Fusion import, CAM, ...) between the
+# push checks, which run no tests, and the full suite (CI's Run workflow), which runs all of them
+# and takes hours. A file of PureCAD's own, so SolidCraft merges never touch it.
+#
+# With no crates named it tests the crates the branch changes compared with main, and the crates
+# that use them (scripts/ci/affected.py). Where that would be the whole workspace (a change to
+# vendored code, say) it tests the changed crates alone; the full suite covers the rest.
+name: Test chosen crates
+
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: "Crates to test, separated by spaces (empty: the crates this branch changes compared with main)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crate-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Lighter links (no debug line tables), as in CI's heavy jobs.
+  CARGO_PROFILE_CI_DEBUG: "false"
+
+jobs:
+  test:
+    name: Test the chosen crates
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Choose the crates
+        id: pick
+        env:
+          PACKAGES: ${{ inputs.packages }}
+        run: |
+          if [ -n "$(echo "$PACKAGES" | tr -d '[:space:]')" ]; then
+            echo "Testing the crates named: $PACKAGES"
+            echo "packages=$PACKAGES" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git fetch -q --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          git diff -z --name-only origin/main...HEAD > "$RUNNER_TEMP/paths"
+          python3 -I scripts/ci/affected.py --paths "$RUNNER_TEMP/paths" > "$RUNNER_TEMP/picked"
+          full=$(sed -n 's/^full=//p' "$RUNNER_TEMP/picked")
+          picked=$(sed -n 's/^packages=//p' "$RUNNER_TEMP/picked")
+          if [ "$full" = true ]; then
+            python3 -I scripts/ci/affected.py --paths "$RUNNER_TEMP/paths" --owners > "$RUNNER_TEMP/picked"
+            picked=$(sed -n 's/^packages=//p' "$RUNNER_TEMP/picked")
+            echo "::notice title=Changed crates only::The branch reaches the whole workspace; testing only the crates it changes: $picked"
+          fi
+          if [ -z "$picked" ]; then
+            echo "::notice title=Nothing to test::The branch changes no crate compared with main."
+          fi
+          echo "Testing: $picked"
+          echo "packages=$picked" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@1.99.1
+        if: steps.pick.outputs.packages != ''
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        if: steps.pick.outputs.packages != ''
+        with:
+          prefix-key: crate-tests
+      - uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
+        if: steps.pick.outputs.packages != ''
+        with:
+          tool: cargo-nextest
+      - name: Install a software Vulkan driver (lavapipe)
+        if: steps.pick.outputs.packages != ''
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libegl1 libegl-mesa0 libgl1-mesa-dri
+      - name: Make room on the runner's disk
+        if: steps.pick.outputs.packages != '' && vars.CI_RUNNER == ''
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+      - name: Run the tests
+        if: steps.pick.outputs.packages != ''
+        env:
+          PACKAGES: ${{ steps.pick.outputs.packages }}
+        run: |
+          scope=(); for p in $PACKAGES; do scope+=(-p "$p"); done
+          # As in CI: the boolean property tests draw new random inputs every run, and the GPU
+          # path tracer's tests run in their own job.
+          filter='not (package(solidcraft-kernel) & binary(boolean_props)) & not (package(=solidcraft-gpu) & test(/^path::/))'
+          # Capped and at low priority, so GitHub's runner process keeps a core and room.
+          capped=()
+          if sudo -n systemd-run --scope --quiet -p MemoryMax=12G -p CPUQuota=300% -- true 2>/dev/null; then
+            capped=(sudo -n -E env "PATH=$PATH" "HOME=$HOME" systemd-run --scope --quiet --uid="$(id -u)" --gid="$(id -g)" -p MemoryMax=12G -p CPUQuota=300% -- nice -n 10)
+          fi
+          export CARGO_BUILD_JOBS=2 NEXTEST_TEST_THREADS=2
+          junit=target/nextest/ci/junit.xml
+          rm -f "$junit"
+          # A failed test does not fail the step by itself: the tests known to fail today
+          # (tests/KNOWN_FAILING_TESTS) may fail, any other fails it, and so does a listed test
+          # that passes. nextest's exit code 100 is "tests failed"; any other is its own error.
+          status=0
+          "${capped[@]}" cargo nextest run "${scope[@]}" --cargo-profile ci --locked --profile ci --no-tests=pass \
+            --ignore-default-filter -E "$filter" || status=$?
+          if [ "$status" -ne 0 ] && [ "$status" -ne 100 ]; then exit "$status"; fi
+          cargo xtask known-failing --junit "$junit" --nextest-exit "$status"
