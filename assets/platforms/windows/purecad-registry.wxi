@@ -31,6 +31,10 @@
   <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\shell\open\command" Value="&quot;[#PurecadExe]&quot; &quot;%1&quot;" Type="string" />
   <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\SupportedTypes" Name=".pcad" Value="" Type="string" />
   <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\SupportedTypes" Name=".solidcraft" Value="" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\SupportedTypes" Name=".scprt" Value="" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\SupportedTypes" Name=".scasm" Value="" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\SupportedTypes" Name=".scdwg" Value="" Type="string" />
+  <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\SupportedTypes" Name=".scdwgt" Value="" Type="string" />
   <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\SupportedTypes" Name=".step" Value="" Type="string" />
   <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\SupportedTypes" Name=".stp" Value="" Type="string" />
   <RegistryValue Root="HKMU" Key="Software\Classes\Applications\purecad.exe\SupportedTypes" Name=".igs" Value="" Type="string" />

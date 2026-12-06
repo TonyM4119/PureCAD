@@ -76,7 +76,7 @@ tar -C "$WORK/cli" -czf "$DIST/purecad-cli-$VERSION-freebsd-$ARCH.tar.gz" "purec
 echo "wrote $DIST/purecad-cli-$VERSION-freebsd-$ARCH.tar.gz"
 
 for f in bin/purecad bin/purecad-cli share/purecad/PureCAD.sym.gz "share/applications/$APP_ID.desktop" "share/applications/$APP_ID.workshop-links.desktop" \
-  "share/icons/hicolor/256x256/apps/$APP_ID.png" share/doc/purecad/LICENSE-MIT \
+  "share/icons/hicolor/256x256/apps/$APP_ID.png" "share/icons/hicolor/256x256/mimetypes/$APP_ID.part.png" share/doc/purecad/LICENSE-MIT \
   share/doc/purecad/LICENSE-APACHE share/doc/purecad/THIRD-PARTY-LICENSES.txt; do
   if [ ! -e "$STAGE/$f" ]; then echo "error: $f is missing from the package" >&2; exit 1; fi
 done

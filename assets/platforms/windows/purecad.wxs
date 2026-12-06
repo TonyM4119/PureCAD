@@ -10,7 +10,8 @@
   (Program Files\PureCAD, or %LocalAppData%\Programs\PureCAD just for me; an update keeps
   the installed scope and folder and skips both pages), Ready, progress, and a Finish page with a
   ticked "Launch PureCAD" box. Installs a Start Menu shortcut, purecad-cli (and adds its folder to the system PATH), the licence files (including
-  THIRD-PARTY-LICENSES.txt), makes PureCAD the owner of `.pcad` (and of the older `.purecad`) and of `purecad://` links, and offers it under
+  THIRD-PARTY-LICENSES.txt), makes PureCAD the owner of `.pcad` (and of the older `.purecad`), of the linked design files
+  (`.scprt`, `.scasm`, `.scdwg`, `.scdwgt`, each with its own icon) and of `purecad://` links, and offers it under
   "Open with" for STEP, IGES, 3MF and STL. `msiexec /qn` installs silently.
 
   Install scope (docs/book/src/guide/getting-started.md, "Installing on Windows"). The package is
@@ -228,6 +229,28 @@
             <Verb Id="open" Command="Open" TargetFile="PurecadExe" Argument="&quot;%1&quot;" />
           </Extension>
         </ProgId>
+        <!-- Linked design files: the same container as .pcad, named for what they hold, each with its
+             own document icon (assets/icons/documents). PureCAD is their default app. -->
+        <ProgId Id="Purecad.Part" Description="PureCAD Part" Icon="PartIcon" IconIndex="0">
+          <Extension Id="scprt" ContentType="application/x-purecad-part">
+            <Verb Id="open" Command="Open" TargetFile="PurecadExe" Argument="&quot;%1&quot;" />
+          </Extension>
+        </ProgId>
+        <ProgId Id="Purecad.Assembly" Description="PureCAD Assembly" Icon="AssemblyIcon" IconIndex="0">
+          <Extension Id="scasm" ContentType="application/x-purecad-assembly">
+            <Verb Id="open" Command="Open" TargetFile="PurecadExe" Argument="&quot;%1&quot;" />
+          </Extension>
+        </ProgId>
+        <ProgId Id="Purecad.Drawing" Description="PureCAD Drawing" Icon="DrawingIcon" IconIndex="0">
+          <Extension Id="scdwg" ContentType="application/x-purecad-drawing">
+            <Verb Id="open" Command="Open" TargetFile="PurecadExe" Argument="&quot;%1&quot;" />
+          </Extension>
+        </ProgId>
+        <ProgId Id="Purecad.DrawingTemplate" Description="PureCAD Drawing Template" Icon="DrawingTemplateIcon" IconIndex="0">
+          <Extension Id="scdwgt" ContentType="application/x-purecad-drawing-template">
+            <Verb Id="open" Command="Open" TargetFile="PurecadExe" Argument="&quot;%1&quot;" />
+          </Extension>
+        </ProgId>
         <!-- STEP, IGES and meshes: offered under "Open with", never forced as the default
              (the rest of their registration is in purecad-registry.wxi). -->
         <ProgId Id="Purecad.Model" Description="3D model" Icon="PurecadExe" IconIndex="0" />
@@ -249,6 +272,14 @@
         <RegistryValue Root="HKMU" Key="Software\PureCAD" Name="ProductCode" Value="[ProductCode]" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\PureCAD" Name="SortableVersion" Value="$(var.SortableVersion)" Type="string" />
         <RemoveFile Id="RemoveUserStartMenuShortcut" Directory="ProgramMenuFolder" Name="PureCAD.lnk" On="uninstall" />
+      </Component>
+
+      <!-- The document icons the file types above show (several unversioned files: an explicit GUID, WIX0367). -->
+      <Component Id="PurecadDocumentIcons" Guid="2157A637-5C7B-5630-BE80-2DDC7A61891E" Subdirectory="icons">
+        <File Id="PartIcon" Source="$(var.BinDir)\icons\part.ico" KeyPath="yes" />
+        <File Id="AssemblyIcon" Source="$(var.BinDir)\icons\assembly.ico" />
+        <File Id="DrawingIcon" Source="$(var.BinDir)\icons\drawing.ico" />
+        <File Id="DrawingTemplateIcon" Source="$(var.BinDir)\icons\drawing-template.ico" />
       </Component>
 
       <Component Id="PurecadCli">

@@ -6,8 +6,11 @@
 #                                         signed for the store
 #
 # Usage: packaging/macos/mas.sh [--skip-build] [--adhoc] [--upload]
+#        packaging/macos/mas.sh --build-only <rust-target>
 #
 # --skip-build  package the binaries already under $CARGO_TARGET_DIR/<target>/release/
+# --build-only  build just that target (aarch64-apple-darwin or x86_64-apple-darwin) and stop, so
+#               the workflow can build the two halves of the universal app on separate runners
 # --adhoc       no store certificates: sign ad-hoc with the sandbox entitlements and stop at the app
 #               ($DIST/purecad-<version>-mas-adhoc.zip), to try the sandboxed app on a Mac
 # --upload      validate the package with App Store Connect and upload it (it lands in TestFlight)
@@ -30,15 +33,40 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SKIP_BUILD=0
 ADHOC=0
 UPLOAD=0
+BUILD_ONLY=
 while [ $# -gt 0 ]; do
   case "$1" in
     --skip-build) SKIP_BUILD=1; shift ;;
     --adhoc) ADHOC=1; shift ;;
     --upload) UPLOAD=1; shift ;;
-    -h | --help) sed -n '2,25p' "$0"; exit 0 ;;
+    --build-only)
+      BUILD_ONLY="${2:-}"
+      if [ -z "$BUILD_ONLY" ]; then echo "--build-only needs a target" >&2; exit 2; fi
+      shift 2 ;;
+    -h | --help) sed -n '2,26p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
+# Keep in sync with LSMinimumSystemVersion in Info.plist.in.
+export MACOSX_DEPLOYMENT_TARGET=11.0
+# build <target>...: the store flavour of the app, the CLI and the Quick Look extensions.
+build() {
+  local args=()
+  for t in "$@"; do args+=(--target "$t"); done
+  (cd "$ROOT" && cargo build --release --locked -p purecad -p purecad-cli -p solidcraft-quicklook --features purecad/mas "${args[@]}")
+}
+if [ -n "$BUILD_ONLY" ]; then
+  if [ "$SKIP_BUILD" = 1 ] || [ "$ADHOC" = 1 ] || [ "$UPLOAD" = 1 ]; then
+    echo "--build-only builds and stops: drop --skip-build, --adhoc and --upload" >&2; exit 2
+  fi
+  case "$BUILD_ONLY" in
+    aarch64-apple-darwin | x86_64-apple-darwin) ;;
+    *) echo "unknown --build-only target $BUILD_ONLY" >&2; exit 2 ;;
+  esac
+  echo "==> PureCAD $VERSION for the Mac App Store ($BUILD_ONLY, build only)"
+  build "$BUILD_ONLY"
+  exit 0
+fi
 if [ "$ADHOC" = 1 ] && [ "$UPLOAD" = 1 ]; then
   echo "--adhoc builds nothing the store takes: drop --upload" >&2; exit 2
 fi
@@ -54,8 +82,6 @@ if [ "$UPLOAD" = 1 ]; then
 fi
 
 TARGETS=(aarch64-apple-darwin x86_64-apple-darwin)
-# Keep in sync with LSMinimumSystemVersion in Info.plist.in.
-export MACOSX_DEPLOYMENT_TARGET=11.0
 SHORT_VERSION="${VERSION%%-*}"
 BUILD_NUMBER="${MAS_BUILD_NUMBER:-1}"
 WORK="$CARGO_TARGET_DIR/mas-package"
@@ -64,11 +90,7 @@ PKG="$DIST/purecad-$VERSION-mas.pkg"
 ADHOC_ZIP="$DIST/purecad-$VERSION-mas-adhoc.zip"
 
 echo "==> PureCAD $VERSION for the Mac App Store (build $BUILD_NUMBER)"
-if [ "$SKIP_BUILD" = 0 ]; then
-  args=()
-  for t in "${TARGETS[@]}"; do args+=(--target "$t"); done
-  (cd "$ROOT" && cargo build --release --locked -p purecad -p purecad-cli -p solidcraft-quicklook --features purecad/mas "${args[@]}")
-fi
+if [ "$SKIP_BUILD" = 0 ]; then build "${TARGETS[@]}"; fi
 
 rm -rf "$WORK"
 mkdir -p "$WORK/bin" "$DIST"
@@ -76,6 +98,8 @@ EXTENSIONS=(thumbnail preview)
 for bin in purecad purecad-cli-bundle purecad-thumbnail-extension purecad-preview-extension; do
   inputs=()
   for t in "${TARGETS[@]}"; do inputs+=("$CARGO_TARGET_DIR/$t/release/$bin"); done
+  # lipo skips a missing input without an error, which would ship a one-architecture app.
+  for i in "${inputs[@]}"; do test -s "$i" || { echo "missing $i" >&2; exit 1; }; done
   lipo -create -output "$WORK/bin/$bin" "${inputs[@]}"
 done
 strip "$WORK/bin/purecad"
@@ -87,6 +111,10 @@ cp "$WORK/bin/purecad" "$APP/Contents/MacOS/PureCAD"
 cp "$WORK/bin/purecad-cli-bundle" "$APP/Contents/MacOS/purecad-cli"
 cp "$ROOT/assets/icons/app/macos/exports/Assets.car" "$APP/Contents/Resources/Assets.car"
 cp "$ROOT/assets/icons/app/macos/exports/icon.icns" "$APP/Contents/Resources/PureCAD.icns"
+# The file types' document icons (CFBundleTypeIconFile and UTTypeIconFile in Info.plist).
+for kind in part:Part assembly:Assembly drawing:Drawing drawing-template:DrawingTemplate; do
+  cp "$ROOT/assets/icons/documents/macos/exports/${kind%%:*}.icns" "$APP/Contents/Resources/${kind#*:}.icns"
+done
 copy_docs "$APP/Contents/Resources/Licenses"
 PLIST="$APP/Contents/Info.plist"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/$SHORT_VERSION/g" "$ROOT/assets/platforms/macos/Info.plist.in" >"$PLIST"

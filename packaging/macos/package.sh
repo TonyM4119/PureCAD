@@ -211,6 +211,10 @@ cp "$WORK/bin/purecad-cli-bundle" "$APP/Contents/MacOS/purecad-cli"
 # Keep compiled resources so packaging also works on runners with older Xcode versions.
 cp "$ROOT/assets/icons/app/macos/exports/Assets.car" "$APP/Contents/Resources/Assets.car"
 cp "$ROOT/assets/icons/app/macos/exports/icon.icns" "$APP/Contents/Resources/PureCAD.icns"
+# The file types' document icons (CFBundleTypeIconFile and UTTypeIconFile in Info.plist).
+for kind in part:Part assembly:Assembly drawing:Drawing drawing-template:DrawingTemplate; do
+  cp "$ROOT/assets/icons/documents/macos/exports/${kind%%:*}.icns" "$APP/Contents/Resources/${kind#*:}.icns"
+done
 # The crash symbol indexes, one per architecture, beside the stripped app (docs/crash-reports.md).
 if [ "$ARCH" = universal ]; then archs=(aarch64 x86_64); else archs=("$(arch_of "${TARGETS[0]}")"); fi
 for arch in "${archs[@]}"; do

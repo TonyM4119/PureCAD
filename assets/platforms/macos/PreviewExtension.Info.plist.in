@@ -35,7 +35,7 @@
     <key>NSExtensionAttributes</key>
     <dict>
       <key>QLSupportedContentTypes</key>
-      <array><string>io.github.tonym4119.purecad.design</string></array>
+      <array><string>io.github.tonym4119.purecad.design</string><string>io.github.tonym4119.purecad.part</string><string>io.github.tonym4119.purecad.assembly</string></array>
       <!-- A view-controller preview (the model turns with the pointer), not a data-based one. -->
       <key>QLIsDataBasedPreview</key>
       <false/>
