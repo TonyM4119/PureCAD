@@ -1267,7 +1267,7 @@ pub fn object_at_in(doc: &Document, vals: &BTreeMap<String, Value>, st: &ModelSt
 pub fn picked_origin_in(doc: &Document, vals: &BTreeMap<String, Value>, st: &ModelState, g: &GeoRef) -> Result<Vec3> {
     let ctx = Ctx { doc, vals, st, depth: 0, component: 0 };
     match g {
-        GeoRef::Edge { .. } => centre(&ctx, g).or_else(|_| along(&ctx, g, 0.5).map(|(p, _)| p)),
+        GeoRef::Edge { .. } => centre(&ctx, g).or_else(|_| along(&ctx, g, 0.5, false).map(|(p, _)| p)),
         GeoRef::Face { at, .. } => {
             if let Some(ends) = face_axis_ends(st, g) {
                 return ends.into_iter().max_by(|a, b| a.z.total_cmp(&b.z)).ok_or_else(|| bad("the face has no end"));
