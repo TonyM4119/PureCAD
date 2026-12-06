@@ -6551,7 +6551,7 @@ dependencies = [
 
 [[package]]
 name = "solidcraft-f3d"
-version = "0.55.0"
+version = "0.56.0"
 dependencies = [
  "mitcad-f3d",
  "serde_json",
