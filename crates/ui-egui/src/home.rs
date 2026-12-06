@@ -993,7 +993,14 @@ fn start_body(app: &SolveApp) -> start_page::Start<'_, FileAction> {
     let open_hint = tr!("home.open_hint", shortcut = shortcut);
     let tiles = [
         // A Unified design: everything in one design file, as ever, first (PureCAD: inches first).
-        ("home:new_inches", "new", tr!(app, "home.new_inches"), start_page::Label::from(tr!(app, "home.new_unified_inches_hint")), true, FileAction::New("in")),
+        (
+            "home:new_inches",
+            "new",
+            tr!(app, "home.new_inches"),
+            start_page::Label::from(tr!(app, "home.new_unified_inches_hint")),
+            true,
+            FileAction::New("in"),
+        ),
         ("home:new_mm", "new", tr!(app, "home.new_mm"), tr!(app, "home.new_unified_hint").into(), false, FileAction::New("mm")),
         // A Linked design: parts, assemblies and drawings in files of their own that link.
         ("home:new_part", "box", tr!(app, "home.new_part"), tr!(app, "home.new_part_hint").into(), false, FileAction::NewPart),
