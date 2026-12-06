@@ -15,28 +15,28 @@
     <glob pattern="*.purecad"/>
   </mime-type>
   <!-- Linked design files (docs/book/src/guide/files.md): the same design container as .pcad, named
-       for what they hold. Each has its own document icon (assets/icons/documents). -->
+       for what they hold. They show PureCAD's app icon. -->
   <mime-type type="application/x-purecad-part">
     <comment>PureCAD Part</comment>
-    <icon name="io.github.tonym4119.purecad.part"/>
+    <icon name="io.github.tonym4119.purecad"/>
     <sub-class-of type="application/x-purecad"/>
     <glob pattern="*.scprt"/>
   </mime-type>
   <mime-type type="application/x-purecad-assembly">
     <comment>PureCAD Assembly</comment>
-    <icon name="io.github.tonym4119.purecad.assembly"/>
+    <icon name="io.github.tonym4119.purecad"/>
     <sub-class-of type="application/x-purecad"/>
     <glob pattern="*.scasm"/>
   </mime-type>
   <mime-type type="application/x-purecad-drawing">
     <comment>PureCAD Drawing</comment>
-    <icon name="io.github.tonym4119.purecad.drawing"/>
+    <icon name="io.github.tonym4119.purecad"/>
     <sub-class-of type="application/json"/>
     <glob pattern="*.scdwg"/>
   </mime-type>
   <mime-type type="application/x-purecad-drawing-template">
     <comment>PureCAD Drawing Template</comment>
-    <icon name="io.github.tonym4119.purecad.drawing-template"/>
+    <icon name="io.github.tonym4119.purecad"/>
     <sub-class-of type="application/json"/>
     <glob pattern="*.scdwgt"/>
   </mime-type>

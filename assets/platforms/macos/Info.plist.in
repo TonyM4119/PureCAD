@@ -67,15 +67,13 @@
       <key>LSHandlerRank</key>
       <string>Owner</string>
     </dict>
-    <!-- Linked design files: the same container as .pcad, named for what they hold, each with its
-         own document icon (assets/icons/documents). -->
+    <!-- Linked design files: the same container as .pcad, named for what they hold, showing
+         PureCAD's app icon (the upstream document icons are brand licensed). -->
     <dict>
       <key>CFBundleTypeName</key>
       <string>PureCAD Part</string>
       <key>CFBundleTypeExtensions</key>
       <array><string>scprt</string></array>
-      <key>CFBundleTypeIconFile</key>
-      <string>Part</string>
       <key>LSItemContentTypes</key>
       <array><string>io.github.tonym4119.purecad.part</string></array>
       <key>CFBundleTypeRole</key>
@@ -88,8 +86,6 @@
       <string>PureCAD Assembly</string>
       <key>CFBundleTypeExtensions</key>
       <array><string>scasm</string></array>
-      <key>CFBundleTypeIconFile</key>
-      <string>Assembly</string>
       <key>LSItemContentTypes</key>
       <array><string>io.github.tonym4119.purecad.assembly</string></array>
       <key>CFBundleTypeRole</key>
@@ -102,8 +98,6 @@
       <string>PureCAD Drawing</string>
       <key>CFBundleTypeExtensions</key>
       <array><string>scdwg</string></array>
-      <key>CFBundleTypeIconFile</key>
-      <string>Drawing</string>
       <key>LSItemContentTypes</key>
       <array><string>io.github.tonym4119.purecad.drawing</string></array>
       <key>CFBundleTypeRole</key>
@@ -116,8 +110,6 @@
       <string>PureCAD Drawing Template</string>
       <key>CFBundleTypeExtensions</key>
       <array><string>scdwgt</string></array>
-      <key>CFBundleTypeIconFile</key>
-      <string>DrawingTemplate</string>
       <key>LSItemContentTypes</key>
       <array><string>io.github.tonym4119.purecad.drawing-template</string></array>
       <key>CFBundleTypeRole</key>
@@ -161,8 +153,6 @@
       <string>io.github.tonym4119.purecad.part</string>
       <key>UTTypeDescription</key>
       <string>PureCAD Part</string>
-      <key>UTTypeIconFile</key>
-      <string>Part</string>
       <key>UTTypeConformsTo</key>
       <array><string>io.github.tonym4119.purecad.design</string></array>
       <key>UTTypeTagSpecification</key>
@@ -178,8 +168,6 @@
       <string>io.github.tonym4119.purecad.assembly</string>
       <key>UTTypeDescription</key>
       <string>PureCAD Assembly</string>
-      <key>UTTypeIconFile</key>
-      <string>Assembly</string>
       <key>UTTypeConformsTo</key>
       <array><string>io.github.tonym4119.purecad.design</string></array>
       <key>UTTypeTagSpecification</key>
@@ -195,8 +183,6 @@
       <string>io.github.tonym4119.purecad.drawing</string>
       <key>UTTypeDescription</key>
       <string>PureCAD Drawing</string>
-      <key>UTTypeIconFile</key>
-      <string>Drawing</string>
       <key>UTTypeConformsTo</key>
       <array><string>public.data</string><string>public.content</string></array>
       <key>UTTypeTagSpecification</key>
@@ -212,8 +198,6 @@
       <string>io.github.tonym4119.purecad.drawing-template</string>
       <key>UTTypeDescription</key>
       <string>PureCAD Drawing Template</string>
-      <key>UTTypeIconFile</key>
-      <string>DrawingTemplate</string>
       <key>UTTypeConformsTo</key>
       <array><string>public.data</string><string>public.content</string></array>
       <key>UTTypeTagSpecification</key>

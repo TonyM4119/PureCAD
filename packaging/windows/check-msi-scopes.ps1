@@ -50,10 +50,6 @@ New-Item -ItemType Directory -Force -Path $Stage | Out-Null
 Copy-Item "$env:SystemRoot\System32\where.exe" (Join-Path $Stage 'purecad.exe')
 Copy-Item "$env:SystemRoot\System32\where.exe" (Join-Path $Stage 'purecad-cli.exe')
 foreach ($f in 'LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE', 'THIRD-PARTY-LICENSES.txt') { Copy-Item (Join-Path $Root $f) $Stage }
-New-Item -ItemType Directory -Force -Path (Join-Path $Stage 'icons') | Out-Null
-foreach ($kind in 'part', 'assembly', 'drawing', 'drawing-template') {
-  Copy-Item (Join-Path $Root "assets/icons/documents/windows/exports/$kind.ico") (Join-Path $Stage 'icons')
-}
 $Icon = Join-Path $Root 'assets/icons/app/windows/exports/purecad.ico'
 
 function Build-Msi([string] $Version, [string] $Wxs, [string] $Name) {
@@ -186,7 +182,7 @@ function Assert-Machine([string] $Version) {
   Check ((Get-Command-Value 'HKLM:\Software\Classes\.pcad') -eq 'Purecad.Design') 'all users: .pcad under HKLM\Software\Classes'
   foreach ($type in @(@('.scprt', 'Purecad.Part', 'part'), @('.scasm', 'Purecad.Assembly', 'assembly'), @('.scdwg', 'Purecad.Drawing', 'drawing'), @('.scdwgt', 'Purecad.DrawingTemplate', 'drawing-template'))) {
     Check ((Get-Command-Value "HKLM:\Software\Classes\$($type[0])") -eq $type[1]) "all users: $($type[0]) under HKLM\Software\Classes"
-    Check ((Get-Command-Value "HKLM:\Software\Classes\$($type[1])\DefaultIcon") -like "*\icons\$($type[2]).ico*") "all users: $($type[1]) shows its own icon"
+    Check ((Get-Command-Value "HKLM:\Software\Classes\$($type[1])\DefaultIcon") -like "*purecad.exe*") "all users: $($type[1]) shows PureCAD's icon"
   }
   Check ((Get-ItemProperty 'HKLM:\Software\PureCAD' -ErrorAction SilentlyContinue).InstallDir.TrimEnd('\') -ieq $MachineDir) 'all users: HKLM\Software\PureCAD InstallDir'
   Check ((Get-PathEntries 'Machine' $MachineDir) -eq 1) 'all users: install folder once on the system PATH'
@@ -208,7 +204,7 @@ function Assert-User([string] $Version) {
   Check ((Get-Command-Value 'HKCU:\Software\Classes\.pcad') -eq 'Purecad.Design') 'just for me: .pcad under HKCU\Software\Classes'
   foreach ($type in @(@('.scprt', 'Purecad.Part', 'part'), @('.scasm', 'Purecad.Assembly', 'assembly'), @('.scdwg', 'Purecad.Drawing', 'drawing'), @('.scdwgt', 'Purecad.DrawingTemplate', 'drawing-template'))) {
     Check ((Get-Command-Value "HKCU:\Software\Classes\$($type[0])") -eq $type[1]) "just for me: $($type[0]) under HKCU\Software\Classes"
-    Check ((Get-Command-Value "HKCU:\Software\Classes\$($type[1])\DefaultIcon") -like "*\icons\$($type[2]).ico*") "just for me: $($type[1]) shows its own icon"
+    Check ((Get-Command-Value "HKCU:\Software\Classes\$($type[1])\DefaultIcon") -like "*purecad.exe*") "just for me: $($type[1]) shows PureCAD's icon"
   }
   Check ((Get-ItemProperty 'HKCU:\Software\PureCAD' -ErrorAction SilentlyContinue).InstallDir.TrimEnd('\') -ieq $UserDir) 'just for me: HKCU\Software\PureCAD InstallDir'
   Check ((Get-Command-Value 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\purecad.exe') -like "$UserDir*") 'just for me: App Paths under HKCU'
