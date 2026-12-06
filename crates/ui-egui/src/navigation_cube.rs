@@ -162,7 +162,7 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui, rect: Rect) {
     crate::scenario::publish_rect("axis_view:outer", outer);
     let scale = outer.width() / DESIGN_SIZE;
     let c = axis_center(app, rect);
-    let orbiting = axis_view_orbit(app, ui, rect);
+    let orbiting = axis_view_orbit(app, ui, rect, false);
     let active = orbiting || ui.rect_contains_pointer(outer);
     let t = Tokens::get().navigator(active);
     crate::scenario::publish_count("navigation_cube:active", f64::from(u8::from(active)));
@@ -203,13 +203,13 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui, rect: Rect) {
                 if app.preferences.free_orbit { "" } else { "; hold Shift to snap" }
             ));
         if ui.input(|i| i.pointer.primary_clicked()) {
-            navigate(app, None, Some(face.direction));
+            navigate(app, None, Some(face.direction), None, None);
         }
     }
     arrows(app, ui, &painter, c, scale, active, t);
     home(app, ui, &painter, c, scale, active, t);
     let fit = Rect::from_center_size(c + vec2(67.0, 67.0) * scale, vec2(22.0, 22.0) * scale);
-    let fit_hover = control(app, ui, fit, "fit", "Fit model in view");
+    let fit_hover = control(app, ui, fit, "fit", None, "Fit model in view");
     if active {
         painter.circle(fit.center(), 6.0 * scale, if fit_hover { t.accent_soft } else { t.navigator_face }, Stroke::new(1.0, t.navigator_border));
     }
