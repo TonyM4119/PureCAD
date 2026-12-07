@@ -300,3 +300,91 @@ pub(crate) fn settle(
     }
     (doc, Some("construction planes and axes came in, but what uses them stayed fixed: linked to them, it did not rebuild the same".into()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use solidcraft_f3d::construct::AxisDef as FusionAxis;
+
+    fn plane(name: &str, index: i64, def: PlaneDef, origin: [f64; 3], normal: [f64; 3]) -> Construct {
+        Construct {
+            name: name.into(),
+            index: Some(index),
+            kind: ConstructKind::Plane { def, origin, normal, axes: None },
+            sketches: Vec::new(),
+            wants_history: false,
+        }
+    }
+
+    /// Construction planes built here as Fusion describes them, each settled the way Fusion made
+    /// it: an offset from XY, and a plane at 30° about X that names no plane to start from (the
+    /// one through X it turns from is found by where the file puts it).
+    #[test]
+    fn construction_planes_settle_the_way_fusion_made_them() {
+        let (s, c) = (0.5, 3f64.sqrt() / 2.0);
+        let constructs = [
+            plane(
+                "Plane1",
+                0,
+                PlaneDef::Offset { base: PlaneBase::Origin("XY".into()), distance: 50.8, expression: None },
+                [0.0, 0.0, 50.8],
+                [0.0, 0.0, 1.0],
+            ),
+            plane(
+                "Plane2",
+                1,
+                PlaneDef::AtAngle { base: None, axis: AxisBase::Origin("X".into()), angle: std::f64::consts::FRAC_PI_6, expression: None },
+                [0.0; 3],
+                [0.0, -s, c],
+            ),
+        ];
+        let features: Vec<Feature> = constructs.iter().cloned().map(Feature::Construct).collect();
+        let mut doc = Document::new("built here");
+        for k in &constructs {
+            add(&mut doc, k).unwrap_or_else(|e| panic!("{e}"));
+        }
+        let unit = Unit::of(Some("mm"));
+        let (doc, warning) = settle(doc, &features, &HashMap::new(), &unit, &|_| true);
+        assert_eq!(warning, None);
+        let kinds: Vec<&FeatureKind> = doc.features.iter().map(|f| &f.kind).collect();
+        assert!(matches!(kinds[0], FeatureKind::ConstructionPlane { plane: PlaneRef::Offset { .. } }), "{:?}", kinds[0]);
+        assert!(matches!(kinds[1], FeatureKind::ConstructionPlane { plane: PlaneRef::AtAngle { .. } }), "{:?}", kinds[1]);
+        let (model, ok) = evaluated(&doc);
+        assert!(ok);
+        let state = model.state();
+        for (f, k) in doc.features.iter().zip(&constructs) {
+            assert!(in_place(&state, f.id, k), "{} is not where the file puts it", k.name);
+        }
+    }
+
+    /// A plane whose making names something not here (a construction plane that is missing)
+    /// stays where the file puts it.
+    #[test]
+    fn a_plane_that_cannot_be_made_as_fusion_did_stays_where_the_file_puts_it() {
+        let k = plane(
+            "Plane1",
+            0,
+            PlaneDef::Offset { base: PlaneBase::Construction(7), distance: 10.0, expression: None },
+            [0.0, 0.0, 10.0],
+            [0.0, 0.0, 1.0],
+        );
+        let mut doc = Document::new("built here");
+        add(&mut doc, &k).unwrap_or_else(|e| panic!("{e}"));
+        let (doc, _) = settle(doc, &[Feature::Construct(k.clone())], &HashMap::new(), &Unit::of(Some("mm")), &|_| true);
+        assert!(matches!(doc.features[0].kind, FeatureKind::ConstructionPlane { plane: PlaneRef::Custom { .. } }));
+        let (model, _) = evaluated(&doc);
+        assert!(in_place(&model.state(), doc.features[0].id, &k));
+        // An axis kept the same way lies on the file's line.
+        let axis = Construct {
+            name: "Axis1".into(),
+            index: Some(1),
+            kind: ConstructKind::Axis { def: FusionAxis::Fixed, origin: [1.0, 2.0, 0.0], direction: [0.0, 0.0, 1.0] },
+            sketches: Vec::new(),
+            wants_history: false,
+        };
+        let mut doc = Document::new("built here");
+        let id = add(&mut doc, &axis).unwrap_or_else(|e| panic!("{e}"));
+        let (model, ok) = evaluated(&doc);
+        assert!(ok && in_place(&model.state(), id, &axis));
+    }
+}

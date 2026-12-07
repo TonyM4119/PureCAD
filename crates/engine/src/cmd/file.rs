@@ -828,17 +828,8 @@ fn add_step_bytes(
         },
     };
     let freecad_history = not_rebuilt.is_some() && !f3d;
-    // Temporary while the Fusion rebuild is new: why it was not rebuilt, in the import's name,
-    // where the history bar shows it after the warning has gone.
-    let f3d_why =
-        not_rebuilt.as_deref().filter(|_| f3d).and_then(|w| w.rsplit_once("instead: ")).map(|(_, why)| why.chars().take(240).collect::<String>());
     sf.warnings.splice(0..0, not_rebuilt);
     let mut reply = add_read_step(s, path, name, options, sf, bytes, profiled)?;
-    if let (Some(why), Some(id)) = (f3d_why, reply.get("feature").and_then(Value::as_u64))
-        && let Some(f) = s.doc_mut().feature_mut(id)
-    {
-        f.name = format!("{} [not rebuilt: {why}]", f.name);
-    }
     if freecad_history {
         add_file_sketches(s, solidcraft_io::native_cad_sketches(bytes, path), &mut reply);
     } else if f3d {

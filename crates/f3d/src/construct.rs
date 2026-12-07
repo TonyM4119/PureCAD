@@ -273,6 +273,99 @@ fn typed(r: Option<&Reference>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mitcad_f3d::design::ir::Dump;
+
+    /// A timeline built here (Mitcad's own published layout, cm and radians), not one Fusion
+    /// wrote: an offset plane with a sketch on it, an axis through a cylinder's face, a plane at
+    /// an angle about X, and a midplane between a face and the XZ plane.
+    fn timeline() -> Dump {
+        let json = r#"{"timeline": {"items": [
+            {"index": 0, "name": "Plane1", "objectType": "ConstructionPlane", "detail": {
+                "definition": {"_type": "ConstructionPlaneOffsetDefinition",
+                    "planarEntity": {"kind": "construction_plane", "origin": "XY"},
+                    "offset": {"kind": "parameter", "value": 5.08, "expression": "2 in"}},
+                "geometry": {"origin": [0, 0, 5.08], "normal": [0, 0, 1], "uDirection": [1, 0, 0], "vDirection": [0, 1, 0]}}},
+            {"index": 1, "name": "Sketch1", "objectType": "Sketch", "detail": {
+                "referencePlane": {"kind": "construction_plane", "timeline_index": 0}}},
+            {"index": 2, "name": "Axis1", "objectType": "ConstructionAxis", "detail": {
+                "definition": {"_type": "ConstructionAxisCircularFaceDefinition",
+                    "circularFace": {"kind": "face", "point_on_face": [5, 0, 1]}},
+                "geometry": {"origin": [0, 0, 0], "direction": [0, 0, 2]}}},
+            {"index": 3, "name": "Plane2", "objectType": "ConstructionPlane", "detail": {
+                "definition": {"_type": "ConstructionPlaneAtAngleDefinition",
+                    "linearEntity": {"kind": "construction_axis", "origin": "X"},
+                    "angle": {"kind": "parameter", "value": 0.5235987755982988, "expression": "30 deg"}},
+                "geometry": {"origin": [0, 0, 0], "normal": [0, -0.5, 0.8660254037844386]}}},
+            {"index": 4, "name": "Plane3", "objectType": "ConstructionPlane", "detail": {
+                "definition": {"_type": "ConstructionPlaneMidplaneDefinition",
+                    "planarEntityOne": {"kind": "face", "point_on_face": [0, 4, 1], "geometry": {"origin": [0, 4, 0], "normal": [0, 1, 0]}},
+                    "planarEntityTwo": {"kind": "construction_plane", "origin": "XZ"}},
+                "geometry": {"origin": [0, 2, 0], "normal": [0, 1, 0]}}}
+        ]}}"#;
+        Dump::from_json(json).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    fn constructs() -> Vec<Construct> {
+        crate::extrude::features(&timeline())
+            .unwrap_or_else(|e| panic!("{e}"))
+            .into_iter()
+            .filter_map(|f| match f {
+                crate::extrude::Feature::Construct(c) => Some(c),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn construction_features_are_read_as_fusion_made_them_in_millimetres() {
+        let c = constructs();
+        assert_eq!(c.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Plane1", "Axis1", "Plane2", "Plane3"]);
+        let ConstructKind::Plane { def, origin, normal, axes } = &c[0].kind else { panic!("{:?}", c[0].kind) };
+        assert_eq!(def, &PlaneDef::Offset { base: PlaneBase::Origin("XY".into()), distance: 50.8, expression: Some("2 in".into()) });
+        assert_eq!((*origin, *normal, *axes), ([0.0, 0.0, 50.8], [0.0, 0.0, 1.0], Some(([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]))));
+        // The sketch drawn on it is named by its place in the timeline.
+        assert_eq!(c[0].sketches, [1]);
+        let ConstructKind::Axis { def, origin, direction } = &c[1].kind else { panic!("{:?}", c[1].kind) };
+        assert_eq!(def, &AxisDef::ThroughFace { at: [50.0, 0.0, 10.0] });
+        assert_eq!((*origin, *direction), ([0.0; 3], [0.0, 0.0, 1.0]));
+        let ConstructKind::Plane { def: PlaneDef::AtAngle { base, axis, angle, expression }, .. } = &c[2].kind else { panic!("{:?}", c[2].kind) };
+        assert_eq!((base, axis, expression.as_deref()), (&None, &AxisBase::Origin("X".into()), Some("30 deg")));
+        assert!((angle - std::f64::consts::FRAC_PI_6).abs() < 1e-12);
+        let ConstructKind::Plane { def, .. } = &c[3].kind else { panic!("{:?}", c[3].kind) };
+        assert_eq!(
+            def,
+            &PlaneDef::Midplane {
+                a: PlaneBase::Face { at: [0.0, 40.0, 10.0], plane: Some(([0.0, 40.0, 0.0], [0.0, 1.0, 0.0])) },
+                b: PlaneBase::Origin("XZ".into()),
+            }
+        );
+        assert!(c.iter().all(|c| !c.wants_history));
+    }
+
+    #[test]
+    fn a_face_the_first_look_does_not_place_waits_for_the_history() {
+        let json = r#"{"timeline": {"items": [
+            {"index": 0, "name": "Axis1", "objectType": "ConstructionAxis", "detail": {
+                "definition": {"_type": "ConstructionAxisCircularFaceDefinition", "circularFace": {"kind": "face"}},
+                "geometry": {"origin": [0, 0, 0], "direction": [0, 0, 1]}}}
+        ]}}"#;
+        let dump = Dump::from_json(json).unwrap_or_else(|e| panic!("{e}"));
+        let Some(crate::extrude::Feature::Construct(c)) = crate::extrude::features(&dump).unwrap_or_else(|e| panic!("{e}")).pop() else {
+            panic!("no axis")
+        };
+        // Kept where the file puts it meanwhile, and marked to be read again with the history.
+        assert!(c.wants_history);
+        assert!(matches!(c.kind, ConstructKind::Axis { def: AxisDef::Fixed, .. }));
+    }
+
+    #[test]
+    fn a_feature_with_no_place_in_the_file_is_left_out() {
+        let json = r#"{"timeline": {"items": [
+            {"index": 0, "name": "Plane1", "objectType": "ConstructionPlane", "detail": {"definition": {"_type": "ConstructionPlaneOffsetDefinition"}}}
+        ]}}"#;
+        let dump = Dump::from_json(json).unwrap_or_else(|e| panic!("{e}"));
+        assert!(crate::extrude::features(&dump).unwrap_or_else(|e| panic!("{e}")).is_empty());
+    }
 
     #[test]
     fn planes_and_lines_compare_by_where_they_are() {

@@ -28,6 +28,10 @@ pub struct Sketch {
     pub constraints: Vec<Constraint>,
     /// The curves not read, by kind (`SketchFittedSpline`, ...).
     pub left_out: Vec<String>,
+    /// It is drawn on a planar face of a body.
+    pub on_face: bool,
+    /// A point on that face (mm), where the file gives one.
+    pub face_point: Option<[f64; 3]>,
 }
 
 /// A constraint or a driving dimension of a sketch, as Fusion names it.
@@ -167,7 +171,22 @@ fn sketch(d: &SketchDetail, name: String, timeline_index: Option<i64>) -> Option
             }),
         }
     }));
-    Some(upright(Sketch { name, index: timeline_index, origin: scaled(origin), x: unit(x)?, y: unit(y)?, curves, constraints, left_out }))
+    let face = match d.reference_plane.as_ref() {
+        Some(mitcad_f3d::design::ir::Reference::Face(f)) => Some(f.point_on_face.or(f.point).map(scaled)),
+        _ => None,
+    };
+    Some(upright(Sketch {
+        name,
+        index: timeline_index,
+        origin: scaled(origin),
+        x: unit(x)?,
+        y: unit(y)?,
+        curves,
+        constraints,
+        left_out,
+        on_face: face.is_some(),
+        face_point: face.flatten(),
+    }))
 }
 
 /// The sketch turned half a turn in its plane when its y axis points down: Fusion can put a
@@ -284,6 +303,8 @@ mod tests {
             name: "S".into(),
             index: None,
             origin: [0.0; 3],
+            on_face: false,
+            face_point: None,
             x,
             y,
             curves: vec![Curve { shape: Shape::Line { a: [1.0, 2.0], b: [3.0, 4.0] }, construction: false, reference: false }],

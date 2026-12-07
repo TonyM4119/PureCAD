@@ -55,7 +55,7 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
         if crate::step_import_feature_named(bytes, file, crate::StepNames::Solid).is_ok_and(|f| !f.import.bodies.is_empty()) {
             return Err("the design's timeline holds no feature that makes its bodies".into());
         }
-        let (mut sketches, ids, _) = crate::f3d_sketches::sketches_projected(bytes, file)?;
+        let (mut sketches, ids, _, _) = crate::f3d_sketches::sketches_projected(bytes, file)?;
         if sketches.doc.features.is_empty() {
             return Err("the design has no sketch or feature to rebuild".into());
         }
@@ -86,7 +86,7 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
         return Err(format!("{new_bodies} extrusions make a new body (1 to {MAX_BODIES} are rebuilt)"));
     }
     let mut unit = Unit::of(solidcraft_f3d::design_units(bytes, &name).as_deref());
-    let (sketches, ids, projected) = crate::f3d_sketches::sketches_projected(bytes, file)?;
+    let (sketches, ids, projected, faces) = crate::f3d_sketches::sketches_projected(bytes, file)?;
     // Fusion's user parameters, brought in with the sketches: an extrusion's distance may use them.
     unit.params = sketches.doc.params.iter().filter(|p| !p.model).map(|p| p.name.clone()).collect();
 
@@ -194,7 +194,7 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
                 choice
             })
             .collect();
-        let doc = match build(&sketches.doc, &features, &picked, &ids, &axes, &unit, &temp) {
+        let doc = match build(&sketches.doc, &features, &picked, &ids, &axes, &unit, &temp, &HashMap::new()) {
             Ok(doc) => doc,
             Err(e) => {
                 last_why = e;
@@ -217,20 +217,56 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
                     .map(|i| bodies.iter().zip(&matched).find(|(b, _)| b.name == temp(i)).map_or_else(|| temp(i), |(_, m)| their_names[*m].clone()))
                     .collect();
                 let named = |i: usize| names.get(i).cloned().unwrap_or_else(|| temp(i));
-                let doc = build(&sketches.doc, &features, &picked, &ids, &axes, &unit, &named)?;
+                // The bodies a mirror or pattern makes, named as in the file too: each such
+                // feature's bodies, in the order it makes them.
+                let mut copies: HashMap<String, Vec<String>> = HashMap::new();
+                for f in &features {
+                    let Feature::Pattern(p) = f else { continue };
+                    let Some(made) = doc.features.iter().find(|x| x.name == p.name).map(|x| x.id) else { continue };
+                    let names: Vec<String> =
+                        bodies.iter().zip(&matched).filter(|(b, _)| b.feature == made).map(|(_, m)| their_names[*m].clone()).collect();
+                    if !names.is_empty() {
+                        copies.insert(p.name.clone(), names);
+                    }
+                }
+                let doc = match build(&sketches.doc, &features, &picked, &ids, &axes, &unit, &named, &copies) {
+                    // A name that does not take (one the file gives two bodies, say) leaves the
+                    // copies named as PureCAD names them.
+                    Ok(d) if same_bodies(&d, &theirs) => d,
+                    _ => build(&sketches.doc, &features, &picked, &ids, &axes, &unit, &named, &HashMap::new())?,
+                };
                 // The construction planes and axes where the file puts them, and what is drawn on
                 // them or made about them linked to them where that builds the same bodies.
-                let same = |d: &Document| {
-                    let mut model = solidcraft_doc::Model::new();
-                    model.evaluate(d);
-                    let bodies: Vec<_> = model.state().bodies.iter().map(|b| b.body.clone()).collect();
-                    model.results.iter().all(|r| r.error.is_none()) && crate::native_cad::match_against(&bodies, &theirs).is_ok()
-                };
+                let same = |d: &Document| same_bodies(d, &theirs);
                 let (doc, construct_warning) = crate::f3d_construct::settle(doc, &features, &ids, &unit, &same);
                 // The curves Fusion projected from a face, linked to that face so they follow
                 // the model: kept only when the design still builds the same bodies with them.
                 let mut warnings = sketches.warnings;
                 warnings.extend(construct_warning);
+                // The sketches drawn on a body's face, attached to it so they follow the face
+                // when the body changes: kept where each still sits where it is drawn and the
+                // design builds the same bodies.
+                let doc = if faces.is_empty() {
+                    doc
+                } else {
+                    let mut on = doc.clone();
+                    for (id, at) in &faces {
+                        if let Some(FeatureKind::Sketch { plane, .. }) = on.feature_mut(*id).map(|f| &mut f.kind)
+                            && let PlaneRef::Custom { plane: drawn } = plane
+                        {
+                            *plane = PlaneRef::Face { plane: *drawn, at: *at, name: None, anchor: None };
+                        }
+                    }
+                    let mut model = solidcraft_doc::Model::new();
+                    model.evaluate(&on);
+                    let still = model.results.iter().filter(|r| faces.contains_key(&r.id)).all(|r| r.error.is_none() && r.warning.is_none());
+                    if still && same_bodies(&on, &theirs) {
+                        on
+                    } else {
+                        warnings.push("the sketches drawn on a body's face came in fixed where they are: attached to their faces, they did not rebuild the same".into());
+                        doc
+                    }
+                };
                 if !projected.is_empty() {
                     let mut linked = doc.clone();
                     link_projections(&mut linked, &features, &projected, &ids);
@@ -250,8 +286,17 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
     Err(format!("no choice of the extrusions' profiles builds the file's bodies ({last_why})"))
 }
 
+/// Whether `doc` builds without error the bodies of the file.
+fn same_bodies(doc: &Document, theirs: &[solidcraft_doc::kernel::Body]) -> bool {
+    let mut model = solidcraft_doc::Model::new();
+    model.evaluate(doc);
+    let bodies: Vec<_> = model.state().bodies.iter().map(|b| b.body.clone()).collect();
+    model.results.iter().all(|r| r.error.is_none()) && crate::native_cad::match_against(&bodies, theirs).is_ok()
+}
+
 /// The sketches' design with the features added, each as `picked` chooses; the `i`th new body
-/// named `name(i)`.
+/// named `name(i)`, and the bodies a mirror or pattern makes named as `copies` says.
+#[allow(clippy::too_many_arguments)]
 fn build(
     sketches: &Document,
     features: &[Feature],
@@ -260,6 +305,7 @@ fn build(
     axes: &HashMap<String, AxisRef>,
     unit: &Unit,
     name: &dyn Fn(usize) -> String,
+    copies: &HashMap<String, Vec<String>>,
 ) -> Result<Document, String> {
     let mut doc = sketches.clone();
     let mut made = 0usize;
@@ -281,6 +327,10 @@ fn build(
             }
             Feature::Pattern(p) => {
                 let id = pattern(&mut doc, p, &place, &body_of, last.as_deref(), unit)?;
+                // The bodies it makes named as in the file.
+                if let (Some(names), Some(f)) = (copies.get(&p.name), doc.feature_mut(id)) {
+                    f.body_names = names.clone();
+                }
                 if let Some(index) = p.index {
                     place.insert(id, index);
                 }
