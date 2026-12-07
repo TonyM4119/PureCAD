@@ -16,6 +16,6 @@ StartupWMClass=io.github.tonym4119.purecad
 Categories=Graphics;3DGraphics;Engineering;
 Keywords=cad;3d;parametric;sketch;step;stl;modelling;modeling;
 Keywords[ru]=cad;сапр;3d;параметрический;эскиз;step;stl;моделирование;
-MimeType=application/x-purecad;model/step;model/iges;model/stl;model/3mf;
+MimeType=application/x-purecad;application/x-purecad-part;application/x-purecad-assembly;application/x-purecad-drawing;application/x-purecad-drawing-template;model/step;model/iges;model/stl;model/3mf;
 # Desktop ids of earlier releases; launchers keep pinned entries across the renames.
 X-Flatpak-RenamedFrom=ai.storyteller.purecad.desktop;

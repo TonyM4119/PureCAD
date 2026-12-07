@@ -35,7 +35,7 @@
     <key>NSExtensionAttributes</key>
     <dict>
       <key>QLSupportedContentTypes</key>
-      <array><string>io.github.tonym4119.purecad.design</string></array>
+      <array><string>io.github.tonym4119.purecad.design</string><string>io.github.tonym4119.purecad.part</string><string>io.github.tonym4119.purecad.assembly</string></array>
       <!-- Finder icons only from this size up: below it the generic design icon reads better. -->
       <key>QLThumbnailMinimumDimension</key>
       <integer>32</integer>

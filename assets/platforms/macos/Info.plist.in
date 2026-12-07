@@ -67,6 +67,56 @@
       <key>LSHandlerRank</key>
       <string>Owner</string>
     </dict>
+    <!-- Linked design files: the same container as .pcad, named for what they hold, showing
+         PureCAD's app icon (the upstream document icons are brand licensed). -->
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>PureCAD Part</string>
+      <key>CFBundleTypeExtensions</key>
+      <array><string>scprt</string></array>
+      <key>LSItemContentTypes</key>
+      <array><string>io.github.tonym4119.purecad.part</string></array>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Owner</string>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>PureCAD Assembly</string>
+      <key>CFBundleTypeExtensions</key>
+      <array><string>scasm</string></array>
+      <key>LSItemContentTypes</key>
+      <array><string>io.github.tonym4119.purecad.assembly</string></array>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Owner</string>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>PureCAD Drawing</string>
+      <key>CFBundleTypeExtensions</key>
+      <array><string>scdwg</string></array>
+      <key>LSItemContentTypes</key>
+      <array><string>io.github.tonym4119.purecad.drawing</string></array>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Owner</string>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>PureCAD Drawing Template</string>
+      <key>CFBundleTypeExtensions</key>
+      <array><string>scdwgt</string></array>
+      <key>LSItemContentTypes</key>
+      <array><string>io.github.tonym4119.purecad.drawing-template</string></array>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Owner</string>
+    </dict>
     <dict>
       <key>CFBundleTypeName</key>
       <string>STEP, IGES and mesh files</string>
@@ -78,7 +128,9 @@
       <string>Alternate</string>
     </dict>
   </array>
-  <!-- The design type: .pcad, and the older .purecad (docs/compatibility.md). -->
+  <!-- The design type: .pcad, and the older .purecad (docs/compatibility.md). A Part and an
+       Assembly are designs too (they conform to it), so the Quick Look extensions show them; a
+       Drawing and a Drawing Template are files of their own. -->
   <key>UTExportedTypeDeclarations</key>
   <array>
     <dict>
@@ -94,6 +146,66 @@
         <array><string>pcad</string><string>purecad</string></array>
         <key>public.mime-type</key>
         <array><string>application/x-purecad</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>io.github.tonym4119.purecad.part</string>
+      <key>UTTypeDescription</key>
+      <string>PureCAD Part</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>io.github.tonym4119.purecad.design</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>scprt</string></array>
+        <key>public.mime-type</key>
+        <array><string>application/x-purecad-part</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>io.github.tonym4119.purecad.assembly</string>
+      <key>UTTypeDescription</key>
+      <string>PureCAD Assembly</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>io.github.tonym4119.purecad.design</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>scasm</string></array>
+        <key>public.mime-type</key>
+        <array><string>application/x-purecad-assembly</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>io.github.tonym4119.purecad.drawing</string>
+      <key>UTTypeDescription</key>
+      <string>PureCAD Drawing</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.data</string><string>public.content</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>scdwg</string></array>
+        <key>public.mime-type</key>
+        <array><string>application/x-purecad-drawing</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>io.github.tonym4119.purecad.drawing-template</string>
+      <key>UTTypeDescription</key>
+      <string>PureCAD Drawing Template</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.data</string><string>public.content</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>scdwgt</string></array>
+        <key>public.mime-type</key>
+        <array><string>application/x-purecad-drawing-template</string></array>
       </dict>
     </dict>
   </array>

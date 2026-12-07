@@ -71,6 +71,10 @@
     <binary>purecad</binary>
     <binary>purecad-cli</binary>
     <mediatype>application/x-purecad</mediatype>
+    <mediatype>application/x-purecad-part</mediatype>
+    <mediatype>application/x-purecad-assembly</mediatype>
+    <mediatype>application/x-purecad-drawing</mediatype>
+    <mediatype>application/x-purecad-drawing-template</mediatype>
     <!-- The app and desktop ids of earlier releases (docs/compatibility.md). -->
     <id>ai.storyteller.purecad</id>
     <id>ai.storyteller.purecad.desktop</id>
