@@ -1,4 +1,4 @@
-//! The speed and quality gate (#26304): the rig's cases run on two builds of `solidcraft-cli`,
+//! The speed and quality gate (#26304): the rig's cases run on two builds of `purecad-cli`,
 //! this change's and its base's (`main`), and the change fails on a case it made **dramatically**
 //! slower or worse. Without it, a change that made an operation 10 times slower merged green
 //! whenever its answer stayed right (#25995, one of 15 reported in one month).
@@ -818,13 +818,13 @@ fn base_tree(perf_base: &Path, rev: &str) -> Result<PathBuf, String> {
 }
 
 /// The CLI a build just made in `release` (a `target/release` folder). Cargo links the binary it
-/// built in `deps/` to `solidcraft-cli` beside it, and on Windows that link fails without an error
-/// while a process runs the old one (an MCP server, an app): `solidcraft-cli.exe` is then the old
+/// built in `deps/` to `purecad-cli` beside it, and on Windows that link fails without an error
+/// while a process runs the old one (an MCP server, an app): `purecad-cli.exe` is then the old
 /// build. The newer of the two is the one just built, so the gate never compares a stale CLI.
 fn fresh_exe(release: &Path) -> String {
     let suffix = std::env::consts::EXE_SUFFIX;
-    let linked = release.join(format!("solidcraft-cli{suffix}"));
-    let built = release.join("deps").join(format!("solidcraft_cli{suffix}"));
+    let linked = release.join(format!("purecad-cli{suffix}"));
+    let built = release.join("deps").join(format!("purecad_cli{suffix}"));
     let modified = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
     let pick = match (modified(&linked), modified(&built)) {
         (Some(l), Some(b)) if b > l => {
@@ -837,34 +837,34 @@ fn fresh_exe(release: &Path) -> String {
     pick.to_string_lossy().to_string()
 }
 
-/// `cargo build --release -p solidcraft-cli` in `dir`, into `target` when given, and the CLI it
+/// `cargo build --release -p purecad-cli` in `dir`, into `target` when given, and the CLI it
 /// made. The path is the one Cargo reports for the build, so a target directory set elsewhere
 /// (`CARGO_TARGET_DIR`, a Cargo config) is followed and an old binary in `target/release` is never
 /// compared instead; [`fresh_exe`] then picks the build itself over a link a process holds.
 fn build(dir: &Path, target: Option<&Path>) -> Result<String, String> {
-    println!("perf: building solidcraft-cli (release) in {}", dir.display());
+    println!("perf: building purecad-cli (release) in {}", dir.display());
     let mut c = crate::cargo();
-    c.current_dir(dir).args(["build", "--release", "--locked", "-p", "solidcraft-cli", "--message-format=json-render-diagnostics"]);
+    c.current_dir(dir).args(["build", "--release", "--locked", "-p", "purecad-cli", "--message-format=json-render-diagnostics"]);
     if let Some(t) = target {
         c.env("CARGO_TARGET_DIR", t);
     }
     // Cargo's messages are read from stdout; its progress and errors still show on stderr.
     let out = c.stderr(std::process::Stdio::inherit()).output().map_err(|e| format!("cargo: {e}"))?;
     if !out.status.success() {
-        return Err(format!("perf: building solidcraft-cli in {} failed ({})", dir.display(), out.status));
+        return Err(format!("perf: building purecad-cli in {} failed ({})", dir.display(), out.status));
     }
     let exe = built_exe(&String::from_utf8_lossy(&out.stdout))
-        .ok_or_else(|| format!("perf: cargo built solidcraft-cli in {} but named no executable", dir.display()))?;
+        .ok_or_else(|| format!("perf: cargo built purecad-cli in {} but named no executable", dir.display()))?;
     let release = Path::new(&exe).parent().ok_or_else(|| format!("perf: {exe} has no folder"))?;
     Ok(fresh_exe(release))
 }
 
-/// The `solidcraft-cli` executable a build made, from Cargo's JSON messages (`compiler-artifact`).
+/// The `purecad-cli` executable a build made, from Cargo's JSON messages (`compiler-artifact`).
 fn built_exe(messages: &str) -> Option<String> {
     messages
         .lines()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .filter(|m| m["reason"] == "compiler-artifact" && m["target"]["name"] == "solidcraft-cli")
+        .filter(|m| m["reason"] == "compiler-artifact" && m["target"]["name"] == "purecad-cli")
         .filter_map(|m| m["executable"].as_str().map(str::to_string))
         .next_back()
 }
@@ -878,7 +878,7 @@ pub(crate) fn reproduce(case: &str) -> String {
     };
     format!(
         "cargo xtask perf {scope}      # the gate, as CI ran it\n\
-         SOLIDCRAFT_PROFILE=1 target/release/solidcraft-cli kernel-cases tests/kernel-cases/{case}      # where its time goes (and target/perf-base/target/release/ for main's)"
+         SOLIDCRAFT_PROFILE=1 target/release/purecad-cli kernel-cases tests/kernel-cases/{case}      # where its time goes (and target/perf-base/target/release/ for main's)"
     )
 }
 
@@ -924,7 +924,7 @@ mod tests {
         compare("a/x", pr, base, &runs(pr), &runs(base))
     }
 
-    /// A stand-in for `solidcraft-cli kernel-cases --json`: prints one result whose time is the
+    /// A stand-in for `purecad-cli kernel-cases --json`: prints one result whose time is the
     /// next number of `times` (the last one repeats) and whose other fields are `rest` (a JSON
     /// object), counting its runs in a file beside it.
     #[cfg(unix)]
@@ -1248,11 +1248,11 @@ echo 'RESULT'
         let messages = [
             r#"{"reason":"compiler-artifact","target":{"name":"solidcore"},"executable":null}"#,
             "not json, a stray line",
-            r#"{"reason":"compiler-artifact","target":{"name":"solidcraft-cli"},"executable":"/elsewhere/target/release/solidcraft-cli"}"#,
+            r#"{"reason":"compiler-artifact","target":{"name":"purecad-cli"},"executable":"/elsewhere/target/release/purecad-cli"}"#,
             r#"{"reason":"build-finished","success":true}"#,
         ]
         .join("\n");
-        assert_eq!(built_exe(&messages).as_deref(), Some("/elsewhere/target/release/solidcraft-cli"));
+        assert_eq!(built_exe(&messages).as_deref(), Some("/elsewhere/target/release/purecad-cli"));
         // No CLI artifact (a build that made something else): no path, and `perf` says so.
         assert_eq!(built_exe(r#"{"reason":"build-finished","success":true}"#), None);
     }
@@ -1265,7 +1265,7 @@ echo 'RESULT'
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("deps")).unwrap();
         let suffix = std::env::consts::EXE_SUFFIX;
-        let (linked, built) = (dir.join(format!("solidcraft-cli{suffix}")), dir.join("deps").join(format!("solidcraft_cli{suffix}")));
+        let (linked, built) = (dir.join(format!("purecad-cli{suffix}")), dir.join("deps").join(format!("purecad_cli{suffix}")));
         let at = |p: &Path, secs: u64| {
             std::fs::write(p, b"x").unwrap();
             let t = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs);

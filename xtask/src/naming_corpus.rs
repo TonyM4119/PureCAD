@@ -11,7 +11,7 @@ use std::path::PathBuf;
 fn feature(kernel: &str) -> Option<&'static str> {
     match kernel {
         "loopback" => Some("solidcraft-kernel/backend-loopback"),
-        "probe" => Some("solidcraft-cli/kernel-probe"),
+        "probe" => Some("purecad-cli/kernel-probe"),
         _ => None,
     }
 }
@@ -37,7 +37,7 @@ pub fn run(rest: &[&str]) -> Result<(), String> {
     }
     let report = report.unwrap_or_else(|| crate::root().join(format!("target/naming-corpus-{kernel}.txt")));
     let mut c = crate::cargo();
-    c.args(["test", "--profile", "ci", "-p", "solidcraft-cli", "--test", "naming_corpus", "--features", feature, "--", "--nocapture"])
+    c.args(["test", "--profile", "ci", "-p", "purecad-cli", "--test", "naming_corpus", "--features", feature, "--", "--nocapture"])
         .env_remove("SOLIDCRAFT_KERNEL")
         .env("NAMING_CORPUS_KERNEL", kernel)
         .env("NAMING_CORPUS_KERNEL_REPORT", &report);
@@ -63,7 +63,7 @@ mod tests {
     #[test]
     fn the_kernels_the_router_builds_in_take_their_features() {
         assert_eq!(feature("loopback"), Some("solidcraft-kernel/backend-loopback"));
-        assert_eq!(feature("probe"), Some("solidcraft-cli/kernel-probe"));
+        assert_eq!(feature("probe"), Some("purecad-cli/kernel-probe"));
         assert_eq!(feature("missing"), None);
         assert!(run(&["--kernel", "missing"]).is_err());
         assert!(run(&["--kernel", "probe", "--loopback-operations"]).is_err());

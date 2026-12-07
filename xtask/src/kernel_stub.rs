@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
 
 /// The composition roots: the app binaries, the only crates that name a kernel (§3).
-pub const ROOTS: &[&str] = &["solidcraft", "solidcraft-cli"];
+pub const ROOTS: &[&str] = &["purecad", "purecad-cli"];
 
 /// The root feature that builds the app with the stub kernel and without solidcore.
 pub const STUB_FEATURE: &str = "kernel-stub";
