@@ -1,29 +1,28 @@
 <#
 .SYNOPSIS
-  Build and package PureCAD for Windows.
+  Build and package SolidCraft for Windows.
 
 .DESCRIPTION
   Produces, in $env:DIST (default: dist/release):
-    purecad-<version>-windows-<arch>.msi            installer (WiX v5): all users, or just for me
-    purecad-<version>-windows-<arch>-portable.zip   purecad.exe + purecad-cli.exe + licences
-    purecad-cli-<version>-windows-<arch>.zip        the real CLI alone (the CLI-only download the
+    solidcraft-<version>-windows-<arch>.msi            installer (WiX v5): all users, or just for me
+    solidcraft-<version>-windows-<arch>-portable.zip   solidcraft.exe + solidcraft-cli.exe + licences
+    solidcraft-cli-<version>-windows-<arch>.zip        the real CLI alone (the CLI-only download the
                                                        Python client fetches)
-    PureCAD-<version>-windows-<arch>.exe            the app alone (x64 only: a plain download)
-    purecad-<version>-windows-policy-templates.zip  purecad.admx + en-US/purecad.adml for
+    solidcraft-<version>-windows-policy-templates.zip  solidcraft.admx + en-US/solidcraft.adml for
                                                        Intune and Group Policy (x64 job only; the
                                                        templates are the same for every arch)
 
   The binaries link the C runtime statically (+crt-static), so nothing else needs installing.
-  The MSI and the portable zip hold one engine: their purecad-cli.exe is a small launcher that
-  starts `purecad.exe --cli` (apps/solidcraft-cli/src/bundle_stub.rs), as on macOS and Linux.
-  purecad.exe delay-loads opengl32.dll, so that also runs on Server Core, which has none.
-  The icon comes from $env:SOLIDCRAFT_ICONS (purecad.ico, made by `purecad-cli icon`), or
+  The MSI and the portable zip hold one engine: their solidcraft-cli.exe is a small launcher that
+  starts `solidcraft.exe --cli` (apps/solidcraft-cli/src/bundle_stub.rs), as on macOS and Linux.
+  solidcraft.exe delay-loads opengl32.dll, so that also runs on Server Core, which has none.
+  The icon comes from $env:SOLIDCRAFT_ICONS (solidcraft.ico, made by `solidcraft-cli icon`), or
   is drawn by the CLI just built when this machine can run it.
 
   Signing happens outside this script (the release workflow sends files to SignPath), so the work
   can be split in two phases with signing in between:
     -Phase stage     build, check, and copy the .exe files to the staging folder, then stop
-    -Phase package   make the MSI, portable zip and plain .exe from the staging folder as it is
+    -Phase package   make the MSI and portable zip from the staging folder as it is
                      now (holding the signed .exe files), without building again
   -Phase all (the default) does both, unsigned, as before.
 
@@ -43,7 +42,7 @@ param(
   [ValidateSet('x64', 'x86', 'arm64')] [string] $Arch = 'x64',
   [switch] $SkipBuild,
   [ValidateSet('all', 'stage', 'package')] [string] $Phase = 'all',
-  # Only the portable zip (purecad.exe + the CLI): no MSI, no plain .exe. For test builds.
+  # Only the portable zip (solidcraft.exe + the CLI): no MSI. For test builds.
   [switch] $PortableOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -75,7 +74,7 @@ $Dist = if ($env:DIST) { $env:DIST } else { Join-Path $Root 'dist\release' }
 $TargetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $Root 'target' }
 New-Item -ItemType Directory -Force -Path $Dist | Out-Null
 
-Write-Output "PureCAD $Version for Windows $Arch ($Target)"
+Write-Output "SolidCraft $Version for Windows $Arch ($Target)"
 
 if (-not $SkipBuild -and $Phase -ne 'package') {
   # Static CRT: no VC++ redistributable needed. Scoped to the target so host build scripts and
@@ -84,22 +83,27 @@ if (-not $SkipBuild -and $Phase -ne 'package') {
   [Environment]::SetEnvironmentVariable($flagVar, '-C target-feature=+crt-static')
   # Two invocations: cargo unifies features per invocation, and the app's eframe turns on wgpu's
   # GL backend, which would link opengl32.dll into the CLI too (see the import check below). The
-  # second builds the real CLI and its launcher (purecad-cli-bundle).
-  Invoke-Native "cargo build app ($Target)" { cargo build --release --locked -p purecad --target $Target }
-  Invoke-Native "cargo build CLI and launcher ($Target)" { cargo build --release --locked -p purecad-cli --bins --target $Target }
+  # second builds the real CLI and its launcher (solidcraft-cli-bundle).
+  Invoke-Native "cargo build app ($Target)" { cargo build --release --locked -p solidcraft --target $Target }
+  Invoke-Native "cargo build CLI and launcher ($Target)" { cargo build --release --locked -p solidcraft-cli --bins --target $Target }
 }
 $Bin = Join-Path $TargetDir "$Target\release"
 $Stage = Join-Path $TargetDir "windows-package\$Arch"
-# The staging folder: what gets signed and packed. purecad-cli.exe there is the launcher; the
-# real CLI waits as purecad-cli-full.exe for its own zip. -Phase package finds it as it is (by
+# The staging folder: what gets signed and packed. solidcraft-cli.exe there is the launcher; the
+# real CLI waits as solidcraft-cli-full.exe for its own zip. -Phase package finds it as it is (by
 # then signed); the checks below always read the staged files.
 if ($Phase -ne 'package') {
   Remove-Item -Recurse -Force $Stage -ErrorAction SilentlyContinue
   New-Item -ItemType Directory -Force -Path $Stage | Out-Null
-  Copy-Item (Join-Path $Bin 'purecad.exe') $Stage
-  Copy-Item (Join-Path $Bin 'purecad-cli-bundle.exe') (Join-Path $Stage 'purecad-cli.exe')
-  Copy-Item (Join-Path $Bin 'purecad-cli.exe') (Join-Path $Stage 'purecad-cli-full.exe')
+  Copy-Item (Join-Path $Bin 'solidcraft.exe') $Stage
+  Copy-Item (Join-Path $Bin 'solidcraft-cli-bundle.exe') (Join-Path $Stage 'solidcraft-cli.exe')
+  Copy-Item (Join-Path $Bin 'solidcraft-cli.exe') (Join-Path $Stage 'solidcraft-cli-full.exe')
   foreach ($f in 'LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE', 'THIRD-PARTY-LICENSES.txt') { Copy-Item (Join-Path $Root $f) $Stage }
+  # The file types' document icons (solidcraft.wxs installs them in the icons folder).
+  New-Item -ItemType Directory -Force -Path (Join-Path $Stage 'icons') | Out-Null
+  foreach ($kind in 'part', 'assembly', 'drawing', 'drawing-template') {
+    Copy-Item (Join-Path $Root "assets/icons/documents/windows/exports/$kind.ico") (Join-Path $Stage 'icons')
+  }
 }
 $CheckDir = $Stage
 
@@ -111,13 +115,13 @@ function Get-PeHeader([string] $Path) {
   return @{ Machine = [BitConverter]::ToUInt16($bytes, $pe + 4); Subsystem = [BitConverter]::ToUInt16($bytes, $pe + 0x5C) }
 }
 $Machine = switch ($Arch) { 'x64' { 0x8664 } 'x86' { 0x14C } 'arm64' { 0xAA64 } }
-foreach ($check in @(@('purecad.exe', 2), @('purecad-cli.exe', 3), @('purecad-cli-full.exe', 3))) {
+foreach ($check in @(@('solidcraft.exe', 2), @('solidcraft-cli.exe', 3), @('solidcraft-cli-full.exe', 3))) {
   $h = Get-PeHeader (Join-Path $CheckDir $check[0])
   if ($h.Machine -ne $Machine) { throw "$($check[0]) is for machine 0x$('{0:X}' -f $h.Machine), expected 0x$('{0:X}' -f $Machine) ($Arch)" }
   if ($h.Subsystem -ne $check[1]) { throw "$($check[0]) has PE subsystem $($h.Subsystem), expected $($check[1])" }
   Write-Output "ok $($check[0]): $Arch, PE subsystem $($h.Subsystem)"
 }
-& (Join-Path $PSScriptRoot 'check-icon.ps1') -Path (Join-Path $CheckDir 'purecad.exe')
+& (Join-Path $PSScriptRoot 'check-icon.ps1') -Path (Join-Path $CheckDir 'solidcraft.exe')
 
 # Nothing that runs the CLI may import opengl32.dll at load time: Windows Server Core has none, and
 # the loader then refuses to start the program at all (0xC0000135, no output; #14971). The real CLI
@@ -142,7 +146,7 @@ function Get-DllImports([string] $Path) {
   if ($cut.Count -gt 0) { $lines = $lines[0..($cut[0].LineNumber - 2)] }
   return $lines | Select-String '^\s+(\S+\.dll)\s*$' | ForEach-Object { $_.Matches[0].Groups[1].Value }
 }
-foreach ($exe in 'purecad.exe', 'purecad-cli.exe', 'purecad-cli-full.exe') {
+foreach ($exe in 'solidcraft.exe', 'solidcraft-cli.exe', 'solidcraft-cli-full.exe') {
   $imports = @(Get-DllImports (Join-Path $CheckDir $exe))
   if ($imports.Count -eq 0) { throw "could not read the DLL imports of $exe" }
   if ($imports -contains 'opengl32.dll') {
@@ -150,22 +154,22 @@ foreach ($exe in 'purecad.exe', 'purecad-cli.exe', 'purecad-cli-full.exe') {
   }
   Write-Output "ok ${exe}: no load-time opengl32.dll import ($($imports.Count) DLLs)"
 }
-& (Join-Path $PSScriptRoot 'check-shortcuts.ps1') -Path (Join-Path $Root 'assets/platforms/windows/purecad.wxs')
+& (Join-Path $PSScriptRoot 'check-shortcuts.ps1') -Path (Join-Path $Root 'assets/platforms/windows/solidcraft.wxs')
 if ($Phase -eq 'stage') {
   Write-Output "staged for signing: $Stage"
   exit 0
 }
 
-$Icon = if ($env:SOLIDCRAFT_ICONS) { Join-Path $env:SOLIDCRAFT_ICONS 'purecad.ico' } else { Join-Path $Root 'assets/icons/app/windows/exports/purecad.ico' }
+$Icon = if ($env:SOLIDCRAFT_ICONS) { Join-Path $env:SOLIDCRAFT_ICONS 'solidcraft.ico' } else { Join-Path $Root 'assets/icons/app/windows/exports/solidcraft.ico' }
 if (-not (Test-Path $Icon)) { throw "Missing package icon: $Icon" }
 
 # ---- MSI ---------------------------------------------------------------------------------------
-$Msi = Join-Path $Dist "purecad-$Version-windows-$Arch.msi"
+$Msi = Join-Path $Dist "solidcraft-$Version-windows-$Arch.msi"
 if (-not $PortableOnly) {
 Invoke-Native 'wix build' {
-  wix build (Join-Path $Root 'assets/platforms/windows/purecad.wxs') -arch $Arch `
+  wix build (Join-Path $Root 'assets/platforms/windows/solidcraft.wxs') -arch $Arch `
     -ext WixToolset.UI.wixext -ext WixToolset.Util.wixext `
-    -culture en-US -loc (Join-Path $Root 'assets/platforms/windows/purecad.en-us.wxl') `
+    -culture en-US -loc (Join-Path $Root 'assets/platforms/windows/solidcraft.en-us.wxl') `
     -d "Version=$MsiVersion" -d "DisplayVersion=$Version" -d "SortableVersion=$SortableVersion" -d "BinDir=$Stage" -d "IconPath=$Icon" `
     -o $Msi
 }
@@ -177,61 +181,57 @@ Remove-Item -Force -ErrorAction SilentlyContinue ([IO.Path]::ChangeExtension($Ms
 }
 
 # ---- portable zip ------------------------------------------------------------------------------
-$Portable = Join-Path $TargetDir "windows-package\purecad-$Version-windows-$Arch-portable"
+$Portable = Join-Path $TargetDir "windows-package\solidcraft-$Version-windows-$Arch-portable"
 Remove-Item -Recurse -Force $Portable -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $Portable | Out-Null
-Copy-Item (Join-Path $Stage 'purecad.exe'), (Join-Path $Stage 'purecad-cli.exe') $Portable
+Copy-Item (Join-Path $Stage 'solidcraft.exe'), (Join-Path $Stage 'solidcraft-cli.exe') $Portable
 foreach ($f in 'README.md', 'LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE', 'THIRD-PARTY-LICENSES.txt') { Copy-Item (Join-Path $Root $f) $Portable }
-$Zip = Join-Path $Dist "purecad-$Version-windows-$Arch-portable.zip"
+$Zip = Join-Path $Dist "solidcraft-$Version-windows-$Arch-portable.zip"
 Remove-Item -Force $Zip -ErrorAction SilentlyContinue
 Compress-Archive -Path $Portable -DestinationPath $Zip
 
 # ---- the real CLI alone (the CLI-only download) -------------------------------------------------
 # The Python client downloads it (packaging/python/wheels.sh copies it); it starts on Server Core
 # without the app. Same layout as the other platforms' CLI archives: one folder, the CLI as
-# purecad-cli.exe, the licences.
-$CliName = "purecad-cli-$Version-windows-$Arch"
+# solidcraft-cli.exe, the licences.
+$CliName = "solidcraft-cli-$Version-windows-$Arch"
 $CliDir = Join-Path $TargetDir "windows-package\$CliName"
 Remove-Item -Recurse -Force $CliDir -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $CliDir | Out-Null
-Copy-Item (Join-Path $Stage 'purecad-cli-full.exe') (Join-Path $CliDir 'purecad-cli.exe')
+Copy-Item (Join-Path $Stage 'solidcraft-cli-full.exe') (Join-Path $CliDir 'solidcraft-cli.exe')
 foreach ($f in 'LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE', 'THIRD-PARTY-LICENSES.txt') { Copy-Item (Join-Path $Root $f) $CliDir }
 $CliZip = Join-Path $Dist "$CliName.zip"
 Remove-Item -Force $CliZip -ErrorAction SilentlyContinue
 Compress-Archive -Path $CliDir -DestinationPath $CliZip
 
 # ---- debug symbols (separate asset) ------------------------------------------------------------
-# purecad.pdb (profile.release debug = "line-tables-only") maps crash offsets to file and line.
+# solidcraft.pdb (profile.release debug = "line-tables-only") maps crash offsets to file and line.
 # It is not in the MSI or the portable zip, so those downloads stay small.
 $Outputs = @()
 if (-not $PortableOnly) {
-  $Pdb = Join-Path $Bin 'purecad.pdb'
+  $Pdb = Join-Path $Bin 'solidcraft.pdb'
   if (-not (Test-Path $Pdb)) { throw "Missing debug symbols: $Pdb" }
-  $PdbZip = Join-Path $Dist "purecad-$Version-windows-$Arch.pdb.zip"
+  $PdbZip = Join-Path $Dist "solidcraft-$Version-windows-$Arch.pdb.zip"
   Remove-Item -Force $PdbZip -ErrorAction SilentlyContinue
   Compress-Archive -Path $Pdb -DestinationPath $PdbZip
   $Outputs += $PdbZip
 }
 
-# ---- the app as a plain download (x64) ---------------------------------------------------------
+# No raw SolidCraft-<version>-windows-x64.exe since 0.58: standalone .exe installs update from the
+# portable zip's solidcraft.exe (docs/releasing.md).
 $Outputs += if ($PortableOnly) { @($Zip, $CliZip) } else { @($Msi, $Zip, $CliZip) }
-if ($Arch -eq 'x64' -and -not $PortableOnly) {
-  $Exe = Join-Path $Dist "PureCAD-$Version-windows-$Arch.exe"
-  Copy-Item (Join-Path $Stage 'purecad.exe') $Exe
-  $Outputs += $Exe
-}
 
 # ---- administrative templates (x64) ------------------------------------------------------------
-# packaging/windows/policies as it is: the .admx at the top and en-US\purecad.adml, the layout
+# packaging/windows/policies as it is: the .admx at the top and en-US\solidcraft.adml, the layout
 # PolicyDefinitions uses, so an admin copies the zip's contents in or uploads both files to Intune.
 if ($Arch -eq 'x64' -and -not $PortableOnly) {
   $Policies = Join-Path $Root 'packaging\windows\policies'
-  $Templates = Join-Path $Dist "purecad-$Version-windows-policy-templates.zip"
+  $Templates = Join-Path $Dist "solidcraft-$Version-windows-policy-templates.zip"
   Remove-Item -Force $Templates -ErrorAction SilentlyContinue
   # Entries written one by one with '/' in their names: Compress-Archive in Windows PowerShell 5.1
-  # (Archive module before 1.2.3) stores 'en-US\purecad.adml', which other unzip tools take as
+  # (Archive module before 1.2.3) stores 'en-US\solidcraft.adml', which other unzip tools take as
   # one file name with a backslash in it.
-  $Names = 'purecad.admx', 'en-US/purecad.adml'
+  $Names = 'solidcraft.admx', 'en-US/solidcraft.adml'
   Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
   $zip = [IO.Compression.ZipFile]::Open($Templates, 'Create')
   try {
@@ -254,14 +254,14 @@ $CanRun = switch ($HostArch) {
   'arm64' { $true }
   'x64' { $Arch -ne 'arm64' }
   'x86' { $Arch -eq 'x86' }
-  default { throw "cannot tell this machine's architecture ('$HostArch'), so cannot decide whether to run purecad-cli --version" }
+  default { throw "cannot tell this machine's architecture ('$HostArch'), so cannot decide whether to run solidcraft-cli --version" }
 }
 
 if ($CanRun) {
-  # The launcher (it starts purecad.exe --cli) and the real CLI.
-  Invoke-Native 'purecad-cli --version' { & (Join-Path $Stage 'purecad-cli.exe') --version }
-  Invoke-Native 'purecad-cli --version (the real CLI)' { & (Join-Path $Stage 'purecad-cli-full.exe') --version }
+  # The launcher (it starts solidcraft.exe --cli) and the real CLI.
+  Invoke-Native 'solidcraft-cli --version' { & (Join-Path $Stage 'solidcraft-cli.exe') --version }
+  Invoke-Native 'solidcraft-cli --version (the real CLI)' { & (Join-Path $Stage 'solidcraft-cli-full.exe') --version }
 } else {
-  Write-Output "skipping purecad-cli --version: an $Arch build doesn't run on this $HostArch machine"
+  Write-Output "skipping solidcraft-cli --version: an $Arch build doesn't run on this $HostArch machine"
 }
 Get-Item $Outputs | Format-Table Name, Length

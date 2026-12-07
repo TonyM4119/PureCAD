@@ -12,14 +12,14 @@
 #   Linux x86_64, aarch64   AppImage (+ .zsync), .deb, .rpm, .flatpak, .snap, .tar.gz packaging/linux
 #   Arch Linux x86_64, aarch64  .pkg.tar.zst, repackaged from the .tar.gz         the arch job
 #   FreeBSD x86_64          .tar.gz (built in a FreeBSD VM)                        packaging/freebsd
-#   macOS universal         .dmg, and the CLI as a .zip (both archs built in parallel)  packaging/macos
-#   Windows x64, x86, arm64 .msi and a portable .zip; x64 also the plain .exe      packaging/windows
+#   macOS aarch64, x86_64   .dmg, and the CLI as a .zip; a universal .dmg as well  packaging/macos
+#   Windows x64, x86, arm64 .msi and a portable .zip                               packaging/windows
 #   Web                     a .zip of the static site                              packaging/web
 #   Python                  the client's wheel (python/, no binary) and each platform's released
-#                           purecad-cli alone, which the client downloads        packaging/python
+#                           solidcraft-cli alone, which the client downloads        packaging/python
 #
 # The main installers are also attached without the version in their names
-# (purecad-windows-x64.msi, purecad-linux-x86_64.AppImage, ...) so that
+# (solidcraft-windows-x64.msi, solidcraft-linux-x86_64.AppImage, ...) so that
 # releases/latest/download/<name> links in the README keep working across releases.
 #
 # A dry run: dispatch with draft=false (the default). Only the release branch may create drafts.
@@ -114,7 +114,7 @@ jobs:
           fi
           case "$VERSION" in *-*) pre=true ;; *) pre=false ;; esac
           { echo "version=$VERSION"; echo "date=$(date -u +%Y-%m-%d)"; echo "prerelease=$pre"; } >>"$GITHUB_OUTPUT"
-          echo "### PureCAD v$VERSION (\`${GITHUB_SHA::9}\`)" >>"$GITHUB_STEP_SUMMARY"
+          echo "### SolidCraft v$VERSION (\`${GITHUB_SHA::9}\`)" >>"$GITHUB_STEP_SUMMARY"
 
   linux:
     name: Linux ${{ matrix.arch }}
@@ -150,11 +150,11 @@ jobs:
       - name: Check the packages
         run: |
           dpkg-deb --info dist/release/*.deb
-          dpkg-deb --contents dist/release/*.deb | grep -E 'usr/bin/purecad$|usr/bin/purecad-cli$|metainfo|applications|THIRD-PARTY-LICENSES.txt'
+          dpkg-deb --contents dist/release/*.deb | grep -E 'usr/bin/solidcraft$|usr/bin/solidcraft-cli$|metainfo|applications|THIRD-PARTY-LICENSES.txt'
           rpm -qip dist/release/*.rpm
-          rpm -qlp dist/release/*.rpm | grep -E '/usr/bin/purecad$|THIRD-PARTY-LICENSES.txt'
-          tar -tzf dist/release/purecad-[0-9]*-linux-*.tar.gz | grep -E '/bin/purecad$|THIRD-PARTY-LICENSES.txt'
-          ldd target/release/purecad
+          rpm -qlp dist/release/*.rpm | grep -E '/usr/bin/solidcraft$|THIRD-PARTY-LICENSES.txt'
+          tar -tzf dist/release/solidcraft-[0-9]*-linux-*.tar.gz | grep -E '/bin/solidcraft$|THIRD-PARTY-LICENSES.txt'
+          ldd target/release/solidcraft
           for appimage in dist/release/*.AppImage; do
             chmod +x "$appimage"
             APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" --version
@@ -199,7 +199,7 @@ jobs:
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
       - name: Build the Flatpak bundle
-        run: packaging/linux/flatpak-bundle.sh "dist/linux/purecad-$SOLIDCRAFT_VERSION-linux-${{ matrix.arch }}.tar.gz"
+        run: packaging/linux/flatpak-bundle.sh "dist/linux/solidcraft-$SOLIDCRAFT_VERSION-linux-${{ matrix.arch }}.tar.gz"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-flatpak-${{ matrix.arch }}
@@ -228,8 +228,8 @@ jobs:
           path: dist/linux
       # The Craft apps' shared Arch packaging (storytold/craft-common-actions, MIT OR Apache-2.0):
       # makepkg in an archlinux:base-devel container. The package is named after the tarball's
-      # .desktop file (io.github.tonym4119.purecad) and written as
-      # dist/release/purecad-<version>-linux-<arch>.pkg.tar.zst.
+      # .desktop file (io.tangencylabs.solidcraft) and written as
+      # dist/release/solidcraft-<version>-linux-<arch>.pkg.tar.zst.
       # An Arch version can't hold a hyphen, and the action reads the version from the tarball's name
       # (a hyphenated one comes out as 0.0.0): 0.40.0-rc.1 goes in as 0.40.0rc.1, which pacman sorts
       # before 0.40.0, and the package keeps the release's name.
@@ -239,27 +239,27 @@ jobs:
           pkgver="${VERSION//-/}"
           echo "pkgver=$pkgver" >>"$GITHUB_OUTPUT"
           if [ "$pkgver" != "$VERSION" ]; then
-            cp "dist/linux/purecad-$VERSION-linux-$ARCH.tar.gz" "dist/linux/purecad-$pkgver-linux-$ARCH.tar.gz"
+            cp "dist/linux/solidcraft-$VERSION-linux-$ARCH.tar.gz" "dist/linux/solidcraft-$pkgver-linux-$ARCH.tar.gz"
           fi
         env:
           ARCH: ${{ matrix.arch }}
       - uses: storytold/craft-common-actions/actions/arch-package@fa5ef18780cf5e7d5d3b8de068de56cffc83cac5 # main
         with:
-          tarball: dist/linux/purecad-${{ steps.pkgver.outputs.pkgver }}-linux-${{ matrix.arch }}.tar.gz
+          tarball: dist/linux/solidcraft-${{ steps.pkgver.outputs.pkgver }}-linux-${{ matrix.arch }}.tar.gz
           arch: ${{ matrix.arch }}
       - name: The package under the release's version
         if: steps.pkgver.outputs.pkgver != env.VERSION
         env:
           ARCH: ${{ matrix.arch }}
           PKGVER: ${{ steps.pkgver.outputs.pkgver }}
-        run: sudo mv "dist/release/purecad-$PKGVER-linux-$ARCH.pkg.tar.zst" "dist/release/purecad-$VERSION-linux-$ARCH.pkg.tar.zst"
+        run: sudo mv "dist/release/solidcraft-$PKGVER-linux-$ARCH.pkg.tar.zst" "dist/release/solidcraft-$VERSION-linux-$ARCH.pkg.tar.zst"
       - name: Check the package
         env:
-          PKG: dist/release/purecad-${{ env.VERSION }}-linux-${{ matrix.arch }}.pkg.tar.zst
+          PKG: dist/release/solidcraft-${{ env.VERSION }}-linux-${{ matrix.arch }}.pkg.tar.zst
         run: |
-          tar --zstd -tf "$PKG" | grep -E '^usr/bin/purecad$|^usr/bin/purecad-cli$|^usr/share/applications/io\.github\.tonym4119\.purecad\.desktop$'
+          tar --zstd -tf "$PKG" | grep -E '^usr/bin/solidcraft$|^usr/bin/solidcraft-cli$|^usr/share/applications/io\.tangencylabs\.solidcraft\.desktop$'
           tar --zstd -xOf "$PKG" .PKGINFO | grep -E '^(pkgname|pkgver|arch) = '
-          tar --zstd -xOf "$PKG" .PKGINFO | grep -qx 'pkgname = io.github.tonym4119.purecad'
+          tar --zstd -xOf "$PKG" .PKGINFO | grep -qx 'pkgname = io.tangencylabs.solidcraft'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-arch-${{ matrix.arch }}
@@ -272,7 +272,7 @@ jobs:
     name: Snap ${{ matrix.arch }}
     needs: [version, linux]
     if: needs.version.outputs.build == 'true'
-    # The Snap Store hasn't accepted PureCAD yet, so a snap failure never holds up a release.
+    # The Snap Store hasn't accepted SolidCraft yet, so a snap failure never holds up a release.
     continue-on-error: true
     # Repackages the Linux job's tarball, like the Flatpak. On 24.04 because the core24 base is
     # Ubuntu 24.04, which lets snapcraft build on the runner itself (--destructive-mode).
@@ -305,15 +305,15 @@ jobs:
       - name: Build the snap
         run: |
           sudo --preserve-env=SOLIDCRAFT_VERSION,SOLIDCRAFT_BUILD_DATE env "PATH=$PATH" \
-            packaging/linux/snap-pack.sh --destructive-mode "dist/linux/purecad-$SOLIDCRAFT_VERSION-linux-${{ matrix.arch }}.tar.gz"
+            packaging/linux/snap-pack.sh --destructive-mode "dist/linux/solidcraft-$SOLIDCRAFT_VERSION-linux-${{ matrix.arch }}.tar.gz"
           sudo chown -R "$(id -u):$(id -g)" dist target
       - name: Install it and start the app on headless X11 and Wayland
         run: |
-          snap_file="dist/release/purecad-$SOLIDCRAFT_VERSION-linux-${{ matrix.arch }}.snap"
+          snap_file="dist/release/solidcraft-$SOLIDCRAFT_VERSION-linux-${{ matrix.arch }}.snap"
           sudo snap install --dangerous "$snap_file"
           snap info --verbose "$snap_file" | head -n 12
-          snap connections purecad
-          purecad.cli --version
+          snap connections solidcraft
+          solidcraft.cli --version
           # Snaps expect the login session's runtime directory, which runners don't create.
           sudo install -d -m 700 -o "$(id -u)" -g "$(id -g)" "/run/user/$(id -u)"
           python3 packaging/linux/snap-smoke.py --out snap-smoke
@@ -375,26 +375,26 @@ jobs:
             pkg install -y bash git curl rsync pkgconf libxkbcommon wayland libX11 libXcursor libXrandr libXi libxcb mesa-libs vulkan-loader
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.99.1
       - name: Copy the source into the VM
-        run: rsync -a --delete --rsync-path=/usr/local/bin/rsync ./ freebsd:purecad/
+        run: rsync -a --delete --rsync-path=/usr/local/bin/rsync ./ freebsd:solidcraft/
       - name: Build and package in the VM (tar.gz)
         env:
           CARGO_BUILD_JOBS: ${{ steps.size.outputs.jobs }}
         run: |
           ssh freebsd sh <<'VM'
           set -eu
-          cd "$HOME/purecad"
+          cd "$HOME/solidcraft"
           . "$HOME/.cargo/env"
           git config --global --add safe.directory "$PWD"
           # Build outside the checkout so only dist/ comes back out of the VM.
-          export CARGO_TARGET_DIR=/var/tmp/purecad-target
+          export CARGO_TARGET_DIR=/var/tmp/solidcraft-target
           bash packaging/freebsd/package.sh
-          tar -tzf dist/release/purecad-[0-9]*-freebsd-x86_64.tar.gz \
-            | grep -E '/bin/purecad$|/bin/purecad-cli$|/share/applications/io\.github\.tonym4119\.purecad\.desktop$|/share/doc/purecad/THIRD-PARTY-LICENSES\.txt$'
+          tar -tzf dist/release/solidcraft-[0-9]*-freebsd-x86_64.tar.gz \
+            | grep -E '/bin/solidcraft$|/bin/solidcraft-cli$|/share/applications/io\.tangencylabs\.solidcraft\.desktop$|/share/doc/solidcraft/THIRD-PARTY-LICENSES\.txt$'
           VM
       - name: Copy the package out of the VM
         run: |
           mkdir -p dist/release
-          rsync -a --rsync-path=/usr/local/bin/rsync freebsd:purecad/dist/release/ dist/release/
+          rsync -a --rsync-path=/usr/local/bin/rsync freebsd:solidcraft/dist/release/ dist/release/
           ls -l dist/release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -402,8 +402,9 @@ jobs:
           path: dist/release/*
           if-no-files-found: error
 
-  # The two halves of the universal binary build in parallel on their own runners (each alone
-  # took about half of the old single job's 45 minutes); `macos` below joins and packages them.
+  # Each architecture builds on its own runner; `macos` below signs and packages it on its own,
+  # one disk image and one CLI zip for Apple silicon and one for Intel, and joins the two into the
+  # universal disk image as well.
   macos-build:
     name: macOS build ${{ matrix.arch }}
     needs: version
@@ -433,29 +434,37 @@ jobs:
         with:
           name: macos-bin-${{ matrix.arch }}
           path: |
-            target/${{ matrix.target }}/release/purecad
-            target/${{ matrix.target }}/release/purecad-cli
-            target/${{ matrix.target }}/release/purecad-cli-bundle
-            target/${{ matrix.target }}/release/purecad.sym.gz
-            target/${{ matrix.target }}/release/purecad-thumbnail-extension
-            target/${{ matrix.target }}/release/purecad-preview-extension
+            target/${{ matrix.target }}/release/solidcraft
+            target/${{ matrix.target }}/release/solidcraft-cli
+            target/${{ matrix.target }}/release/solidcraft-cli-bundle
+            target/${{ matrix.target }}/release/solidcraft.sym.gz
+            target/${{ matrix.target }}/release/solidcraft-thumbnail-extension
+            target/${{ matrix.target }}/release/solidcraft-preview-extension
           if-no-files-found: error
 
   macos:
-    name: macOS universal
+    name: macOS ${{ matrix.arch }}
     needs: [version, macos-build]
     if: needs.version.outputs.build == 'true'
     runs-on: blacksmith-6vcpu-macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        # shortcut: universal only so 0.56-and-older apps, which update from
+        # solidcraft-macos-universal.dmg, still update in one click; drop it a release or two on.
+        arch: [aarch64, x86_64, universal]
     env:
       SOLIDCRAFT_VERSION: ${{ needs.version.outputs.version }}
       SOLIDCRAFT_BUILD_DATE: ${{ needs.version.outputs.date }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.arch != 'x86_64'
         with:
           name: macos-bin-aarch64
           path: target/aarch64-apple-darwin/release
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.arch != 'aarch64'
         with:
           name: macos-bin-x86_64
           path: target/x86_64-apple-darwin/release
@@ -469,20 +478,24 @@ jobs:
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: packaging/macos/signing.sh --setup
-      - name: Join, sign, package and check (dmg, CLI zip; the dmg is mounted and checked)
+      - name: Rosetta, to run the Intel app's checks on this Apple silicon runner
+        if: matrix.arch == 'x86_64'
+        run: arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
+      - name: Sign, package and check (dmg, CLI zip; the dmg is mounted and checked)
         run: |
           # Artifacts don't keep the executable bit.
-          chmod +x target/*-apple-darwin/release/purecad target/*-apple-darwin/release/purecad-cli \
-            target/*-apple-darwin/release/purecad-cli-bundle \
-            target/*-apple-darwin/release/purecad-thumbnail-extension target/*-apple-darwin/release/purecad-preview-extension
-          packaging/macos/package.sh --arch universal --skip-build ${MACOS_SIGN_IDENTITY:+--sign}
+          chmod +x target/*-apple-darwin/release/solidcraft target/*-apple-darwin/release/solidcraft-cli \
+            target/*-apple-darwin/release/solidcraft-cli-bundle \
+            target/*-apple-darwin/release/solidcraft-thumbnail-extension target/*-apple-darwin/release/solidcraft-preview-extension
+          packaging/macos/package.sh --arch ${{ matrix.arch }} --skip-build ${MACOS_SIGN_IDENTITY:+--sign}
       - name: Remove the signing keychain and API key
         if: always()
         run: packaging/macos/signing.sh --cleanup
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-macos
-          path: dist/release/*
+          name: release-macos-${{ matrix.arch }}
+          # The universal job ships its disk image only: the CLI zips are per architecture.
+          path: ${{ matrix.arch == 'universal' && 'dist/release/*.dmg' || 'dist/release/*' }}
           if-no-files-found: error
 
   windows:
@@ -492,7 +505,7 @@ jobs:
     # Blacksmith, like every other job. SignPath only signs builds from GitHub-hosted runners, so
     # its steps stay off (WINDOWS_SIGNING=off) until Azure Artifact Signing replaces it.
     runs-on: blacksmith-8vcpu-windows-2025
-    # The installer icon is the committed assets/icons/app/windows/exports/purecad.ico.
+    # The installer icon is the committed assets/icons/app/windows/exports/solidcraft.ico.
     # actions: read lets the SignPath action read this job's details and fetch the uploaded
     # artifact with GITHUB_TOKEN (the workflow default above grants contents: read only).
     permissions:
@@ -520,7 +533,7 @@ jobs:
       # else test-signing.
       SIGNPATH_SIGNING_POLICY: ${{ inputs.signpath_signing_policy || vars.SIGNPATH_SIGNING_POLICY || 'test-signing' }}
       SIGNPATH_ORGANIZATION_ID: fa603ff4-c702-404b-8588-a524371c7a4e
-      SIGNPATH_PROJECT_SLUG: purecad
+      SIGNPATH_PROJECT_SLUG: solidcraft
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@1.99.1
@@ -545,7 +558,7 @@ jobs:
       # from this workflow run), signs it, and the action downloads the signed copy. GitHub stores
       # artifacts as zips, so packaging/windows/signpath-artifact-configuration.xml (pasted into the
       # SignPath project) describes a zip holding the files at its top level.
-      # Two rounds: the .exe files first, so the MSI, the portable zip, the plain .exe and the CLI
+      # Two rounds: the .exe files first, so the MSI, the portable zip and the CLI
       # zip all carry signed binaries; then the MSI built from them.
       - name: Build and stage the binaries for signing
         if: env.SIGN_WINDOWS == 'true'
@@ -580,7 +593,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $stage = "target/windows-package/${{ matrix.arch }}"
-          foreach ($exe in 'purecad.exe', 'purecad-cli.exe', 'purecad-cli-full.exe') {
+          foreach ($exe in 'solidcraft.exe', 'solidcraft-cli.exe', 'solidcraft-cli-full.exe') {
             $signed = "target/windows-package/signed-exes-${{ matrix.arch }}/$exe"
             # The artifact configuration matches each file optionally, so check that every file
             # actually came back signed rather than trusting the request's success.
@@ -675,7 +688,7 @@ jobs:
 
   python:
     name: Python wheel and CLI archives
-    # The client's one wheel (py3-none-any, no binary) and each platform's released purecad-cli
+    # The client's one wheel (py3-none-any, no binary) and each platform's released solidcraft-cli
     # on its own, which the client downloads on first use and checks against SHA256SUMS.txt
     # (docs/python-api.md, "Packaging"). The archives are the package jobs' own; nothing is rebuilt.
     # pypi.yml uploads the wheel when the release is published.
@@ -725,21 +738,21 @@ jobs:
         run: |
           mirror="$RUNNER_TEMP/mirror"
           mkdir -p "$mirror"
-          cp dist/python/purecad-cli-* "$mirror/"
+          cp dist/python/solidcraft-cli-* "$mirror/"
           (cd "$mirror" && sha256sum -- * > SHA256SUMS.txt)
           python3 -m venv "$RUNNER_TEMP/wheel-check"
           "$RUNNER_TEMP/wheel-check/bin/pip" install --quiet --require-hashes --only-binary :all: -r python/tests/requirements.txt
-          "$RUNNER_TEMP/wheel-check/bin/pip" install --quiet --no-deps dist/python/purecad-*-py3-none-any.whl
+          "$RUNNER_TEMP/wheel-check/bin/pip" install --quiet --no-deps dist/python/solidcraft-*-py3-none-any.whl
           export SOLIDCRAFT_DOWNLOAD_URL="file://$mirror" XDG_CACHE_HOME="$RUNNER_TEMP/cache"
           export PATH="$RUNNER_TEMP/wheel-check/bin:/usr/bin:/bin"
-          # `purecad` (what `uvx purecad` runs) downloads the CLI, says so once, and runs it.
-          env -u SOLIDCRAFT_CLI purecad --version 2>"$RUNNER_TEMP/first.err"
+          # `solidcraft` (what `uvx solidcraft` runs) downloads the CLI, says so once, and runs it.
+          env -u SOLIDCRAFT_CLI solidcraft --version 2>"$RUNNER_TEMP/first.err"
           cat "$RUNNER_TEMP/first.err"
-          grep -q "downloading purecad-cli $VERSION" "$RUNNER_TEMP/first.err"
-          test -x "$XDG_CACHE_HOME/purecad/cli/$VERSION/purecad-cli"
+          grep -q "downloading solidcraft-cli $VERSION" "$RUNNER_TEMP/first.err"
+          test -x "$XDG_CACHE_HOME/solidcraft/cli/$VERSION/solidcraft-cli"
           mkdir -p "$RUNNER_TEMP/x"
-          tar -xzf "dist/python/purecad-cli-$VERSION-linux-x86_64.tar.gz" -C "$RUNNER_TEMP/x"
-          cmp "$XDG_CACHE_HOME/purecad/cli/$VERSION/purecad-cli" "$RUNNER_TEMP/x/purecad-cli-$VERSION-linux-x86_64/purecad-cli"
+          tar -xzf "dist/python/solidcraft-cli-$VERSION-linux-x86_64.tar.gz" -C "$RUNNER_TEMP/x"
+          cmp "$XDG_CACHE_HOME/solidcraft/cli/$VERSION/solidcraft-cli" "$RUNNER_TEMP/x/solidcraft-cli-$VERSION-linux-x86_64/solidcraft-cli"
           cd "$RUNNER_TEMP" && env -u SOLIDCRAFT_CLI "$RUNNER_TEMP/wheel-check/bin/python" -m pytest -q -p no:cacheprovider "$GITHUB_WORKSPACE/python/tests"
 
   release:
@@ -782,7 +795,7 @@ jobs:
         run: |
           missing=()
           for arch in x86_64 aarch64; do
-            test -s "purecad-$VERSION-linux-$arch.flatpak" || missing+=("$arch")
+            test -s "solidcraft-$VERSION-linux-$arch.flatpak" || missing+=("$arch")
           done
           if [ "${#missing[@]}" = 0 ]; then exit 0; fi
           echo "::warning title=Flatpak left out::No ${missing[*]} Flatpak bundle (the Flatpak job: $FLATPAK_RESULT). Everything else is staged. To add it while the release is a draft: Re-run failed jobs on this run (gh run rerun $GITHUB_RUN_ID --failed). See docs/releasing.md."
@@ -798,22 +811,22 @@ jobs:
           } >>"$GITHUB_STEP_SUMMARY"
       - name: Version-less copies for permanent download links
         # The README links to releases/latest/download/<name>, which must not change between
-        # releases: purecad-<version>-windows-x64.msi is also uploaded as
-        # purecad-windows-x64.msi, and so on for the main installers.
+        # releases: solidcraft-<version>-windows-x64.msi is also uploaded as
+        # solidcraft-windows-x64.msi, and so on for the main installers.
         working-directory: artifacts
         run: |
           shopt -s nullglob
-          for f in "purecad-$VERSION-"*; do
+          for f in "solidcraft-$VERSION-"*; do
             case "$f" in
               *.msi | *-portable.zip | *.dmg | *.AppImage | *.deb | *.rpm | *.flatpak | *.snap | *.pkg.tar.zst)
-                cp -- "$f" "purecad-${f#"purecad-$VERSION-"}" ;;
+                cp -- "$f" "solidcraft-${f#"solidcraft-$VERSION-"}" ;;
             esac
           done
-          for f in purecad-windows-x64.msi purecad-macos-universal.dmg \
-            purecad-linux-x86_64.AppImage purecad-linux-x86_64.deb purecad-linux-x86_64.rpm; do
+          for f in solidcraft-windows-x64.msi solidcraft-macos-aarch64.dmg solidcraft-macos-x86_64.dmg solidcraft-macos-universal.dmg \
+            solidcraft-linux-x86_64.AppImage solidcraft-linux-x86_64.deb solidcraft-linux-x86_64.rpm; do
             test -s "$f" || { echo "::error::missing version-less copy $f"; exit 1; }
           done
-          ls -l purecad-[!0-9]*
+          ls -l solidcraft-[!0-9]*
       - name: Checksums and notes
         run: |
           (cd artifacts && sha256sum -- * | tee SHA256SUMS.txt)
@@ -839,7 +852,7 @@ jobs:
           umask 077
           printf '%s\n' "$UPDATE_SIGNING_KEY" >"$RUNNER_TEMP/update.key"
           minisign -S -s "$RUNNER_TEMP/update.key" -m artifacts/SHA256SUMS.txt \
-            -x artifacts/SHA256SUMS.txt.minisig -t "PureCAD v$VERSION" </dev/null
+            -x artifacts/SHA256SUMS.txt.minisig -t "SolidCraft v$VERSION" </dev/null
           rm -f "$RUNNER_TEMP/update.key"
           if [ -n "$public_key" ]; then
             minisign -V -P "$public_key" -m artifacts/SHA256SUMS.txt -x artifacts/SHA256SUMS.txt.minisig
@@ -858,7 +871,7 @@ jobs:
           if [ -n "$prev" ]; then start=(--notes-start-tag "$prev"); fi
           # Stage all packages before publishing. Published tags are never replaced.
           gh release create "$tag" --draft --prerelease --latest=false \
-            --title "PureCAD v$VERSION (nightly)" --target "$GITHUB_SHA" \
+            --title "SolidCraft v$VERSION (nightly)" --target "$GITHUB_SHA" \
             --notes-file ../notes.md --generate-notes "${start[@]}" -- *
           gh release edit "$tag" --draft=false --prerelease --latest=false
           echo "### Published nightly: $tag (\`${GITHUB_SHA::9}\`)" >>"$GITHUB_STEP_SUMMARY"
@@ -887,7 +900,7 @@ jobs:
             while IFS= read -r asset; do
               if [ -n "$asset" ]; then gh release delete-asset "$tag" "$asset" --yes; fi
             done <<<"$assets"
-            gh release edit "$tag" --draft --title "PureCAD v$VERSION" \
+            gh release edit "$tag" --draft --title "SolidCraft v$VERSION" \
               --target "$GITHUB_SHA" --prerelease="$PRERELEASE"
             gh release upload "$tag" --clobber -- *
           else
@@ -895,12 +908,12 @@ jobs:
             start=()
             prev="$(gh release list --exclude-drafts --limit 30 --json tagName,publishedAt --jq 'sort_by(.publishedAt) | last | .tagName // empty')"
             if [ -n "$prev" ]; then start=(--notes-start-tag "$prev"); fi
-            gh release create "$tag" --draft --title "PureCAD v$VERSION" \
+            gh release create "$tag" --draft --title "SolidCraft v$VERSION" \
               --target "$GITHUB_SHA" --notes-file ../notes.md --generate-notes "${start[@]}" \
               "${pre[@]}" -- *
           fi
           {
-            echo "Draft **PureCAD v$VERSION** at \`${GITHUB_SHA::9}\`:"
+            echo "Draft **SolidCraft v$VERSION** at \`${GITHUB_SHA::9}\`:"
             echo
             sed 's/^/    /' SHA256SUMS.txt
           } >>"$GITHUB_STEP_SUMMARY"
@@ -944,7 +957,7 @@ jobs:
           channel=candidate
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then channel=edge; fi
           for arch in x86_64 aarch64; do
-            snapcraft upload --release="$channel" "purecad-$VERSION-linux-$arch.snap"
+            snapcraft upload --release="$channel" "solidcraft-$VERSION-linux-$arch.snap"
           done
           echo "Uploaded the snaps to the Snap Store's $channel channel." >>"$GITHUB_STEP_SUMMARY"
       - name: Keep the files (dry run)
