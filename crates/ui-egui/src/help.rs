@@ -45,10 +45,11 @@ pub(crate) fn diagnostics_for_session(
     let brand = solidcraft_ui_text::BRAND_NAME;
     let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     format!(
-        "{brand} {VERSION} ({COMMIT}, built {BUILD_DATE})\nOS: {} {}\nRenderer: {renderer}{}\nWindow: {}\nDesign: {} ({}, {}){}",
+        "{brand} {VERSION} ({COMMIT}, built {BUILD_DATE})\nOS: {} {}\nRenderer: {renderer}{}\n{}\nWindow: {}\nDesign: {} ({}, {}){}",
         std::env::consts::OS,
         std::env::consts::ARCH,
         gpu.map(|g| format!(", {g}")).unwrap_or_default(),
+        solidcraft_kernel::kernel_route().line(),
         if custom_titlebar { "custom title bar" } else { "system title bar" },
         session.doc.name,
         count(session.doc.features.len(), "feature", "features"),
@@ -350,6 +351,8 @@ mod tests {
         let app = SolveApp::new(solidcraft_engine::Session::default(), Default::default());
         let d = diagnostics(&app);
         assert!(d.contains(VERSION) && d.contains(std::env::consts::OS) && d.contains("Renderer: CPU"), "{d}");
+        // Which kernel makes the bodies, the default route included.
+        assert!(d.contains(&solidcraft_kernel::kernel_route().line()) && d.contains("Kernel: "), "{d}");
     }
 
     /// One feature and one body are counted in the singular (#9085), more in the plural.

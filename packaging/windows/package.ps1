@@ -8,7 +8,6 @@
     purecad-<version>-windows-<arch>-portable.zip   purecad.exe + purecad-cli.exe + licences
     purecad-cli-<version>-windows-<arch>.zip        the real CLI alone (the CLI-only download the
                                                        Python client fetches)
-    PureCAD-<version>-windows-<arch>.exe            the app alone (x64 only: a plain download)
     purecad-<version>-windows-policy-templates.zip  purecad.admx + en-US/purecad.adml for
                                                        Intune and Group Policy (x64 job only; the
                                                        templates are the same for every arch)
@@ -23,7 +22,7 @@
   Signing happens outside this script (the release workflow sends files to SignPath), so the work
   can be split in two phases with signing in between:
     -Phase stage     build, check, and copy the .exe files to the staging folder, then stop
-    -Phase package   make the MSI, portable zip and plain .exe from the staging folder as it is
+    -Phase package   make the MSI and portable zip from the staging folder as it is
                      now (holding the signed .exe files), without building again
   -Phase all (the default) does both, unsigned, as before.
 
@@ -43,7 +42,7 @@ param(
   [ValidateSet('x64', 'x86', 'arm64')] [string] $Arch = 'x64',
   [switch] $SkipBuild,
   [ValidateSet('all', 'stage', 'package')] [string] $Phase = 'all',
-  # Only the portable zip (purecad.exe + the CLI): no MSI, no plain .exe. For test builds.
+  # Only the portable zip (purecad.exe + the CLI): no MSI. For test builds.
   [switch] $PortableOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -100,6 +99,11 @@ if ($Phase -ne 'package') {
   Copy-Item (Join-Path $Bin 'purecad-cli-bundle.exe') (Join-Path $Stage 'purecad-cli.exe')
   Copy-Item (Join-Path $Bin 'purecad-cli.exe') (Join-Path $Stage 'purecad-cli-full.exe')
   foreach ($f in 'LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE', 'THIRD-PARTY-LICENSES.txt') { Copy-Item (Join-Path $Root $f) $Stage }
+  # The file types' document icons (purecad.wxs installs them in the icons folder).
+  New-Item -ItemType Directory -Force -Path (Join-Path $Stage 'icons') | Out-Null
+  foreach ($kind in 'part', 'assembly', 'drawing', 'drawing-template') {
+    Copy-Item (Join-Path $Root "assets/icons/documents/windows/exports/$kind.ico") (Join-Path $Stage 'icons')
+  }
 }
 $CheckDir = $Stage
 
@@ -213,13 +217,9 @@ if (-not $PortableOnly) {
   $Outputs += $PdbZip
 }
 
-# ---- the app as a plain download (x64) ---------------------------------------------------------
+# No raw PureCAD-<version>-windows-x64.exe since 0.58: standalone .exe installs update from the
+# portable zip's purecad.exe (docs/releasing.md).
 $Outputs += if ($PortableOnly) { @($Zip, $CliZip) } else { @($Msi, $Zip, $CliZip) }
-if ($Arch -eq 'x64' -and -not $PortableOnly) {
-  $Exe = Join-Path $Dist "PureCAD-$Version-windows-$Arch.exe"
-  Copy-Item (Join-Path $Stage 'purecad.exe') $Exe
-  $Outputs += $Exe
-}
 
 # ---- administrative templates (x64) ------------------------------------------------------------
 # packaging/windows/policies as it is: the .admx at the top and en-US\purecad.adml, the layout
