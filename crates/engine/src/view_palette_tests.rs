@@ -2,7 +2,7 @@
 //! while `purecad-cli snapshot`, MCP screenshots and thumbnails keep [`Palette::DEFAULT`].
 
 use super::*;
-use solidcore_record::Vec2;
+use cad_values::Vec2;
 use solidcraft_derive::json;
 use solidcraft_sketch::{LinkGeom, LinkKind, LinkSource};
 

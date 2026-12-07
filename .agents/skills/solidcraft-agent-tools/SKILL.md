@@ -11,6 +11,7 @@ description: "Use when running SolidCraft to see a change working, driving it th
   - `{"id":1,"method":"engine.execute","params":{"command":"solid.extrude","params":{"distance":20}}}`
   - `{"id":2,"method":"ui.start","params":{"command":"sketch.create"}}`, then `ui.click {x, y}`
   - `{"id":3,"method":"ui.screenshot","params":{"path":"/tmp/shot.png"}}`, then read the PNG
+- UI moved to modules: `ui.describe` gives each module's tree with stable node ids, `ui.intent` acts on them (Described UI in the protocol doc).
 - For UI work, look at the result. Without a window use `ui.render` or `purecad-cli snapshot`.
 - Headless: `purecad-cli run script.json --out part.step`, `purecad-cli eval design.sc`, `purecad-cli snapshot script.json --out shot.png`, `purecad-cli commands`.
 - Build with `CARGO_TARGET_DIR=<repo>/target`.

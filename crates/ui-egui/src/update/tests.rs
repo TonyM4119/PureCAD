@@ -190,7 +190,9 @@ fn release() -> Release {
         "purecad-linux-x86_64.flatpak",
         "purecad-linux-x86_64.rpm",
         "purecad-linux-x86_64.snap",
+        "purecad-macos-aarch64.dmg",
         "purecad-macos-universal.dmg",
+        "purecad-macos-x86_64.dmg",
         "purecad-windows-arm64-portable.zip",
         "purecad-windows-arm64.msi",
         "purecad-windows-x64-portable.zip",
@@ -237,7 +239,8 @@ fn each_installation_gets_its_own_file() {
     // The lone .exe updates from the portable zip (the same app, compressed).
     assert_eq!(name(InstallKind::WindowsExe, "x86_64").as_deref(), Some("purecad-windows-x64-portable.zip"));
     assert_eq!(name(InstallKind::WindowsExe, "aarch64").as_deref(), Some("purecad-windows-arm64-portable.zip"));
-    assert_eq!(name(InstallKind::MacApp("/A.app".into()), "aarch64").as_deref(), Some("purecad-macos-universal.dmg"));
+    assert_eq!(name(InstallKind::MacApp("/A.app".into()), "aarch64").as_deref(), Some("purecad-macos-aarch64.dmg"));
+    assert_eq!(name(InstallKind::MacApp("/A.app".into()), "x86_64").as_deref(), Some("purecad-macos-x86_64.dmg"));
     assert_eq!(name(InstallKind::Other, "x86_64"), None);
     assert_eq!(name(InstallKind::Deb, "riscv64"), None);
     // Download: the file, or the page when there is none or a package manager updates it.
@@ -264,7 +267,7 @@ fn each_installation_gets_its_own_file() {
 #[test]
 fn release_answers_are_checked() {
     let r = release();
-    assert_eq!((r.tag.as_str(), r.version(), r.assets.len()), ("v0.10.0", "0.10.0", 20));
+    assert_eq!((r.tag.as_str(), r.version(), r.assets.len()), ("v0.10.0", "0.10.0", 22));
     let bad = |v: Value| Release::parse(v.to_string().as_bytes()).is_err();
     assert!(bad(json!({"tag_name": "v0.11.0-rc.1", "prerelease": true})));
     assert!(bad(json!({"tag_name": "v0.11.0", "draft": true})));
