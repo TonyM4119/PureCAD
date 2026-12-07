@@ -180,6 +180,10 @@ function Assert-Machine([string] $Version) {
   Check (Test-Path $MachineMenu) 'all users: Start menu shortcut in ProgramData'
   Check ((Get-Command-Value 'HKLM:\Software\Classes\purecad\shell\open\command') -like '*--open-url*') 'all users: purecad:// under HKLM\Software\Classes'
   Check ((Get-Command-Value 'HKLM:\Software\Classes\.pcad') -eq 'Purecad.Design') 'all users: .pcad under HKLM\Software\Classes'
+  foreach ($type in @(@('.scprt', 'Purecad.Part', 'part'), @('.scasm', 'Purecad.Assembly', 'assembly'), @('.scdwg', 'Purecad.Drawing', 'drawing'), @('.scdwgt', 'Purecad.DrawingTemplate', 'drawing-template'))) {
+    Check ((Get-Command-Value "HKLM:\Software\Classes\$($type[0])") -eq $type[1]) "all users: $($type[0]) under HKLM\Software\Classes"
+    Check ((Get-Command-Value "HKLM:\Software\Classes\$($type[1])\DefaultIcon") -like "*purecad.exe*") "all users: $($type[1]) shows PureCAD's icon"
+  }
   Check ((Get-ItemProperty 'HKLM:\Software\PureCAD' -ErrorAction SilentlyContinue).InstallDir.TrimEnd('\') -ieq $MachineDir) 'all users: HKLM\Software\PureCAD InstallDir'
   Check ((Get-PathEntries 'Machine' $MachineDir) -eq 1) 'all users: install folder once on the system PATH'
   $v = Get-Installed 4
@@ -198,6 +202,10 @@ function Assert-User([string] $Version) {
   Check (Test-Path $UserMenu) "just for me: Start menu shortcut in the user's profile"
   Check ((Get-Command-Value 'HKCU:\Software\Classes\purecad\shell\open\command') -like '*--open-url*') 'just for me: purecad:// under HKCU\Software\Classes'
   Check ((Get-Command-Value 'HKCU:\Software\Classes\.pcad') -eq 'Purecad.Design') 'just for me: .pcad under HKCU\Software\Classes'
+  foreach ($type in @(@('.scprt', 'Purecad.Part', 'part'), @('.scasm', 'Purecad.Assembly', 'assembly'), @('.scdwg', 'Purecad.Drawing', 'drawing'), @('.scdwgt', 'Purecad.DrawingTemplate', 'drawing-template'))) {
+    Check ((Get-Command-Value "HKCU:\Software\Classes\$($type[0])") -eq $type[1]) "just for me: $($type[0]) under HKCU\Software\Classes"
+    Check ((Get-Command-Value "HKCU:\Software\Classes\$($type[1])\DefaultIcon") -like "*purecad.exe*") "just for me: $($type[1]) shows PureCAD's icon"
+  }
   Check ((Get-ItemProperty 'HKCU:\Software\PureCAD' -ErrorAction SilentlyContinue).InstallDir.TrimEnd('\') -ieq $UserDir) 'just for me: HKCU\Software\PureCAD InstallDir'
   Check ((Get-Command-Value 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\purecad.exe') -like "$UserDir*") 'just for me: App Paths under HKCU'
   Check ((Get-PathEntries 'User' $UserDir) -eq 1) "just for me: install folder once on the user's PATH"
@@ -209,6 +217,7 @@ function Assert-NoUser {
   Check (-not (Test-Path 'HKCU:\Software\Classes\purecad')) 'no purecad:// under HKCU'
   Check (-not (Test-Path 'HKCU:\Software\Classes\.pcad')) 'no .pcad under HKCU'
   Check (-not (Test-Path 'HKCU:\Software\Classes\Purecad.Design')) 'no Purecad.Design under HKCU'
+  Check (-not (Test-Path 'HKCU:\Software\Classes\.scprt')) 'no .scprt under HKCU'
   Check (-not (Test-Path $UserMenu)) "no Start menu shortcut in the user's profile"
   Check (-not (Test-Path 'HKCU:\Software\PureCAD')) 'no HKCU\Software\PureCAD'
   Check ((Get-PathEntries 'User' $UserDir) -eq 0) "not on the user's PATH"
