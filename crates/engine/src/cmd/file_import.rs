@@ -988,6 +988,25 @@ pub(crate) fn add_design_in(s: &mut Session, design: &solidcraft_io::NativeDesig
             }
             _ => (Vec::new(), Vec::new()),
         };
+        // The faces a construction feature or a sketch is made from are named, as the commands
+        // name a picked face, so they are found again when a body changes size; named here, where
+        // the features they belong to have their ids in this design (a face's name holds one).
+        match &mut kind {
+            FeatureKind::ConstructionPlane { plane } => {
+                s.refresh();
+                plane.name_picks(&s.model.state());
+            }
+            FeatureKind::ConstructionAxis { def } => {
+                s.refresh();
+                let st = s.model.state();
+                def.refs_mut().into_iter().for_each(|r| r.name_picks(&st));
+            }
+            FeatureKind::Sketch { plane: solidcraft_doc::PlaneRef::Face { at, name: name @ None, .. }, .. } => {
+                s.refresh();
+                *name = solidcraft_doc::naming::face_names_at(&s.model.state(), &[*at]).into_iter().next().filter(|n| !n.is_empty());
+            }
+            _ => {}
+        }
         // A sketch or plane named like one the design has is numbered, as a paste numbers it.
         // The features after it reach it by id or through `names`, so they follow the new name.
         let feature_name =

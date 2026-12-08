@@ -234,16 +234,9 @@ pub(crate) fn settle(
         let mut trial = doc.clone();
         let kinds = candidates(&mut trial, c, &all, &place, unit);
         let keep = trial.clone();
-        // A face it is made from is named, as PureCAD names a picked face, so it is found again
-        // when the body changes (a bigger disc moves its side face off the point picked).
-        let (before, _) = evaluated(&keep);
-        let st = before.state();
-        for mut kind in kinds {
-            match &mut kind {
-                FeatureKind::ConstructionPlane { plane } => plane.name_picks(&st),
-                FeatureKind::ConstructionAxis { def } => def.refs_mut().into_iter().for_each(|r| r.name_picks(&st)),
-                _ => {}
-            }
+        // (The faces it is made from are named once it is in the design it is opened into, where
+        // features take their final ids: a face's name holds its feature's id.)
+        for kind in kinds {
             let mut attempt = keep.clone();
             if let Some(f) = attempt.feature_mut(id) {
                 f.kind = kind;
