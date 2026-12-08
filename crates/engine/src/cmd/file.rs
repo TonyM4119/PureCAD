@@ -832,6 +832,22 @@ fn add_step_bytes(
         },
     };
     let freecad_history = not_rebuilt.is_some() && !f3d;
+    // Why a Fusion design's history was not rebuilt is also kept in the import's report, which
+    // its tooltip shows: the warning alone goes once its message is gone.
+    if let Some(why) = not_rebuilt.as_ref().filter(|_| f3d) {
+        std::sync::Arc::make_mut(&mut sf.import).report.issues.insert(
+            0,
+            solidcraft_doc::kernel::ImportIssue {
+                kind: solidcraft_doc::kernel::IssueKind::File,
+                item: None,
+                part: String::new(),
+                paths: Vec::new(),
+                faces: 0,
+                times: 1,
+                detail: why.clone(),
+            },
+        );
+    }
     sf.warnings.splice(0..0, not_rebuilt);
     let mut reply = add_read_step(s, path, name, options, sf, bytes, profiled)?;
     if freecad_history {
