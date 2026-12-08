@@ -532,6 +532,7 @@ pub(super) fn same_model_source(app: &SolveApp, document: &std::sync::Weak<solid
         annotations,
         welds,
         cam,
+        bend_notes,
         visibility,
         plugin_data,
     )
