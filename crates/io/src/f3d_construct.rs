@@ -154,6 +154,15 @@ fn candidates(doc: &mut Document, c: &Construct, all: &[Construct], place: &Hash
                     out.push(FeatureKind::ConstructionAxis { def: AxisDef::TwoPlanes { a, b } });
                 }
             }
+            fc::AxisDef::NormalToFace { face, point } => out.push(FeatureKind::ConstructionAxis {
+                def: AxisDef::NormalToFace { face: GeoRef::Face { at: v(*face), name: None }, point: GeoRef::Vertex { at: v(*point), edges: None } },
+            }),
+            fc::AxisDef::TwoPoints { a, b } => out.push(FeatureKind::ConstructionAxis {
+                def: AxisDef::TwoPoints { a: GeoRef::Vertex { at: v(*a), edges: None }, b: GeoRef::Vertex { at: v(*b), edges: None } },
+            }),
+            fc::AxisDef::Edge { at } => {
+                out.push(FeatureKind::ConstructionAxis { def: AxisDef::Edge { edge: GeoRef::Edge { at: v(*at), name: None } } })
+            }
             fc::AxisDef::Fixed => {}
         },
     }
@@ -225,7 +234,16 @@ pub(crate) fn settle(
         let mut trial = doc.clone();
         let kinds = candidates(&mut trial, c, &all, &place, unit);
         let keep = trial.clone();
-        for kind in kinds {
+        // A face it is made from is named, as PureCAD names a picked face, so it is found again
+        // when the body changes (a bigger disc moves its side face off the point picked).
+        let (before, _) = evaluated(&keep);
+        let st = before.state();
+        for mut kind in kinds {
+            match &mut kind {
+                FeatureKind::ConstructionPlane { plane } => plane.name_picks(&st),
+                FeatureKind::ConstructionAxis { def } => def.refs_mut().into_iter().for_each(|r| r.name_picks(&st)),
+                _ => {}
+            }
             let mut attempt = keep.clone();
             if let Some(f) = attempt.feature_mut(id) {
                 f.kind = kind;

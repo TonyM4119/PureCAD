@@ -75,6 +75,12 @@ pub enum AxisDef {
     ThroughFace { at: [f64; 3] },
     /// Where two planes meet.
     TwoPlanes { a: PlaneBase, b: PlaneBase },
+    /// Square to a face (a point on it, mm) through a point (mm).
+    NormalToFace { face: [f64; 3], point: [f64; 3] },
+    /// Through two points (mm): a body's corners, where the file names them.
+    TwoPoints { a: [f64; 3], b: [f64; 3] },
+    /// Along a body's straight edge, through a point on it (mm).
+    Edge { at: [f64; 3] },
     /// Kept where the file puts it.
     Fixed,
 }
@@ -168,6 +174,41 @@ fn axis(a: &ConstructionAxisDetail, wants_history: &mut bool) -> Option<Construc
                 },
                 _ => AxisDef::Fixed,
             },
+            Some("ConstructionAxisEdgeDefinition") => match other("edgeEntity") {
+                Some(Reference::Edge(e)) => match e.mid_point.or(e.point) {
+                    Some(p) => AxisDef::Edge { at: p.map(|v| v * MM) },
+                    None => {
+                        *wants_history = true;
+                        AxisDef::Fixed
+                    }
+                },
+                _ => AxisDef::Fixed,
+            },
+            Some("ConstructionAxisTwoPointDefinition") => {
+                match (other("pointEntityOne").and_then(|r| point_of(&r)), other("pointEntityTwo").and_then(|r| point_of(&r))) {
+                    (Some(a), Some(b)) => AxisDef::TwoPoints { a, b },
+                    _ => AxisDef::Fixed,
+                }
+            }
+            Some(kind @ ("ConstructionAxisNormalToFaceAtPointDefinition" | "ConstructionAxisPerpendicularAtPointDefinition")) => {
+                let face = match other("face") {
+                    Some(Reference::Face(f)) => f.point_on_face.or(f.point).map(|p| p.map(|v| v * MM)),
+                    _ => None,
+                };
+                let point = if kind == "ConstructionAxisPerpendicularAtPointDefinition" {
+                    d.other.get("point").and_then(|v| serde_json::from_value::<[f64; 3]>(v.clone()).ok()).map(|p| p.map(|v| v * MM))
+                } else {
+                    other("pointEntity").and_then(|r| point_of(&r))
+                };
+                match (face, point) {
+                    (Some(face), Some(point)) => AxisDef::NormalToFace { face, point },
+                    (None, _) => {
+                        *wants_history = true;
+                        AxisDef::Fixed
+                    }
+                    _ => AxisDef::Fixed,
+                }
+            }
             Some("ConstructionAxisTwoPlaneDefinition") => {
                 match (plane_base(other("planarEntityOne").as_ref(), wants_history), plane_base(other("planarEntityTwo").as_ref(), wants_history)) {
                     (Some(a), Some(b)) => AxisDef::TwoPlanes { a, b },
@@ -200,6 +241,15 @@ fn plane_base(r: Option<&Reference>, wants_history: &mut bool) -> Option<PlaneBa
         }
         _ => None,
     }
+}
+
+/// Where a point the file names is (mm): a body's corner, or a point on a face or edge.
+fn point_of(r: &Reference) -> Option<[f64; 3]> {
+    let p = match r {
+        Reference::Vertex(f) | Reference::Edge(f) | Reference::Face(f) => f.point.or(f.point_on_face).or(f.mid_point)?,
+        _ => return None,
+    };
+    Some(p.map(|v| v * MM))
 }
 
 /// An origin axis or a construction axis.
@@ -340,6 +390,40 @@ mod tests {
             }
         );
         assert!(c.iter().all(|c| !c.wants_history));
+    }
+
+    #[test]
+    fn the_other_axis_methods_are_read_too() {
+        let json = r#"{"timeline": {"items": [
+            {"index": 0, "name": "Axis1", "objectType": "ConstructionAxis", "detail": {
+                "definition": {"_type": "ConstructionAxisEdgeDefinition", "edgeEntity": {"kind": "edge", "mid_point": [1, 0, 0.5]}},
+                "geometry": {"origin": [1, 0, 0], "direction": [0, 0, 1]}}},
+            {"index": 1, "name": "Axis2", "objectType": "ConstructionAxis", "detail": {
+                "definition": {"_type": "ConstructionAxisTwoPointDefinition",
+                    "pointEntityOne": {"kind": "vertex", "point": [0, 0, 0]}, "pointEntityTwo": {"kind": "vertex", "point": [1, 1, 0]}},
+                "geometry": {"origin": [0, 0, 0], "direction": [1, 1, 0]}}},
+            {"index": 2, "name": "Axis3", "objectType": "ConstructionAxis", "detail": {
+                "definition": {"_type": "ConstructionAxisPerpendicularAtPointDefinition",
+                    "face": {"kind": "face", "point_on_face": [0.2, 0.3, 1]}, "point": [0.5, 0.5, 1]},
+                "geometry": {"origin": [0.5, 0.5, 1], "direction": [0, 0, 1]}}}
+        ]}}"#;
+        let dump = Dump::from_json(json).unwrap_or_else(|e| panic!("{e}"));
+        let defs: Vec<AxisDef> = crate::extrude::features(&dump)
+            .unwrap_or_else(|e| panic!("{e}"))
+            .into_iter()
+            .filter_map(|f| match f {
+                crate::extrude::Feature::Construct(Construct { kind: ConstructKind::Axis { def, .. }, .. }) => Some(def),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            defs,
+            [
+                AxisDef::Edge { at: [10.0, 0.0, 5.0] },
+                AxisDef::TwoPoints { a: [0.0; 3], b: [10.0, 10.0, 0.0] },
+                AxisDef::NormalToFace { face: [2.0, 3.0, 10.0], point: [5.0, 5.0, 10.0] },
+            ]
+        );
     }
 
     #[test]

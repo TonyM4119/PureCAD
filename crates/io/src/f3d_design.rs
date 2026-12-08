@@ -250,11 +250,17 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
                     doc
                 } else {
                     let mut on = doc.clone();
+                    // Each face named, as PureCAD names a picked face, so the sketch finds it
+                    // again when the body changes size.
+                    let mut before = solidcraft_doc::Model::new();
+                    before.evaluate(&doc);
+                    let st = before.state();
                     for (id, at) in &faces {
                         if let Some(FeatureKind::Sketch { plane, .. }) = on.feature_mut(*id).map(|f| &mut f.kind)
                             && let PlaneRef::Custom { plane: drawn } = plane
                         {
-                            *plane = PlaneRef::Face { plane: *drawn, at: *at, name: None, anchor: None };
+                            let name = solidcraft_doc::naming::face_names_at(&st, &[*at]).into_iter().next().filter(|n| !n.is_empty());
+                            *plane = PlaneRef::Face { plane: *drawn, at: *at, name, anchor: None };
                         }
                     }
                     let mut model = solidcraft_doc::Model::new();
