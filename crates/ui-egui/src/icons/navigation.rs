@@ -1,7 +1,7 @@
 //! Navigation drawing definitions. Camera projection and picking remain in the UI widgets.
 use cad_geom::det::DetMath;
+use cad_values::Vec3;
 use egui::{Color32, FontId, Pos2, Rect, Shape, Stroke, pos2, vec2};
-use solidcore_record::Vec3;
 use solidcraft_engine::geom::Ring;
 use solidcraft_theme::Tokens;
 pub(crate) struct Facet {

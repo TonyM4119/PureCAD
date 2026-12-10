@@ -12,7 +12,10 @@
 //! and keep its operations; it gives back toolpaths, findings and G-code.
 //! Lengths are millimetres and feeds millimetres per minute throughout;
 //! a post-processor writes inches when asked.
-
+// PureCAD: the CAM crate keeps the platform's maths (std sin, cos, hypot, ...) that SolidCraft
+// 0.60 bans in app crates (clippy.toml, #13866), so toolpaths and G-code stay exactly as
+// before. Moving CAM to cad_geom::det (the same bits on every platform) is the owner's call.
+#![allow(clippy::disallowed_methods)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 

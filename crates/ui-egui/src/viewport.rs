@@ -14151,7 +14151,7 @@ fn origin_marker(painter: &egui::Painter, at: Pos2, fill: Color32, stroke: Strok
         let mut pts = vec![at];
         pts.extend((0..=8).map(|i| {
             let a = start - std::f32::consts::FRAC_PI_2 * (i as f32 / 8.0);
-            at + vec2(a.cos(), a.sin()) * R
+            at + vec2(a.det_cos(), a.det_sin()) * R
         }));
         painter.add(egui::Shape::convex_polygon(pts, stroke.color, Stroke::NONE));
     }

@@ -6,6 +6,8 @@
 //! its tool and the stock box). The stock is cut here, for display only, on the CAM crate's height
 //! map ([`cam::stock::HeightMap`]): forward play cuts each move once as the tool reaches it; going
 //! back starts again from the uncut stock.
+// PureCAD: CAM keeps the platform's maths, as crates/cam does (see its lib.rs).
+#![allow(clippy::disallowed_methods)]
 
 use egui::{Color32, Pos2, Rect, Stroke, vec2};
 use serde_json::Value;

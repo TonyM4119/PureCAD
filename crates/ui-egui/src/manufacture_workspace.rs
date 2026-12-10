@@ -25,7 +25,7 @@ pub fn enter(app: &mut SolveApp) -> Result<(), String> {
     }
     app.ui.tab = "CAM MILLING".into();
     app.ui.ribbon_context = None;
-    app.ui.sketch_return_tab = None;
+    app.ui.mode_return_tab = None;
     Ok(())
 }
 
