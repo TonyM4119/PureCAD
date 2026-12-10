@@ -278,11 +278,14 @@ enum Verdict {
     Custom,
 }
 
-/// Whether `command` runs a SolidCraft CLI (under this name or the pre-rename one).
+/// Whether `command` runs a SolidCraft CLI (under this name or the pre-rename one), or is the
+/// SolidCraft app's own executable. Older `mcp setup` runs under a package's launcher wrote the
+/// app's executable (`solidcraft.exe`), which opens the window instead of serving MCP (#29089):
+/// such an entry is ours and stale, so a later setup corrects it.
 fn is_solidcraft_cli(command: &str) -> bool {
     let name = command.rsplit(['/', '\\']).next().unwrap_or(command).to_ascii_lowercase();
     let stem = name.strip_suffix(".exe").unwrap_or(&name);
-    stem == "purecad-cli"
+    stem == "purecad-cli" || stem == "purecad"
 }
 
 /// The command and arguments of an entry, whether it spells them as `command` + `args` or as
@@ -888,6 +891,15 @@ mod tests {
         // Another program under that name: theirs.
         let other = r#"{"mcpServers": {"purecad": {"command": "node", "args": ["mcp"]}}}"#;
         assert_eq!(edit(other, Shape::McpServers).1, [("purecad", Change::Custom)]);
+        // The app's own executable, as `mcp setup` under a package's launcher wrote it (#29089):
+        // ours and stale, so it is corrected to the CLI.
+        for app in [r"C:\\Pkg\\purecad.exe", "/Applications/PureCAD.app/Contents/MacOS/PureCAD"] {
+            let wrong = format!(r#"{{"mcpServers": {{"purecad": {{"command": "{app}", "args": ["mcp"]}}}}}}"#);
+            let (t, c) = edit(&wrong, Shape::McpServers);
+            assert_eq!(c, [("purecad", Change::Updated)], "{app}");
+            let v: Value = serde_json::from_str(&t).unwrap();
+            assert_eq!(v["mcpServers"]["purecad"]["command"], EXE, "{app}");
+        }
         // Already right: the text is untouched.
         let same = format!(r#"{{"mcpServers": {{"purecad": {{"command": "{EXE}", "args": ["mcp"]}}}}}}"#);
         let (t, c) = edit(&same, Shape::McpServers);
