@@ -530,7 +530,7 @@ jobs:
     # Blacksmith, like every other job. SignPath only signs builds from GitHub-hosted runners, so
     # its steps stay off (WINDOWS_SIGNING=off) until Azure Artifact Signing replaces it.
     runs-on: blacksmith-16vcpu-windows-2025
-    # The installer icon is the committed assets/icons/app/windows/exports/solidcraft.ico.
+    # The installer icon is the committed assets/icons/app/windows/exports/purecad.ico.
     # actions: read lets the SignPath action read this job's details and fetch the uploaded
     # artifact with GITHUB_TOKEN (the workflow default above grants contents: read only).
     permissions:

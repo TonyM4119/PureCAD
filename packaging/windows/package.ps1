@@ -81,12 +81,12 @@ if (-not $SkipBuild -and $Phase -ne 'package') {
   # proc-macros are unaffected.
   $flagVar = 'CARGO_TARGET_' + ($Target.ToUpper() -replace '-', '_') + '_RUSTFLAGS'
   [Environment]::SetEnvironmentVariable($flagVar, '-C target-feature=+crt-static')
-  # One invocation for the app, the real CLI and its launcher (solidcraft-cli-bundle). Cargo unifies
+  # One invocation for the app, the real CLI and its launcher (purecad-cli-bundle). Cargo unifies
   # features per invocation, so the app's eframe turns on wgpu's GL backend in the CLI too; both
   # delay-load opengl32.dll (their build.rs), which the import check below holds them to. Building
   # the CLI in a second invocation without the app compiled most of the workspace again: 20 of the
   # x64 release job's 53 minutes (0.59).
-  Invoke-Native "cargo build app, CLI and launcher ($Target)" { cargo build --release --locked -p solidcraft -p solidcraft-cli --bins --target $Target }
+  Invoke-Native "cargo build app, CLI and launcher ($Target)" { cargo build --release --locked -p purecad -p purecad-cli --bins --target $Target }
 }
 $Bin = Join-Path $TargetDir "$Target\release"
 $Stage = Join-Path $TargetDir "windows-package\$Arch"
