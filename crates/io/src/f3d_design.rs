@@ -411,7 +411,13 @@ fn build(
                             (F3dThinSide::One, false) | (F3dThinSide::Two, true) => solidcraft_doc::ThinSide::Inside,
                             _ => solidcraft_doc::ThinSide::Outside,
                         };
-                        Some(solidcraft_doc::ThinWall { curves, thickness: Expr::from(unit.length(t.thickness).as_str()), side, thickness2: None })
+                        Some(solidcraft_doc::ThinWall {
+                            curves,
+                            thickness: Expr::from(unit.length(t.thickness).as_str()),
+                            side,
+                            thickness2: None,
+                            whole_curves: false,
+                        })
                     }
                     None => None,
                 };
@@ -442,6 +448,7 @@ fn build(
                     symmetric,
                     convention: solidcraft_doc::RevolveConvention::SketchNormal,
                     join_profile_arcs: false,
+                    join_profile_curves: false,
                     to: None,
                 }
             }
