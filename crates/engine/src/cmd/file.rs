@@ -832,24 +832,18 @@ fn add_step_bytes(
         },
     };
     let freecad_history = not_rebuilt.is_some() && !f3d;
-    // Why a Fusion design's history was not rebuilt is also kept in the import's report, which
-    // its tooltip shows: the warning alone goes once its message is gone.
-    if let Some(why) = not_rebuilt.as_ref().filter(|_| f3d) {
-        std::sync::Arc::make_mut(&mut sf.import).report.issues.insert(
-            0,
-            solidcraft_doc::kernel::ImportIssue {
-                kind: solidcraft_doc::kernel::IssueKind::File,
-                item: None,
-                part: String::new(),
-                paths: Vec::new(),
-                faces: 0,
-                times: 1,
-                detail: why.clone(),
-            },
-        );
-    }
+    // Why a Fusion design's history was not rebuilt, in the import's name too: the warning
+    // alone goes once its message does (another prompt can replace it), and the import
+    // re-reads its shapes, so a note in its report does not last.
+    let f3d_why =
+        not_rebuilt.as_deref().filter(|_| f3d).and_then(|w| w.rsplit_once("instead: ")).map(|(_, why)| why.chars().take(240).collect::<String>());
     sf.warnings.splice(0..0, not_rebuilt);
     let mut reply = add_read_step(s, path, name, options, sf, bytes, profiled)?;
+    if let (Some(why), Some(id)) = (f3d_why, reply.get("feature").and_then(Value::as_u64))
+        && let Some(f) = s.doc_mut().feature_mut(id)
+    {
+        f.name = format!("{} [not rebuilt: {why}]", f.name);
+    }
     if freecad_history {
         add_file_sketches(s, solidcraft_io::native_cad_sketches(bytes, path), &mut reply);
     } else if f3d {
