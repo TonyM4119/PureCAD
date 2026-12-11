@@ -6052,7 +6052,7 @@ mod exporters {
         }
         // The flat-face mode is SolidCraft's mesh control too: refused, not dropped (#24520).
         let e = s.execute("file.export", &json!({"path": at(&root, "c.smp"), "flat_faces": "compact"})).unwrap_err().to_string();
-        assert!(e.contains("`flat_faces` is for SolidCraft's own formats"), "{e}");
+        assert!(e.contains("`flat_faces` is for PureCAD's own formats"), "{e}");
         assert_eq!(files(&root), ["bracket.smp", "copy.json", "own.json"]);
         // A disabled plugin writes nothing.
         s.disabled_plugins.insert("smp".into());

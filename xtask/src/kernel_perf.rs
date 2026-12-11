@@ -1161,7 +1161,7 @@ pub(crate) fn reproduce(case: &str) -> String {
 fn reproduce_against(case: &str, nightly_base: Option<&str>) -> String {
     format!(
         "{}      # the gate, as CI ran it\n\
-         SOLIDCRAFT_PROFILE=1 target/profiling/solidcraft-cli kernel-cases tests/kernel-cases/{case}      # where its time goes (and target/perf-base/target/profiling/ for main's)",
+         SOLIDCRAFT_PROFILE=1 target/profiling/purecad-cli kernel-cases tests/kernel-cases/{case}      # where its time goes (and target/perf-base/target/profiling/ for main's)",
         perf_command(case, nightly_base)
     )
 }

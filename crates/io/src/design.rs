@@ -1254,7 +1254,7 @@ fn hash_plain_json_content(bytes: &[u8]) -> Result<String> {
     // Plain designs have no cache entries. Ignore layout of JSON text and object order.
     let doc: Value = serde_json::from_slice(bytes).map_err(invalid)?;
     if !doc.get("format").and_then(Value::as_str).is_some_and(|f| solidcraft_doc::format::version_of(f).is_some()) {
-        return Err(invalid("this JSON is not a SolidCraft design"));
+        return Err(invalid("this JSON is not a PureCAD design"));
     }
     let mut hash = Sha256::new();
     hash.update(b"json\0");
@@ -1301,7 +1301,7 @@ impl ComponentLinks {
     fn paths(self) -> Result<Vec<String>> {
         // The design reader also accepts untagged format 1 documents.
         if self.format.as_deref().is_some_and(|tag| solidcraft_doc::format::version_of(tag).is_none_or(|n| n == 0)) {
-            return Err(invalid("this file is not a SolidCraft design"));
+            return Err(invalid("this file is not a PureCAD design"));
         }
         Ok(self.links.into_values().map(|link| link.path).collect())
     }
