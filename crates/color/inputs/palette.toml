@@ -127,14 +127,14 @@ light = "#e0b200"
 dark  = "#c6a800"
 
 [accents.sketch.active-1]
-light = "#bfe2cc"
-dark  = "#7ab792"
+light = "#c4dcf7"
+dark  = "#6fa6e6"
 [accents.sketch.active-2]
-light = "#439a65"
-dark  = "#3a965e"
+light = "#3f86dc"
+dark  = "#3b82d6"
 [accents.sketch.active-3]
-light = "#057f45"
-dark  = "#128d45"
+light = "#1f6fd1"
+dark  = "#2f7ad8"
 
 [accents.constraint.active-1]
 light = "#f0cfca"

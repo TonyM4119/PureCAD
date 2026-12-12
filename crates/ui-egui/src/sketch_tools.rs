@@ -3026,11 +3026,27 @@ fn offset_pair(sk: &solidcraft_engine::sketch::Sketch, a: usize, b: usize) -> bo
         Some(solidcraft_engine::sketch::CurveKind::Line { a, b }) => [Some(*a), Some(*b)],
         _ => [None, None],
     };
-    sk.constraints.iter().any(|k| match k.kind {
-        solidcraft_engine::sketch::ConstraintKind::PointLineDistance { p, l, .. } => {
-            (l == a && ends(b).contains(&Some(p))) || (l == b && ends(a).contains(&Some(p)))
-        }
-        _ => false,
+    let id = |ci: usize| sk.curves.get(ci).map(|c| c.id.as_str());
+    let chained = |src: usize, out: usize| {
+        let (Some(src), Some(out)) = (id(src), id(out)) else { return false };
+        sk.offsets.iter().any(|ch| ch.sources.iter().any(|(s, _)| s == src) && ch.owns_output(out))
+    };
+    chained(a, b)
+        || chained(b, a)
+        || sk.constraints.iter().any(|k| match k.kind {
+            solidcraft_engine::sketch::ConstraintKind::PointLineDistance { p, l, .. } => {
+                (l == a && ends(b).contains(&Some(p))) || (l == b && ends(a).contains(&Some(p)))
+            }
+            _ => false,
+        })
+}
+
+/// Whether a line is already held horizontal or vertical: a parallel between two such lines
+/// says nothing their own glyphs do not, so PureCAD leaves its glyph out (a rectangle shows
+/// only its horizontal and vertical glyphs).
+fn on_axis(sk: &solidcraft_engine::sketch::Sketch, ci: usize) -> bool {
+    sk.constraints.iter().any(|k| {
+        matches!(k.kind, solidcraft_engine::sketch::ConstraintKind::Horizontal { l } | solidcraft_engine::sketch::ConstraintKind::Vertical { l } if l == ci)
     })
 }
 
@@ -3044,7 +3060,7 @@ fn glyph_constraints(sk: &solidcraft_engine::sketch::Sketch) -> impl Iterator<It
         // dimension says it all, so the parallel glyph is left out (as other CAD tools show an
         // offset), keeping the sketch clear.
         if let solidcraft_engine::sketch::ConstraintKind::Parallel { a, b } = c.kind
-            && offset_pair(sk, a, b)
+            && (offset_pair(sk, a, b) || (on_axis(sk, a) && on_axis(sk, b)))
         {
             return false;
         }
@@ -3291,7 +3307,7 @@ fn glyphs(app: &SolveApp, painter: &egui::Painter, proj: &Proj, hover: Option<Po
             let r = egui::Rect::from_center_size(*sp, egui::vec2(glyph, glyph));
             painter.rect_filled(r, tk.radius_sm.saturating_sub(1), if lit { tk.accent_soft } else { tk.glyph_bg });
             painter.rect_stroke(r, tk.radius_sm.saturating_sub(1), Stroke::new(1.0, if lit { col } else { tk.glyph_edge }), egui::StrokeKind::Inside);
-            crate::icons::paint_icon(painter, r.shrink(1.0 * scale), "c_fix", f32::from(col.a()) / 255.0);
+            crate::icons::paint_ink(painter, r.shrink(1.0 * scale), "c_fix", col);
             drawn_fixed.push((id.clone(), *sp));
             continue;
         }
@@ -3334,7 +3350,7 @@ fn glyphs(app: &SolveApp, painter: &egui::Painter, proj: &Proj, hover: Option<Po
             }
         });
         if let Some(icon) = pattern_icon.or_else(|| glyph_icon(c.kind.name())) {
-            crate::icons::paint_icon(painter, r.shrink(1.0 * scale), icon, f32::from(col.a()) / 255.0);
+            crate::icons::paint_ink(painter, r.shrink(1.0 * scale), icon, col);
         }
         drawn.push((id.clone(), *sp));
     }
