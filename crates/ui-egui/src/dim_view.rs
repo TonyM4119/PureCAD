@@ -2064,6 +2064,10 @@ pub fn show(app: &mut SolveApp, ui: &egui::Ui, painter: &egui::Painter, proj: &P
 /// PureCAD: for a distance between an offset copy and the line it came from, whether the copy is
 /// the measured line (else it is the line the measured point ends).
 fn offset_dimension(sk: &solidcraft_engine::sketch::Sketch, k: &ConstraintKind) -> Option<bool> {
+    // The Offset tool's own dimension runs from the source (p0) to the copy (p1).
+    if let ConstraintKind::OffsetDistance { .. } = *k {
+        return Some(false);
+    }
     let ConstraintKind::PointLineDistance { p, l, .. } = *k else { return None };
     let ends =
         |ci: usize| matches!(sk.curves.get(ci).map(|c| &c.kind), Some(solidcraft_engine::sketch::CurveKind::Line { a, b }) if *a == p || *b == p);
