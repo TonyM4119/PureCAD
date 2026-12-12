@@ -39,11 +39,17 @@ pub struct Starting<T> {
     total: usize,
     /// Work that runs beside the app, asked each logic call until it says it is done.
     beside: Vec<Step<T>>,
+    /// The fewest seconds the page stays up once it shows, so a fast start can still be read.
+    at_least: f64,
+    /// When (egui's clock) a frame first showed the page.
+    shown_at: Option<f64>,
+    /// The steps are done but the page stays up for [`Self::at_least`].
+    holding: bool,
 }
 
 impl<T> Default for Starting<T> {
     fn default() -> Self {
-        Self { steps: VecDeque::new(), shown: false, total: 0, beside: Vec::new() }
+        Self { steps: VecDeque::new(), shown: false, total: 0, beside: Vec::new(), at_least: 0.0, shown_at: None, holding: false }
     }
 }
 
@@ -79,6 +85,19 @@ impl<T> Starting<T> {
         self
     }
 
+    /// Keep the page up for at least `seconds` after it first shows, even when the steps finish
+    /// sooner. The steps still run as fast as they can meanwhile.
+    #[must_use]
+    pub fn at_least(mut self, seconds: f64) -> Self {
+        self.at_least = seconds.max(0.0);
+        self
+    }
+
+    /// Whether the page shows this frame: steps are left, or it is held up for its least time.
+    pub fn showing(&self) -> bool {
+        !self.done() || self.holding
+    }
+
     /// Whether every step has run: the app draws itself.
     pub fn done(&self) -> bool {
         self.steps.is_empty()
@@ -96,8 +115,10 @@ impl<T> Starting<T> {
         let hidden = ctx.input(|i| i.viewport().visible() == Some(false));
         if !self.shown && !hidden {
             self.shown = true;
+            self.shown_at = Some(ctx.input(|i| i.time));
+            self.holding = self.done() && self.at_least > 0.0;
             ctx.request_repaint();
-            return !self.done();
+            return self.showing();
         }
         self.shown = true;
         self.beside.retain_mut(|step| !step(target, ctx));
@@ -113,7 +134,14 @@ impl<T> Starting<T> {
             }
         }
         if self.done() {
-            return false;
+            let now = ctx.input(|i| i.time);
+            let left = self.shown_at.map_or(0.0, |at| at + self.at_least - now);
+            self.holding = !hidden && left > 0.0;
+            if !self.holding {
+                return false;
+            }
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(left.min(WAIT_FRAME.as_secs_f64())));
+            return true;
         }
         if waiting {
             // A few frames a second keep the bar moving; drawing flat out would take the GPU (or a
@@ -310,6 +338,26 @@ mod tests {
         );
         output.textures_delta.clear();
         (still, texts(&output))
+    }
+
+    /// A least time keeps the page up after a fast start, until egui's clock passes it.
+    #[test]
+    fn a_least_time_holds_the_page_after_the_steps_are_done() {
+        let ctx = egui::Context::default();
+        let mut starting = Starting::<Vec<&'static str>>::default().then("", |log, _| log.push("only")).at_least(2.0);
+        let mut log = Vec::new();
+        let at = |time: f64, starting: &mut Starting<Vec<&'static str>>, log: &mut Vec<&'static str>| {
+            let mut still = false;
+            let _ = ctx.run_ui(egui::RawInput { time: Some(time), ..Default::default() }, |ui| still = starting.logic(log, ui.ctx()));
+            still
+        };
+        assert!(at(0.0, &mut starting, &mut log), "the first frame shows the page");
+        assert!(at(0.1, &mut starting, &mut log), "the step ran, the page is held");
+        assert_eq!(log, ["only"]);
+        assert!(starting.done() && starting.showing());
+        assert!(at(1.5, &mut starting, &mut log));
+        assert!(!at(2.1, &mut starting, &mut log), "past the least time the app draws");
+        assert!(!starting.showing());
     }
 
     /// The first frame (the one that shows the window) is drawn before any step runs, however

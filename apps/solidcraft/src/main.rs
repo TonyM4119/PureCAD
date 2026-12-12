@@ -507,7 +507,7 @@ impl eframe::App for App {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             }
         }
-        if !self.setup.done() {
+        if self.setup.showing() {
             let _language = self.solve.prepare_text(ui.ctx());
             self.setup.ui(ui);
             return;
@@ -2634,7 +2634,9 @@ fn main() -> eframe::Result {
         let opening = sample || !files.is_empty();
         // Driven over the control channel, the app still waits for it before it takes commands:
         // clients take pictures of the view as soon as they are connected.
-        let mut setup = solidcraft_ui_egui::starting::Starting::default();
+        // The splash stays up for at least 2 seconds so it can be read on a fast machine; not when
+        // driven over the control channel, where clients wait for the first frame.
+        let mut setup = solidcraft_ui_egui::starting::Starting::default().at_least(if control_port.is_some() { 0.0 } else { 2.0 });
         if let Some(gpu_setup) = gpu_setup {
             if control_port.is_some() {
                 setup = setup.until("", move |a: &mut App, ctx| view_step(a, ctx, &gpu_setup));
