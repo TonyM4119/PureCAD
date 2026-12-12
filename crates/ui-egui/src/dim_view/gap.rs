@@ -28,6 +28,15 @@ impl Curves {
     }
 }
 
+/// `run` split into the parts outside `hole`: a dimension's lines broken around its value.
+pub(crate) fn outside_rect(run: &[Pos2], hole: egui::Rect) -> Vec<Vec<Pos2>> {
+    let line: Vec<[f64; 2]> = run.iter().copied().map(to_point).collect();
+    solidcraft_engine::geom::dimension_gap::outside_rect(&line, to_point(hole.min), to_point(hole.max))
+        .into_iter()
+        .map(|run| run.into_iter().map(|p| Pos2::new(p[0] as f32, p[1] as f32)).collect())
+        .collect()
+}
+
 fn to_point(p: Pos2) -> [f64; 2] {
     [f64::from(p.x), f64::from(p.y)]
 }

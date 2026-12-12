@@ -3021,7 +3021,39 @@ fn sketch_span_px(ss: &solidcraft_engine::doc::SolvedSketch, proj: &Proj) -> f32
 /// meet, and a pattern's constraints once, on its first instance.
 /// Whether lines `a` and `b` are an offset pair: a point of one is dimensioned from the other
 /// line (what Offset, and its release for Extend and Trim, leaves).
-fn offset_pair(sk: &solidcraft_engine::sketch::Sketch, a: usize, b: usize) -> bool {
+/// A constraint glyph's icon in `r`, in the Preferences style: flat in `col`; outlined (the icon
+/// in the halo colour, edged in `col`); or flat on a small tile of the halo colour.
+fn paint_glyph(
+    painter: &egui::Painter,
+    r: egui::Rect,
+    scale: f32,
+    icon: &str,
+    col: egui::Color32,
+    style: crate::prefs::ConstraintGlyphStyle,
+    tk: &solidcraft_theme::Tokens,
+) {
+    use crate::prefs::ConstraintGlyphStyle;
+    let inner = r.shrink(1.0 * scale);
+    match style {
+        ConstraintGlyphStyle::Flat => crate::icons::paint_ink(painter, inner, icon, col),
+        ConstraintGlyphStyle::Outlined => {
+            // The edge: the icon drawn a pixel out all round, then the icon itself in white.
+            let d = 0.9 * scale.max(1.0);
+            for (dx, dy) in [(-d, 0.0), (d, 0.0), (0.0, -d), (0.0, d), (-d, -d), (d, -d), (-d, d), (d, d)] {
+                crate::icons::paint_ink(painter, inner.translate(egui::vec2(dx, dy)), icon, col);
+            }
+            crate::icons::paint_ink(painter, inner, icon, tk.sketch_halo.gamma_multiply(f32::from(col.a()) / 255.0));
+        }
+        ConstraintGlyphStyle::Tile => {
+            let tile = r.expand(2.0 * scale);
+            painter.rect_filled(tile, 3.0 * scale, tk.sketch_halo.gamma_multiply(0.92 * f32::from(col.a()) / 255.0));
+            painter.rect_stroke(tile, 3.0 * scale, egui::Stroke::new(1.0, col.gamma_multiply(0.55)), egui::StrokeKind::Inside);
+            crate::icons::paint_ink(painter, inner, icon, col);
+        }
+    }
+}
+
+pub(crate) fn offset_pair(sk: &solidcraft_engine::sketch::Sketch, a: usize, b: usize) -> bool {
     let ends = |ci: usize| match sk.curves.get(ci).map(|c| &c.kind) {
         Some(solidcraft_engine::sketch::CurveKind::Line { a, b }) => [Some(*a), Some(*b)],
         _ => [None, None],
@@ -3307,7 +3339,7 @@ fn glyphs(app: &SolveApp, painter: &egui::Painter, proj: &Proj, hover: Option<Po
             let r = egui::Rect::from_center_size(*sp, egui::vec2(glyph, glyph));
             painter.rect_filled(r, tk.radius_sm.saturating_sub(1), if lit { tk.accent_soft } else { tk.glyph_bg });
             painter.rect_stroke(r, tk.radius_sm.saturating_sub(1), Stroke::new(1.0, if lit { col } else { tk.glyph_edge }), egui::StrokeKind::Inside);
-            crate::icons::paint_ink(painter, r.shrink(1.0 * scale), "c_fix", col);
+            paint_glyph(painter, r, scale, "c_fix", col, app.preferences.constraint_glyph_style, &tk);
             drawn_fixed.push((id.clone(), *sp));
             continue;
         }
@@ -3350,9 +3382,39 @@ fn glyphs(app: &SolveApp, painter: &egui::Painter, proj: &Proj, hover: Option<Po
             }
         });
         if let Some(icon) = pattern_icon.or_else(|| glyph_icon(c.kind.name())) {
-            crate::icons::paint_ink(painter, r.shrink(1.0 * scale), icon, col);
+            paint_glyph(painter, r, scale, icon, col, app.preferences.constraint_glyph_style, &tk);
         }
         drawn.push((id.clone(), *sp));
+    }
+    // PureCAD: an Offset tool copy shows the offset glyph on its first line and on the line it
+    // came from, as other CAD tools mark an offset.
+    if !app.ui.constraint_glyphs_selected_only {
+        let mut extra: Vec<Pos2> = Vec::new();
+        for ch in &ss.sketch.offsets {
+            let first_line = |ids: &mut dyn Iterator<Item = &String>| {
+                ids.filter_map(|id| ss.sketch.curves.iter().find(|c| &c.id == id)).find_map(|c| match c.kind {
+                    solidcraft_engine::sketch::CurveKind::Line { a, b } => Some((ss.sketch.point(a)?, ss.sketch.point(b)?)),
+                    _ => None,
+                })
+            };
+            let ends = [first_line(&mut ch.sources.iter().map(|(id, _)| id)), first_line(&mut ch.outputs.iter())];
+            for (a, b) in ends.into_iter().flatten() {
+                let (Some(sa), Some(sb)) = (proj.to_screen(ss.plane.to_world(a)), proj.to_screen(ss.plane.to_world(b))) else { continue };
+                let t = (sb - sa).normalized();
+                let side = egui::vec2(-t.y, t.x);
+                let mid = sa + (sb - sa) * 0.5;
+                let mut sp = mid + side * (glyph * 0.9) + t * (glyph * 1.2);
+                for _ in 0..8 {
+                    if !placed.iter().map(|(_, q, _, _)| *q).chain(extra.iter().copied()).any(|q| q.distance(sp) < glyph + 1.0) {
+                        break;
+                    }
+                    sp += t * (glyph + 2.0);
+                }
+                let r = egui::Rect::from_center_size(sp, egui::vec2(glyph, glyph));
+                paint_glyph(painter, r, scale, "offset", tk.glyph_text, app.preferences.constraint_glyph_style, &tk);
+                extra.push(sp);
+            }
+        }
     }
     let taken: Vec<Pos2> = drawn.iter().chain(&drawn_fixed).map(|(_, p)| *p).collect();
     let group_label = crate::sketch_group_canvas::paint(app, ss, painter, proj, glyph, hover, &taken);

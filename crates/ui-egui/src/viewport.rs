@@ -14354,7 +14354,9 @@ fn points_2d(app: &SolveApp, painter: &egui::Painter, proj: &Proj, navigating: b
             if let Some((t0, t1)) = line_in_view(&proj.vp, Vec3::ZERO, dir)
                 && let (Some(a), Some(b)) = (proj.to_screen(dir * t0), proj.to_screen(dir * t1))
             {
-                painter.line_segment([a, b], Stroke::new(1.5, colour));
+                for run in crate::dim_view::clear_of_sketch(app, proj, &[a, b]) {
+                    painter.add(egui::Shape::line(run, Stroke::new(1.5, colour)));
+                }
             }
         }
     }
@@ -15154,15 +15156,9 @@ fn loose_end_markers(
     proj: &Proj,
     t: &Tokens,
 ) {
-    let screen = |i: usize| sk.point(i).and_then(|p| proj.to_screen(plane.to_world(p)));
-    // PureCAD: open ends get no ring (other CAD tools show none); a point drawn on a curve
-    // without being tied to it still gets its diamond.
-    let _ = &ends.open;
-    for sp in ends.untied.iter().filter_map(|u| screen(u.point)) {
-        let r = 7.5;
-        let diamond = vec![pos2(sp.x, sp.y - r), pos2(sp.x + r, sp.y), pos2(sp.x, sp.y + r), pos2(sp.x - r, sp.y)];
-        painter.add(egui::Shape::closed_line(diamond, Stroke::new(1.8, t.warning)));
-    }
+    // PureCAD: neither open ends nor untied ones are marked (other CAD tools show neither); the
+    // profile check still reports them.
+    let _ = (sk, ends, plane, painter, proj, t);
 }
 
 /// The colours of a headless picture of the model (`ui.render`, the agent's view image) in the

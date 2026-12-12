@@ -1034,6 +1034,32 @@ impl From<OriginDisplay> for SavedOriginDisplay {
     }
 }
 
+/// How constraint glyphs are drawn (Preferences › Sketch › Constraint glyph style).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConstraintGlyphStyle {
+    /// One flat colour, no backing.
+    Flat,
+    /// A white glyph with a dark outline (PureCAD's default).
+    #[default]
+    Outlined,
+    /// A flat glyph on a small white tile with a thin border.
+    Tile,
+}
+
+impl ConstraintGlyphStyle {
+    pub const ALL: [Self; 3] = [Self::Flat, Self::Outlined, Self::Tile];
+
+    /// The message id of the choice's label.
+    pub fn label_id(self) -> &'static str {
+        match self {
+            Self::Flat => "prefs.constraint_glyph_style.flat",
+            Self::Outlined => "prefs.constraint_glyph_style.outlined",
+            Self::Tile => "prefs.constraint_glyph_style.tile",
+        }
+    }
+}
+
 /// Where a sketch dimension's value is typed (Preferences › Sketch, "Dimension values", #7246).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -5065,6 +5091,11 @@ fn prepare_preferences(
     {
         return Err("`library_sort` must be name_ascending, name_descending, modified_descending or modified_ascending".into());
     }
+    if let Some(v) = p.get("constraint_glyph_style")
+        && !matches!(v.as_str(), Some("flat" | "outlined" | "tile"))
+    {
+        return Err("`constraint_glyph_style` must be flat, outlined or tile".into());
+    }
     if let Some(v) = p.get("dimension_input")
         && !matches!(v.as_str(), Some("view" | "window"))
     {
@@ -8494,6 +8525,7 @@ mod tests {
             ("sketch_conflict_colour", json!(false), PAGE_SKETCH),
             ("hide_constraint_glyphs_zoomed_out", json!(false), PAGE_SKETCH),
             ("constraint_glyph_scale", json!(2.0), PAGE_SKETCH),
+            ("constraint_glyph_style", json!("tile"), PAGE_SKETCH),
             ("suppress_sketch_snap", json!(ModifierCombo::NONE), PAGE_SKETCH),
             ("sketch_state_icons", json!(false), PAGE_SKETCH),
             ("sketch_state_marks", json!(true), PAGE_SKETCH),

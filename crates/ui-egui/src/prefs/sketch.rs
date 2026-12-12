@@ -454,6 +454,14 @@ fn marks(app: &mut SolveApp, ui: &mut egui::Ui) {
         ui_kit::settings_form(ui, label_width, |ui| {
             setting::constraint_glyph_scale(app, ui).backing_on_hover_text(tr!(app, "prefs.constraint_glyph_size_note"));
         });
+        let label = tr!(app, "prefs.constraint_glyph_style").to_string();
+        ui_kit::settings_block_hint(ui, &label, tr!(app, "prefs.constraint_glyph_style_note"), label_width, |ui| {
+            let options = ConstraintGlyphStyle::ALL.map(|style| solidcraft_ui_text::tr_by_id(style.label_id()));
+            let mut selected = ConstraintGlyphStyle::ALL.iter().position(|s| *s == app.preferences.constraint_glyph_style).unwrap_or(1);
+            if ui_kit::settings_segments(ui, &label, &mut selected, &options) {
+                app.preferences.constraint_glyph_style = ConstraintGlyphStyle::ALL.get(selected).copied().unwrap_or_default();
+            }
+        });
     });
 }
 
