@@ -8209,6 +8209,39 @@ fn arrange_3d_stacks_parts_in_a_volume() {
     }
 }
 
+/// Arrange Components moves whole components: each one's placement goes onto the sheet, its body
+/// standing on the plane inside the frame, the two apart.
+#[test]
+fn arrange_components_moves_their_placements_onto_the_sheet() {
+    let mut s = Session::default();
+    let mut occ = Vec::new();
+    for (name, x) in [("P1", 300.0), ("P2", 600.0)] {
+        let created = run(&mut s, "component.create", json!({"name": name, "grounded": false}));
+        occ.push(created["occurrence"].as_u64().unwrap());
+        run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 10, "corner": [x, 50, 70]}));
+        run(&mut s, "component.activate", json!({"component": 0}));
+    }
+    let out = run(&mut s, "occurrence.arrange", json!({"occurrences": occ, "width": 100, "length": 80, "frame": 5, "spacing": 3, "turns": "none"}));
+    assert_eq!(out["moved"].as_array().map(Vec::len), Some(2), "{out}");
+    let world = s.world_state().unwrap();
+    let boxes: Vec<_> = occ
+        .iter()
+        .map(|o| {
+            let names = s.occurrence_bodies(&[*o], true).unwrap();
+            solidcraft_kernel::measure(&world.body(&names[0]).unwrap().body).unwrap().bbox
+        })
+        .collect();
+    for b in &boxes {
+        assert!(b.min.z.abs() < 1e-6, "stands on XY: {b:?}");
+        assert!(b.min.x >= 5.0 - 1e-6 && b.min.y >= 5.0 - 1e-6 && b.max.x <= 95.0 + 1e-6 && b.max.y <= 75.0 + 1e-6, "inside the frame: {b:?}");
+    }
+    let (a, b) = (&boxes[0], &boxes[1]);
+    let apart =
+        a.max.x + 3.0 <= b.min.x + 1e-6 || b.max.x + 3.0 <= a.min.x + 1e-6 || a.max.y + 3.0 <= b.min.y + 1e-6 || b.max.y + 3.0 <= a.min.y + 1e-6;
+    assert!(apart, "{a:?} and {b:?} are the spacing apart");
+    assert!(s.execute("occurrence.arrange", &json!({"width": 100, "length": 80})).is_err(), "something to arrange is needed");
+}
+
 // Refs #8842: the annular end of a revolved tube must accept a sketch.
 #[test]
 fn revolved_tube_end_accepts_an_exact_face_sketch() {

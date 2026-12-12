@@ -1764,7 +1764,7 @@ impl Dialog {
                     },
                     // Each box shows on its own page (`tool_definitions::arrange_fields`).
                     vec![
-                        SelInput::new(ARRANGE_OBJECTS, BODIES | FACES, true).follows_control(),
+                        SelInput::new(ARRANGE_OBJECTS, BODIES | FACES | selection::OCCURRENCES, true).follows_control(),
                         SelInput::new(ARRANGE_ON, PLANES | PLANAR_FACES, false).follows_control(),
                         SelInput::new(ARRANGE_ENVELOPES, PLANAR_FACES | PROFILES, true).follows_control(),
                     ],
@@ -11115,6 +11115,31 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             ..
         } => {
             need(0, "objects")?;
+            // Components picked: their placements are arranged whole (Arrange Components).
+            let placements: Vec<Vec<u64>> = sels(d, 0)
+                .iter()
+                .filter_map(|x| match x {
+                    Sel::Occurrence { path } if !path.is_empty() => Some(path.clone()),
+                    _ => None,
+                })
+                .collect();
+            if !placements.is_empty() {
+                if placements.len() != sels(d, 0).len() {
+                    return Err("arrange either components or bodies, not both".into());
+                }
+                let mut p = json!({
+                    "paths": placements, "width": width, "length": length, "frame": frame, "spacing": spacing,
+                    "turns": ARRANGE_TURN_KEYS.get(*turns).copied().unwrap_or("all"),
+                    "solver": match *solver { 1 => "true_shape", 2 => "3d", _ => "rectangular" }, "part_in_part": part_in_part,
+                });
+                if *solver == 2 && !height.trim().is_empty() {
+                    p["height"] = json!(height);
+                }
+                if let Some(plane) = sels(d, 1).first() {
+                    p["plane"] = plane_arg(app, Some(plane))?;
+                }
+                return Ok(vec![("occurrence.arrange".into(), p)]);
+            }
             let picks = arrange_picks(sels(d, 0));
             let count = |t: &str, what: &str| -> Result<Option<u32>, String> {
                 let t = t.trim();

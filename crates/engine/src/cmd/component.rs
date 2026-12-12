@@ -1337,7 +1337,7 @@ fn raw_point_exprs(p: &Value, key: &str, fallback: Vec3) -> [Expr; 3] {
 /// absolute placement (`to`, `to_matrix`), in its parent's frame or the world's. Refused, with
 /// what to do instead, for a grounded occurrence (unless `move_grounded`) and for one that a
 /// rigid group or a linked subassembly holds in place.
-fn move_occurrence(s: &mut Session, p: &Value) -> Result<Value> {
+pub(super) fn move_occurrence(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "occurrence.move";
     let id = occurrence(s, p, cmd)?;
     let o = s.doc.occurrences.iter().find(|o| o.id == id).cloned().ok_or_else(|| bad(cmd, "occurrence"))?;

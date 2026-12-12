@@ -682,6 +682,116 @@ fn arrange(
     Ok(())
 }
 
+/// The settings [`arrange_groups`] lays groups out with, as an Arrange feature's.
+pub struct ArrangeGroups<'a> {
+    pub plane: &'a PlaneRef,
+    pub width: &'a Expr,
+    pub length: &'a Expr,
+    pub frame: &'a Expr,
+    pub spacing: &'a Expr,
+    /// The 3D solver's volume height (none: its width).
+    pub height: Option<&'a Expr>,
+    pub turns: crate::ArrangeTurns,
+    pub solver: crate::ArrangeSolver,
+    pub part_in_part: bool,
+    pub sheets: u32,
+}
+
+/// Arrange for groups of bodies that move as one (a component's bodies, in world coordinates):
+/// each group keeps its turn to the plane and is laid out on sheets on the plane (or, 3D, in a
+/// volume on it) as an Arrange feature lays out bodies, standing on the plane. Returns for each
+/// group the world move that puts it in place, or `None` for one that fits nowhere.
+pub fn arrange_groups(doc: &Document, groups: &[Vec<Body>], a: &ArrangeGroups) -> Result<Vec<Option<crate::Mat>>> {
+    let (vals, _) = doc.param_values();
+    let len = |e: &Expr, what: &str| -> Result<f64> {
+        let v = val(&vals, e, Kind::Length)?;
+        if v.is_finite() { Ok(v) } else { Err(DocError::Invalid(format!("the Arrange {what} is not a finite length"))) }
+    };
+    let pl = doc.resolve_plane(&vals, a.plane, 0)?;
+    let to_world = frame_matrix(pl.x, pl.y, pl.normal(), pl.origin);
+    let to_plane = crate::mat_inverse(&to_world).ok_or_else(|| DocError::Invalid("the Arrange plane has no frame".into()))?;
+    let (width, length) = (len(a.width, "sheet width")?, len(a.length, "sheet length")?);
+    let (frame, spacing) = (len(a.frame, "frame width")?, len(a.spacing, "object spacing")?);
+    let true_shape = a.solver == crate::ArrangeSolver::TrueShape;
+    // Each group brought into the plane's frame: its box there and (true shape) its outline.
+    let mut laid: Vec<(Vec3, Vec3, Vec<Vec<Vec<[f64; 2]>>>)> = Vec::with_capacity(groups.len());
+    for g in groups {
+        let (mut lo, mut hi) =
+            (Vec3::new(f64::INFINITY, f64::INFINITY, f64::INFINITY), Vec3::new(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
+        let mut outline = Vec::new();
+        for b in g {
+            let t = kernel::transform_matrix(b, to_plane)?;
+            let bb = kernel::measure(&t)?.bbox;
+            lo = Vec3::new(lo.x.min(bb.min.x), lo.y.min(bb.min.y), lo.z.min(bb.min.z));
+            hi = Vec3::new(hi.x.max(bb.max.x), hi.y.max(bb.max.y), hi.z.max(bb.max.z));
+            if true_shape {
+                outline.extend(body_outline(&t, &bb));
+            }
+        }
+        if !(lo.x.is_finite() && hi.x.is_finite()) {
+            return Err(DocError::Invalid("a component to arrange has no bodies".into()));
+        }
+        laid.push((lo, hi, outline));
+    }
+    let turns = nest_turns(a.turns);
+    let max_sheets = usize::try_from(a.sheets.max(1)).unwrap_or(1);
+    let boxes: Vec<cad_geom::nest::Part> =
+        laid.iter().map(|(lo, hi, _)| cad_geom::nest::Part { width: hi.x - lo.x, length: hi.y - lo.y, turns, priority: 0 }).collect();
+    let mut heights: Vec<f64> = Vec::new();
+    let nest = match a.solver {
+        crate::ArrangeSolver::Rectangular => {
+            cad_geom::nest::nest_rectangles(&boxes, &cad_geom::nest::Sheet { width, length, frame, spacing, max_sheets })
+        }
+        crate::ArrangeSolver::TrueShape => {
+            let shapes: Vec<cad_geom::nest_shape::ShapePart> =
+                laid.iter().map(|(_, _, o)| cad_geom::nest_shape::ShapePart { regions: o.clone(), turns, priority: 0 }).collect();
+            let rings = vec![vec![[0.0, 0.0], [width, 0.0], [width, length], [0.0, length]]];
+            cad_geom::nest_shape::nest_shapes(
+                &shapes,
+                &cad_geom::nest_shape::ShapeSheet { rings, frame, spacing, max_sheets, part_in_part: a.part_in_part },
+            )
+        }
+        crate::ArrangeSolver::Box3d => {
+            let height = match a.height {
+                Some(e) => len(e, "volume height")?,
+                None => width,
+            };
+            let parts: Vec<cad_geom::nest_box::BoxPart> = boxes
+                .iter()
+                .zip(&laid)
+                .map(|(p, (lo, hi, _))| cad_geom::nest_box::BoxPart { width: p.width, length: p.length, height: hi.z - lo.z, turns, priority: 0 })
+                .collect();
+            cad_geom::nest_box::nest_boxes(&parts, &cad_geom::nest_box::Volume { width, length, height, frame, spacing, max_volumes: max_sheets })
+                .map(|b| {
+                    heights = b.placed.iter().map(|p| p.z).collect();
+                    cad_geom::nest::Nest { placed: b.placed.iter().map(|p| p.at).collect(), left: b.left, sheets: b.volumes }
+                })
+        }
+    }
+    .map_err(|e| DocError::Invalid(e.to_string()))?;
+    let pitch = width + (2.0 * frame).max(10.0);
+    let mut out = vec![None; groups.len()];
+    for (n, p) in nest.placed.iter().enumerate() {
+        let Some((lo, hi, _)) = laid.get(p.part) else { continue };
+        let turn = rotation(Vec3::ZERO, Vec3::Z, f64::from(p.quarters) * std::f64::consts::FRAC_PI_2);
+        let mut least = Vec3::ZERO;
+        if !true_shape {
+            least = Vec3::new(f64::INFINITY, f64::INFINITY, 0.0);
+            for (cx, cy) in [(lo.x, lo.y), (hi.x, lo.y), (lo.x, hi.y), (hi.x, hi.y)] {
+                let c = crate::apply_point(&turn, Vec3::new(cx, cy, 0.0));
+                least = Vec3::new(least.x.min(c.x), least.y.min(c.y), 0.0);
+            }
+        }
+        let up = heights.get(n).copied().unwrap_or(0.0);
+        let shift = Vec3::new(p.x + pitch * f64::from(u32::try_from(p.sheet).unwrap_or(0)) - least.x, p.y - least.y, up - lo.z);
+        let m = crate::mat_mul(&to_world, &crate::mat_mul(&translation(shift), &crate::mat_mul(&turn, &to_plane)));
+        if let Some(slot) = out.get_mut(p.part) {
+            *slot = Some(m);
+        }
+    }
+    Ok(out)
+}
+
 pub(super) fn rib_tools(vals: &BTreeMap<String, Value>, st: &ModelState, f: &Feature, at: Option<&crate::Mat>) -> Result<Vec<Traced>> {
     let FeatureKind::Rib { sketch, curves, thickness, depth, flip, web, normal, extend, whole_curves, symmetric } = &f.kind else {
         return Err(DocError::Invalid(format!("{} is not a rib", f.name)));

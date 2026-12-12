@@ -476,6 +476,63 @@ pub enum ArrangeTurnsParam {
     QuarterOnly,
 }
 
+/// PureCAD's Arrange of components: each picked component's bodies laid out as one on sheets on a
+/// plane (or in a volume on it), and its placement moved there. One undo step.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct ArrangeOccurrencesParams {
+    /// Top-level placements by id or name.
+    #[serde(default)]
+    #[schemars(with = "Option<Vec<IdOrName>>")]
+    pub occurrences: Option<Value>,
+    /// Exact placements, each a path of occurrence ids from the top.
+    #[serde(default)]
+    pub paths: Option<Vec<Vec<u64>>>,
+    /// The plane the sheets lie on. Default: XY.
+    #[serde(default)]
+    #[schemars(with = "Option<PlaneParam>")]
+    pub plane: Option<Value>,
+    /// Each sheet's size along the plane's x.
+    #[schemars(with = "LengthExpr")]
+    pub width: Value,
+    /// Each sheet's size along the plane's y.
+    #[schemars(with = "LengthExpr")]
+    pub length: Value,
+    /// Kept clear round each sheet's edge. Default 0.
+    #[serde(default)]
+    #[schemars(with = "Option<LengthExpr>")]
+    pub frame: Option<Value>,
+    /// Kept clear between components. Default 0.
+    #[serde(default)]
+    #[schemars(with = "Option<LengthExpr>")]
+    pub spacing: Option<Value>,
+    /// The turns every component may take. Default all.
+    #[serde(default)]
+    pub turns: Option<ArrangeTurnsParam>,
+    /// The most sheets to use, 1 to 1000. Default 1.
+    #[serde(default)]
+    pub sheets: Option<u32>,
+    /// `rectangular` (the default), `true_shape` or `3d`.
+    #[serde(default)]
+    pub solver: Option<String>,
+    /// With the 3D solver, the volume's height. Default: its width.
+    #[serde(default)]
+    #[schemars(with = "Option<LengthExpr>")]
+    pub height: Option<Value>,
+    /// With the true-shape solver, a component may sit in another's hole. Default true.
+    #[serde(default)]
+    pub part_in_part: Option<bool>,
+}
+
+/// What Arrange Components returns.
+#[derive(Debug, serde::Serialize, JsonSchema)]
+pub struct ArrangeOccurrencesResult {
+    /// The occurrences moved.
+    pub moved: Vec<u64>,
+    /// The occurrences that fit nowhere and stayed where they are.
+    pub left: Vec<u64>,
+}
+
 /// PureCAD's Arrange: lay bodies flat on a plane and pack them on sheets of a set size by their
 /// boxes on it (2D rectangular). Bodies that fit no sheet stay where they are, with a warning.
 /// One undo step.
