@@ -11467,6 +11467,7 @@ impl CaptureStepper {
         // Kinds that can read placements during evaluation even when `placement_digest` returns 0.
         match &f.kind {
             FeatureKind::Align { .. }
+            | FeatureKind::Arrange { .. }
             | FeatureKind::Revolve { axis: AxisRef::Model { .. }, .. }
             | FeatureKind::SurfaceRevolve { axis: AxisRef::Model { .. }, .. }
             | FeatureKind::SheetConvert { .. }
@@ -12590,6 +12591,7 @@ fn track_altered_sheets(before: &ModelState, after: &mut ModelState, f: &Feature
         f.kind,
         FeatureKind::Move { .. }
             | FeatureKind::Align { .. }
+            | FeatureKind::Arrange { .. }
             | FeatureKind::Rest { .. }
             | FeatureKind::BodyTransfer { .. }
             | FeatureKind::SplitFace { .. }
@@ -29457,6 +29459,7 @@ fn eval_feature_kind(
         | FeatureKind::Rib { .. }
         | FeatureKind::ReplaceFace { .. }
         | FeatureKind::Align { .. }
+        | FeatureKind::Arrange { .. }
         | FeatureKind::Remove { .. } => more::eval(doc, vals, f, st, warning),
         FeatureKind::Sketch { plane, sketch } => eval_sketch(doc, vals, f, plane, sketch, st, warning, crate::project::LostNames::Fail),
         FeatureKind::CableBody { route } => apply_traced(doc, st, f, vec![cable_body::tool(doc, f, *route)?], Operation::NewBody, &[]),

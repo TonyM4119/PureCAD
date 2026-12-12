@@ -15,7 +15,9 @@ use super::features::{
 use crate::params::{bad, bool_, expr, expr_problem, req_expr, str_, string_list, vec3};
 use crate::schema::align::AlignParams;
 use crate::schema::features::FeatureResult;
-use crate::schema::features_more::{BoundaryFillParams, CoilParams, DomeParams, EmbossParams, RemoveParams, ReplaceFaceParams, RibParams};
+use crate::schema::features_more::{
+    ArrangeParams, BoundaryFillParams, CoilParams, DomeParams, EmbossParams, RemoveParams, ReplaceFaceParams, RibParams,
+};
 use crate::schema::{TypedContract, output_schema_for};
 use crate::{EngineError, Result, Session};
 
@@ -23,6 +25,7 @@ use crate::{EngineError, Result, Session};
 const RIB_CONTRACT: TypedContract<RibParams> = TypedContract::new();
 const ALIGN_CONTRACT: TypedContract<AlignParams> = TypedContract::new();
 const REMOVE_CONTRACT: TypedContract<RemoveParams> = TypedContract::new();
+const ARRANGE_CONTRACT: TypedContract<ArrangeParams> = TypedContract::new();
 const BOUNDARY_FILL_CONTRACT: TypedContract<BoundaryFillParams> = TypedContract::new();
 const COIL_CONTRACT: TypedContract<CoilParams> = TypedContract::new();
 const EMBOSS_CONTRACT: TypedContract<EmbossParams> = TypedContract::new();
@@ -90,6 +93,13 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&REMOVE_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
         .params("bodies: [names] (removed from here on in the timeline)"),
+    // PureCAD: Fusion's Arrange, 2D rectangular.
+    CommandSpec::new("solid.arrange", "Arrange", crate::checked!("solid.arrange", arrange)).begins_edit()
+        .at("SOLID", "MODIFY")
+        .icon("drawing_align_views")
+        .contract(&ARRANGE_CONTRACT)
+        .output(output_schema_for::<FeatureResult>)
+        .params("bodies: [names]; width, length: the sheet's size along the plane's x and y (expr); plane?: XY|XZ|YZ|construction plane|{origin, normal} (default XY); frame?: expr (clear round each sheet's edge, default 0); spacing?: expr (clear between parts, default 0); clearance?: expr (height above the plane, default 0); turns?: all|none|half_only|quarter_only (default all); sheets?: 1..1000 (default 1; more sheets lie side by side along the plane's x); down?: [[x,y,z] on the flat face that lies on the plane, or null to keep the body's turn], one per body; priority?: [u32] one per body (higher first); body_turns?: [turns or null] one per body. Bodies that fit no sheet stay where they are, with a warning."),
 ];
 
 fn coil(s: &mut Session, p: &Value) -> Result<Value> {
@@ -893,6 +903,81 @@ fn align(s: &mut Session, p: &Value) -> Result<Value> {
             angle,
         },
     )
+}
+
+/// One entry of a per-body list (`down`, `priority`, `body_turns`): the list has one per body,
+/// or is left out (every body takes `none`).
+fn per_body<T: Clone>(cmd: &str, p: &Value, key: &str, n: usize, none: T, read: impl Fn(&Value) -> Option<T>) -> Result<Vec<T>> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(vec![none; n]),
+        Some(Value::Array(a)) if a.len() == n => a
+            .iter()
+            .map(|v| if v.is_null() { Some(none.clone()) } else { read(v) })
+            .collect::<Option<Vec<T>>>()
+            .ok_or_else(|| bad(cmd, format!("`{key}` has an entry that cannot be read"))),
+        Some(_) => Err(bad(cmd, format!("`{key}` must list one entry per body ({n})"))),
+    }
+}
+
+fn arrange_turns(v: &Value) -> Option<solidcraft_doc::ArrangeTurns> {
+    use solidcraft_doc::ArrangeTurns;
+    match v.as_str()? {
+        "all" => Some(ArrangeTurns::All),
+        "none" => Some(ArrangeTurns::None),
+        "half_only" => Some(ArrangeTurns::HalfOnly),
+        "quarter_only" => Some(ArrangeTurns::QuarterOnly),
+        _ => None,
+    }
+}
+
+fn arrange(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "solid.arrange";
+    let bodies = string_list(cmd, p, "bodies")?;
+    if bodies.is_empty() {
+        return Err(bad(cmd, "`bodies` must list the bodies to arrange"));
+    }
+    {
+        let st = s.model.state();
+        if let Some(b) = bodies.iter().find(|b| st.body(b).is_none()) {
+            return Err(bad(cmd, format!("no body `{b}`")));
+        }
+    }
+    let n = bodies.len();
+    let down: Vec<Option<FacePick>> = per_body(cmd, p, "down", n, None, |v| vec3(v).map(|at| Some(FacePick(at))))?;
+    let priority: Vec<u32> = per_body(cmd, p, "priority", n, 0, |v| v.as_u64().and_then(|x| u32::try_from(x).ok()))?;
+    let body_turns: Vec<Option<solidcraft_doc::ArrangeTurns>> = per_body(cmd, p, "body_turns", n, None, |v| arrange_turns(v).map(Some))?;
+    let turns = match p.get("turns") {
+        None | Some(Value::Null) => solidcraft_doc::ArrangeTurns::All,
+        Some(v) => arrange_turns(v).ok_or_else(|| bad(cmd, "`turns` must be all, none, half_only or quarter_only"))?,
+    };
+    let sheets = match p.get("sheets") {
+        None | Some(Value::Null) => 1,
+        Some(v) => {
+            v.as_u64().and_then(|x| u32::try_from(x).ok()).filter(|x| (1..=1000).contains(x)).ok_or_else(|| bad(cmd, "`sheets` must be 1 to 1000"))?
+        }
+    };
+    let xy = Value::from("XY");
+    let plane = super::features::plane_param(s, Some(p.get("plane").filter(|v| !v.is_null()).unwrap_or(&xy)), cmd)?;
+    let width = req_expr(cmd, p, "width")?;
+    let length = req_expr(cmd, p, "length")?;
+    let zero = || Expr::from("0");
+    let frame = expr(p, "frame").unwrap_or_else(zero);
+    let spacing = expr(p, "spacing").unwrap_or_else(zero);
+    let clearance = expr(p, "clearance");
+    for (e, what) in [(&width, "width"), (&length, "length"), (&frame, "frame"), (&spacing, "spacing")] {
+        check_expr(s, e, Kind::Length, cmd, what)?;
+    }
+    if let Some(c) = &clearance {
+        check_expr(s, c, Kind::Length, cmd, "clearance")?;
+    }
+    let items = bodies
+        .into_iter()
+        .zip(down)
+        .zip(priority)
+        .zip(body_turns)
+        .map(|(((body, down), priority), turns)| solidcraft_doc::ArrangeItem { body: BodyName(body), down, turns, priority })
+        .collect();
+    add_feature(s, p, FeatureKind::Arrange { items, plane, width, length, frame, spacing, clearance, turns, sheets })
 }
 
 /// The longest sketch point or curve id an Align frame takes.

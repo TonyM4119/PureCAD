@@ -88,6 +88,29 @@ pub(super) fn fields(d: &mut Dialog) -> Option<Vec<Field<'_>>> {
             };
             vec![Field::segments("target", "Target", mode, &["Retained percentage", "Triangle count"], &[]), target]
         }
+        Kind::Arrange { width, length, frame, spacing, clearance, sheets, turns } => vec![
+            Field::choice("arrange_turns", "Rotation", turns, &super::ARRANGE_TURNS),
+            Field::section(
+                "arrange_envelope",
+                "Envelope",
+                true,
+                vec![
+                    Field::positive("width", "Sheet width", width, "").with_quantity(Quantity::Length),
+                    Field::positive("length", "Sheet length", length, "").with_quantity(Quantity::Length),
+                    Field::text("sheets", "Sheets", sheets, "1"),
+                    Field::expr("clearance", "Placement clearance", clearance, "").with_quantity(Quantity::Length),
+                ],
+            ),
+            Field::section(
+                "arrange_spacing",
+                "Spacing",
+                true,
+                vec![
+                    Field::expr("frame", "Frame width", frame, "").with_quantity(Quantity::Length),
+                    Field::expr("spacing", "Object spacing", spacing, "").with_quantity(Quantity::Length),
+                ],
+            ),
+        ],
         Kind::MeshSectionStack { from, to, spacing, extrude } => vec![
             Field::expr("spacing", "Spacing", spacing, ""),
             Field::expr("from", "From", from, ""),

@@ -938,6 +938,7 @@ pub const SECTIONS: &[Section] = &[
             "solid.move",
             "solid.align",
             "scan.align",
+            "solid.arrange",
             "sheet.convert",
             "solid.tab_slot",
         ],

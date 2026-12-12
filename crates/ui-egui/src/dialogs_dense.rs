@@ -73,6 +73,7 @@ pub(super) fn command(kind: &Kind) -> Option<&'static str> {
         Kind::Align { components, .. } => Some(if *components { "occurrence.align" } else { "solid.align" }),
         Kind::ScanAlign(_) => Some("scan.align"),
         Kind::Remove => Some("solid.remove"),
+        Kind::Arrange { .. } => Some("solid.arrange"),
         Kind::PathPattern { .. } => Some("solid.pattern.path"),
         Kind::Combine { .. } => Some("solid.combine"),
         Kind::FingerJoint { .. } => Some("solid.finger_joint"),

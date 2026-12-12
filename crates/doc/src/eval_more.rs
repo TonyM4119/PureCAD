@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::EmbossFace;
+use crate::Expr;
 use crate::apply_point;
 use crate::sheet;
 use cad_geom::det::DetMath;
@@ -216,6 +217,14 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             }
             Ok(())
         }
+        FeatureKind::Arrange { items, plane, width, length, frame, spacing, clearance, turns, sheets } => arrange(
+            doc,
+            vals,
+            f,
+            st,
+            warning,
+            ArrangeInput { items, plane, width, length, frame, spacing, clearance, turns: *turns, sheets: *sheets },
+        ),
         FeatureKind::Remove { bodies } => {
             if bodies.is_empty() {
                 return Err(DocError::Invalid("no bodies to remove".into()));
@@ -235,6 +244,120 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
 /// The walls of rib `f` (one per curve for a web), each run until it meets the bodies. `at`
 /// moves the rib's sketch first: a pattern's or mirror's copy of the rib is built again where
 /// the copy is, against the bodies there (#4593), as a hole is drilled again at each copy.
+/// The fields of an Arrange feature, as [`arrange`] reads them.
+struct ArrangeInput<'a> {
+    items: &'a [crate::ArrangeItem],
+    plane: &'a PlaneRef,
+    width: &'a Expr,
+    length: &'a Expr,
+    frame: &'a Expr,
+    spacing: &'a Expr,
+    clearance: &'a Option<Expr>,
+    turns: crate::ArrangeTurns,
+    sheets: u32,
+}
+
+/// The nesting's turns for an Arrange's.
+fn nest_turns(t: crate::ArrangeTurns) -> cad_geom::nest::Turns {
+    match t {
+        crate::ArrangeTurns::All => cad_geom::nest::Turns::All,
+        crate::ArrangeTurns::None => cad_geom::nest::Turns::None,
+        crate::ArrangeTurns::HalfOnly => cad_geom::nest::Turns::HalfOnly,
+        crate::ArrangeTurns::QuarterOnly => cad_geom::nest::Turns::QuarterOnly,
+    }
+}
+
+/// Arrange: each body turned so its picked face lies on the plane, its box on the plane taken as
+/// its footprint, the footprints packed on sheets (`cad_geom::nest`), and each body moved there.
+/// Sheets after the first lie side by side along the plane's x. Bodies that fit no sheet stay
+/// where they are, named in the warning.
+fn arrange(
+    doc: &Document,
+    vals: &BTreeMap<String, Value>,
+    f: &Feature,
+    st: &mut ModelState,
+    warning: &mut Option<String>,
+    a: ArrangeInput,
+) -> Result<()> {
+    if a.items.is_empty() {
+        return Err(DocError::Invalid("no bodies to arrange".into()));
+    }
+    let pl = doc.resolve_plane_in(vals, a.plane, 0, f.component, Some(&*st))?;
+    let n = pl.normal();
+    let length_of = |e: &Expr, what: &str| -> Result<f64> {
+        let v = val(vals, e, Kind::Length)?;
+        if v.is_finite() { Ok(v) } else { Err(DocError::Invalid(format!("the Arrange {what} is not a finite length"))) }
+    };
+    let sheet = cad_geom::nest::Sheet {
+        width: length_of(a.width, "sheet width")?,
+        length: length_of(a.length, "sheet length")?,
+        frame: length_of(a.frame, "frame width")?,
+        spacing: length_of(a.spacing, "object spacing")?,
+        max_sheets: usize::try_from(a.sheets.max(1)).unwrap_or(1),
+    };
+    let lift = match a.clearance {
+        Some(e) => length_of(e, "placement clearance")?,
+        None => 0.0,
+    };
+    // The plane's frame (x, y, normal, origin as columns) and the way into it.
+    let to_world: crate::Mat =
+        [[pl.x.x, pl.x.y, pl.x.z, 0.0], [pl.y.x, pl.y.y, pl.y.z, 0.0], [n.x, n.y, n.z, 0.0], [pl.origin.x, pl.origin.y, pl.origin.z, 1.0]];
+    let to_plane = crate::mat_inverse(&to_world).ok_or_else(|| DocError::Invalid("the Arrange plane has no frame".into()))?;
+    // Each body laid down and brought into the plane's frame, with its box there.
+    let mut laid = Vec::with_capacity(a.items.len());
+    let mut parts = Vec::with_capacity(a.items.len());
+    for item in a.items {
+        let i = st.bodies.iter().position(|b| b.name == item.body).ok_or_else(|| DocError::Unknown(format!("body `{}`", item.body)))?;
+        let Some(mb) = st.bodies.get(i) else { return Err(DocError::Invalid("arrange body".into())) };
+        let mut down = translation(Vec3::ZERO);
+        if let Some(face) = &item.down {
+            let fa = planar_normal_at(&mb.body, face.0)
+                .ok_or_else(|| DocError::Invalid(format!("{}: the face picked to lie on the plane is not flat", item.body)))?;
+            let want = n * -1.0;
+            let axis = fa.cross(want);
+            let ang = axis.len().det_atan2(fa.dot(want));
+            let axis = axis.normalized().unwrap_or_else(|| fa.any_perp());
+            if ang.abs() > 1e-12 {
+                down = rotation(face.0, axis, ang);
+            }
+        }
+        let local = crate::mat_mul(&to_plane, &down);
+        let bbox = kernel::measure(&kernel::transform_matrix(&mb.body, local)?)?.bbox;
+        parts.push(cad_geom::nest::Part {
+            width: bbox.max.x - bbox.min.x,
+            length: bbox.max.y - bbox.min.y,
+            turns: nest_turns(item.turns.unwrap_or(a.turns)),
+            priority: i32::try_from(item.priority).unwrap_or(i32::MAX),
+        });
+        laid.push((i, local, bbox));
+    }
+    let nest = cad_geom::nest::nest_rectangles(&parts, &sheet).map_err(|e| DocError::Invalid(e.to_string()))?;
+    // The gap between sheets side by side: the frame twice, at least 10 mm.
+    let pitch = sheet.width + (2.0 * sheet.frame).max(10.0);
+    for p in &nest.placed {
+        let Some(&(i, local, bbox)) = laid.get(p.part) else { continue };
+        let turn = rotation(Vec3::ZERO, Vec3::Z, f64::from(p.quarters) * std::f64::consts::FRAC_PI_2);
+        // The turned box's least corner, from its four corners on the plane.
+        let mut least = Vec3::new(f64::INFINITY, f64::INFINITY, 0.0);
+        for (x, y) in [(bbox.min.x, bbox.min.y), (bbox.max.x, bbox.min.y), (bbox.min.x, bbox.max.y), (bbox.max.x, bbox.max.y)] {
+            let c = crate::apply_point(&turn, Vec3::new(x, y, 0.0));
+            least = Vec3::new(least.x.min(c.x), least.y.min(c.y), 0.0);
+        }
+        let shift = Vec3::new(p.x + pitch * f64::from(u32::try_from(p.sheet).unwrap_or(0)) - least.x, p.y - least.y, lift - bbox.min.z);
+        let m = crate::mat_mul(&to_world, &crate::mat_mul(&translation(shift), &crate::mat_mul(&turn, &local)));
+        if let Some(mb) = st.bodies.get_mut(i) {
+            let nb = kernel::transform_matrix(&mb.body, m)?;
+            // A rigid move keeps each face's identity, as Align's does.
+            *mb = mb.remade(Traced::step(nb, &[&mb.traced()]));
+        }
+    }
+    if !nest.left.is_empty() {
+        let names: Vec<String> = nest.left.iter().filter_map(|&k| a.items.get(k)).map(|it| it.body.to_string()).collect();
+        *warning = Some(format!("{} did not fit on the sheets and stayed where they are", names.join(", ")));
+    }
+    Ok(())
+}
+
 pub(super) fn rib_tools(vals: &BTreeMap<String, Value>, st: &ModelState, f: &Feature, at: Option<&crate::Mat>) -> Result<Vec<Traced>> {
     let FeatureKind::Rib { sketch, curves, thickness, depth, flip, web, normal, extend, whole_curves, symmetric } = &f.kind else {
         return Err(DocError::Invalid(format!("{} is not a rib", f.name)));

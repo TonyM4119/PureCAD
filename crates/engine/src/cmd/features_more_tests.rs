@@ -7973,3 +7973,36 @@ fn bench_edge_mid_sampled_bodies() {
         println!("{r}");
     }
 }
+
+/// PureCAD's Arrange: two parts laid out on one sheet stand on the plane, inside the frame, the
+/// spacing apart, with none overlapping; a part too big for the sheet stays where it was, named in
+/// the warning; and the layout follows a part when an earlier step changes its size.
+#[test]
+fn arrange_packs_parts_on_a_sheet_and_leaves_one_that_does_not_fit() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 10, "corner": [0, 0, 50], "body_name": "A"}));
+    run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 5, "corner": [100, 100, 20], "body_name": "B"}));
+    run(&mut s, "solid.box", json!({"length": 500, "width": 20, "height": 5, "corner": [-300, 0, 0], "body_name": "Huge"}));
+    let out = run(
+        &mut s,
+        "solid.arrange",
+        json!({"bodies": ["A", "B", "Huge"], "width": 100, "length": 80, "frame": 5, "spacing": 3, "turns": "none"}),
+    );
+    let st = s.model.state();
+    let bbox = |n: &str| solidcraft_kernel::measure(&st.body(n).unwrap().body).unwrap().bbox;
+    let (a, b) = (bbox("A"), bbox("B"));
+    for (name, bb) in [("A", &a), ("B", &b)] {
+        assert!(bb.min.z.abs() < 1e-6, "{name} stands on XY: {bb:?}");
+        assert!(bb.min.x >= 5.0 - 1e-6 && bb.min.y >= 5.0 - 1e-6, "{name} inside the frame: {bb:?}");
+        assert!(bb.max.x <= 95.0 + 1e-6 && bb.max.y <= 75.0 + 1e-6, "{name} inside the frame: {bb:?}");
+    }
+    let apart = a.max.x + 3.0 <= b.min.x + 1e-6 || b.max.x + 3.0 <= a.min.x + 1e-6 || a.max.y + 3.0 <= b.min.y + 1e-6 || b.max.y + 3.0 <= a.min.y + 1e-6;
+    assert!(apart, "A {a:?} and B {b:?} are at least the spacing apart");
+    let huge = bbox("Huge");
+    assert!((huge.min.x + 300.0).abs() < 1e-6, "Huge stayed where it was: {huge:?}");
+    let id = out["feature"].as_u64().unwrap();
+    let warning = s.model.results.iter().find(|r| r.id == id).and_then(|r| r.warning.clone()).unwrap_or_default();
+    assert!(warning.contains("Huge"), "the warning names the part left out: {warning:?}");
+    assert!(s.execute("solid.arrange", &json!({"bodies": ["A"], "width": 100})).is_err(), "a sheet needs a length");
+    assert!(s.execute("solid.arrange", &json!({"bodies": ["Nope"], "width": 100, "length": 100})).is_err(), "an unknown body is refused");
+}

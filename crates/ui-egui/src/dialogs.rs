@@ -183,6 +183,9 @@ fn apply_body_name(d: &Dialog, cmds: &mut [(String, Value)]) {
 
 /// A pipe's section: a solid rod or a hollow tube, which has a wall (#18344).
 pub(crate) const PIPE_TYPES: [&str; 2] = ["Solid", "Hollow"];
+/// Arrange's turns, in the order the command's `turns` lists them.
+pub(crate) const ARRANGE_TURNS: [&str; 4] = ["All rotations", "None", "180 only", "90/270 only"];
+const ARRANGE_TURN_KEYS: [&str; 4] = ["all", "none", "half_only", "quarter_only"];
 const DIRS: [&str; 5] = ["positive", "negative", "symmetric", "positive", "negative"];
 /// The "Two sides" direction (a second distance the other way).
 pub const TWO_SIDES: usize = 3;
@@ -455,6 +458,18 @@ crate::dialog_descriptor::dialog_descriptors! {
                 to: String,
                 spacing: String,
                 extrude: bool,
+            },
+            /// PureCAD's Arrange (2D rectangular): the sheets' size, the clear frame round them
+            /// and space between parts, how far above the plane parts sit, the turns they may
+            /// take ([`ARRANGE_TURNS`]) and the most sheets.
+            Arrange {
+                width: String,
+                length: String,
+                frame: String,
+                spacing: String,
+                clearance: String,
+                sheets: String,
+                turns: usize,
             },
             /// A construction axis, point or plane made from picks alone (#2474): input `i` is the
             /// command's parameter `keys[i]` (a list parameter takes everything picked into it),
@@ -1652,6 +1667,19 @@ impl Dialog {
             }
             "scan.align" => crate::dialogs_scan_align::start(s),
             "solid.remove" => Dialog::new(Kind::Remove, vec![SelInput::new("Bodies", BODIES, true)]),
+            // The plane may stay empty: the sheets lie on XY.
+            "solid.arrange" => Dialog::new(
+                Kind::Arrange {
+                    width: length_default(s, "300"),
+                    length: length_default(s, "300"),
+                    frame: length_default(s, "5"),
+                    spacing: length_default(s, "3"),
+                    clearance: length_default(s, "0"),
+                    sheets: "1".into(),
+                    turns: 0,
+                },
+                vec![SelInput::new("Bodies", BODIES, true), SelInput::new("Plane", PLANES | PLANAR_FACES, false)],
+            ),
             "solid.pattern.path" => Dialog::new(
                 Kind::PathPattern {
                     count: "4".into(),
@@ -4569,6 +4597,7 @@ fn title(k: &Kind) -> &'static str {
         Kind::ScanAlign(_) => "scan_align.title",
         Kind::BoundaryFill { .. } => "BOUNDARY FILL",
         Kind::Remove => "REMOVE",
+        Kind::Arrange { .. } => "ARRANGE",
         Kind::ChatContext => "PICK CONTEXT",
         Kind::PluginPick { .. } => "PLUGIN",
         Kind::PathPattern { .. } => "PATTERN ON PATH",
@@ -10748,6 +10777,23 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             need(0, "bodies")?;
             ("solid.remove", json!({"bodies": sels(d, 0).body_names()}))
         }
+        Kind::Arrange { width, length, frame, spacing, clearance, sheets, turns } => {
+            need(0, "bodies")?;
+            let sheets: u32 = sheets.trim().parse().ok().filter(|n| (1..=1000).contains(n)).ok_or("enter 1 to 1000 sheets")?;
+            let mut p = json!({
+                "bodies": sels(d, 0).body_names(),
+                "width": width, "length": length, "frame": frame, "spacing": spacing,
+                "turns": ARRANGE_TURN_KEYS.get(*turns).copied().unwrap_or("all"),
+                "sheets": sheets,
+            });
+            if !clearance.trim().is_empty() {
+                p["clearance"] = json!(clearance);
+            }
+            if let Some(plane) = sels(d, 1).first() {
+                p["plane"] = plane_arg(app, Some(plane))?;
+            }
+            ("solid.arrange", p)
+        }
         Kind::PathPattern { count, spacing, start, start_fraction, fraction } => {
             need(0, "objects")?;
             need(1, "the path")?;
@@ -14628,6 +14674,24 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             let mut d = start("solid.remove")?;
             if let Some(inp) = d.inputs.first_mut() {
                 inp.items = bodies.iter().map(|n| Sel::Body { name: n.to_string() }).collect();
+            }
+            d
+        }
+        FeatureKind::Arrange { items, width: w, length: l, frame: fr, spacing: sp, clearance: cl, turns: t, sheets: n, .. } => {
+            let mut d = start("solid.arrange")?;
+            if let Some(inp) = d.inputs.first_mut() {
+                inp.items = items.iter().map(|it| Sel::Body { name: it.body.to_string() }).collect();
+            }
+            if let Kind::Arrange { width, length, frame, spacing, clearance, sheets, turns } = &mut d.kind {
+                (*width, *length, *frame, *spacing) = (w.to_string(), l.to_string(), fr.to_string(), sp.to_string());
+                *clearance = cl.as_ref().map(ToString::to_string).unwrap_or_default();
+                *sheets = n.to_string();
+                *turns = match t {
+                    solidcraft_engine::doc::ArrangeTurns::All => 0,
+                    solidcraft_engine::doc::ArrangeTurns::None => 1,
+                    solidcraft_engine::doc::ArrangeTurns::HalfOnly => 2,
+                    solidcraft_engine::doc::ArrangeTurns::QuarterOnly => 3,
+                };
             }
             d
         }

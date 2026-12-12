@@ -440,6 +440,48 @@ pub enum CellGridMode {
     Raised,
 }
 
+/// The turns an Arrange may give a part on its sheet, about the sheet's normal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArrangeTurns {
+    /// Any quarter turn.
+    #[default]
+    All,
+    /// As it lies only.
+    None,
+    /// As it lies or a half turn.
+    HalfOnly,
+    /// A quarter or three quarter turn only.
+    QuarterOnly,
+}
+
+impl ArrangeTurns {
+    pub fn is_default(&self) -> bool {
+        *self == Self::All
+    }
+}
+
+/// One body an Arrange lays out: which face lies on the sheet (none: it keeps its turn to the
+/// sheet), the turns it may take (none: the feature's), and its priority (higher goes first).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
+pub struct ArrangeItem {
+    pub body: BodyName,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub down: Option<FacePick>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turns: Option<ArrangeTurns>,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub priority: u32,
+}
+
+fn one_sheet() -> u32 {
+    1
+}
+
+fn is_one_sheet(v: &u32) -> bool {
+    *v == 1
+}
+
 /// The smallest cell size and web of a cell grid, in mm.
 pub const CELL_GRID_MIN_SIZE: f64 = solidcraft_feature_cell_grid::route::CELL_GRID_LIMITS.min_size;
 
@@ -2607,6 +2649,32 @@ pub enum FeatureKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[walk(angle = "Angle")]
         angle: Option<Expr>,
+    },
+    /// PureCAD's Arrange: bodies laid flat on a plane and packed on sheets of a set size by their
+    /// boxes on it (2D rectangular), `spacing` apart and `frame` in from each sheet's edge, more
+    /// sheets side by side along the plane's x when one is full, up to `sheets`. A body that fits
+    /// nowhere stays where it is (a warning names it). Worked out again on every evaluation, so the
+    /// layout follows the bodies when they change.
+    Arrange {
+        items: Vec<ArrangeItem>,
+        plane: PlaneRef,
+        #[walk(length = "Sheet width")]
+        width: Expr,
+        #[walk(length = "Sheet length")]
+        length: Expr,
+        #[walk(length = "Frame width")]
+        frame: Expr,
+        #[walk(length = "Object spacing")]
+        spacing: Expr,
+        /// How far above the plane the parts sit.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[walk(length = "Placement clearance")]
+        clearance: Option<Expr>,
+        #[serde(default, skip_serializing_if = "ArrangeTurns::is_default")]
+        turns: ArrangeTurns,
+        /// The most sheets to use.
+        #[serde(default = "one_sheet", skip_serializing_if = "is_one_sheet")]
+        sheets: u32,
     },
     /// A cell grid (#14044): the cells of one shape that fill the closed profiles of a sketch (an
     /// outer loop is the field, a loop inside it a keep-out), cut from the targets `depth` deep
@@ -5569,6 +5637,7 @@ impl FeatureKind {
             FeatureKind::Rib { .. } => "WebFeature",
             FeatureKind::ReplaceFace { .. } => "ReplaceFaceFeature",
             FeatureKind::Align { .. } => "AlignFeature",
+            FeatureKind::Arrange { .. } => "ArrangeFeature",
             FeatureKind::Remove { .. } => "RemoveFeature",
             FeatureKind::Patch { .. } => "PatchFeature",
             FeatureKind::SurfaceExtrude { .. } => "SurfaceExtrudeFeature",
@@ -5653,6 +5722,7 @@ impl FeatureKind {
             FeatureKind::Rib { .. } => "rib",
             FeatureKind::ReplaceFace { .. } => "replace_face",
             FeatureKind::Align { .. } => "align",
+            FeatureKind::Arrange { .. } => "arrange",
             FeatureKind::Coil { .. } => "coil",
             FeatureKind::CellGrid { .. } => "cell_grid",
             FeatureKind::TabSlot { .. } => "tab_slot",
@@ -5917,6 +5987,7 @@ impl FeatureKind {
             FeatureKind::Rib { .. } => DefaultFeatureKind::Web,
             FeatureKind::ReplaceFace { .. } => DefaultFeatureKind::ReplaceFace,
             FeatureKind::Align { .. } => DefaultFeatureKind::Align,
+            FeatureKind::Arrange { .. } => DefaultFeatureKind::Arrange,
             FeatureKind::Remove { .. } => DefaultFeatureKind::Remove,
             FeatureKind::Patch { .. } => DefaultFeatureKind::Patch,
             FeatureKind::SurfaceExtrude { .. } => DefaultFeatureKind::SurfaceExtrude,
@@ -6072,6 +6143,7 @@ define_default_feature_kinds!(
     Web => ("Web", "feature_name.Web", Some("cmd.solid_web")),
     ReplaceFace => ("ReplaceFace", "feature_name.ReplaceFace", Some("cmd.solid_replace_face")),
     Align => ("Align", "feature_name.Align", Some("ui.feature_kind.align")),
+    Arrange => ("Arrange", "feature_name.Arrange", Some("cmd.solid_arrange")),
     Remove => ("Remove", "feature_name.Remove", Some("cmd.solid_remove")),
     Patch => ("Patch", "feature_name.Patch", Some("cmd.surface_patch")),
     SurfaceExtrude => ("SurfaceExtrude", "feature_name.SurfaceExtrude", Some("cmd.surface_extrude")),

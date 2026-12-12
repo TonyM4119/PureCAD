@@ -461,3 +461,73 @@ pub struct DomeParams {
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: FeatureCommon,
 }
+
+/// The turns Arrange may give a part on its sheet.
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ArrangeTurnsParam {
+    /// Any quarter turn (the default).
+    All,
+    /// As it lies only.
+    None,
+    /// As it lies or a half turn.
+    HalfOnly,
+    /// A quarter or three quarter turn only.
+    QuarterOnly,
+}
+
+/// PureCAD's Arrange: lay bodies flat on a plane and pack them on sheets of a set size by their
+/// boxes on it (2D rectangular). Bodies that fit no sheet stay where they are, with a warning.
+/// One undo step.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields, transform = bodies_required)]
+pub struct ArrangeParams {
+    #[serde(default, deserialize_with = "remove_bodies")]
+    #[schemars(schema_with = "remove_bodies_schema")]
+    pub bodies: Option<NameList>,
+    /// For each body, in order, a point on the flat face that lies on the plane, or null to keep
+    /// its turn to the plane. Default: every body keeps its turn.
+    #[serde(default)]
+    #[schemars(with = "Option<Vec<Option<Point3>>>")]
+    pub down: Option<Value>,
+    /// For each body, in order, its priority (higher is placed first). Default: all 0.
+    #[serde(default)]
+    #[schemars(with = "Option<Vec<u32>>")]
+    pub priority: Option<Value>,
+    /// For each body, in order, its own turns, or null for `turns`.
+    #[serde(default)]
+    #[schemars(with = "Option<Vec<Option<ArrangeTurnsParam>>>")]
+    pub body_turns: Option<Value>,
+    /// The plane the sheets lie on. Default: XY.
+    #[serde(default)]
+    #[schemars(with = "Option<PlaneParam>")]
+    pub plane: Option<Value>,
+    /// The sheet's size along the plane's x.
+    #[serde(default)]
+    #[schemars(with = "Option<LengthExpr>")]
+    pub width: Option<Value>,
+    /// The sheet's size along the plane's y.
+    #[serde(default)]
+    #[schemars(with = "Option<LengthExpr>")]
+    pub length: Option<Value>,
+    /// Kept clear round each sheet's edge. Default 0.
+    #[serde(default)]
+    #[schemars(with = "Option<LengthExpr>")]
+    pub frame: Option<Value>,
+    /// Kept clear between parts. Default 0.
+    #[serde(default)]
+    #[schemars(with = "Option<LengthExpr>")]
+    pub spacing: Option<Value>,
+    /// How far above the plane the parts sit. Default 0.
+    #[serde(default)]
+    #[schemars(with = "Option<LengthExpr>")]
+    pub clearance: Option<Value>,
+    /// The turns every part may take. Default all.
+    #[serde(default)]
+    pub turns: Option<ArrangeTurnsParam>,
+    /// The most sheets to use, 1 to 1000. Default 1.
+    #[serde(default)]
+    pub sheets: Option<u32>,
+    #[serde(flatten, deserialize_with = "feature_common")]
+    pub common: FeatureCommon,
+}
