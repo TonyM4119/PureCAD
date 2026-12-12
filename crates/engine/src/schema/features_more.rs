@@ -545,6 +545,13 @@ pub struct ArrangeParams {
     #[serde(default)]
     #[schemars(with = "Option<Vec<Value>>")]
     pub envelopes: Option<Value>,
+    /// How the parts are packed: `rectangular` (by their boxes, the default) or `true_shape` (by
+    /// their outlines).
+    #[serde(default)]
+    pub solver: Option<String>,
+    /// With the true-shape solver, a part may sit in another part's hole. Default true.
+    #[serde(default)]
+    pub part_in_part: Option<bool>,
     /// Leave the bodies where they are and lay out copies. Default false: each body is the first
     /// of its quantity.
     #[serde(default)]

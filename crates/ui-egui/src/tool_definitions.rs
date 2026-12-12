@@ -252,6 +252,7 @@ fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
         row.body = name;
     }
     let objects = *page == 0;
+    let true_shape = *solver == 1;
     let mut out = vec![Field::segments("arrange_page", "", page, &super::ARRANGE_PAGES, &["arrange_tab_objects", "arrange_tab_envelopes"]).as_tabs()];
     if objects {
         out.push(Field::choice("arrange_solver", "Solver Type", solver, &super::ARRANGE_SOLVERS).reveals(&[super::ARRANGE_OBJECTS]));
@@ -276,8 +277,7 @@ fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
             .collect();
         out.push(Field::table("arrange_parts", &super::ARRANGE_COLUMNS, table_rows, "Pick the parts to arrange"));
         out.push(Field::choice("arrange_face", "Objects Selected by Face", face, &super::ARRANGE_FACE));
-        out.push(Field::toggle("arrange_part_in_part", "Allow Part-in-Part", part_in_part).enabled(false));
-        out.push(Field::hint("arrange_part_in_part_hint", "Part-in-Part comes with 2D True Shape."));
+        out.push(Field::toggle("arrange_part_in_part", "Allow Part-in-Part", part_in_part).enabled(true_shape));
     } else {
         let plane = *on == 1;
         let mut arrange_on = vec![

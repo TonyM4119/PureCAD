@@ -8139,6 +8139,47 @@ fn arrange_packs_onto_a_picked_face_or_sketch_profile() {
     );
 }
 
+/// Arrange's true-shape solver packs by outline: a small block goes in a frame's hole with
+/// part-in-part, and without it there is no room for the block on the sheet.
+#[test]
+fn arrange_true_shape_puts_a_part_in_another_parts_hole() {
+    let make = || {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length": 60, "width": 60, "height": 5, "corner": [0, 0, 0], "body_name": "Frame"}));
+        run(&mut s, "solid.box", json!({"length": 40, "width": 40, "height": 7, "corner": [10, 10, -1], "operation": "cut", "targets": ["Frame"]}));
+        run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 5, "corner": [200, 0, 0], "body_name": "Small"}));
+        s
+    };
+    let arrange = |s: &mut Session, part_in_part: bool| {
+        let out = run(
+            s,
+            "solid.arrange",
+            json!({"bodies": ["Frame", "Small"], "width": 64, "length": 64, "spacing": 1, "turns": "none", "priority": [1, 0],
+                   "solver": "true_shape", "part_in_part": part_in_part}),
+        );
+        let id = out["feature"].as_u64().unwrap();
+        s.model.results.iter().find(|r| r.id == id).and_then(|r| r.warning.clone())
+    };
+    let mut s = make();
+    let warning = arrange(&mut s, true);
+    assert!(warning.is_none(), "both fit: {warning:?}");
+    let st = s.model.state();
+    let bbox = |n: &str| solidcraft_kernel::measure(&st.body(n).unwrap().body).unwrap().bbox;
+    let (frame, small) = (bbox("Frame"), bbox("Small"));
+    assert!(
+        small.min.x >= frame.min.x + 10.0 - 1e-6
+            && small.max.x <= frame.max.x - 10.0 + 1e-6
+            && small.min.y >= frame.min.y + 10.0 - 1e-6
+            && small.max.y <= frame.max.y - 10.0 + 1e-6,
+        "the block sits in the frame's hole: {frame:?} {small:?}"
+    );
+    drop(st);
+    let mut s = make();
+    let warning = arrange(&mut s, false).unwrap_or_default();
+    assert!(warning.contains("Small"), "without part-in-part the block has no room: {warning:?}");
+    assert!(s.execute("solid.arrange", &json!({"bodies": ["Frame"], "width": 64, "length": 64, "solver": "nope"})).is_err());
+}
+
 // Refs #8842: the annular end of a revolved tube must accept a sketch.
 #[test]
 fn revolved_tube_end_accepts_an_exact_face_sketch() {

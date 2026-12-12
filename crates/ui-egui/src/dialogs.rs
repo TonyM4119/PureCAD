@@ -192,8 +192,8 @@ pub(crate) const ARRANGE_ROW_TURNS: [&str; 5] = ["Global", "All Rotations", "Non
 pub(crate) const ARRANGE_PAGES: [&str; 2] = ["Objects", "Envelopes"];
 /// What a face a body was picked by does.
 pub(crate) const ARRANGE_FACE: [&str; 2] = ["Face Up", "Face Down"];
-/// Arrange's solvers: 2D Rectangular is the one there is yet.
-pub(crate) const ARRANGE_SOLVERS: [&str; 1] = ["2D Rectangular"];
+/// Arrange's solvers: by the parts' boxes or by their outlines.
+pub(crate) const ARRANGE_SOLVERS: [&str; 2] = ["2D Rectangular", "2D True Shape"];
 /// Arrange's pick boxes, each shown on its own page.
 pub(crate) const ARRANGE_OBJECTS: &str = "Objects";
 pub(crate) const ARRANGE_ON: &str = "Arrange On";
@@ -11090,7 +11090,26 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             need(0, "bodies")?;
             ("solid.remove", json!({"bodies": sels(d, 0).body_names()}))
         }
-        Kind::Arrange { turns, copies, quantity, rows, face, on, width, length, sheets, partial, clearance, flip, grain, frame, spacing, .. } => {
+        Kind::Arrange {
+            turns,
+            copies,
+            quantity,
+            rows,
+            face,
+            on,
+            width,
+            length,
+            sheets,
+            partial,
+            clearance,
+            flip,
+            grain,
+            frame,
+            spacing,
+            solver,
+            part_in_part,
+            ..
+        } => {
             need(0, "objects")?;
             let picks = arrange_picks(sels(d, 0));
             let count = |t: &str, what: &str| -> Result<Option<u32>, String> {
@@ -11129,6 +11148,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                 "turns": ARRANGE_TURN_KEYS.get(*turns).copied().unwrap_or("all"),
                 "sheets": sheets, "quantity": quantity, "copies": copies, "face_up": *face == 0,
                 "flip": flip, "partial": partial,
+                "solver": if *solver == 1 { "true_shape" } else { "rectangular" }, "part_in_part": part_in_part,
             });
             if !clearance.trim().is_empty() {
                 p["clearance"] = json!(clearance);
@@ -15169,6 +15189,8 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             grain: g,
             partial: pa,
             envelopes: env,
+            solver: so,
+            part_in_part: pp,
             ..
         } => {
             let mut d = start("solid.arrange")?;
@@ -15226,10 +15248,14 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                 grain,
                 frame,
                 spacing,
+                solver,
+                part_in_part,
                 ..
             } = &mut d.kind
             {
                 *on = usize::from(env.is_empty());
+                *solver = usize::from(*so == solidcraft_engine::doc::ArrangeSolver::TrueShape);
+                *part_in_part = *pp;
                 (*width, *length, *frame, *spacing) = (w.to_string(), l.to_string(), fr.to_string(), sp.to_string());
                 *clearance = cl.as_ref().map(ToString::to_string).unwrap_or_default();
                 *grain = g.as_ref().map(ToString::to_string).unwrap_or_default();

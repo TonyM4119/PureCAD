@@ -482,6 +482,24 @@ pub struct ArrangeItem {
     pub filler: bool,
 }
 
+/// How an Arrange packs its parts: by their bounding rectangles, or by their true outlines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArrangeSolver {
+    /// 2D Rectangular: each part's box on the sheet.
+    #[default]
+    Rectangular,
+    /// 2D True Shape: each part's outline on the sheet, so parts nest into each other's corners
+    /// (and holes, with `part_in_part`).
+    TrueShape,
+}
+
+impl ArrangeSolver {
+    pub fn is_default(&self) -> bool {
+        *self == Self::Rectangular
+    }
+}
+
 /// One envelope an Arrange packs parts onto in place of sheets of a set size on a plane: a flat
 /// face (parts sit on its outer side) or closed profiles of a sketch (parts sit on the sketch's
 /// plane, on its normal's side). With the 2D rectangular solver an envelope is its bounding
@@ -2746,6 +2764,11 @@ pub enum FeatureKind {
         /// there are any, `plane`, `width`, `length` and `sheets` are not used).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         envelopes: Vec<ArrangeEnvelope>,
+        #[serde(default, skip_serializing_if = "ArrangeSolver::is_default")]
+        solver: ArrangeSolver,
+        /// With the true-shape solver, a part may sit in another part's hole.
+        #[serde(default = "yes", skip_serializing_if = "is_yes")]
+        part_in_part: bool,
     },
     /// A cell grid (#14044): the cells of one shape that fill the closed profiles of a sketch (an
     /// outer loop is the field, a loop inside it a keep-out), cut from the targets `depth` deep

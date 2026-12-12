@@ -234,6 +234,8 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             grain,
             partial,
             envelopes,
+            solver,
+            part_in_part,
         } => arrange(
             doc,
             vals,
@@ -257,6 +259,8 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                 grain,
                 partial: *partial,
                 envelopes,
+                true_shape: *solver == crate::ArrangeSolver::TrueShape,
+                part_in_part: *part_in_part,
             },
         ),
         FeatureKind::Remove { bodies } => {
@@ -296,6 +300,8 @@ struct ArrangeInput<'a> {
     grain: &'a Option<Expr>,
     partial: bool,
     envelopes: &'a [crate::ArrangeEnvelope],
+    true_shape: bool,
+    part_in_part: bool,
 }
 
 /// The nesting's turns for an Arrange's.
@@ -318,31 +324,76 @@ struct ArrangeFrame {
     width: f64,
     length: f64,
     max_sheets: usize,
+    /// Its outline on itself (from its least corner), for the true-shape solver.
+    rings: Vec<Vec<[f64; 2]>>,
 }
+
+/// A body laid down in a frame: its transform into the frame, its box there, and (true shape) its
+/// outline there.
+type Laid = (crate::Mat, Aabb3, Vec<Vec<Vec<[f64; 2]>>>);
 
 /// A to-world matrix from a frame's axes and origin.
 fn frame_matrix(x: Vec3, y: Vec3, n: Vec3, o: Vec3) -> crate::Mat {
     [[x.x, x.y, x.z, 0.0], [y.x, y.y, y.z, 0.0], [n.x, n.y, n.z, 0.0], [o.x, o.y, o.z, 1.0]]
 }
 
-/// The points along the edges of face `i` of `b`, from its exact edges (eight points along each
-/// curved edge, the ends of a straight one).
-fn face_edge_points(b: &Body, i: usize) -> Vec<Vec3> {
+/// How closely a true-shape outline follows a curve, in mm.
+const OUTLINE_TOLERANCE: f64 = 0.05;
+
+/// The loops of face `i` of `b` as points along its exact edges (twenty-four along each curved
+/// edge, the ends of a straight one).
+fn face_loops(b: &Body, i: usize) -> Vec<Vec<Vec3>> {
     let mut out = Vec::new();
     for edges in b.topology().face_edge_loops(i).unwrap_or_default() {
-        for (e, _) in edges {
+        let mut ring = Vec::new();
+        for (e, forward) in edges {
             let Some(edge) = b.edge_exact(e as usize) else { continue };
             let Ok(eval) = solidcraft_kernel::record_eval().curve(edge.parameters()) else { continue };
             let [t0, t1] = edge.interval;
-            let n = if matches!(edge.parameters(), solidcraft_kernel::api::record::brep::Curve::Line { .. }) { 1 } else { 8 };
-            for k in 0..=n {
-                if let Some(p) = eval.point(t0 + (t1 - t0) * k as f64 / n as f64) {
-                    out.push(p);
+            let n = if matches!(edge.parameters(), solidcraft_kernel::api::record::brep::Curve::Line { .. }) { 1 } else { 24 };
+            for k in 0..n {
+                let f = k as f64 / n as f64;
+                let t = if forward { t0 + (t1 - t0) * f } else { t1 - (t1 - t0) * f };
+                if let Some(p) = eval.point(t) {
+                    ring.push(p);
+                }
+            }
+        }
+        if ring.len() >= 3 {
+            out.push(ring);
+        }
+    }
+    out
+}
+
+/// A body's outline on the plane z = 0 of its own coordinates, as the true-shape solver takes it:
+/// each face lying flat as its loops (holes open), every other face but an upright flat one as
+/// the hull of its edges, and a body with no edges (a sphere) as its box.
+fn body_outline(b: &Body, bbox: &Aabb3) -> Vec<Vec<Vec<[f64; 2]>>> {
+    let flat = |p: &Vec3| [p.x, p.y];
+    let mut regions = Vec::new();
+    for i in 0..b.topology().face_count() {
+        let loops = face_loops(b, i);
+        if loops.is_empty() {
+            continue;
+        }
+        match b.planar_face(i).map(|pl| pl.normal().z.abs()) {
+            Some(nz) if nz > 1.0 - 1e-9 => regions.push(loops.iter().map(|l| l.iter().map(flat).collect()).collect()),
+            Some(nz) if nz < 1e-9 => {}
+            _ => {
+                let pts: Vec<[f64; 2]> = loops.iter().flatten().map(flat).collect();
+                let ring = cad_geom::nest_shape::hull(&pts);
+                if ring.len() >= 3 {
+                    regions.push(vec![ring]);
                 }
             }
         }
     }
-    out
+    if regions.is_empty() {
+        let (lo, hi) = (bbox.min, bbox.max);
+        regions.push(vec![vec![[lo.x, lo.y], [hi.x, lo.y], [hi.x, hi.y], [lo.x, hi.y]]]);
+    }
+    regions
 }
 
 /// The frames of an Arrange's envelopes: each picked flat face (parts on its outer side) and each
@@ -351,7 +402,7 @@ fn face_edge_points(b: &Body, i: usize) -> Vec<Vec3> {
 fn envelope_frames(st: &ModelState, envelopes: &[crate::ArrangeEnvelope], grain: f64, flip: bool) -> Result<Vec<ArrangeFrame>> {
     let mut frames = Vec::new();
     // A frame from a plane's x and normal and points on it: their box on that plane.
-    let mut push = |x: Vec3, n: Vec3, pts: &[Vec3]| -> Result<()> {
+    let mut push = |x: Vec3, n: Vec3, pts: &[Vec3], loops: &[Vec<Vec3>]| -> Result<()> {
         let n = if flip { n * -1.0 } else { n };
         let turn = rotation(Vec3::ZERO, n, grain);
         let x = crate::apply_vector(&turn, x);
@@ -369,7 +420,8 @@ fn envelope_frames(st: &ModelState, envelopes: &[crate::ArrangeEnvelope], grain:
         // The origin: the box's least corner, in the envelope's plane.
         let h = pts.first().map_or(0.0, |p| p.dot(n));
         let o = x * lo.x + y * lo.y + n * h;
-        frames.push(ArrangeFrame { to_world: frame_matrix(x, y, n, o), width: w, length: l, max_sheets: 1 });
+        let rings = loops.iter().map(|ring| ring.iter().map(|p| [p.dot(x) - lo.x, p.dot(y) - lo.y]).collect()).collect();
+        frames.push(ArrangeFrame { to_world: frame_matrix(x, y, n, o), width: w, length: l, max_sheets: 1, rings });
         Ok(())
     };
     for env in envelopes {
@@ -379,14 +431,18 @@ fn envelope_frames(st: &ModelState, envelopes: &[crate::ArrangeEnvelope], grain:
                 let (mb, i) = found.ok_or_else(|| DocError::Invalid("an Arrange envelope face was not found".into()))?;
                 let plane = mb.body.planar_face(i).ok_or_else(|| DocError::Invalid("an Arrange envelope face is not flat".into()))?;
                 let n = planar_normal_at(&mb.body, face.0).unwrap_or_else(|| plane.normal());
-                push(plane.x, n, &face_edge_points(&mb.body, i))?;
+                let loops = face_loops(&mb.body, i);
+                let pts: Vec<Vec3> = loops.iter().flatten().copied().collect();
+                push(plane.x, n, &pts, &loops)?;
             }
             crate::ArrangeEnvelope::Profiles { sketch, profiles } => {
                 let ss = st.sketch(sketch.0).ok_or_else(|| DocError::Unknown(format!("sketch {sketch}")))?;
                 for region in select_profiles(ss, profiles)? {
                     let Some((lo, hi)) = crate::frame::profile_bounds(std::slice::from_ref(&region)) else { continue };
                     let corners = [lo, Vec2::new(hi.x, lo.y), hi, Vec2::new(lo.x, hi.y)].map(|q| ss.plane.to_world(q));
-                    push(ss.plane.x, ss.plane.normal(), &corners)?;
+                    let loops: Vec<Vec<Vec3>> =
+                        region.loops().map(|l| l.polyline(OUTLINE_TOLERANCE).into_iter().map(|q| ss.plane.to_world(q)).collect()).collect();
+                    push(ss.plane.x, ss.plane.normal(), &corners, &loops)?;
                 }
             }
         }
@@ -451,6 +507,7 @@ fn arrange(
             width: length_of(a.width, "sheet width")?,
             length: length_of(a.length, "sheet length")?,
             max_sheets: usize::try_from(a.sheets.max(1)).unwrap_or(1),
+            rings: Vec::new(),
         }]
     } else {
         envelope_frames(st, a.envelopes, grain, a.flip)?
@@ -461,7 +518,7 @@ fn arrange(
         .map(|item| st.bodies.iter().find(|b| b.name == item.body).cloned().ok_or_else(|| DocError::Unknown(format!("body `{}`", item.body))))
         .collect::<Result<_>>()?;
     // Each body laid down and brought into a frame, with its box there.
-    let lay = |fr: &ArrangeFrame| -> Result<Vec<(crate::Mat, Aabb3)>> {
+    let lay = |fr: &ArrangeFrame| -> Result<Vec<Laid>> {
         let to_plane = crate::mat_inverse(&fr.to_world).ok_or_else(|| DocError::Invalid("the Arrange plane has no frame".into()))?;
         let n = crate::apply_vector(&fr.to_world, Vec3::Z);
         let mut out = Vec::with_capacity(bodies.len());
@@ -479,8 +536,10 @@ fn arrange(
                 }
             }
             let local = crate::mat_mul(&to_plane, &down);
-            let bbox = kernel::measure(&kernel::transform_matrix(&mb.body, local)?)?.bbox;
-            out.push((local, bbox));
+            let laid = kernel::transform_matrix(&mb.body, local)?;
+            let bbox = kernel::measure(&laid)?.bbox;
+            let outline = if a.true_shape { body_outline(&laid, &bbox) } else { Vec::new() };
+            out.push((local, bbox, outline));
         }
         Ok(out)
     };
@@ -490,7 +549,7 @@ fn arrange(
     let mut owners: Vec<(usize, u32)> = Vec::new();
     for (k, item) in a.items.iter().enumerate() {
         let count = if item.filler {
-            let area = first.get(k).map_or(0.0, |(_, b)| ((b.max.x - b.min.x) + spacing).max(1e-9) * ((b.max.y - b.min.y) + spacing).max(1e-9));
+            let area = first.get(k).map_or(0.0, |(_, b, _)| ((b.max.x - b.min.x) + spacing).max(1e-9) * ((b.max.y - b.min.y) + spacing).max(1e-9));
             let fits = if area > 0.0 { (room / area).floor() } else { 0.0 };
             if fits.is_finite() { (fits as u32).clamp(1, MAX_ARRANGE_QUANTITY) } else { 1 }
         } else {
@@ -508,30 +567,46 @@ fn arrange(
             break;
         }
         let laid = if index == 0 { first.clone() } else { lay(fr)? };
-        let parts: Vec<cad_geom::nest::Part> = remaining
+        let parts: Vec<(cad_geom::nest::Part, &Vec<Vec<Vec<[f64; 2]>>>)> = remaining
             .iter()
             .filter_map(|&g| owners.get(g))
             .filter_map(|&(k, _)| Some((a.items.get(k)?, laid.get(k)?)))
-            .map(|(item, (_, bbox))| cad_geom::nest::Part {
-                width: bbox.max.x - bbox.min.x,
-                length: bbox.max.y - bbox.min.y,
-                turns: nest_turns(item.turns.unwrap_or(a.turns)),
-                priority: if item.filler { i32::MIN } else { i32::try_from(item.priority).unwrap_or(i32::MAX) },
+            .map(|(item, (_, bbox, outline))| {
+                let turns = nest_turns(item.turns.unwrap_or(a.turns));
+                let priority = if item.filler { i32::MIN } else { i32::try_from(item.priority).unwrap_or(i32::MAX) };
+                (cad_geom::nest::Part { width: bbox.max.x - bbox.min.x, length: bbox.max.y - bbox.min.y, turns, priority }, outline)
             })
             .collect();
         let sheet = cad_geom::nest::Sheet { width: fr.width, length: fr.length, frame, spacing, max_sheets: fr.max_sheets };
-        let nest = cad_geom::nest::nest_rectangles(&parts, &sheet).map_err(|e| DocError::Invalid(e.to_string()))?;
+        let nest = if a.true_shape {
+            let shapes: Vec<cad_geom::nest_shape::ShapePart> = parts
+                .iter()
+                .map(|(p, outline)| cad_geom::nest_shape::ShapePart { regions: (*outline).clone(), turns: p.turns, priority: p.priority })
+                .collect();
+            let rings =
+                if fr.rings.is_empty() { vec![vec![[0.0, 0.0], [fr.width, 0.0], [fr.width, fr.length], [0.0, fr.length]]] } else { fr.rings.clone() };
+            let shape_sheet = cad_geom::nest_shape::ShapeSheet { rings, frame, spacing, max_sheets: fr.max_sheets, part_in_part: a.part_in_part };
+            cad_geom::nest_shape::nest_shapes(&shapes, &shape_sheet)
+        } else {
+            let boxes: Vec<cad_geom::nest::Part> = parts.iter().map(|(p, _)| *p).collect();
+            cad_geom::nest::nest_rectangles(&boxes, &sheet)
+        }
+        .map_err(|e| DocError::Invalid(e.to_string()))?;
         let pitch = sheet.width + (2.0 * sheet.frame).max(10.0);
         for p in &nest.placed {
             let Some(&g) = remaining.get(p.part) else { continue };
             let Some(&(k, copy)) = owners.get(g) else { continue };
-            let (Some(mb), Some((local, bbox))) = (bodies.get(k), laid.get(k)) else { continue };
+            let (Some(mb), Some((local, bbox, _))) = (bodies.get(k), laid.get(k)) else { continue };
             let turn = rotation(Vec3::ZERO, Vec3::Z, f64::from(p.quarters) * std::f64::consts::FRAC_PI_2);
-            // The turned box's least corner, from its four corners on the plane.
-            let mut least = Vec3::new(f64::INFINITY, f64::INFINITY, 0.0);
-            for (cx, cy) in [(bbox.min.x, bbox.min.y), (bbox.max.x, bbox.min.y), (bbox.min.x, bbox.max.y), (bbox.max.x, bbox.max.y)] {
-                let c = crate::apply_point(&turn, Vec3::new(cx, cy, 0.0));
-                least = Vec3::new(least.x.min(c.x), least.y.min(c.y), 0.0);
+            // A true-shape placement moves the turned part; a rectangular one puts the turned box's
+            // least corner (from its four corners on the plane) at the place.
+            let mut least = Vec3::ZERO;
+            if !a.true_shape {
+                least = Vec3::new(f64::INFINITY, f64::INFINITY, 0.0);
+                for (cx, cy) in [(bbox.min.x, bbox.min.y), (bbox.max.x, bbox.min.y), (bbox.min.x, bbox.max.y), (bbox.max.x, bbox.max.y)] {
+                    let c = crate::apply_point(&turn, Vec3::new(cx, cy, 0.0));
+                    least = Vec3::new(least.x.min(c.x), least.y.min(c.y), 0.0);
+                }
             }
             let shift = Vec3::new(p.x + pitch * f64::from(u32::try_from(p.sheet).unwrap_or(0)) - least.x, p.y - least.y, lift - bbox.min.z);
             let m = crate::mat_mul(&fr.to_world, &crate::mat_mul(&translation(shift), &crate::mat_mul(&turn, local)));

@@ -1,6 +1,8 @@
 //! An Arrange can pack onto envelopes (`envelopes`: flat faces or closed sketch profiles, in place
-//! of sheets of a set size on a plane), and a part can be a filler (`filler` on an item: as many
-//! more of it as fit fill the room the others leave).
+//! of sheets of a set size on a plane), a part can be a filler (`filler` on an item: as many more
+//! of it as fit fill the room the others leave), and the parts can be packed by their true
+//! outlines (`solver: true_shape`, with `part_in_part: false` keeping parts out of each other's
+//! holes).
 //!
-//! Older designs have neither and read as before. The last release opens a design that uses them
-//! with a warning about the newer format, and keeps what it cannot read for the next save.
+//! Older designs have none of these and read as before. The last release opens a design that uses
+//! them with a warning about the newer format, and keeps what it cannot read for the next save.
