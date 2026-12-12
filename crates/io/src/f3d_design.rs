@@ -176,7 +176,14 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
         }
         choices.push(list);
     }
-    let total = choices.iter().try_fold(1usize, |acc, c| acc.checked_mul(c.len()).filter(|t| *t <= MAX_CHOICES));
+    let ways = |free: &dyn Fn(usize) -> bool| {
+        choices.iter().enumerate().filter(|(i, _)| free(*i)).try_fold(1usize, |acc, (_, c)| acc.checked_mul(c.len()).filter(|t| *t <= MAX_CHOICES))
+    };
+    // With too many combinations, each hole's way is found on its own (the way that drills into
+    // the body), so only the other features' choices are combined.
+    let one_by_one = ways(&|_| true).is_none();
+    let free = |i: usize| !(one_by_one && matches!(features.get(i), Some(Feature::Hole(_))));
+    let total = ways(&free);
     let Some(total) = total else {
         return Err(format!("the extrusions' profiles could be picked in more than {MAX_CHOICES} ways"));
     };
@@ -186,14 +193,19 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
     let mut last_why = String::new();
     for n in 0..total {
         let mut rest = n;
-        let picked: Vec<&Choice> = choices
-            .iter()
-            .map(|c| {
-                let choice = &c[rest % c.len()];
+        let mut picked: Vec<&Choice> = Vec::with_capacity(choices.len());
+        for (i, c) in choices.iter().enumerate() {
+            let Some(first) = c.first() else { continue };
+            if free(i) {
+                picked.push(c.get(rest % c.len()).unwrap_or(first));
                 rest /= c.len();
-                choice
-            })
-            .collect();
+            } else {
+                picked.push(first);
+            }
+        }
+        if one_by_one {
+            picked = drill_ways(&sketches.doc, &features, &choices, picked, &ids, &axes, &unit, &temp);
+        }
         let doc = match build(&sketches.doc, &features, &picked, &ids, &axes, &unit, &temp, &HashMap::new()) {
             Ok(doc) => doc,
             Err(e) => {
@@ -294,6 +306,46 @@ fn same_bodies(doc: &Document, theirs: &[solidcraft_doc::kernel::Body]) -> bool 
     model.evaluate(doc);
     let bodies: Vec<_> = model.state().bodies.iter().map(|b| b.body.clone()).collect();
     model.results.iter().all(|r| r.error.is_none()) && crate::native_cad::match_against(&bodies, theirs).is_ok()
+}
+
+/// Each hole's way, chosen on its own: of the ways it can go, the one that leaves the least
+/// material once it is drilled (a hole pointed out of its face drills nothing). The features
+/// before it keep their picks; the whole design is still checked against the file's bodies.
+#[allow(clippy::too_many_arguments)]
+fn drill_ways<'a>(
+    sketches: &Document,
+    features: &[Feature],
+    choices: &'a [Vec<Choice>],
+    mut picked: Vec<&'a Choice>,
+    ids: &HashMap<i64, u64>,
+    axes: &HashMap<String, AxisRef>,
+    unit: &Unit,
+    name: &dyn Fn(usize) -> String,
+) -> Vec<&'a Choice> {
+    for (i, f) in features.iter().enumerate() {
+        let (Feature::Hole(_), Some(ways)) = (f, choices.get(i)) else { continue };
+        let mut best: Option<(f64, &'a Choice)> = None;
+        for way in ways {
+            if let Some(slot) = picked.get_mut(i) {
+                *slot = way;
+            }
+            let (Some(upto), Some(chosen)) = (features.get(..=i), picked.get(..=i)) else { break };
+            let Ok(doc) = build(sketches, upto, chosen, ids, axes, unit, name, &HashMap::new()) else { continue };
+            let mut model = solidcraft_doc::Model::new();
+            model.evaluate(&doc);
+            if model.results.iter().any(|r| r.error.is_some()) {
+                continue;
+            }
+            let volume: f64 = model.state().bodies.iter().filter_map(|b| solidcraft_doc::kernel::measure(&b.body).ok()).map(|m| m.volume).sum();
+            if best.is_none_or(|(least, _)| volume < least - 1e-9 * least.abs().max(1.0)) {
+                best = Some((volume, way));
+            }
+        }
+        if let (Some(slot), Some(way)) = (picked.get_mut(i), best.map(|(_, w)| w).or_else(|| ways.first())) {
+            *slot = way;
+        }
+    }
+    picked
 }
 
 /// The sketches' design with the features added, each as `picked` chooses; the `i`th new body
