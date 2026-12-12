@@ -214,9 +214,13 @@ pub(super) fn fields(d: &mut Dialog) -> Option<Vec<Field<'_>>> {
     })
 }
 
-/// Arrange, as Fusion's: an Objects page and an Envelopes page. The Objects page keeps a row for
-/// each picked body, named for it, in pick order.
+/// Arrange, as Fusion's: Objects and Envelopes tabs. Objects: the solver with the parts' pick box
+/// under it, the global turns, copies and quantity, a table row for each picked body (named for
+/// it, in pick order: quantity, turns, priority, filler), the picked faces' side and part-in-part.
+/// Envelopes: what to arrange on (picked faces and sketch profiles, or sheets of a size on a plane)
+/// with its pick box, then partial arranging, clearance, flip, grain and the spacing.
 fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
+    use solidcraft_ui_intent::form::Cell;
     let Dialog { kind, inputs, .. } = d;
     let names: Vec<String> = inputs.first().map(|i| super::arrange_picks(&i.items).into_iter().map(|(b, _)| b).collect()).unwrap_or_default();
     let Kind::Arrange {
@@ -228,6 +232,7 @@ fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
         quantity,
         rows,
         face,
+        on,
         width,
         length,
         sheets,
@@ -247,47 +252,52 @@ fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
         row.body = name;
     }
     let objects = *page == 0;
-    // The pages, as Fusion's tabs, with the page's pick box right under them.
-    let reveal: &'static [&'static str] = if objects { &[super::ARRANGE_OBJECTS] } else { &[super::ARRANGE_ON] };
-    let mut out = vec![Field::segments("arrange_page", "", page, &super::ARRANGE_PAGES, &[]).reveals(reveal)];
+    let mut out = vec![Field::segments("arrange_page", "", page, &super::ARRANGE_PAGES, &["arrange_tab_objects", "arrange_tab_envelopes"]).as_tabs()];
     if objects {
-        out.push(Field::choice("arrange_solver", "Solver Type", solver, &super::ARRANGE_SOLVERS));
-        out.push(Field::hint("arrange_solver_hint", "2D True Shape and 3D Arrange are coming."));
+        out.push(Field::choice("arrange_solver", "Solver Type", solver, &super::ARRANGE_SOLVERS).reveals(&[super::ARRANGE_OBJECTS]));
         out.push(Field::choice("arrange_turns", "Global Rotation", turns, &super::ARRANGE_TURNS));
         out.push(Field::toggle("arrange_copies", "Create Copies", copies));
         out.push(Field::text("arrange_quantity", "Global Quantity", quantity, "1"));
-        for row in rows.iter_mut() {
-            let ArrangeRowFields { id, body, quantity, turns, priority } = row.fields();
-            out.push(Field::reference_card(
-                id,
-                body,
-                "body",
-                false,
-                vec![
-                    Field::text("quantity", "Quantity", quantity, "Global"),
-                    Field::choice("turns", "Rotation", turns, &super::ARRANGE_ROW_TURNS),
-                    Field::text("priority", "Priority", priority, "0"),
-                ],
-            ));
-        }
+        let table_rows = rows
+            .iter_mut()
+            .map(|row| {
+                let super::ArrangeRow { id, body, quantity, turns, priority, filler } = row;
+                (
+                    id.clone(),
+                    vec![
+                        Cell::Label(body.as_str()),
+                        Cell::Text { value: quantity, placeholder: "Global" },
+                        Cell::Choice { selected: turns, options: &super::ARRANGE_ROW_TURNS },
+                        Cell::Text { value: priority, placeholder: "0" },
+                        Cell::Check(filler),
+                    ],
+                )
+            })
+            .collect();
+        out.push(Field::table("arrange_parts", &super::ARRANGE_COLUMNS, table_rows, "Pick the parts to arrange"));
         out.push(Field::choice("arrange_face", "Objects Selected by Face", face, &super::ARRANGE_FACE));
         out.push(Field::toggle("arrange_part_in_part", "Allow Part-in-Part", part_in_part).enabled(false));
         out.push(Field::hint("arrange_part_in_part_hint", "Part-in-Part comes with 2D True Shape."));
     } else {
-        out.push(Field::section(
-            "arrange_on",
-            "Arrange On",
-            true,
+        let mut arrange_on =
             vec![
+                Field::segments("arrange_on_type", "", on, &super::ARRANGE_ON_CHOICES, &["arrange_on_faces", "arrange_on_plane"])
+                    .reveals(if *on == 0 { &[super::ARRANGE_ENVELOPES] } else { &[super::ARRANGE_ON] }),
+            ];
+        if *on == 1 {
+            arrange_on.extend([
                 Field::positive("width", "Width", width, "").with_quantity(Quantity::Length),
                 Field::positive("length", "Length", length, "").with_quantity(Quantity::Length),
                 Field::text("sheets", "Envelopes", sheets, "1"),
-                Field::toggle("partial", "Allow Partial Arrange", partial),
-                Field::expr("clearance", "Placement Clearance", clearance, "").with_quantity(Quantity::Length),
-                Field::toggle("flip", "Flip Envelope(s)", flip),
-                Field::expr("grain", "Grain Direction", grain, "").with_quantity(Quantity::Angle),
-            ],
-        ));
+            ]);
+        }
+        arrange_on.extend([
+            Field::toggle("partial", "Allow Partial Arrange", partial),
+            Field::expr("clearance", "Placement Clearance", clearance, "").with_quantity(Quantity::Length),
+            Field::toggle("flip", "Flip Envelope(s)", flip),
+            Field::expr("grain", "Grain Direction", grain, "").with_quantity(Quantity::Angle),
+        ]);
+        out.push(Field::section("arrange_on_section", "Arrange On", true, arrange_on));
         out.push(Field::section(
             "arrange_spacing",
             "Spacing",
@@ -299,19 +309,4 @@ fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
         ));
     }
     out
-}
-
-/// A row's fields, borrowed apart.
-struct ArrangeRowFields<'a> {
-    id: &'a str,
-    body: &'a str,
-    quantity: &'a mut String,
-    turns: &'a mut usize,
-    priority: &'a mut String,
-}
-
-impl super::ArrangeRow {
-    fn fields(&mut self) -> ArrangeRowFields<'_> {
-        ArrangeRowFields { id: &self.id, body: &self.body, quantity: &mut self.quantity, turns: &mut self.turns, priority: &mut self.priority }
-    }
 }

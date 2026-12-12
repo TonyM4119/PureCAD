@@ -476,6 +476,27 @@ pub struct ArrangeItem {
     pub turns: Option<ArrangeTurns>,
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub priority: u32,
+    /// A filler part: after the others are placed, as many more of it as fit fill the room left
+    /// (its quantity is ignored), and the ones that don't fit are simply not made.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub filler: bool,
+}
+
+/// One envelope an Arrange packs parts onto in place of sheets of a set size on a plane: a flat
+/// face (parts sit on its outer side) or closed profiles of a sketch (parts sit on the sketch's
+/// plane, on its normal's side). With the 2D rectangular solver an envelope is its bounding
+/// rectangle on its own plane.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ArrangeEnvelope {
+    /// The flat face through this pick.
+    Face { face: FacePick },
+    /// These closed profiles of a sketch, each one envelope.
+    Profiles {
+        sketch: SketchId,
+        #[walk(profiles_of = sketch)]
+        profiles: ProfileSel,
+    },
 }
 
 fn one_sheet() -> u32 {
@@ -2721,6 +2742,10 @@ pub enum FeatureKind {
         /// feature fails when anything does not fit.
         #[serde(default = "yes", skip_serializing_if = "is_yes")]
         partial: bool,
+        /// Faces or sketch profiles to pack onto, in order, in place of `plane`'s sheets (when
+        /// there are any, `plane`, `width`, `length` and `sheets` are not used).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        envelopes: Vec<ArrangeEnvelope>,
     },
     /// A cell grid (#14044): the cells of one shape that fill the closed profiles of a sketch (an
     /// outer loop is the field, a loop inside it a keep-out), cut from the targets `depth` deep

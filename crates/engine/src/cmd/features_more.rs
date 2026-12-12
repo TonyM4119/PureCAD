@@ -4,7 +4,7 @@ use cad_values::Vec3;
 use serde_json::Value;
 use solidcraft_doc::expr::Kind;
 use solidcraft_doc::{AlignFrame, FeatureKind};
-use solidcraft_doc::{BodyName, Expr, SketchId};
+use solidcraft_doc::{BodyName, Expr, ProfileSel, SketchId};
 use solidcraft_doc::{Dir, DomeShape, FacePick, Position};
 use solidcraft_geom::prelude::*;
 
@@ -99,7 +99,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("drawing_align_views")
         .contract(&ARRANGE_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params("bodies: [names]; width, length: the sheet's size along the plane's x and y (expr); plane?: XY|XZ|YZ|construction plane|{origin, normal} (default XY); frame?: expr (clear round each sheet's edge, default 0); spacing?: expr (clear between parts, default 0); clearance?: expr (height above the plane, default 0); turns?: all|none|half_only|quarter_only (default all); sheets?: 1..1000 (default 1; more sheets lie side by side along the plane's x); down?: [[x,y,z] on the flat face that lies on the plane, or null to keep the body's turn], one per body; priority?: [u32] one per body (higher first); body_turns?: [turns or null] one per body; quantity?: 1..1000 (how many of each body, default 1); body_quantity?: [1..1000 or null] one per body; copies?: bool (leave the bodies and lay out copies); face_up?: bool (a body's `down` face faces up instead); flip?: bool (sheets on the plane's other side); grain?: angle expr (the sheets' x turned about the normal); partial?: bool (default true: what fits no sheet stays where it is, with a warning; false: fail)."),
+        .params("bodies: [names]; width, length: the sheet's size along the plane's x and y (expr); plane?: XY|XZ|YZ|construction plane|{origin, normal} (default XY); frame?: expr (clear round each sheet's edge, default 0); spacing?: expr (clear between parts, default 0); clearance?: expr (height above the plane, default 0); turns?: all|none|half_only|quarter_only (default all); sheets?: 1..1000 (default 1; more sheets lie side by side along the plane's x); down?: [[x,y,z] on the flat face that lies on the plane, or null to keep the body's turn], one per body; priority?: [u32] one per body (higher first); body_turns?: [turns or null] one per body; quantity?: 1..1000 (how many of each body, default 1); body_quantity?: [1..1000 or null] one per body; filler?: [bool] one per body (a filler fills the room left with as many as fit; its quantity is ignored); envelopes?: [{face: [x,y,z]} | {sketch, profiles?}] (flat faces or closed sketch profiles to pack onto, in order, in place of the plane's sheets); copies?: bool (leave the bodies and lay out copies); face_up?: bool (a body's `down` face faces up instead); flip?: bool (sheets on the plane's other side); grain?: angle expr (the sheets' x turned about the normal); partial?: bool (default true: what fits no sheet stays where it is, with a warning; false: fail)."),
 ];
 
 fn coil(s: &mut Session, p: &Value) -> Result<Value> {
@@ -948,6 +948,8 @@ fn arrange(s: &mut Session, p: &Value) -> Result<Value> {
     let body_turns: Vec<Option<solidcraft_doc::ArrangeTurns>> = per_body(cmd, p, "body_turns", n, None, |v| arrange_turns(v).map(Some))?;
     let count = |v: &Value| v.as_u64().and_then(|x| u32::try_from(x).ok()).filter(|x| (1..=1000).contains(x));
     let body_quantity: Vec<Option<u32>> = per_body(cmd, p, "body_quantity", n, None, |v| count(v).map(Some))?;
+    let filler: Vec<bool> = per_body(cmd, p, "filler", n, false, Value::as_bool)?;
+    let envelopes = arrange_envelopes(s, p, cmd)?;
     let quantity = match p.get("quantity") {
         None | Some(Value::Null) => 1,
         Some(v) => count(v).ok_or_else(|| bad(cmd, "`quantity` must be 1 to 1000"))?,
@@ -986,7 +988,15 @@ fn arrange(s: &mut Session, p: &Value) -> Result<Value> {
         .zip(priority)
         .zip(body_turns)
         .zip(body_quantity)
-        .map(|((((body, down), priority), turns), quantity)| solidcraft_doc::ArrangeItem { body: BodyName(body), down, quantity, turns, priority })
+        .zip(filler)
+        .map(|(((((body, down), priority), turns), quantity), filler)| solidcraft_doc::ArrangeItem {
+            body: BodyName(body),
+            down,
+            quantity,
+            turns,
+            priority,
+            filler,
+        })
         .collect();
     let flag = |k: &str, default: bool| bool_(p, k).unwrap_or(default);
     add_feature(
@@ -1008,8 +1018,35 @@ fn arrange(s: &mut Session, p: &Value) -> Result<Value> {
             flip: flag("flip", false),
             grain,
             partial: flag("partial", true),
+            envelopes,
         },
     )
+}
+
+/// Arrange's `envelopes`: each `{face: [x,y,z]}` (a flat face) or `{sketch, profiles?}` (closed
+/// profiles of a sketch, as Extrude takes them; default all of them).
+fn arrange_envelopes(s: &Session, p: &Value, cmd: &str) -> Result<Vec<solidcraft_doc::ArrangeEnvelope>> {
+    let list = match p.get("envelopes") {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(a)) => a,
+        Some(_) => return Err(bad(cmd, "`envelopes` must be a list of {face} or {sketch, profiles}")),
+    };
+    if list.len() > 1000 {
+        return Err(bad(cmd, "`envelopes` may hold at most 1000"));
+    }
+    let mut out = Vec::with_capacity(list.len());
+    for e in list {
+        if let Some(at) = e.get("face").and_then(vec3) {
+            out.push(solidcraft_doc::ArrangeEnvelope::Face { face: FacePick(at) });
+        } else if e.get("sketch").is_some() {
+            let sketch = super::features::feature_sketch(s, e, cmd)?;
+            let profiles = if e.get("profiles").is_some() { super::features::sketch_profiles(s, e, sketch, cmd)? } else { ProfileSel::All };
+            out.push(solidcraft_doc::ArrangeEnvelope::Profiles { sketch: SketchId(sketch), profiles });
+        } else {
+            return Err(bad(cmd, "each envelope must be {face: [x,y,z]} or {sketch, profiles}"));
+        }
+    }
+    Ok(out)
 }
 
 /// The longest sketch point or curve id an Align frame takes.

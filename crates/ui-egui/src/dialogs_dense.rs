@@ -1817,8 +1817,12 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
     }
     let mut enter = false;
     // Arrange's pages: the other page's pick box stays out of sight.
-    if let Kind::Arrange { page, .. } = &d.kind {
-        host.hide_picks(if *page == 0 { &[super::ARRANGE_ON] } else { &[super::ARRANGE_OBJECTS] });
+    if let Kind::Arrange { page, on, .. } = &d.kind {
+        host.hide_picks(match (*page, *on) {
+            (0, _) => &[super::ARRANGE_ON, super::ARRANGE_ENVELOPES],
+            (_, 0) => &[super::ARRANGE_OBJECTS, super::ARRANGE_ON],
+            _ => &[super::ARRANGE_OBJECTS, super::ARRANGE_ENVELOPES],
+        });
     }
     if let Some(fields) = super::tool_definitions::fields(d) {
         let mut enter = render(host, fields);

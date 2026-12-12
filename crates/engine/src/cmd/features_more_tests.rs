@@ -8066,6 +8066,79 @@ fn arrange_lays_out_copies_and_lays_a_body_on_its_picked_face() {
     assert_eq!(st.bodies.len(), 1, "no copies without `copies` and a quantity of 1");
 }
 
+/// Arrange's filler: after the other parts, as many of a filler as fit fill the sheet (its quantity
+/// is ignored, the ones that don't fit are not made and give no warning), all inside the frame and
+/// clear of each other.
+#[test]
+fn arrange_fills_the_room_left_with_a_filler_part() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 10, "corner": [0, 0, 50], "body_name": "A"}));
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 5, "corner": [100, 100, 20], "body_name": "F"}));
+    let out = run(
+        &mut s,
+        "solid.arrange",
+        json!({"bodies": ["A", "F"], "width": 100, "length": 80, "frame": 5, "spacing": 2, "turns": "none", "copies": true, "filler": [false, true]}),
+    );
+    let st = s.model.state();
+    let laid: Vec<_> = st
+        .bodies
+        .iter()
+        .filter(|b| b.name != "A" && b.name != "F")
+        .map(|b| (b.name.to_string(), solidcraft_kernel::measure(&b.body).unwrap().bbox))
+        .collect();
+    let fillers = laid.iter().filter(|(_, bb)| (bb.max.x - bb.min.x - 10.0).abs() < 1e-6).count();
+    assert!(fillers > 10, "the filler fills the room left: {fillers} of it");
+    for (n, bb) in &laid {
+        assert!(
+            bb.min.x >= 5.0 - 1e-6 && bb.min.y >= 5.0 - 1e-6 && bb.max.x <= 95.0 + 1e-6 && bb.max.y <= 75.0 + 1e-6,
+            "{n} inside the frame: {bb:?}"
+        );
+    }
+    for (i, (n, a)) in laid.iter().enumerate() {
+        for (m, b) in laid.iter().skip(i + 1) {
+            let apart = a.max.x + 2.0 <= b.min.x + 1e-6
+                || b.max.x + 2.0 <= a.min.x + 1e-6
+                || a.max.y + 2.0 <= b.min.y + 1e-6
+                || b.max.y + 2.0 <= a.min.y + 1e-6;
+            assert!(apart, "{n} {a:?} and {m} {b:?} are the spacing apart");
+        }
+    }
+    let id = out["feature"].as_u64().unwrap();
+    let warning = s.model.results.iter().find(|r| r.id == id).and_then(|r| r.warning.clone());
+    assert!(warning.is_none(), "fillers that don't fit give no warning: {warning:?}");
+}
+
+/// Arrange onto envelopes: a picked flat face (parts sit on its outer side, inside its outline)
+/// and a sketch's closed profile (parts sit on the sketch's plane, inside the profile's box).
+#[test]
+fn arrange_packs_onto_a_picked_face_or_sketch_profile() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 200, "width": 100, "height": 5, "corner": [0, 0, 0], "body_name": "Table"}));
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 10, "corner": [500, 0, 50], "body_name": "A"}));
+    run(&mut s, "solid.arrange", json!({"bodies": ["A"], "width": 1, "length": 1, "envelopes": [{"face": [50, 50, 5]}]}));
+    let st = s.model.state();
+    let a = solidcraft_kernel::measure(&st.body("A").unwrap().body).unwrap().bbox;
+    assert!((a.min.z - 5.0).abs() < 1e-6, "A sits on the table's top face: {a:?}");
+    assert!(a.min.x >= -1e-6 && a.max.x <= 200.0 + 1e-6 && a.min.y >= -1e-6 && a.max.y <= 100.0 + 1e-6, "A inside the face: {a:?}");
+    drop(st);
+
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 10, "corner": [500, 0, 50], "body_name": "A"}));
+    let sketch = run(&mut s, "sketch.create", json!({"name": "Bed", "plane": {"origin": [0, 0, 20], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}}));
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [10, 10], "p1": [110, 70]}));
+    run(&mut s, "sketch.finish", json!({}));
+    let id = sketch["sketch"].as_u64().unwrap();
+    run(&mut s, "solid.arrange", json!({"bodies": ["A"], "width": 1, "length": 1, "envelopes": [{"sketch": id}]}));
+    let st = s.model.state();
+    let a = solidcraft_kernel::measure(&st.body("A").unwrap().body).unwrap().bbox;
+    assert!((a.min.z - 20.0).abs() < 1e-6, "A sits on the sketch's plane: {a:?}");
+    assert!(a.min.x >= 10.0 - 1e-6 && a.max.x <= 110.0 + 1e-6 && a.min.y >= 10.0 - 1e-6 && a.max.y <= 70.0 + 1e-6, "A inside the profile: {a:?}");
+    assert!(
+        s.execute("solid.arrange", &json!({"bodies": ["A"], "width": 1, "length": 1, "envelopes": [{"nothing": 1}]})).is_err(),
+        "an envelope must say what it is"
+    );
+}
+
 // Refs #8842: the annular end of a revolved tube must accept a sketch.
 #[test]
 fn revolved_tube_end_accepts_an_exact_face_sketch() {

@@ -197,6 +197,12 @@ pub(crate) const ARRANGE_SOLVERS: [&str; 1] = ["2D Rectangular"];
 /// Arrange's pick boxes, each shown on its own page.
 pub(crate) const ARRANGE_OBJECTS: &str = "Objects";
 pub(crate) const ARRANGE_ON: &str = "Arrange On";
+/// The envelopes' pick box: flat faces and sketch profiles.
+pub(crate) const ARRANGE_ENVELOPES: &str = "Sketch/Face";
+/// What Arrange packs onto: picked faces and sketch profiles, or sheets of a size on a plane.
+pub(crate) const ARRANGE_ON_CHOICES: [&str; 2] = ["Sketch/Face", "Plane"];
+/// The parts table's columns.
+pub(crate) const ARRANGE_COLUMNS: [&str; 5] = ["Component", "Quantity", "Rotation", "Priority", "Filler"];
 
 /// One picked body's row in Arrange: its own quantity (empty: the global one), turns (0: the
 /// global ones) and priority. `id` names the row's card, `body` the body it is for.
@@ -207,6 +213,8 @@ pub struct ArrangeRow {
     pub quantity: String,
     pub turns: usize,
     pub priority: String,
+    /// Fills the room the others leave with as many as fit.
+    pub filler: bool,
 }
 
 /// Each picked body once, in pick order, with the point of the face it was picked by, if any.
@@ -511,6 +519,8 @@ crate::dialog_descriptor::dialog_descriptors! {
                 quantity: String,
                 rows: Vec<ArrangeRow>,
                 face: usize,
+                /// What to arrange on: 0 picked faces and sketch profiles, 1 sheets on a plane.
+                on: usize,
                 width: String,
                 length: String,
                 sheets: String,
@@ -1738,6 +1748,7 @@ impl Dialog {
                         quantity: "1".into(),
                         rows: Vec::new(),
                         face: 1,
+                        on: 0,
                         width: length_default(s, w),
                         length: length_default(s, l),
                         sheets: "1".into(),
@@ -1752,6 +1763,7 @@ impl Dialog {
                     vec![
                         SelInput::new(ARRANGE_OBJECTS, BODIES | FACES, true).follows_control(),
                         SelInput::new(ARRANGE_ON, PLANES | PLANAR_FACES, false).follows_control(),
+                        SelInput::new(ARRANGE_ENVELOPES, PLANAR_FACES | PROFILES, true).follows_control(),
                     ],
                 )
             }
@@ -11078,7 +11090,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             need(0, "bodies")?;
             ("solid.remove", json!({"bodies": sels(d, 0).body_names()}))
         }
-        Kind::Arrange { turns, copies, quantity, rows, face, width, length, sheets, partial, clearance, flip, grain, frame, spacing, .. } => {
+        Kind::Arrange { turns, copies, quantity, rows, face, on, width, length, sheets, partial, clearance, flip, grain, frame, spacing, .. } => {
             need(0, "objects")?;
             let picks = arrange_picks(sels(d, 0));
             let count = |t: &str, what: &str| -> Result<Option<u32>, String> {
@@ -11093,6 +11105,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             let mut body_quantity = Vec::new();
             let mut body_turns = Vec::new();
             let mut priority = Vec::new();
+            let mut filler = Vec::new();
             for (k, _) in picks.iter().enumerate() {
                 let row = rows.get(k);
                 body_quantity.push(json!(match row {
@@ -11106,11 +11119,12 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                     .map(|t| t.parse::<u32>().map_err(|_| "enter a priority of 0 or more"))
                     .transpose()?;
                 priority.push(p.unwrap_or(0));
+                filler.push(row.is_some_and(|r| r.filler));
             }
             let mut p = json!({
                 "bodies": picks.iter().map(|(b, _)| b.clone()).collect::<Vec<_>>(),
                 "down": picks.iter().map(|(_, at)| at.map(|v| json!([v.x, v.y, v.z]))).collect::<Vec<_>>(),
-                "body_quantity": body_quantity, "body_turns": body_turns, "priority": priority,
+                "body_quantity": body_quantity, "body_turns": body_turns, "priority": priority, "filler": filler,
                 "width": width, "length": length, "frame": frame, "spacing": spacing,
                 "turns": ARRANGE_TURN_KEYS.get(*turns).copied().unwrap_or("all"),
                 "sheets": sheets, "quantity": quantity, "copies": copies, "face_up": *face == 0,
@@ -11122,7 +11136,28 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             if !grain.trim().is_empty() {
                 p["grain"] = json!(grain);
             }
-            if let Some(plane) = sels(d, 1).first() {
+            if *on == 0 {
+                // Picked flat faces and sketch profiles, each an envelope.
+                let mut envelopes = Vec::new();
+                let mut profiles: Vec<(u64, Vec<usize>)> = Vec::new();
+                for item in sels(d, 2) {
+                    match item {
+                        Sel::Face { point, .. } => envelopes.push(json!({"face": [point.x, point.y, point.z]})),
+                        Sel::Profile { sketch, index } => match profiles.iter_mut().find(|(s, _)| s == sketch) {
+                            Some((_, list)) => list.push(*index),
+                            None => profiles.push((*sketch, vec![*index])),
+                        },
+                        _ => {}
+                    }
+                }
+                for (sketch, indices) in profiles {
+                    envelopes.push(json!({"sketch": sketch, "profiles": indices}));
+                }
+                if envelopes.is_empty() {
+                    return Err("pick the faces or sketch profiles to arrange on".into());
+                }
+                p["envelopes"] = json!(envelopes);
+            } else if let Some(plane) = sels(d, 1).first() {
                 p["plane"] = plane_arg(app, Some(plane))?;
             }
             ("solid.arrange", p)
@@ -15133,6 +15168,7 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             flip: fl,
             grain: g,
             partial: pa,
+            envelopes: env,
             ..
         } => {
             let mut d = start("solid.arrange")?;
@@ -15151,10 +15187,49 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                     })
                     .collect();
             }
+            let state = s.model.state();
+            let mut picked = Vec::new();
+            for e in env {
+                match e {
+                    solidcraft_engine::doc::ArrangeEnvelope::Face { face } => {
+                        if let Some((body, index)) = state
+                            .bodies
+                            .iter()
+                            .find_map(|mb| solidcraft_engine::doc::appearance::face_index_at(mb, face.0).map(|i| (mb.name.to_string(), i)))
+                        {
+                            picked.push(Sel::Face { body, index, point: face.0 });
+                        }
+                    }
+                    solidcraft_engine::doc::ArrangeEnvelope::Profiles { sketch, profiles } => {
+                        if let solidcraft_engine::doc::ProfileSel::Indices { indices } = profiles {
+                            picked.extend(indices.iter().map(|&index| Sel::Profile { sketch: sketch.0, index }));
+                        }
+                    }
+                }
+            }
+            if let Some(inp) = d.inputs.get_mut(2) {
+                inp.items = picked;
+            }
             if let Kind::Arrange {
-                turns, copies, quantity, rows, face, width, length, sheets, partial, clearance, flip, grain, frame, spacing, ..
+                turns,
+                copies,
+                quantity,
+                rows,
+                face,
+                on,
+                width,
+                length,
+                sheets,
+                partial,
+                clearance,
+                flip,
+                grain,
+                frame,
+                spacing,
+                ..
             } = &mut d.kind
             {
+                *on = usize::from(env.is_empty());
                 (*width, *length, *frame, *spacing) = (w.to_string(), l.to_string(), fr.to_string(), sp.to_string());
                 *clearance = cl.as_ref().map(ToString::to_string).unwrap_or_default();
                 *grain = g.as_ref().map(ToString::to_string).unwrap_or_default();
@@ -15172,6 +15247,7 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                         quantity: it.quantity.map(|q| q.to_string()).unwrap_or_default(),
                         turns: it.turns.as_ref().map_or(0, |t| turn_index(t) + 1),
                         priority: if it.priority == 0 { String::new() } else { it.priority.to_string() },
+                        filler: it.filler,
                     })
                     .collect();
             }

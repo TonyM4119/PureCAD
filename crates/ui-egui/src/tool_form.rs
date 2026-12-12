@@ -58,7 +58,7 @@ fn render_fields<'a>(ui: &mut egui::Ui, fields: impl IntoIterator<Item = Field<'
     let mut fields = fields.into_iter().peekable();
     let short_group = fields.size_hint().1.is_some_and(|count| count <= 4);
     let mut first = true;
-    while let Some(Field { id, mut element, help, target, enabled, .. }) = fields.next() {
+    while let Some(Field { id, mut element, help, target, enabled, tabs, .. }) = fields.next() {
         if let Element::Reference { attention, .. } = &mut element {
             *attention = ReferenceAttention::Fixed(match *attention {
                 ReferenceAttention::Edited => true,
@@ -93,7 +93,7 @@ fn render_fields<'a>(ui: &mut egui::Ui, fields: impl IntoIterator<Item = Field<'
             {
                 kit::expr_row_as(ui, label, handle, value)
             } else {
-                let draw = |ui: &mut egui::Ui| show(ui, id, host_id, element, help, &mut control_rect, scoped.as_deref());
+                let draw = |ui: &mut egui::Ui| show(ui, id, host_id, element, help, &mut control_rect, scoped.as_deref(), tabs);
                 if let Some(help) = help { kit::with_row_label_tooltip(ui, help, draw) } else { draw(ui) }
             }
         });
@@ -154,8 +154,21 @@ fn show(
     help: Option<&str>,
     control_rect: &mut Option<egui::Rect>,
     scoped: Option<&str>,
+    tabs: bool,
 ) -> bool {
     match element {
+        // A dialog's page tabs: the full width, drawn as tabs rather than a segmented switch.
+        Element::Choice { selected, options, targets, .. } if tabs => {
+            let targets = targets.unwrap_or(&[]);
+            let response = ui
+                .scope(|ui| kit::segmented(ui, selected, options, kit::Segments { targets, page_switch: true, compact: true, ..Default::default() }));
+            *control_rect = Some(response.response.rect);
+            false
+        }
+        Element::Table { columns, rows, empty } => {
+            table(ui, id, columns, rows, empty);
+            false
+        }
         Element::Expression { label, value, hint, positive, .. } => match (positive, hint.is_empty()) {
             (false, true) => kit::expr_row(ui, label, value),
             (true, true) => kit::expr_row_positive(ui, label, value),
@@ -293,4 +306,39 @@ fn show(
         Element::Content(value) => report::show(ui, id, host_id, value, control_rect),
         Element::Control(control) => sketch_controls::show(ui, control, scoped),
     }
+}
+
+/// An [`Element::Table`]: the kit's fitted table, a header per column and each row's cells edited
+/// in place (a name, a text box, a dropdown or a check box).
+fn table(ui: &mut egui::Ui, id: &str, columns: &[&str], rows: Vec<(String, Vec<solidcraft_ui_intent::form::Cell<'_>>)>, empty: &str) {
+    use solidcraft_ui_intent::form::Cell;
+    let cols: Vec<kit::Column<'_>> =
+        columns.iter().enumerate().map(|(k, label)| kit::Column::new(label, if k == 0 { 2.0 } else { 1.0 }).flex()).collect();
+    kit::table_fitted(ui, id, &cols, empty, |ui, table| {
+        table.headers(ui, |_, _| false);
+        for (key, cells) in rows {
+            table.row(ui, &key, false, |row| {
+                for (k, cell) in cells.into_iter().enumerate() {
+                    row.cell(|ui| match cell {
+                        Cell::Label(text) => {
+                            kit::text(ui, text, kit::Text::Cell);
+                        }
+                        Cell::Text { value, placeholder } => {
+                            let editor = ui.make_persistent_id((id, &key, k));
+                            kit::cell_editor(ui, editor, value, placeholder, false);
+                        }
+                        Cell::Choice { selected, options } => {
+                            kit::dropdown(ui, &format!("{id}:{key}:{k}"), selected, options);
+                        }
+                        Cell::Check(on) => {
+                            // The box alone, named for its row and column.
+                            let side = 16.0;
+                            let at = egui::Rect::from_min_size(ui.max_rect().left_center() - egui::vec2(0.0, side / 2.0), egui::vec2(side, side));
+                            kit::checkbox_at(ui, at, &format!("{key} {}", columns.get(k).copied().unwrap_or("")), on);
+                        }
+                    });
+                }
+            });
+        }
+    });
 }

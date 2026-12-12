@@ -535,6 +535,16 @@ pub struct ArrangeParams {
     #[serde(default)]
     #[schemars(with = "Option<Vec<Option<u32>>>")]
     pub body_quantity: Option<Value>,
+    /// For each body, in order, whether it is a filler: after the others, as many of it as fit
+    /// fill the room left (its quantity is ignored). Default: none is.
+    #[serde(default)]
+    #[schemars(with = "Option<Vec<bool>>")]
+    pub filler: Option<Value>,
+    /// Flat faces (`{face: [x, y, z]}`) or closed sketch profiles (`{sketch, profiles?}`) to pack
+    /// onto, in order, in place of sheets on `plane`. Default: none (sheets on the plane).
+    #[serde(default)]
+    #[schemars(with = "Option<Vec<Value>>")]
+    pub envelopes: Option<Value>,
     /// Leave the bodies where they are and lay out copies. Default false: each body is the first
     /// of its quantity.
     #[serde(default)]
