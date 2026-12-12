@@ -1748,6 +1748,9 @@ pub struct ModelState {
     pub construct: Vec<crate::construct::Construct>,
     /// Frame members as made and trimmed so far (`frame.member`, `frame.trim`).
     pub frame_members: Vec<crate::frame::MemberRecord>,
+    /// PureCAD: the sheets each Arrange laid parts on, for the view to outline (by feature id),
+    /// each its four corners in order.
+    pub arrange_sheets: Vec<(u64, [Vec3; 4])>,
     /// Evaluation-cache keys of the sketches (by sketch feature id).
     sketch_keys: BTreeMap<u64, u64>,
     /// The edges each fillet or chamfer blended, as found in this evaluation (by feature id):
@@ -1952,6 +1955,7 @@ impl ModelState {
             surface_sheets,
             construct,
             frame_members,
+            arrange_sheets,
             sketch_keys,
             blend_edges,
             named_faces,
@@ -1984,6 +1988,7 @@ impl ModelState {
             surface_sheets: surface_sheets.clone(),
             construct: construct.clone(),
             frame_members: frame_members.clone(),
+            arrange_sheets: arrange_sheets.clone(),
             sketch_keys: sketch_keys.clone(),
             blend_edges: blend_edges.clone(),
             named_faces: named_faces.clone(),

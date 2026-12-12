@@ -809,6 +809,10 @@ impl Writer {
             "tapered": serde_json::to_value(&st.tapered).ok()?,
             "pattern_left_out": serde_json::to_value(&st.pattern_left_out).ok()?,
         });
+        // PureCAD: Arrange's sheets, kept only when there are any.
+        if !st.arrange_sheets.is_empty() {
+            r["arrange_sheets"] = serde_json::to_value(&st.arrange_sheets).ok()?;
+        }
         if !st.pattern_body_layouts.is_empty() {
             r["pattern_body_layouts"] = serde_json::to_value(&st.pattern_body_layouts).ok()?;
         }
@@ -1415,6 +1419,8 @@ impl SavedModel {
                     None => Vec::new(),
                 },
                 construct: serde_json::from_value(field("construct")?).map_err(invalid)?,
+                // PureCAD: Arrange's sheets; a model saved before has none.
+                arrange_sheets: s.get("arrange_sheets").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
                 threads: ids("threads", threads.len())?.into_iter().filter_map(|i| threads.get(i).cloned()).collect(),
                 // Older saved models have none: they were cut before the thread was recorded.
                 modelled_threads: match s.get("modelled_threads") {

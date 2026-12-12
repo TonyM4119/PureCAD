@@ -10122,6 +10122,13 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
                 a += dash * 2.0;
             }
         }
+        // PureCAD: the sheets an Arrange laid parts on, outlined in the construction colour (a
+        // suppressed or rolled-back Arrange made none).
+        for (_, corners) in &shown_session.get().model.state().arrange_sheets {
+            for (a, b) in corners.iter().zip(corners.iter().cycle().skip(1)) {
+                reference_line(&mut sc, a.to_f32(), b.to_f32(), c4(t.construction_geom), 1.5, through);
+            }
+        }
         // Construction axes (dashed, the length of the origin axes either side) and points (a
         // small star), in the construction colour. A component's origin axis instead reads like
         // the design Origin's: solid beside its origin, dashed beyond, in the axis's own colour.

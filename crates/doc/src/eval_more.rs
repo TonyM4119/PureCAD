@@ -430,6 +430,14 @@ fn arrange(
             st.bodies.push(ModelBody::traced_new(name, traced, f.id));
         }
     }
+    // The sheets used (at least the first), for the view to outline.
+    st.arrange_sheets.retain(|(id, _)| *id != f.id);
+    for k in 0..nest.sheets.max(1) {
+        let x0 = pitch * f64::from(u32::try_from(k).unwrap_or(0));
+        let corner = |x: f64, y: f64| crate::apply_point(&to_world, Vec3::new(x, y, 0.0));
+        let (w, l) = (sheet.width, sheet.length);
+        st.arrange_sheets.push((f.id, [corner(x0, 0.0), corner(x0 + w, 0.0), corner(x0 + w, l), corner(x0, l)]));
+    }
     if !nest.left.is_empty() {
         *warning = Some(format!("{} did not fit on the sheets and stayed where they are", left_names().join(", ")));
     }
