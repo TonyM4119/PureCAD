@@ -125,8 +125,9 @@ impl<T> Starting<T> {
         true
     }
 
-    /// The page: the name, a progress bar and what the next step does, in the theme's colours.
-    /// Dragging it moves the window (there may be no OS title bar yet).
+    /// The page (PureCAD's splash): a card in the middle with the logo, the name and version, what
+    /// PureCAD is, a progress bar and what the next step does, in the theme's colours. Dragging
+    /// it moves the window (there may be no OS title bar yet).
     pub fn ui(&self, ui: &mut egui::Ui) {
         let t = Tokens::get();
         let label = self.steps.front().map_or("", |(label, _)| *label);
@@ -137,11 +138,36 @@ impl<T> Starting<T> {
             if response.drag_started_by(egui::PointerButton::Primary) {
                 ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
             }
+            let logo = splash_logo(ui.ctx());
             let painter = ui.painter();
             let c = rect.center();
-            painter.text(c - vec2(0.0, 28.0), Align2::CENTER_BOTTOM, solidcraft_ui_text::BRAND_NAME, FontId::proportional(t.font_display), t.text);
+            // The card, as large as the window allows up to 460 by 300.
+            let card = egui::Rect::from_center_size(c, vec2(460.0_f32.min(rect.width() - 24.0), 300.0_f32.min(rect.height() - 24.0)));
+            painter.rect_filled(card, f32::from(t.radius_lg), t.panel_header);
+            painter.rect_stroke(card, f32::from(t.radius_lg), Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
+            let top = card.top() + 28.0;
+            if let Some(logo) = &logo {
+                let at = egui::Rect::from_center_size(egui::pos2(c.x, top + 40.0), vec2(80.0, 80.0));
+                painter.image(logo.id(), at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+            }
+            let name_at = egui::pos2(c.x, top + 92.0);
+            painter.text(name_at, Align2::CENTER_TOP, solidcraft_ui_text::BRAND_NAME, FontId::proportional(t.font_display), t.text);
+            painter.text(
+                name_at + vec2(0.0, t.font_display + 8.0),
+                Align2::CENTER_TOP,
+                crate::tr!("splash.version", version = crate::update::current_version()).to_string(),
+                FontId::proportional(t.font_small),
+                t.text_dim,
+            );
+            painter.text(
+                name_at + vec2(0.0, t.font_display + 8.0 + t.font_small + 6.0),
+                Align2::CENTER_TOP,
+                crate::tr!("splash.tagline").to_string(),
+                FontId::proportional(t.font_small),
+                t.text_dim,
+            );
             // Steps done of all of them; a step that runs long holds the bar where it is.
-            let bar = egui::Rect::from_center_size(c, vec2(240.0, 4.0));
+            let bar = egui::Rect::from_center_size(egui::pos2(c.x, card.bottom() - 52.0), vec2((card.width() - 80.0).max(40.0), 4.0));
             painter.rect_filled(bar, 2.0, t.border);
             let share = if self.total == 0 { 1.0 } else { done as f32 / self.total as f32 };
             let filled = bar.width() * share.clamp(0.0, 1.0);
@@ -155,16 +181,31 @@ impl<T> Starting<T> {
             }
             if !label.is_empty() {
                 painter.text(
-                    c + vec2(0.0, 20.0),
+                    bar.center_bottom() + vec2(0.0, 12.0),
                     Align2::CENTER_TOP,
                     solidcraft_ui_text::tr_by_id(label),
-                    FontId::proportional(t.font_body),
+                    FontId::proportional(t.font_small),
                     t.text_dim,
                 );
             }
             painter.rect_stroke(rect, 0.0, Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
         });
     }
+}
+
+/// The app's mark for the splash, drawn once per window and kept with it; none on a build that
+/// cannot draw it (the page still shows the name).
+fn splash_logo(ctx: &egui::Context) -> Option<egui::TextureHandle> {
+    let key = Id::new("purecad-splash-logo");
+    if let Some(logo) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(key)) {
+        return Some(logo);
+    }
+    const SIZE: usize = 160;
+    let rgba = solidcraft_viewport::app_icon::rgba(SIZE).ok()?;
+    let image = egui::ColorImage::from_rgba_unmultiplied([SIZE, SIZE], &rgba);
+    let logo = ctx.load_texture("purecad-splash-logo", image, egui::TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(key, logo.clone()));
+    Some(logo)
 }
 
 /// Work done on a thread of its own for a setup step (the 3D view's shader compile), whose result
