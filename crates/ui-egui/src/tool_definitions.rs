@@ -279,12 +279,15 @@ fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
         out.push(Field::toggle("arrange_part_in_part", "Allow Part-in-Part", part_in_part).enabled(false));
         out.push(Field::hint("arrange_part_in_part_hint", "Part-in-Part comes with 2D True Shape."));
     } else {
-        let mut arrange_on =
-            vec![
-                Field::segments("arrange_on_type", "", on, &super::ARRANGE_ON_CHOICES, &["arrange_on_faces", "arrange_on_plane"])
-                    .reveals(if *on == 0 { &[super::ARRANGE_ENVELOPES] } else { &[super::ARRANGE_ON] }),
-            ];
-        if *on == 1 {
+        let plane = *on == 1;
+        let mut arrange_on = vec![
+            Field::segments("arrange_on_type", "", on, &super::ARRANGE_ON_CHOICES, &["arrange_on_faces", "arrange_on_plane"]).reveals(if plane {
+                &[super::ARRANGE_ON]
+            } else {
+                &[super::ARRANGE_ENVELOPES]
+            }),
+        ];
+        if plane {
             arrange_on.extend([
                 Field::positive("width", "Width", width, "").with_quantity(Quantity::Length),
                 Field::positive("length", "Length", length, "").with_quantity(Quantity::Length),
