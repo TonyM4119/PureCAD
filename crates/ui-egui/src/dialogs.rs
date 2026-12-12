@@ -192,6 +192,11 @@ pub(crate) const ARRANGE_ROW_TURNS: [&str; 5] = ["Global", "All Rotations", "Non
 pub(crate) const ARRANGE_PAGES: [&str; 2] = ["Objects", "Envelopes"];
 /// What a face a body was picked by does.
 pub(crate) const ARRANGE_FACE: [&str; 2] = ["Face Up", "Face Down"];
+/// Arrange's solvers: 2D Rectangular is the one there is yet.
+pub(crate) const ARRANGE_SOLVERS: [&str; 1] = ["2D Rectangular"];
+/// Arrange's pick boxes, each shown on its own page.
+pub(crate) const ARRANGE_OBJECTS: &str = "Objects";
+pub(crate) const ARRANGE_ON: &str = "Arrange On";
 
 /// One picked body's row in Arrange: its own quantity (empty: the global one), turns (0: the
 /// global ones) and priority. `id` names the row's card, `body` the body it is for.
@@ -499,6 +504,8 @@ crate::dialog_descriptor::dialog_descriptors! {
             /// clearance, flip and grain, and the frame and spacing.
             Arrange {
                 page: usize,
+                solver: usize,
+                part_in_part: bool,
                 turns: usize,
                 copies: bool,
                 quantity: String,
@@ -1711,26 +1718,37 @@ impl Dialog {
             "scan.align" => crate::dialogs_scan_align::start(s),
             "solid.remove" => Dialog::new(Kind::Remove, vec![SelInput::new("Bodies", BODIES, true)]),
             // The plane may stay empty: the sheets lie on XY. A body may be picked by a face.
-            "solid.arrange" => Dialog::new(
-                Kind::Arrange {
-                    page: 0,
-                    turns: 0,
-                    copies: false,
-                    quantity: "1".into(),
-                    rows: Vec::new(),
-                    face: 1,
-                    width: length_default(s, "300"),
-                    length: length_default(s, "300"),
-                    sheets: "1".into(),
-                    partial: true,
-                    clearance: length_default(s, "0"),
-                    flip: false,
-                    grain: "0 deg".into(),
-                    frame: length_default(s, "5"),
-                    spacing: length_default(s, "3"),
-                },
-                vec![SelInput::new("Objects", BODIES | FACES, true), SelInput::new("Plane", PLANES | PLANAR_FACES, false)],
-            ),
+            "solid.arrange" => {
+                // A 24 by 24 in sheet with Fusion's frame and spacing, or 600 by 600 mm.
+                let inch = crate::length_input::unit(&s.doc) == "in";
+                let [w, l, fr, sp] = if inch { ["24", "24", "0.2", "0.14"] } else { ["600", "600", "5", "3.5"] };
+                Dialog::new(
+                    Kind::Arrange {
+                        page: 0,
+                        solver: 0,
+                        part_in_part: true,
+                        turns: 0,
+                        copies: false,
+                        quantity: "1".into(),
+                        rows: Vec::new(),
+                        face: 1,
+                        width: length_default(s, w),
+                        length: length_default(s, l),
+                        sheets: "1".into(),
+                        partial: true,
+                        clearance: length_default(s, "0"),
+                        flip: false,
+                        grain: "0 deg".into(),
+                        frame: length_default(s, fr),
+                        spacing: length_default(s, sp),
+                    },
+                    // Each box shows on its own page (`tool_definitions::arrange_fields`).
+                    vec![
+                        SelInput::new(ARRANGE_OBJECTS, BODIES | FACES, true).follows_control(),
+                        SelInput::new(ARRANGE_ON, PLANES | PLANAR_FACES, false).follows_control(),
+                    ],
+                )
+            }
             "solid.pattern.path" => Dialog::new(
                 Kind::PathPattern {
                     count: "4".into(),

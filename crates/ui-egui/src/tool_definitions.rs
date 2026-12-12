@@ -219,7 +219,25 @@ pub(super) fn fields(d: &mut Dialog) -> Option<Vec<Field<'_>>> {
 fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
     let Dialog { kind, inputs, .. } = d;
     let names: Vec<String> = inputs.first().map(|i| super::arrange_picks(&i.items).into_iter().map(|(b, _)| b).collect()).unwrap_or_default();
-    let Kind::Arrange { page, turns, copies, quantity, rows, face, width, length, sheets, partial, clearance, flip, grain, frame, spacing } = kind
+    let Kind::Arrange {
+        page,
+        solver,
+        part_in_part,
+        turns,
+        copies,
+        quantity,
+        rows,
+        face,
+        width,
+        length,
+        sheets,
+        partial,
+        clearance,
+        flip,
+        grain,
+        frame,
+        spacing,
+    } = kind
     else {
         return Vec::new();
     };
@@ -229,9 +247,11 @@ fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
         row.body = name;
     }
     let objects = *page == 0;
-    let mut out = vec![Field::segments("arrange_page", "Arrange", page, &super::ARRANGE_PAGES, &[])];
+    // The pages, as Fusion's tabs, with the page's pick box right under them.
+    let reveal: &'static [&'static str] = if objects { &[super::ARRANGE_OBJECTS] } else { &[super::ARRANGE_ON] };
+    let mut out = vec![Field::segments("arrange_page", "", page, &super::ARRANGE_PAGES, &[]).reveals(reveal)];
     if objects {
-        out.push(Field::value("arrange_solver", "Solver Type", "2D Rectangular"));
+        out.push(Field::choice("arrange_solver", "Solver Type", solver, &super::ARRANGE_SOLVERS));
         out.push(Field::hint("arrange_solver_hint", "2D True Shape and 3D Arrange are coming."));
         out.push(Field::choice("arrange_turns", "Global Rotation", turns, &super::ARRANGE_TURNS));
         out.push(Field::toggle("arrange_copies", "Create Copies", copies));
@@ -250,7 +270,9 @@ fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
                 ],
             ));
         }
-        out.push(Field::segments("arrange_face", "Objects Selected by Face", face, &super::ARRANGE_FACE, &[]));
+        out.push(Field::choice("arrange_face", "Objects Selected by Face", face, &super::ARRANGE_FACE));
+        out.push(Field::toggle("arrange_part_in_part", "Allow Part-in-Part", part_in_part).enabled(false));
+        out.push(Field::hint("arrange_part_in_part_hint", "Part-in-Part comes with 2D True Shape."));
     } else {
         out.push(Field::section(
             "arrange_on",
