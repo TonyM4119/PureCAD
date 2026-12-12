@@ -705,7 +705,9 @@ impl Default for UiState {
             view_angles_lock_pitch: false,
             view_angles_lock_roll: false,
             palette_open: false,
-            dimension_hide_design_unit: false,
+            // PureCAD: dimension values show without the design's unit ("0.50"), as other CAD
+            // tools label them; the Sketch Palette switch brings the unit back.
+            dimension_hide_design_unit: true,
             constraint_glyphs_selected_only: false,
             sketch_open_view: Default::default(),
             dark: true,
