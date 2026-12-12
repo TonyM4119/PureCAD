@@ -786,7 +786,7 @@ pub(super) fn add_step(s: &mut Session, path: &str, name: Option<&str>, options:
     Ok(with_memory_warning(reply, warning))
 }
 
-/// Add a STEP, IGES or native CAD file's `bytes`. A FreeCAD file's sketches and features come in
+/// Add a STEP, IGES or native CAD file's `bytes`. A FreeCAD or Fusion file's sketches and features come in
 /// when they can all be rebuilt and build what the file holds; else its solids, saying why.
 fn add_step_bytes(
     s: &mut Session,
@@ -797,8 +797,10 @@ fn add_step_bytes(
     profiled: Option<solidcraft_profile::Mark>,
 ) -> Result<Value> {
     let mut not_rebuilt = None;
-    if options.history && solidcraft_io::is_freecad_path(path) {
-        match solidcraft_io::native_cad_design(bytes, path) {
+    let f3d = solidcraft_io::is_f3d_path(path);
+    if options.history && (f3d || solidcraft_io::is_freecad_path(path)) {
+        let rebuilt = if f3d { solidcraft_io::f3d_design(bytes, path) } else { solidcraft_io::native_cad_design(bytes, path) };
+        match rebuilt {
             // Inserting the rebuilt design can still fail: the target design may be at its
             // feature limit, or a rebuilt feature may not build beside what it holds. The
             // file's solids then come in as before, with the reason, and the design stays as
@@ -818,29 +820,60 @@ fn add_step_bytes(
     }
     let mut sf = match solidcraft_io::step_import_feature_selection(bytes, path, options.names, options.reader, options.body_index) {
         Ok(sf) => sf,
+        // A Fusion design with sketches and no body yet: its sketches, on their own.
+        Err(e) if f3d => match solidcraft_io::f3d_sketches(bytes, path) {
+            Ok(design) if !design.doc.features.is_empty() => return add_rebuilt(s, path, name, options, &design, bytes),
+            _ => return Err(EngineError::Other(format!("{path}: {e}"))),
+        },
         // A FreeCAD file with no solid or surface to import, only sketches (#26882).
         Err(e) => match solidcraft_io::is_freecad_path(path).then(|| solidcraft_io::native_cad_shapeless_sketches(bytes, path)).flatten() {
             Some(sketches) => return add_sketches_alone(s, path, name, options, sketches, bytes),
             None => return Err(EngineError::Other(format!("{path}: {e}"))),
         },
     };
-    let freecad_history = not_rebuilt.is_some();
+    let freecad_history = not_rebuilt.is_some() && !f3d;
+    // Why a Fusion design's history was not rebuilt, in the import's name too: the warning
+    // alone goes once its message does (another prompt can replace it), and the import
+    // re-reads its shapes, so a note in its report does not last.
+    let f3d_why =
+        not_rebuilt.as_deref().filter(|_| f3d).and_then(|w| w.rsplit_once("instead: ")).map(|(_, why)| why.chars().take(240).collect::<String>());
     sf.warnings.splice(0..0, not_rebuilt);
     let mut reply = add_read_step(s, path, name, options, sf, bytes, profiled)?;
+    if let (Some(why), Some(id)) = (f3d_why, reply.get("feature").and_then(Value::as_u64))
+        && let Some(f) = s.doc_mut().feature_mut(id)
+    {
+        f.name = format!("{} [not rebuilt: {why}]", f.name);
+    }
     if freecad_history {
-        add_freecad_sketches(s, path, bytes, &mut reply);
+        add_file_sketches(s, solidcraft_io::native_cad_sketches(bytes, path), &mut reply);
+    } else if f3d {
+        add_file_sketches(s, solidcraft_io::f3d_sketches(bytes, path), &mut reply);
+        sketches_before_import(s, &mut reply);
     }
     Ok(reply)
 }
 
-/// A FreeCAD file whose history was not rebuilt: its sketches come in beside its solids, in the
-/// import's component, as the rebuild makes them (editable, on their planes, with the
-/// constraints that keep their geometry) → `history: "sketches"` and their ids in
+/// A FreeCAD file whose history was not rebuilt, or a Fusion design: its sketches come in beside
+/// its solids, in the import's component (editable, on their planes; a FreeCAD sketch with the
+/// constraints that keep its geometry) → `history: "sketches"` and their ids in
 /// `features_added`. What cannot come in is a warning; if adding them fails, the design keeps
 /// the solids alone.
-fn add_freecad_sketches(s: &mut Session, path: &str, bytes: &[u8], reply: &mut Value) {
+/// A Fusion design's sketches come before the bodies in its timeline (an extrude of a sketch
+/// makes them): moved in front of the import, so editing one rolls back to before the bodies, as
+/// in Fusion. If they cannot move, they stay after it, with a warning.
+fn sketches_before_import(s: &mut Session, reply: &mut Value) {
+    let (Some(import), Some(sketches)) = (reply["feature"].as_u64(), reply["features_added"].as_array().cloned()) else { return };
+    let Some(position) = s.doc.features.iter().position(|f| f.id == import) else { return };
+    if let Err(e) = s.execute("timeline.reorder_many", &json!({"features": sketches, "position": position}))
+        && let Some(list) = reply["warnings"].as_array_mut()
+    {
+        list.push(Value::from(format!("the sketches stay after the bodies in the history: {e}")));
+    }
+}
+
+fn add_file_sketches(s: &mut Session, read: std::result::Result<solidcraft_io::NativeDesign, String>, reply: &mut Value) {
     let Some(component) = reply["component"].as_u64() else { return };
-    let warnings = match solidcraft_io::native_cad_sketches(bytes, path) {
+    let warnings = match read {
         Err(why) => vec![format!("the file's sketches were not imported: {why}")],
         Ok(design) => {
             let before = DesignSnapshot::of(s);
@@ -1014,7 +1047,13 @@ fn open_step(
         Some(Value::Bool(reuse)) => *reuse,
         _ => return Err(bad("doc.open", "`reuse_import` must be a boolean")),
     };
-    let cache = cache.filter(|_| reuse && !solidcraft_io::is_native_cad_path(path) && solidcraft_geom::env::var_os("NO_MODEL_CACHE").is_none());
+    // A Fusion design is read afresh too: the cache's key does not cover its reader (crates/f3d).
+    let cache = cache.filter(|_| {
+        reuse
+            && !solidcraft_io::is_native_cad_path(path)
+            && !solidcraft_io::is_f3d_path(path)
+            && solidcraft_geom::env::var_os("NO_MODEL_CACHE").is_none()
+    });
     let warning = memory_warning(path);
     let bytes = solidcraft_io::limits::read(path, solidcraft_io::limits::Kind::Step).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
     // Every `doc.open` option that changes the imported design is in the key: a reused import is
@@ -1043,6 +1082,12 @@ fn open_step(
     let mut fresh = Session::new(Document::new(&stem));
     fresh.set_validation(validation);
     let mut reply = add_step_bytes(&mut fresh, path, None, &options, &bytes, profiled)?;
+    // A Fusion design opens in the units it was made in.
+    if solidcraft_io::is_f3d_path(path)
+        && let Some(units) = solidcraft_io::f3d_design_units(&bytes, path)
+    {
+        fresh.doc_mut().units = units;
+    }
     reply["import_reused"] = json!(false);
     if let Some(cache) = cache
         && let Some((saved, pending)) = saved_geometry_now(&fresh, &fresh.doc)
@@ -1083,7 +1128,17 @@ fn add_rebuilt(
     bytes: &[u8],
 ) -> Result<Value> {
     let cname = import::component_name(path, name);
-    let (ids, placed) = import::add_design(s, design, &cname)?;
+    // A Fusion design opened on its own (into an empty design) keeps Fusion's layout: its bodies
+    // and sketches straight under the top level, not in a component of their own. Inserted into
+    // a design, it comes in as a component, like any import.
+    let top_level = solidcraft_io::is_f3d_path(path) && !options.y_up && s.doc.features.is_empty() && s.doc.components.is_empty();
+    let (ids, placed) = if top_level {
+        let top = s.active_component;
+        let ids = import::add_design_in(s, design, top)?;
+        (ids, import::Placed { component: top, occurrence: None, name: cname.clone(), components: 0, rigid_group: None })
+    } else {
+        import::add_design(s, design, &cname)?
+    };
     let turned = if options.y_up { turn_up(s, &placed)? } else { None };
     let created: Vec<String> = s.model.state().bodies.iter().filter(|b| ids.contains(&b.feature)).map(|b| b.name.clone()).collect();
     let feature = *ids.first().ok_or_else(|| EngineError::Other(format!("{path}: the rebuilt history made no feature")))?;
@@ -1098,7 +1153,7 @@ fn add_rebuilt(
         features_added: Some(ids),
         // A rebuilt history has no restated STEP header to take it from: name the program the
         // file was read from.
-        system: "FreeCAD".to_string(),
+        system: if solidcraft_io::is_f3d_path(path) { "Fusion 360" } else { "FreeCAD" }.to_string(),
         content_sha256: {
             use sha2::{Digest, Sha256};
             format!("{:x}", Sha256::digest(bytes))

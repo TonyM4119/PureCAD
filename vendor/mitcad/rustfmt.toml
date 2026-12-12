@@ -1,0 +1,2 @@
+# mitcad is vendored as it is published, in rustfmt's default style: this keeps
+# `cargo fmt --all` (CI's format check) from asking to reformat it in PureCAD's style.

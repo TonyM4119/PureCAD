@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+# PureCAD: Mitcad's .f3d reader crates, vendored from https://github.com/mitcad/Mitcad (core/,
+# MIT, see LICENSE and README.md). This file stands in for Mitcad's core/Cargo.toml: the shared
+# package fields and dependency versions the vendored crates inherit.
+[workspace]
+resolver = "3"
+members = ["core/*"]
+
+[workspace.package]
+version = "0.79.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.88"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.151", features = ["float_roundtrip"] }

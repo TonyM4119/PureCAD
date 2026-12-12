@@ -302,3 +302,20 @@ SolidCraft changes:
 `[patch]`: `solidcraft-kernel` depends on it by path, only with the feature, and no build we ship
 turns that on. OCCT is downloaded and built into the module at build time and is never stored here;
 the licence terms are in `vendor/occt-capi/README.md`.
+
+## Mitcad's .f3d reader 0.79.0 (MIT, MitCad contributors)
+
+`vendor/mitcad` holds the crates of Mitcad's `.f3d` reader (https://github.com/mitcad/Mitcad,
+`core/`): `asm` (the ASM B-rep format of the body blobs and a neutral B-rep model in millimetres),
+`dump` (the design dump IR), `zip`, `vec3`, `f3d-names`, `f3d-file`, `f3d-decode`, `f3d-design`
+and `f3d`. PureCAD reads Fusion 360 designs with them natively (`crates/f3d`, File › Open's
+"Fusion 360 design" line). Mitcad describes its method as black-box study of files: no writer code
+decompiled and no other reader's code used (`core/f3d/ASM_FORMAT.md`).
+
+Only the crates' sources, READMEs and format notes are here. `vendor/mitcad/Cargo.toml` stands in
+for Mitcad's `core/Cargo.toml` (the package fields and dependency versions the crates inherit).
+Left out: the `mitcad-f3d-inspect` tool, the crates' `tests/` and `tools/` folders (their test data
+came from Fusion 360 itself, which PureCAD's rules do not allow), and the test-only dependencies
+on Mitcad crates not vendored, so the vendored crates' own tests do not build here; PureCAD tests
+the reader through `crates/f3d` and `crates/io` with Mitcad's synthetic test bodies. The sources
+are unchanged.

@@ -1498,6 +1498,25 @@ fn step_file_schema_normalization_leaves_valid_headers_and_data_untouched() {
     }
 }
 
+/// PureCAD: a Fusion 360 body blob (Mitcad's own synthetic cube and cylinder, in centimetres as in
+/// `.f3d` files) restated as STEP comes in through PureCAD's STEP reader as one closed solid of
+/// the right size, in millimetres.
+#[test]
+fn fusion_body_blobs_come_in_as_solids_of_their_volume() {
+    let cases = [
+        ("BREP.cube.smb", solidcraft_f3d::testdata::cube_blob(), 1000.0),
+        ("BREP.cylinder.smb", solidcraft_f3d::testdata::cylinder_blob(), std::f64::consts::PI * 10.0 * 10.0 * 20.0),
+    ];
+    for (entry, blob, want) in cases {
+        let read = solidcraft_f3d::blob_to_step(entry, &blob).unwrap();
+        assert!(read.step.contains("MANIFOLD_SOLID_BREP"), "{entry}: no solid written: {:?}", read.warnings);
+        let imp = solidcraft_kernel::step_import_selection_shared(&read.step, None).unwrap();
+        assert_eq!(imp.bodies.len(), 1, "{entry}: {:?} {:?}", read.warnings, imp.warnings);
+        let v = solidcraft_kernel::measure(&imp.bodies[0].body).unwrap().volume;
+        assert!((v - want).abs() < want * 1e-6, "{entry}: volume {v}, want {want}");
+    }
+}
+
 /// A FreeCAD file that holds no face, only a sketch (#26882), gives its sketches for the import to
 /// bring alone; one with no sketch either says none can be read. A file that holds a face (a
 /// solid) gives none, so its import's own result stands, as does a Rhino file's.

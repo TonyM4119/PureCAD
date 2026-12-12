@@ -1904,7 +1904,7 @@ pub(crate) fn magnifier(app: &mut SolveApp) {
 }
 
 /// The Browser's view options, as on/off rows of its panel's ⋯ menu: (action id, label id, on).
-/// Each is a saved setting, off by default.
+/// Each is a saved setting, off by default but Hide Features folder (PureCAD: on, as Fusion).
 pub(crate) fn menu_toggles(app: &SolveApp) -> Vec<(&'static str, &'static str, bool)> {
     vec![
         ("hide-sketches-folder", "prefs.browser_hide_sketches_folder", app.preferences.browser_hide_sketches_folder),

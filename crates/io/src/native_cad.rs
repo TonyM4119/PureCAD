@@ -573,6 +573,7 @@ pub fn native_cad_shapeless_sketches(bytes: &[u8], file: &str) -> Option<Result<
 
 mod design;
 pub use design::NativeDesign;
+pub(crate) use design::match_against;
 
 mod usd;
 pub use usd::{USD_EXTS, is_usd_path};
