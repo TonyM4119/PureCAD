@@ -716,7 +716,7 @@ impl Default for UiState {
             lasso_select: false,
             pick_mode: Default::default(),
             visual_style: 0,
-            ground_shadow: true,
+            ground_shadow: false, // PureCAD: no ground shadow by default, as other CAD tools draw a plain view.
             up_axis: Default::default(),
             agent_cursor: Default::default(),
             tool_cursor: false,
