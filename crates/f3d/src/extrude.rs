@@ -816,6 +816,8 @@ fn moved(map: &serde_json::Map<String, serde_json::Value>, name: &str) -> Result
     let translate = [at(0, 3)? * MM, at(1, 3)? * MM, at(2, 3)? * MM];
     let r = [[at(0, 0)?, at(0, 1)?, at(0, 2)?], [at(1, 0)?, at(1, 1)?, at(1, 2)?], [at(2, 0)?, at(2, 1)?, at(2, 2)?]];
     let cos = ((r[0][0] + r[1][1] + r[2][2] - 1.0) / 2.0).clamp(-1.0, 1.0);
+    // Standalone crate, so cad_geom::det is out of reach; det::acos is this same call today.
+    #[allow(clippy::disallowed_methods)]
     let angle = cos.acos();
     let turn = if angle < 1e-9 {
         None

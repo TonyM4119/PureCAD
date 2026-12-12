@@ -56,6 +56,8 @@ impl Affine {
     }
 
     /// The uniform scale (lengths, radii).
+    // Standalone crate, so cad_geom::det is out of reach; det::cbrt is this same call today.
+    #[allow(clippy::disallowed_methods)]
     fn scale(&self) -> f64 {
         self.det().abs().cbrt()
     }
