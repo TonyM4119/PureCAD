@@ -268,7 +268,7 @@ pub fn f3d_design(bytes: &[u8], file: &str) -> Result<NativeDesign, String> {
                         if let Some(FeatureKind::Sketch { plane, .. }) = on.feature_mut(*id).map(|f| &mut f.kind)
                             && let PlaneRef::Custom { plane: drawn } = plane
                         {
-                            *plane = PlaneRef::Face { plane: *drawn, at: *at, name: None, anchor: None };
+                            *plane = PlaneRef::Face { plane: *drawn, at: *at, name: None, anchor: None, centred: false };
                         }
                     }
                     let mut model = solidcraft_doc::Model::new();
@@ -469,6 +469,7 @@ fn build(
                             side,
                             thickness2: None,
                             whole_curves: false,
+                            outline: false,
                         })
                     }
                     None => None,
@@ -502,6 +503,7 @@ fn build(
                     join_profile_arcs: false,
                     join_profile_curves: false,
                     to: None,
+                    to_ref: None,
                 }
             }
         };
@@ -655,6 +657,7 @@ fn pattern(
         components: Vec::new(),
         occurrences: Vec::new(),
         join: false,
+        blend_copies_together: false,
     };
     let kind = match &p.layout {
         Layout::Rectangular { one, two } => pattern(PatternKind::Rectangular {
@@ -700,7 +703,7 @@ fn pattern(
             // on each rebuild, so the mirror follows it), else the plane where it is.
             let plane = match on {
                 MirrorPlane::Origin(name) => PlaneRef::Origin { name: name.clone() },
-                MirrorPlane::Face { at } => PlaneRef::Face { plane, at: Vec3::new(at[0], at[1], at[2]), name: None, anchor: None },
+                MirrorPlane::Face { at } => PlaneRef::Face { plane, at: Vec3::new(at[0], at[1], at[2]), name: None, anchor: None, centred: false },
                 MirrorPlane::Construction(_) => PlaneRef::Custom { plane },
             };
             FeatureKind::Mirror { features, plane, bodies, combine: *combine, placements: Vec::new() }
@@ -901,6 +904,9 @@ fn hole(doc: &mut Document, h: &Hole, against: bool, unit: &Unit) -> Result<u64,
         ease_out: None,
         face_as_drawn: false,
         to: None,
+        to_ref: None,
+        clearance: None,
+        half_turn_flanks: false,
         references: Vec::new(),
         old_surface_start: false,
         measure_from: Default::default(),
@@ -986,6 +992,8 @@ fn extent(e: &F3dExtent, against: bool, unit: &Unit, typed: &[Option<String>; 2]
         taper: None,
         taper2: None,
         to: None,
+        to2_ref: None,
+        to_next: false,
         to_offset: None,
         from: None,
         second_follows_first: false,

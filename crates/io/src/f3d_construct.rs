@@ -55,7 +55,7 @@ fn plane_base(doc: &Document, place: &HashMap<u64, i64>, b: &PlaneBase) -> Optio
         PlaneBase::Origin(name) => PlaneRef::Origin { name: name.clone() },
         PlaneBase::Construction(i) => PlaneRef::Construction { feature: FeatureId(made(doc, place, *i)?), placement: None },
         PlaneBase::Face { at, plane: Some((o, n)) } => {
-            PlaneRef::Face { plane: Plane::from_normal(v(*o), v(*n))?, at: v(*at), name: None, anchor: None }
+            PlaneRef::Face { plane: Plane::from_normal(v(*o), v(*n))?, at: v(*at), name: None, anchor: None, centred: false }
         }
         PlaneBase::Face { plane: None, .. } => return None,
     })
@@ -99,13 +99,11 @@ fn candidates(doc: &mut Document, c: &Construct, all: &[Construct], place: &Hash
                     }
                     AxisBase::Construction(i) => {
                         let found = all.iter().find(|k| k.index == Some(*i)).and_then(|k| match &k.kind {
-                            ConstructKind::Axis { origin, direction, .. } => Some((*origin, *direction, k.name.clone())),
+                            ConstructKind::Axis { origin, direction, .. } => Some((*origin, *direction)),
                             _ => None,
                         });
-                        match found {
-                            Some((o, d, name)) if made(doc, place, *i).is_some() => {
-                                (o, d, Some(Box::new(GeoRef::Axis { name: name.as_str().into() })))
-                            }
+                        match found.zip(made(doc, place, *i)) {
+                            Some(((o, d), id)) => (o, d, Some(Box::new(GeoRef::Axis { feature: FeatureId(id) }))),
                             _ => return fixed(c).into_iter().collect(),
                         }
                     }
@@ -298,7 +296,7 @@ pub(crate) fn settle(
         let Some(feature) = linked.features.iter_mut().find(|x| x.name == p.name) else { continue };
         match &mut feature.kind {
             FeatureKind::Mirror { plane, .. } => *plane = PlaneRef::Construction { feature: FeatureId(id), placement: None },
-            FeatureKind::Pattern { pattern: PatternKind::Circular { axis_feature, .. }, .. } => *axis_feature = Some(c.name.as_str().into()),
+            FeatureKind::Pattern { pattern: PatternKind::Circular { axis_feature, .. }, .. } => *axis_feature = Some(FeatureId(id)),
             _ => {}
         }
     }

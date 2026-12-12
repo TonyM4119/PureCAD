@@ -201,7 +201,7 @@ fn add(doc: &mut Document, s: &F3dSketch, unit: &Unit) -> Result<(usize, usize, 
     let kind = FeatureKind::Sketch { plane: plane_ref, sketch };
     // Fusion names may repeat across components; PureCAD's sketches may not.
     let base = s.name.clone();
-    let name = if doc.name_clash(&kind, &base) { solidcraft_doc::copy_name(&base, |n| doc.name_clash(&kind, n)) } else { base };
+    let name = if doc.name_clash(&kind, &base, 0) { solidcraft_doc::copy_name(&base, |n| doc.name_clash(&kind, n, 0)) } else { base };
     let id = doc.add_feature(kind, Some(&name)).map_err(|e| e.to_string())?;
     Ok((kept, total, id, references, dropped))
 }
