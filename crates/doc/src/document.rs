@@ -461,13 +461,17 @@ impl ArrangeTurns {
     }
 }
 
-/// One body an Arrange lays out: which face lies on the sheet (none: it keeps its turn to the
-/// sheet), the turns it may take (none: the feature's), and its priority (higher goes first).
+/// One body an Arrange lays out: the face it was picked by (lying on the sheet, or facing up with
+/// the feature's `face_up`; none: it keeps its turn to the sheet), how many of it are laid out
+/// (none: the feature's `quantity`), the turns it may take (none: the feature's), and its priority
+/// (higher goes first).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
 pub struct ArrangeItem {
     pub body: BodyName,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub down: Option<FacePick>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quantity: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turns: Option<ArrangeTurns>,
     #[serde(default, skip_serializing_if = "is_zero_u32")]
@@ -2675,6 +2679,27 @@ pub enum FeatureKind {
         /// The most sheets to use.
         #[serde(default = "one_sheet", skip_serializing_if = "is_one_sheet")]
         sheets: u32,
+        /// How many of each body are laid out (an item may say otherwise). Without `copies` the
+        /// body itself is the first of them and the rest are copies; with it the body stays where it
+        /// is and all of them are copies.
+        #[serde(default = "one_sheet", skip_serializing_if = "is_one_sheet")]
+        quantity: u32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        copies: bool,
+        /// A body's picked face faces up, off the sheet, instead of lying on it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        face_up: bool,
+        /// The sheets lie on the other side of the plane.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        flip: bool,
+        /// The sheets' x turned this far about the plane's normal: the direction parts line up in.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[walk(angle = "Grain direction")]
+        grain: Option<Expr>,
+        /// Lay out what fits and leave the rest where it is (a warning names them); off, the
+        /// feature fails when anything does not fit.
+        #[serde(default = "yes", skip_serializing_if = "is_yes")]
+        partial: bool,
     },
     /// A cell grid (#14044): the cells of one shape that fill the closed profiles of a sketch (an
     /// outer loop is the field, a loop inside it a keep-out), cut from the targets `depth` deep

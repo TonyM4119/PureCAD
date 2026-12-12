@@ -99,7 +99,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("drawing_align_views")
         .contract(&ARRANGE_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params("bodies: [names]; width, length: the sheet's size along the plane's x and y (expr); plane?: XY|XZ|YZ|construction plane|{origin, normal} (default XY); frame?: expr (clear round each sheet's edge, default 0); spacing?: expr (clear between parts, default 0); clearance?: expr (height above the plane, default 0); turns?: all|none|half_only|quarter_only (default all); sheets?: 1..1000 (default 1; more sheets lie side by side along the plane's x); down?: [[x,y,z] on the flat face that lies on the plane, or null to keep the body's turn], one per body; priority?: [u32] one per body (higher first); body_turns?: [turns or null] one per body. Bodies that fit no sheet stay where they are, with a warning."),
+        .params("bodies: [names]; width, length: the sheet's size along the plane's x and y (expr); plane?: XY|XZ|YZ|construction plane|{origin, normal} (default XY); frame?: expr (clear round each sheet's edge, default 0); spacing?: expr (clear between parts, default 0); clearance?: expr (height above the plane, default 0); turns?: all|none|half_only|quarter_only (default all); sheets?: 1..1000 (default 1; more sheets lie side by side along the plane's x); down?: [[x,y,z] on the flat face that lies on the plane, or null to keep the body's turn], one per body; priority?: [u32] one per body (higher first); body_turns?: [turns or null] one per body; quantity?: 1..1000 (how many of each body, default 1); body_quantity?: [1..1000 or null] one per body; copies?: bool (leave the bodies and lay out copies); face_up?: bool (a body's `down` face faces up instead); flip?: bool (sheets on the plane's other side); grain?: angle expr (the sheets' x turned about the normal); partial?: bool (default true: what fits no sheet stays where it is, with a warning; false: fail)."),
 ];
 
 fn coil(s: &mut Session, p: &Value) -> Result<Value> {
@@ -946,6 +946,16 @@ fn arrange(s: &mut Session, p: &Value) -> Result<Value> {
     let down: Vec<Option<FacePick>> = per_body(cmd, p, "down", n, None, |v| vec3(v).map(|at| Some(FacePick(at))))?;
     let priority: Vec<u32> = per_body(cmd, p, "priority", n, 0, |v| v.as_u64().and_then(|x| u32::try_from(x).ok()))?;
     let body_turns: Vec<Option<solidcraft_doc::ArrangeTurns>> = per_body(cmd, p, "body_turns", n, None, |v| arrange_turns(v).map(Some))?;
+    let count = |v: &Value| v.as_u64().and_then(|x| u32::try_from(x).ok()).filter(|x| (1..=1000).contains(x));
+    let body_quantity: Vec<Option<u32>> = per_body(cmd, p, "body_quantity", n, None, |v| count(v).map(Some))?;
+    let quantity = match p.get("quantity") {
+        None | Some(Value::Null) => 1,
+        Some(v) => count(v).ok_or_else(|| bad(cmd, "`quantity` must be 1 to 1000"))?,
+    };
+    let grain = expr(p, "grain");
+    if let Some(g) = &grain {
+        check_expr(s, g, Kind::Angle, cmd, "grain")?;
+    }
     let turns = match p.get("turns") {
         None | Some(Value::Null) => solidcraft_doc::ArrangeTurns::All,
         Some(v) => arrange_turns(v).ok_or_else(|| bad(cmd, "`turns` must be all, none, half_only or quarter_only"))?,
@@ -975,9 +985,31 @@ fn arrange(s: &mut Session, p: &Value) -> Result<Value> {
         .zip(down)
         .zip(priority)
         .zip(body_turns)
-        .map(|(((body, down), priority), turns)| solidcraft_doc::ArrangeItem { body: BodyName(body), down, turns, priority })
+        .zip(body_quantity)
+        .map(|((((body, down), priority), turns), quantity)| solidcraft_doc::ArrangeItem { body: BodyName(body), down, quantity, turns, priority })
         .collect();
-    add_feature(s, p, FeatureKind::Arrange { items, plane, width, length, frame, spacing, clearance, turns, sheets })
+    let flag = |k: &str, default: bool| bool_(p, k).unwrap_or(default);
+    add_feature(
+        s,
+        p,
+        FeatureKind::Arrange {
+            items,
+            plane,
+            width,
+            length,
+            frame,
+            spacing,
+            clearance,
+            turns,
+            sheets,
+            quantity,
+            copies: flag("copies", false),
+            face_up: flag("face_up", false),
+            flip: flag("flip", false),
+            grain,
+            partial: flag("partial", true),
+        },
+    )
 }
 
 /// The longest sketch point or curve id an Align frame takes.

@@ -7983,11 +7983,8 @@ fn arrange_packs_parts_on_a_sheet_and_leaves_one_that_does_not_fit() {
     run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 10, "corner": [0, 0, 50], "body_name": "A"}));
     run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 5, "corner": [100, 100, 20], "body_name": "B"}));
     run(&mut s, "solid.box", json!({"length": 500, "width": 20, "height": 5, "corner": [-300, 0, 0], "body_name": "Huge"}));
-    let out = run(
-        &mut s,
-        "solid.arrange",
-        json!({"bodies": ["A", "B", "Huge"], "width": 100, "length": 80, "frame": 5, "spacing": 3, "turns": "none"}),
-    );
+    let out =
+        run(&mut s, "solid.arrange", json!({"bodies": ["A", "B", "Huge"], "width": 100, "length": 80, "frame": 5, "spacing": 3, "turns": "none"}));
     let st = s.model.state();
     let bbox = |n: &str| solidcraft_kernel::measure(&st.body(n).unwrap().body).unwrap().bbox;
     let (a, b) = (bbox("A"), bbox("B"));
@@ -7996,7 +7993,8 @@ fn arrange_packs_parts_on_a_sheet_and_leaves_one_that_does_not_fit() {
         assert!(bb.min.x >= 5.0 - 1e-6 && bb.min.y >= 5.0 - 1e-6, "{name} inside the frame: {bb:?}");
         assert!(bb.max.x <= 95.0 + 1e-6 && bb.max.y <= 75.0 + 1e-6, "{name} inside the frame: {bb:?}");
     }
-    let apart = a.max.x + 3.0 <= b.min.x + 1e-6 || b.max.x + 3.0 <= a.min.x + 1e-6 || a.max.y + 3.0 <= b.min.y + 1e-6 || b.max.y + 3.0 <= a.min.y + 1e-6;
+    let apart =
+        a.max.x + 3.0 <= b.min.x + 1e-6 || b.max.x + 3.0 <= a.min.x + 1e-6 || a.max.y + 3.0 <= b.min.y + 1e-6 || b.max.y + 3.0 <= a.min.y + 1e-6;
     assert!(apart, "A {a:?} and B {b:?} are at least the spacing apart");
     let huge = bbox("Huge");
     assert!((huge.min.x + 300.0).abs() < 1e-6, "Huge stayed where it was: {huge:?}");
@@ -8005,4 +8003,31 @@ fn arrange_packs_parts_on_a_sheet_and_leaves_one_that_does_not_fit() {
     assert!(warning.contains("Huge"), "the warning names the part left out: {warning:?}");
     assert!(s.execute("solid.arrange", &json!({"bodies": ["A"], "width": 100})).is_err(), "a sheet needs a length");
     assert!(s.execute("solid.arrange", &json!({"bodies": ["Nope"], "width": 100, "length": 100})).is_err(), "an unknown body is refused");
+}
+
+/// Arrange's copies: with `copies` the body stays where it is and its quantity of copies is laid
+/// out; without it the body is the first of its quantity. A body picked by its side face lies on
+/// that face, and with `face_up` the face looks up instead.
+#[test]
+fn arrange_lays_out_copies_and_lays_a_body_on_its_picked_face() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 30, "width": 20, "height": 10, "corner": [0, 0, 100], "body_name": "A"}));
+    run(&mut s, "solid.arrange", json!({"bodies": ["A"], "width": 200, "length": 200, "copies": true, "quantity": 2}));
+    let st = s.model.state();
+    let bbox = |n: &str| solidcraft_kernel::measure(&st.body(n).unwrap().body).unwrap().bbox;
+    assert!((bbox("A").min.z - 100.0).abs() < 1e-6, "A stays where it was");
+    let copies: Vec<_> = st.bodies.iter().filter(|b| b.name != "A").map(|b| b.name.clone()).collect();
+    assert_eq!(copies.len(), 2, "two copies: {copies:?}");
+    for c in &copies {
+        assert!(bbox(c).min.z.abs() < 1e-6, "{c} stands on XY");
+    }
+
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 30, "width": 20, "height": 10, "corner": [0, 0, 100], "body_name": "B"}));
+    // Picked by its side face at y = 0 (30 by 10): it lies on that face, 20 tall.
+    run(&mut s, "solid.arrange", json!({"bodies": ["B"], "width": 200, "length": 200, "down": [[15, 0, 105]]}));
+    let st = s.model.state();
+    let b = solidcraft_kernel::measure(&st.body("B").unwrap().body).unwrap().bbox;
+    assert!((b.max.z - b.min.z - 20.0).abs() < 1e-6 && b.min.z.abs() < 1e-6, "B lies on its side face: {b:?}");
+    assert_eq!(st.bodies.len(), 1, "no copies without `copies` and a quantity of 1");
 }

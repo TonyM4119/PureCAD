@@ -184,8 +184,41 @@ fn apply_body_name(d: &Dialog, cmds: &mut [(String, Value)]) {
 /// A pipe's section: a solid rod or a hollow tube, which has a wall (#18344).
 pub(crate) const PIPE_TYPES: [&str; 2] = ["Solid", "Hollow"];
 /// Arrange's turns, in the order the command's `turns` lists them.
-pub(crate) const ARRANGE_TURNS: [&str; 4] = ["All rotations", "None", "180 only", "90/270 only"];
+pub(crate) const ARRANGE_TURNS: [&str; 4] = ["All Rotations", "None", "180 Only", "90/270 Only"];
 const ARRANGE_TURN_KEYS: [&str; 4] = ["all", "none", "half_only", "quarter_only"];
+/// A row's own turns: the feature's (Global), or one of [`ARRANGE_TURNS`].
+pub(crate) const ARRANGE_ROW_TURNS: [&str; 5] = ["Global", "All Rotations", "None", "180 Only", "90/270 Only"];
+/// Arrange's pages, as Fusion's tabs.
+pub(crate) const ARRANGE_PAGES: [&str; 2] = ["Objects", "Envelopes"];
+/// What a face a body was picked by does.
+pub(crate) const ARRANGE_FACE: [&str; 2] = ["Face Up", "Face Down"];
+
+/// One picked body's row in Arrange: its own quantity (empty: the global one), turns (0: the
+/// global ones) and priority. `id` names the row's card, `body` the body it is for.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ArrangeRow {
+    pub id: String,
+    pub body: String,
+    pub quantity: String,
+    pub turns: usize,
+    pub priority: String,
+}
+
+/// Each picked body once, in pick order, with the point of the face it was picked by, if any.
+pub(crate) fn arrange_picks(items: &[Sel]) -> Vec<(String, Option<Vec3>)> {
+    let mut out: Vec<(String, Option<Vec3>)> = Vec::new();
+    for item in items {
+        let (body, at) = match item {
+            Sel::Body { name } => (name.clone(), None),
+            Sel::Face { body, point, .. } => (body.clone(), Some(*point)),
+            _ => continue,
+        };
+        if !out.iter().any(|(b, _)| *b == body) {
+            out.push((body, at));
+        }
+    }
+    out
+}
 const DIRS: [&str; 5] = ["positive", "negative", "symmetric", "positive", "negative"];
 /// The "Two sides" direction (a second distance the other way).
 pub const TWO_SIDES: usize = 3;
@@ -459,17 +492,27 @@ crate::dialog_descriptor::dialog_descriptors! {
                 spacing: String,
                 extrude: bool,
             },
-            /// PureCAD's Arrange (2D rectangular): the sheets' size, the clear frame round them
-            /// and space between parts, how far above the plane parts sit, the turns they may
-            /// take ([`ARRANGE_TURNS`]) and the most sheets.
+            /// PureCAD's Arrange, laid out as Fusion's: an Objects and an Envelopes page (`page`).
+            /// Objects: the turns parts may take ([`ARRANGE_TURNS`]), copies and how many, a row
+            /// per picked body ([`ArrangeRow`]), and whether a face a body was picked by faces up
+            /// or lies on the sheet. Envelopes: the sheets' size and count, partial arranging,
+            /// clearance, flip and grain, and the frame and spacing.
             Arrange {
+                page: usize,
+                turns: usize,
+                copies: bool,
+                quantity: String,
+                rows: Vec<ArrangeRow>,
+                face: usize,
                 width: String,
                 length: String,
+                sheets: String,
+                partial: bool,
+                clearance: String,
+                flip: bool,
+                grain: String,
                 frame: String,
                 spacing: String,
-                clearance: String,
-                sheets: String,
-                turns: usize,
             },
             /// A construction axis, point or plane made from picks alone (#2474): input `i` is the
             /// command's parameter `keys[i]` (a list parameter takes everything picked into it),
@@ -1667,18 +1710,26 @@ impl Dialog {
             }
             "scan.align" => crate::dialogs_scan_align::start(s),
             "solid.remove" => Dialog::new(Kind::Remove, vec![SelInput::new("Bodies", BODIES, true)]),
-            // The plane may stay empty: the sheets lie on XY.
+            // The plane may stay empty: the sheets lie on XY. A body may be picked by a face.
             "solid.arrange" => Dialog::new(
                 Kind::Arrange {
+                    page: 0,
+                    turns: 0,
+                    copies: false,
+                    quantity: "1".into(),
+                    rows: Vec::new(),
+                    face: 1,
                     width: length_default(s, "300"),
                     length: length_default(s, "300"),
+                    sheets: "1".into(),
+                    partial: true,
+                    clearance: length_default(s, "0"),
+                    flip: false,
+                    grain: "0 deg".into(),
                     frame: length_default(s, "5"),
                     spacing: length_default(s, "3"),
-                    clearance: length_default(s, "0"),
-                    sheets: "1".into(),
-                    turns: 0,
                 },
-                vec![SelInput::new("Bodies", BODIES, true), SelInput::new("Plane", PLANES | PLANAR_FACES, false)],
+                vec![SelInput::new("Objects", BODIES | FACES, true), SelInput::new("Plane", PLANES | PLANAR_FACES, false)],
             ),
             "solid.pattern.path" => Dialog::new(
                 Kind::PathPattern {
@@ -10777,17 +10828,49 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             need(0, "bodies")?;
             ("solid.remove", json!({"bodies": sels(d, 0).body_names()}))
         }
-        Kind::Arrange { width, length, frame, spacing, clearance, sheets, turns } => {
-            need(0, "bodies")?;
-            let sheets: u32 = sheets.trim().parse().ok().filter(|n| (1..=1000).contains(n)).ok_or("enter 1 to 1000 sheets")?;
+        Kind::Arrange { turns, copies, quantity, rows, face, width, length, sheets, partial, clearance, flip, grain, frame, spacing, .. } => {
+            need(0, "objects")?;
+            let picks = arrange_picks(sels(d, 0));
+            let count = |t: &str, what: &str| -> Result<Option<u32>, String> {
+                let t = t.trim();
+                if t.is_empty() {
+                    return Ok(None);
+                }
+                t.parse::<u32>().ok().filter(|n| (1..=1000).contains(n)).map(Some).ok_or_else(|| format!("enter a {what} of 1 to 1000"))
+            };
+            let sheets = count(sheets, "number of sheets")?.unwrap_or(1);
+            let quantity = count(quantity, "quantity")?.unwrap_or(1);
+            let mut body_quantity = Vec::new();
+            let mut body_turns = Vec::new();
+            let mut priority = Vec::new();
+            for (k, _) in picks.iter().enumerate() {
+                let row = rows.get(k);
+                body_quantity.push(json!(match row {
+                    Some(r) => count(&r.quantity, "quantity")?,
+                    None => None,
+                }));
+                body_turns.push(json!(row.and_then(|r| r.turns.checked_sub(1)).and_then(|t| ARRANGE_TURN_KEYS.get(t).copied())));
+                let p = row
+                    .map(|r| r.priority.trim())
+                    .filter(|t| !t.is_empty())
+                    .map(|t| t.parse::<u32>().map_err(|_| "enter a priority of 0 or more"))
+                    .transpose()?;
+                priority.push(p.unwrap_or(0));
+            }
             let mut p = json!({
-                "bodies": sels(d, 0).body_names(),
+                "bodies": picks.iter().map(|(b, _)| b.clone()).collect::<Vec<_>>(),
+                "down": picks.iter().map(|(_, at)| at.map(|v| json!([v.x, v.y, v.z]))).collect::<Vec<_>>(),
+                "body_quantity": body_quantity, "body_turns": body_turns, "priority": priority,
                 "width": width, "length": length, "frame": frame, "spacing": spacing,
                 "turns": ARRANGE_TURN_KEYS.get(*turns).copied().unwrap_or("all"),
-                "sheets": sheets,
+                "sheets": sheets, "quantity": quantity, "copies": copies, "face_up": *face == 0,
+                "flip": flip, "partial": partial,
             });
             if !clearance.trim().is_empty() {
                 p["clearance"] = json!(clearance);
+            }
+            if !grain.trim().is_empty() {
+                p["grain"] = json!(grain);
             }
             if let Some(plane) = sels(d, 1).first() {
                 p["plane"] = plane_arg(app, Some(plane))?;
@@ -14677,21 +14760,62 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             }
             d
         }
-        FeatureKind::Arrange { items, width: w, length: l, frame: fr, spacing: sp, clearance: cl, turns: t, sheets: n, .. } => {
+        FeatureKind::Arrange {
+            items,
+            width: w,
+            length: l,
+            frame: fr,
+            spacing: sp,
+            clearance: cl,
+            turns: t,
+            sheets: n,
+            quantity: q,
+            copies: c,
+            face_up: up,
+            flip: fl,
+            grain: g,
+            partial: pa,
+            ..
+        } => {
             let mut d = start("solid.arrange")?;
+            let turn_index = |t: &solidcraft_engine::doc::ArrangeTurns| match t {
+                solidcraft_engine::doc::ArrangeTurns::All => 0,
+                solidcraft_engine::doc::ArrangeTurns::None => 1,
+                solidcraft_engine::doc::ArrangeTurns::HalfOnly => 2,
+                solidcraft_engine::doc::ArrangeTurns::QuarterOnly => 3,
+            };
             if let Some(inp) = d.inputs.first_mut() {
-                inp.items = items.iter().map(|it| Sel::Body { name: it.body.to_string() }).collect();
+                inp.items = items
+                    .iter()
+                    .map(|it| match &it.down {
+                        Some(at) => Sel::Face { body: it.body.to_string(), index: 0, point: at.0 },
+                        None => Sel::Body { name: it.body.to_string() },
+                    })
+                    .collect();
             }
-            if let Kind::Arrange { width, length, frame, spacing, clearance, sheets, turns } = &mut d.kind {
+            if let Kind::Arrange {
+                turns, copies, quantity, rows, face, width, length, sheets, partial, clearance, flip, grain, frame, spacing, ..
+            } = &mut d.kind
+            {
                 (*width, *length, *frame, *spacing) = (w.to_string(), l.to_string(), fr.to_string(), sp.to_string());
                 *clearance = cl.as_ref().map(ToString::to_string).unwrap_or_default();
+                *grain = g.as_ref().map(ToString::to_string).unwrap_or_default();
                 *sheets = n.to_string();
-                *turns = match t {
-                    solidcraft_engine::doc::ArrangeTurns::All => 0,
-                    solidcraft_engine::doc::ArrangeTurns::None => 1,
-                    solidcraft_engine::doc::ArrangeTurns::HalfOnly => 2,
-                    solidcraft_engine::doc::ArrangeTurns::QuarterOnly => 3,
-                };
+                *quantity = q.to_string();
+                (*copies, *flip, *partial) = (*c, *fl, *pa);
+                *face = if *up { 0 } else { 1 };
+                *turns = turn_index(t);
+                *rows = items
+                    .iter()
+                    .enumerate()
+                    .map(|(k, it)| ArrangeRow {
+                        id: format!("arrange_row_{k}"),
+                        body: it.body.to_string(),
+                        quantity: it.quantity.map(|q| q.to_string()).unwrap_or_default(),
+                        turns: it.turns.as_ref().map_or(0, |t| turn_index(t) + 1),
+                        priority: if it.priority == 0 { String::new() } else { it.priority.to_string() },
+                    })
+                    .collect();
             }
             d
         }

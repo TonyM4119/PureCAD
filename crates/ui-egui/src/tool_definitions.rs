@@ -4,6 +4,9 @@ use crate::tool_form::Field;
 use solidcraft_panel_layout::form::Quantity;
 
 pub(super) fn fields(d: &mut Dialog) -> Option<Vec<Field<'_>>> {
+    if matches!(d.kind, Kind::Arrange { .. }) {
+        return Some(arrange_fields(d));
+    }
     let through_point = offset_through_point(d).is_some();
     Some(match &mut d.kind {
         Kind::Dome { height, spherical, reverse } => vec![
@@ -88,29 +91,6 @@ pub(super) fn fields(d: &mut Dialog) -> Option<Vec<Field<'_>>> {
             };
             vec![Field::segments("target", "Target", mode, &["Retained percentage", "Triangle count"], &[]), target]
         }
-        Kind::Arrange { width, length, frame, spacing, clearance, sheets, turns } => vec![
-            Field::choice("arrange_turns", "Rotation", turns, &super::ARRANGE_TURNS),
-            Field::section(
-                "arrange_envelope",
-                "Envelope",
-                true,
-                vec![
-                    Field::positive("width", "Sheet width", width, "").with_quantity(Quantity::Length),
-                    Field::positive("length", "Sheet length", length, "").with_quantity(Quantity::Length),
-                    Field::text("sheets", "Sheets", sheets, "1"),
-                    Field::expr("clearance", "Placement clearance", clearance, "").with_quantity(Quantity::Length),
-                ],
-            ),
-            Field::section(
-                "arrange_spacing",
-                "Spacing",
-                true,
-                vec![
-                    Field::expr("frame", "Frame width", frame, "").with_quantity(Quantity::Length),
-                    Field::expr("spacing", "Object spacing", spacing, "").with_quantity(Quantity::Length),
-                ],
-            ),
-        ],
         Kind::MeshSectionStack { from, to, spacing, extrude } => vec![
             Field::expr("spacing", "Spacing", spacing, ""),
             Field::expr("from", "From", from, ""),
@@ -230,4 +210,83 @@ pub(super) fn fields(d: &mut Dialog) -> Option<Vec<Field<'_>>> {
         | Kind::SketchIntersect { .. }
         | Kind::SketchProject { .. } => return None,
     })
+}
+
+/// Arrange, as Fusion's: an Objects page and an Envelopes page. The Objects page keeps a row for
+/// each picked body, named for it, in pick order.
+fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
+    let Dialog { kind, inputs, .. } = d;
+    let names: Vec<String> = inputs.first().map(|i| super::arrange_picks(&i.items).into_iter().map(|(b, _)| b).collect()).unwrap_or_default();
+    let Kind::Arrange { page, turns, copies, quantity, rows, face, width, length, sheets, partial, clearance, flip, grain, frame, spacing } = kind
+    else {
+        return Vec::new();
+    };
+    rows.resize_with(names.len(), Default::default);
+    for (k, (row, name)) in rows.iter_mut().zip(names).enumerate() {
+        row.id = format!("arrange_row_{k}");
+        row.body = name;
+    }
+    let mut out = vec![Field::segments("arrange_page", "Arrange", page, &super::ARRANGE_PAGES, &[])];
+    if *page == 0 {
+        out.push(Field::value("arrange_solver", "Solver Type", "2D Rectangular"));
+        out.push(Field::hint("arrange_solver_hint", "2D True Shape and 3D Arrange are coming."));
+        out.push(Field::choice("arrange_turns", "Global Rotation", turns, &super::ARRANGE_TURNS));
+        out.push(Field::toggle("arrange_copies", "Create Copies", copies));
+        out.push(Field::text("arrange_quantity", "Global Quantity", quantity, "1"));
+        for row in rows.iter_mut() {
+            let ArrangeRowFields { id, body, quantity, turns, priority } = row.fields();
+            out.push(Field::reference_card(
+                id,
+                body,
+                "body",
+                false,
+                vec![
+                    Field::text("quantity", "Quantity", quantity, "Global"),
+                    Field::choice("turns", "Rotation", turns, &super::ARRANGE_ROW_TURNS),
+                    Field::text("priority", "Priority", priority, "0"),
+                ],
+            ));
+        }
+        out.push(Field::segments("arrange_face", "Objects Selected by Face", face, &super::ARRANGE_FACE, &[]));
+    } else {
+        out.push(Field::section(
+            "arrange_on",
+            "Arrange On",
+            true,
+            vec![
+                Field::positive("width", "Width", width, "").with_quantity(Quantity::Length),
+                Field::positive("length", "Length", length, "").with_quantity(Quantity::Length),
+                Field::text("sheets", "Envelopes", sheets, "1"),
+                Field::toggle("partial", "Allow Partial Arrange", partial),
+                Field::expr("clearance", "Placement Clearance", clearance, "").with_quantity(Quantity::Length),
+                Field::toggle("flip", "Flip Envelope(s)", flip),
+                Field::expr("grain", "Grain Direction", grain, "").with_quantity(Quantity::Angle),
+            ],
+        ));
+        out.push(Field::section(
+            "arrange_spacing",
+            "Spacing",
+            true,
+            vec![
+                Field::expr("frame", "Frame Width", frame, "").with_quantity(Quantity::Length),
+                Field::expr("spacing", "Object Spacing", spacing, "").with_quantity(Quantity::Length),
+            ],
+        ));
+    }
+    out
+}
+
+/// A row's fields, borrowed apart.
+struct ArrangeRowFields<'a> {
+    id: &'a str,
+    body: &'a str,
+    quantity: &'a mut String,
+    turns: &'a mut usize,
+    priority: &'a mut String,
+}
+
+impl super::ArrangeRow {
+    fn fields(&mut self) -> ArrangeRowFields<'_> {
+        ArrangeRowFields { id: &self.id, body: &self.body, quantity: &mut self.quantity, turns: &mut self.turns, priority: &mut self.priority }
+    }
 }

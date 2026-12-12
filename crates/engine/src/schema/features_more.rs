@@ -528,6 +528,30 @@ pub struct ArrangeParams {
     /// The most sheets to use, 1 to 1000. Default 1.
     #[serde(default)]
     pub sheets: Option<u32>,
+    /// How many of each body are laid out, 1 to 1000. Default 1.
+    #[serde(default)]
+    pub quantity: Option<u32>,
+    /// For each body, in order, its own quantity, or null for `quantity`.
+    #[serde(default)]
+    #[schemars(with = "Option<Vec<Option<u32>>>")]
+    pub body_quantity: Option<Value>,
+    /// Leave the bodies where they are and lay out copies. Default false: each body is the first
+    /// of its quantity.
+    #[serde(default)]
+    pub copies: Option<bool>,
+    /// The face each body was picked by (`down`) faces up instead of lying on the plane.
+    #[serde(default)]
+    pub face_up: Option<bool>,
+    /// The sheets lie on the other side of the plane.
+    #[serde(default)]
+    pub flip: Option<bool>,
+    /// The sheets' x turned this far about the plane's normal (the grain direction).
+    #[serde(default)]
+    #[schemars(with = "Option<AngleExpr>")]
+    pub grain: Option<Value>,
+    /// Lay out what fits and leave the rest (default true); false fails when anything does not fit.
+    #[serde(default)]
+    pub partial: Option<bool>,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: FeatureCommon,
 }
