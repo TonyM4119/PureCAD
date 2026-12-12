@@ -5972,25 +5972,22 @@ fn trim_hover_made_once_and_extend_previews_per_end_answer_as_afresh() {
     assert!(trimmed >= 15 && extended >= 40, "{trimmed} trims, {extended} extensions");
 }
 
-/// An offset's ends follow its source curves, so extending it or breaking it is refused (a trim
-/// used to report success and leave the curve whole; since #8074 a trim releases the copy first).
-/// Once the association is broken the trim cuts it as an ordinary line.
+/// An offset's ends follow its source curves, so breaking it is refused (a trim used to report
+/// success and leave the curve whole; since #8074 a trim releases the copy first, and so does an
+/// extend). Once the association is broken the trim cuts it as an ordinary line.
 #[test]
-fn extend_and_break_refuse_an_offsets_ends_until_its_association_is_broken() {
+fn break_refuses_an_offsets_ends_until_its_association_is_broken() {
     let mut s = new_sketch();
     run(&mut s, "sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [40, 30]}));
     let out = ids(&run(&mut s, "sketch.offset", json!({"curves": ["l1", "l2", "l3", "l4"], "distance": "2 mm", "side": [-5, -5]}))["curves"]);
     assert_eq!(out, ["l5", "l6", "l7", "l8"]);
     run(&mut s, "sketch.line", json!({"points": [[20, -10], [20, 10]]}));
     let before = serde_json::to_value(sketch(&s)).unwrap();
-    // Trim releases the copy instead (#8074): see `trim_cuts_a_piece_of_an_offset_copy_made_from_several_curves`.
-    let e = s.execute("sketch.extend", &json!({"curve": "l5", "at": [42, -2]})).unwrap_err().to_string();
-    assert!(e.contains("offset"), "{e}");
     for params in [json!({"curve": "l5", "at": [30, -2]}), json!({"curve": "l5", "points": [[20, -2]]})] {
         let e = s.execute("sketch.break", &params).unwrap_err().to_string();
         assert!(e.contains("offset") && e.contains("break the offset association"), "{params}: {e}");
     }
-    assert_eq!(serde_json::to_value(sketch(&s)).unwrap(), before, "a refused extend or break changes nothing");
+    assert_eq!(serde_json::to_value(sketch(&s)).unwrap(), before, "a refused break changes nothing");
 
     run(&mut s, "sketch.offset.break", json!({"curve": "l5"}));
     run(&mut s, "sketch.trim", json!({"curve": "l5", "at": [30, -2]}));
@@ -6000,6 +5997,37 @@ fn extend_and_break_refuse_an_offsets_ends_until_its_association_is_broken() {
         matches!(sh, solidcraft_sketch::Shape::Line { a, b } if a.dist(Vec2::new(-2.0, -2.0)) < 1e-9 && b.dist(Vec2::new(20.0, -2.0)) < 1e-9),
         "{sh:?}"
     );
+}
+
+/// Extend on an offset copy works as it does in other CAD tools: the copy is released first, as a
+/// trim releases it (#8074), so it keeps its source's distance (still driven by the offset's
+/// parameter) while its end grows to the next curve. Before, the extend was refused with "its
+/// ends follow its source curves", the way PureCAD users hit it offsetting a sketch's projected
+/// edges and joining the copies at a corner.
+#[test]
+fn extend_releases_an_offset_copy_and_keeps_its_distance() {
+    let mut s = new_sketch();
+    run(&mut s, "sketch.line", json!({"points": [[0, 0], [40, 0]]}));
+    let offset = run(&mut s, "sketch.offset", json!({"curves": ["l1"], "distance": "5 mm", "side": [20, -5]}));
+    let copy = ids(&offset["curves"]);
+    assert_eq!(copy, ["l2"]);
+    let param = offset["param"].as_str().unwrap().to_string();
+    run(&mut s, "sketch.line", json!({"points": [[60, -20], [60, 20]]}));
+    let e = run(&mut s, "sketch.extend", json!({"curve": "l2", "at": [39, -5]}));
+    assert_eq!(ids(&e["offset_released"]), ["l2"], "{e}");
+    assert_eq!(e["sketch"]["solved"], json!(true), "{e}");
+    let sk = sketch(&s);
+    assert!(sk.offsets.is_empty(), "the offset association is released");
+    let sh = sk.shape(sk.curve_index("l2").unwrap()).unwrap();
+    assert!(
+        matches!(sh, solidcraft_sketch::Shape::Line { a, b } if a.dist(Vec2::new(0.0, -5.0)) < 1e-6 && b.dist(Vec2::new(60.0, -5.0)) < 1e-6),
+        "the copy reaches the crossing line, 5 mm from its source: {sh:?}"
+    );
+    // The released copy still follows the offset's parameter.
+    run(&mut s, "parameters.change", json!({"name": param, "expression": "8 mm"}));
+    let sk = sketch(&s);
+    let sh = sk.shape(sk.curve_index("l2").unwrap()).unwrap();
+    assert!(matches!(sh, solidcraft_sketch::Shape::Line { a, b } if (a.y + 8.0).abs() < 1e-6 && (b.y + 8.0).abs() < 1e-6), "{sh:?}");
 }
 
 /// #2874, #8903: an offset's corners follow its source curves, so a fillet there first releases
