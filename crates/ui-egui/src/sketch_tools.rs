@@ -3019,10 +3019,33 @@ fn sketch_span_px(ss: &solidcraft_engine::doc::SolvedSketch, proj: &Proj) -> f32
 
 /// The constraints that draw a glyph: no dimensions, one MidPoint glyph where lines' midpoints
 /// meet, and a pattern's constraints once, on its first instance.
+/// Whether lines `a` and `b` are an offset pair: a point of one is dimensioned from the other
+/// line (what Offset, and its release for Extend and Trim, leaves).
+fn offset_pair(sk: &solidcraft_engine::sketch::Sketch, a: usize, b: usize) -> bool {
+    let ends = |ci: usize| match sk.curves.get(ci).map(|c| &c.kind) {
+        Some(solidcraft_engine::sketch::CurveKind::Line { a, b }) => [Some(*a), Some(*b)],
+        _ => [None, None],
+    };
+    sk.constraints.iter().any(|k| match k.kind {
+        solidcraft_engine::sketch::ConstraintKind::PointLineDistance { p, l, .. } => {
+            (l == a && ends(b).contains(&Some(p))) || (l == b && ends(a).contains(&Some(p)))
+        }
+        _ => false,
+    })
+}
+
 fn glyph_constraints(sk: &solidcraft_engine::sketch::Sketch) -> impl Iterator<Item = &solidcraft_engine::sketch::Constraint> {
     let mut midpoints = std::collections::HashSet::new();
     sk.constraints.iter().filter(move |c| {
         if c.kind.is_dimension() {
+            return false;
+        }
+        // PureCAD: an offset copy is held parallel to its source with a distance dimension; the
+        // dimension says it all, so the parallel glyph is left out (as other CAD tools show an
+        // offset), keeping the sketch clear.
+        if let solidcraft_engine::sketch::ConstraintKind::Parallel { a, b } = c.kind
+            && offset_pair(sk, a, b)
+        {
             return false;
         }
         if let solidcraft_engine::sketch::ConstraintKind::Midpoint { p, .. } = c.kind
