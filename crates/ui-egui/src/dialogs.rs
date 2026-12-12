@@ -14689,7 +14689,7 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
     // origin plane, the body for one of its faces.
     if let FeatureKind::Mirror { plane, .. } = &f.kind {
         match plane_sel(s, plane) {
-            Some(Sel::Plane { name }) if matches!(name.as_str(), "XY" | "XZ" | "YZ") => d.edit_origin_plane = Some(name),
+            Some(Sel::Plane { name, .. }) if matches!(name.as_str(), "XY" | "XZ" | "YZ") => d.edit_origin_plane = Some(name),
             Some(Sel::Face { body, .. }) if st.body(&body).is_some() && (!s.body_visible(&body) || s.display_opacity(&body) <= 0.0) => {
                 d.edit_source_bodies.push(body);
             }
