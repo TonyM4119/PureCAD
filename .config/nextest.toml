@@ -43,7 +43,7 @@ not (
     | (package(solidcraft-smlib) & test(=core::blend_tests::a_curvature_round_takes_each_wedges_equal_area_in_one_call))
     | (package(solidcraft-feature-shaft-spline) & test(=tests::hostile::hostile_numbers_through_every_public_function_never_panic_or_hang))
 ) & not (
-    (package(solidcraft-cli) & binary(naming_corpus) & test(=corpus_designs_name_alike_every_build_and_fail_where_a_reference_is_gone))
+    (package(purecad-cli) & binary(naming_corpus) & test(=corpus_designs_name_alike_every_build_and_fail_where_a_reference_is_gone))
     | (package(solidcraft-engine) & (
         test(=tests::blend_fit::a_sliver_rim_along_a_round_on_an_extended_spline_wall_is_certified)
         | test(=tests::hostile_params_never_panic)
@@ -90,7 +90,7 @@ path = "junit.xml"
 inherits = "ci"
 default-filter = """
 not (
-    (package(solidcraft-cli) & binary(naming_corpus) & test(=corpus_designs_name_alike_every_build_and_fail_where_a_reference_is_gone))
+    (package(purecad-cli) & binary(naming_corpus) & test(=corpus_designs_name_alike_every_build_and_fail_where_a_reference_is_gone))
     | (package(solidcraft-engine) & (
         test(=tests::blend_fit::a_sliver_rim_along_a_round_on_an_extended_spline_wall_is_certified)
         | test(=tests::hostile_params_never_panic)
