@@ -45,6 +45,17 @@ FILES = [
     "tools/windows-startup-smoke.ps1",
     "tools/windows-resize-smoke.ps1",
 ]
+# Code and test settings that name the CLI's package or binaries (purecad-cli, purecad-cli-bundle).
+# Only that name is rewritten here: they are SolidCraft's otherwise. A SolidCraft update that names
+# solidcraft-cli in them (Windows link options, nextest filters) fails PureCAD's build until it is.
+CLI_NAME_FILES = [
+    "apps/*/build.rs",
+    "crates/*/build.rs",
+    ".config/nextest.toml",
+]
+# Not the source folder (apps/solidcraft-cli/, ../solidcraft-cli/), which keeps its name.
+CLI_NAME = re.compile(r"(?<![\w/.-])solidcraft-cli(?![\w-]*/)")
+
 TEXT = {".sh", ".ps1", ".py", ".yml", ".yaml", ".xml", ".in", ".desktop", ".wxs", ".wxi", ".wxl", ".plist",
         ".mobileconfig", ".json", ".webmanifest", ".html", ".js", ".css", ".nix", ".txt", ".conf", ".admx",
         ".adml", ".reg", ".md", ""}
@@ -182,6 +193,16 @@ def main() -> int:
             changed.append(path.relative_to(ROOT))
             if not check:
                 path.write_text(new, encoding="utf-8")
+    for pattern in CLI_NAME_FILES:
+        for path in sorted(ROOT.glob(pattern)):
+            if not path.is_file() or path in owned():
+                continue
+            old = path.read_text(encoding="utf-8")
+            new = CLI_NAME.sub("purecad-cli", old)
+            if new != old:
+                changed.append(path.relative_to(ROOT))
+                if not check:
+                    path.write_text(new, encoding="utf-8")
     for line in moved:
         print(("would move " if check else "moved ") + line)
     for path in changed:

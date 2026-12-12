@@ -15,7 +15,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("cargo:rustc-link-arg-bins=/STACK:8388608");
         // OpenGL loads when the window first calls it, not when the program starts: Windows
         // Server Core has no opengl32.dll (it has every other library the app imports), and
-        // `solidcraft-cli.exe` starts this program as the CLI there (src/cli_console.rs). The CLI
+        // `purecad-cli.exe` starts this program as the CLI there (src/cli_console.rs). The CLI
         // never calls OpenGL: its headless devices use D3D12 or Vulkan (viewport-gpu `select`).
         println!("cargo:rustc-link-arg-bins=/DELAYLOAD:opengl32.dll");
         println!("cargo:rustc-link-arg-bins=delayimp.lib");
