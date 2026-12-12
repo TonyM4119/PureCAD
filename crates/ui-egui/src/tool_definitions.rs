@@ -209,6 +209,8 @@ pub(super) fn fields(d: &mut Dialog) -> Option<Vec<Field<'_>>> {
         | Kind::SketchModify { .. }
         | Kind::SketchIntersect { .. }
         | Kind::SketchProject { .. } => return None,
+        // Its own pages, above (`arrange_fields`).
+        Kind::Arrange { .. } => return None,
     })
 }
 
@@ -226,8 +228,9 @@ fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
         row.id = format!("arrange_row_{k}");
         row.body = name;
     }
+    let objects = *page == 0;
     let mut out = vec![Field::segments("arrange_page", "Arrange", page, &super::ARRANGE_PAGES, &[])];
-    if *page == 0 {
+    if objects {
         out.push(Field::value("arrange_solver", "Solver Type", "2D Rectangular"));
         out.push(Field::hint("arrange_solver_hint", "2D True Shape and 3D Arrange are coming."));
         out.push(Field::choice("arrange_turns", "Global Rotation", turns, &super::ARRANGE_TURNS));
