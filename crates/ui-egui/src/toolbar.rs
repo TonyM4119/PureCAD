@@ -1441,7 +1441,6 @@ pub(crate) fn contextual_tab(app: &SolveApp, tab: &str) -> bool {
 fn tab_aliases(tab: &str) -> &'static [&'static str] {
     match tab {
         "MODEL" => &["SOLID", "PLASTIC"],
-        "SURFACE" => &["MESH"],
         "MANAGE" => &["UTILITIES"],
         _ => &[],
     }
@@ -8251,7 +8250,7 @@ mod ribbon_label_tests {
 
     #[test]
     fn catalog_ribbon_captions_match_the_translated_word_cased_headings() {
-        for (language, model_captions) in [("en", ["Modify", "Arrange", "Construct"]), ("de", ["Ändern", "Anordnen", "Konstruktion"])] {
+        for (language, model_captions) in [("en", ["Modify", "Construct"]), ("de", ["Ändern", "Konstruktion"])] {
             let mut h = crate::scenario::Harness::new();
             h.app.preferences.language = language.into();
             let _language = solidcraft_ui_text::scope(language);
@@ -8285,7 +8284,7 @@ mod ribbon_label_tests {
                             assert_eq!(group.label, caption, "{language} {tab}/{panel}");
                         }
                         if tab == "MODEL" {
-                            for (name, caption) in ["MODIFY", "ARRANGE", "CONSTRUCT"].into_iter().zip(model_captions) {
+                            for (name, caption) in ["MODIFY", "CONSTRUCT"].into_iter().zip(model_captions) {
                                 assert_eq!(row.groups.iter().find(|g| g.name == name).unwrap().label, caption);
                             }
                         }
@@ -9509,23 +9508,20 @@ mod persistent_ribbon_tests {
         h.app.ui.tab = "SURFACE".into();
         h.frames(3);
         let lists = crate::toolbar_custom::panel_lists_for(&h.app, "SURFACE");
-        assert_eq!(lists.iter().map(|(p, _, _)| *p).collect::<Vec<_>>(), ["SKETCH", "FORMS", "CREATE", "EDIT", "MESH"]);
+        assert_eq!(lists.iter().map(|(p, _, _)| *p).collect::<Vec<_>>(), ["SKETCH", "FORMS", "CREATE", "EDIT"]);
         let (_, forms, _) = lists.iter().find(|(p, _, _)| *p == "FORMS").unwrap();
         assert!(forms.iter().any(|command| command.id == "form.prototype.create"));
-        let (_, mesh, count) = lists.iter().find(|(p, _, _)| *p == "MESH").unwrap();
+        // PureCAD: the mesh tools are on their own Mesh tab, as in Fusion.
+        let mesh_lists = crate::toolbar_custom::panel_lists_for(&h.app, "MESH");
+        let (_, mesh, count) = mesh_lists.iter().find(|(p, _, _)| *p == "MODIFY").unwrap();
+        assert_eq!(mesh.iter().map(|c| c.id).collect::<Vec<_>>(), ["mesh.reduce", "mesh.convert", "mesh.section_stack", "file.save_mesh"]);
         assert_eq!(
-            mesh.iter().map(|c| c.id).collect::<Vec<_>>(),
-            ["mesh.reduce", "mesh.convert", "mesh.section_stack", "file.insert_mesh", "file.save_mesh"]
-        );
-        assert_eq!(
-            crate::toolbar_custom::buttons(&h.app, "SURFACE", "MESH", mesh, *count).iter().map(|c| c.id).collect::<Vec<_>>(),
-            ["mesh.reduce", "mesh.convert"]
+            crate::toolbar_custom::buttons(&h.app, "MESH", "MODIFY", mesh, *count).iter().map(|c| c.id).collect::<Vec<_>>(),
+            ["mesh.reduce", "mesh.convert", "mesh.section_stack"]
         );
         h.step(&json!({"click":{"handle":"panel:SURFACE:CREATE"}})).unwrap();
         assert!(scenario::handle_at("dropdown:surface.thicken").is_some());
         h.step(&json!({"click":{"handle":"panel:SURFACE:CREATE"}})).unwrap();
-        assert!(scenario::handle_at("button:mesh.reduce").is_some());
-        assert!(scenario::handle_at("button:mesh.convert").is_some());
         crate::toolbar_custom::pin(&mut h.app, "SURFACE", "file.insert_mesh").unwrap();
         h.app.preferences.legacy_surface_toolbar = true;
         h.frames(3);

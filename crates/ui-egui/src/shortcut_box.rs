@@ -957,12 +957,12 @@ mod tests {
         h.frames(2);
         assert!(!h.app.ui.palette_open);
         assert!(rect_of("toolbar_dropdown").is_none(), "the preview's drop-down closes");
-        let label = rect_of("ribbon:section:MODEL:ARRANGE").unwrap();
+        let label = rect_of("ribbon:section:MODEL:CREATE").unwrap();
         assert_eq!(rect_of("ribbon:reveal"), Some(label));
-        assert_eq!(rect_of("ribbon:running_section:MODEL:ARRANGE"), Some(label));
+        assert_eq!(rect_of("ribbon:running_section:MODEL:CREATE"), Some(label));
         h.frames((REVEAL_PULSE * 60.0) as usize + 2);
         assert!(rect_of("ribbon:reveal").is_none(), "the pulse ends");
-        assert_eq!(rect_of("ribbon:running_section:MODEL:ARRANGE"), Some(label), "marked while it runs");
+        assert_eq!(rect_of("ribbon:running_section:MODEL:CREATE"), Some(label), "marked while it runs");
     }
 
     /// Without the preference (the default) the ribbon stays as it was: hovering a result
@@ -995,7 +995,7 @@ mod tests {
         assert!(!h.app.ui.palette_open);
         assert!(h.app.sbox.reveal.is_none());
         assert!(rect_of("ribbon:reveal").is_none());
-        assert!(rect_of("ribbon:running_section:MODEL:ARRANGE").is_none());
+        assert!(rect_of("ribbon:running_section:MODEL:CREATE").is_none());
     }
 
     #[test]

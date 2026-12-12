@@ -39,7 +39,8 @@ pub fn tab_name(tab: &str) -> String {
     solidcraft_ui_text::tr_label(&cased).to_string()
 }
 
-pub const TABS: &[&str] = &["MODEL", "SURFACE", "ANNOTATE", "MANAGE", "VIEW"];
+// PureCAD: Mesh has its own tab after Surface, as in Fusion.
+pub const TABS: &[&str] = &["MODEL", "SURFACE", "MESH", "ANNOTATE", "MANAGE", "VIEW"];
 
 /// The contextual tab Assemble mode opens while it runs, as a sketch opens SKETCH.
 pub const ASSEMBLE_MODE_TAB: &str = "ASSEMBLE MODE";
@@ -84,6 +85,8 @@ pub fn tab_label(tab: &str) -> &str {
         "CAM FABRICATION" => "Fabrication",
         "CAM UTILITIES" => "Utilities",
         "CAM AUTOMATION" => "Automation",
+        // PureCAD: the solid modelling tab is called Solid, as in Fusion (its key stays MODEL).
+        "MODEL" => "Solid",
         _ => tab.strip_prefix("RENDER ").unwrap_or(tab),
     }
 }
@@ -902,25 +905,37 @@ pub const SECTIONS: &[Section] = &[
         ],
     },
     // Cell Grid cuts a sketch's area into a part, as Hole and Emboss do: it follows Hole in the menu.
-    Section { tab: "MODEL", panel: "CREATE", promoted: 3, ids: &["solid.extrude", "solid.revolve", "solid.hole", "solid.cell_grid"] },
+    // PureCAD: as in Fusion, the patterns and Mirror are in Create, and Move/Copy and Align in
+    // Modify; there is no Arrange group.
     Section {
         tab: "MODEL",
-        panel: "MODIFY",
+        panel: "CREATE",
         promoted: 4,
-        ids: &["solid.fillet", "solid.chamfer", "solid.shell", "solid.press_pull", "sheet.convert", "solid.tab_slot"],
+        ids: &[
+            "solid.extrude",
+            "solid.revolve",
+            "solid.hole",
+            "solid.pattern.rectangular",
+            "solid.cell_grid",
+            "solid.pattern.circular",
+            "solid.pattern.path",
+            "solid.mirror",
+        ],
     },
     Section {
         tab: "MODEL",
-        panel: "ARRANGE",
-        promoted: 3,
+        panel: "MODIFY",
+        promoted: 5,
         ids: &[
+            "solid.press_pull",
+            "solid.fillet",
+            "solid.chamfer",
+            "solid.shell",
             "solid.move",
-            "solid.mirror",
-            "solid.pattern.rectangular",
             "solid.align",
             "scan.align",
-            "solid.pattern.circular",
-            "solid.pattern.path",
+            "sheet.convert",
+            "solid.tab_slot",
         ],
     },
     // PureCAD: every design tab ends with the same groups, as in Fusion: Assemble, Configure,
@@ -956,18 +971,21 @@ pub const SECTIONS: &[Section] = &[
         promoted: 4,
         ids: &["surface.trim", "surface.untrim", "surface.extend", "surface.stitch", "solid.split_body"],
     },
-    Section {
-        tab: "SURFACE",
-        panel: "MESH",
-        promoted: 2,
-        ids: &["mesh.reduce", "mesh.convert", "mesh.section_stack", "file.insert_mesh", "file.save_mesh"],
-    },
+    // PureCAD: Mesh is its own tab, as in Fusion (SolidCraft keeps its tools in a Surface group).
+    Section { tab: "MESH", panel: "CREATE", promoted: 2, ids: &["file.insert_mesh", "pointcloud.insert"] },
+    Section { tab: "MESH", panel: "MODIFY", promoted: 3, ids: &["mesh.reduce", "mesh.convert", "mesh.section_stack", "file.save_mesh"] },
     Section { tab: "SURFACE", panel: "ASSEMBLE", promoted: 3, ids: ASSEMBLE_GROUP },
     Section { tab: "SURFACE", panel: "CONFIGURE", promoted: 2, ids: CONFIGURE },
     Section { tab: "SURFACE", panel: "CONSTRUCT", promoted: 1, ids: CONSTRUCT_GROUP },
     Section { tab: "SURFACE", panel: "INSPECT", promoted: 2, ids: INSPECT_GROUP },
     Section { tab: "SURFACE", panel: "INSERT", promoted: 3, ids: INSERT_GROUP },
     Section { tab: "SURFACE", panel: "SELECT", promoted: 1, ids: &["select.filter"] },
+    Section { tab: "MESH", panel: "ASSEMBLE", promoted: 3, ids: ASSEMBLE_GROUP },
+    Section { tab: "MESH", panel: "CONFIGURE", promoted: 2, ids: CONFIGURE },
+    Section { tab: "MESH", panel: "CONSTRUCT", promoted: 1, ids: CONSTRUCT_GROUP },
+    Section { tab: "MESH", panel: "INSPECT", promoted: 2, ids: INSPECT_GROUP },
+    Section { tab: "MESH", panel: "INSERT", promoted: 3, ids: INSERT_GROUP },
+    Section { tab: "MESH", panel: "SELECT", promoted: 1, ids: &["select.filter"] },
     // Assemble mode (#28099): Start opens its own tab, as Create Sketch opens SKETCH.
     Section { tab: "ASSEMBLE", panel: "ASSEMBLE MODE", promoted: 1, ids: &["assemble.begin"] },
     Section {
@@ -1664,7 +1682,10 @@ pub fn legacy_panel(tab: &str, panel: &str) -> Option<(&'static str, &'static st
         ("PLASTIC" | "SHEET METAL" | "SURFACE" | "MESH", "CONSTRUCT") => Some(("MODEL", "CONSTRUCT")),
         ("PLASTIC" | "SHEET METAL" | "SURFACE" | "MESH", "INSPECT") => Some(("INSPECT", "CHECK")),
         ("PLASTIC" | "SHEET METAL" | "SURFACE" | "MESH", "INSERT") => Some(("INSERT", "FILES")),
-        ("MESH", "CREATE" | "PREPARE") => Some(("SURFACE", "MESH")),
+        ("MESH", "PREPARE") => Some(("MESH", "MODIFY")),
+        // PureCAD: the Arrange group's tools went to Create and Modify, as in Fusion.
+        ("MODEL", "ARRANGE") => Some(("MODEL", "MODIFY")),
+        ("SURFACE", "MESH") => Some(("MESH", "MODIFY")),
         ("UTILITIES", "MAKE" | "ADD-INS" | "UTILITY") => Some(("MANAGE", "DESIGN")),
         ("UTILITIES", "INSPECT") => Some(("INSPECT", "CHECK")),
         _ => None,
@@ -2916,9 +2937,8 @@ mod tests {
         let specs = solidcraft_engine_app::command_specs();
         for (panel, expected) in [
             ("SKETCH", vec!["sketch.create"]),
-            ("CREATE", vec!["solid.extrude", "solid.revolve", "solid.hole"]),
-            ("MODIFY", vec!["solid.fillet", "solid.chamfer", "solid.shell", "solid.press_pull"]),
-            ("ARRANGE", vec!["solid.move", "solid.mirror", "solid.pattern.rectangular"]),
+            ("CREATE", vec!["solid.extrude", "solid.revolve", "solid.hole", "solid.pattern.rectangular"]),
+            ("MODIFY", vec!["solid.press_pull", "solid.fillet", "solid.chamfer", "solid.shell", "solid.move"]),
             ("CONSTRUCT", vec!["construct.plane", "construct.axis", "construct.point"]),
         ] {
             let (cmds, n) = layout("MODEL", panel, &specs).unwrap();
