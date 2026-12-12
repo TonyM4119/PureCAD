@@ -6030,6 +6030,28 @@ fn extend_releases_an_offset_copy_and_keeps_its_distance() {
     assert!(matches!(sh, solidcraft_sketch::Shape::Line { a, b } if (a.y + 8.0).abs() < 1e-6 && (b.y + 8.0).abs() < 1e-6), "{sh:?}");
 }
 
+/// Extend stops at the next curve's extension before running on to the curve itself: two lines
+/// that stop short of a corner, as two offset copies of a corner's sides do, meet at it with one
+/// click on each, and a further click runs on to the next curve in the way.
+#[test]
+fn extend_stops_at_another_lines_extension_first() {
+    let mut s = new_sketch();
+    // A frame edge far out, and two lines stopping short of the corner they would make at (40, 30).
+    run(&mut s, "sketch.line", json!({"points": [[0, 50], [100, 50]]}));
+    run(&mut s, "sketch.line", json!({"points": [[0, 30], [35, 30]]}));
+    run(&mut s, "sketch.line", json!({"points": [[40, 0], [40, 25]]}));
+    run(&mut s, "sketch.extend", json!({"curve": "l2", "at": [34, 30]}));
+    let end = |s: &Session, id: &str| match sketch(s).shape(sketch(s).curve_index(id).unwrap()).unwrap() {
+        solidcraft_sketch::Shape::Line { b, .. } => b,
+        other => panic!("{other:?}"),
+    };
+    assert!(end(&s, "l2").dist(Vec2::new(40.0, 30.0)) < 1e-6, "l2 stops at l3's extension: {:?}", end(&s, "l2"));
+    run(&mut s, "sketch.extend", json!({"curve": "l3", "at": [40, 24]}));
+    assert!(end(&s, "l3").dist(Vec2::new(40.0, 30.0)) < 1e-6, "l3 meets l2 at the corner: {:?}", end(&s, "l3"));
+    run(&mut s, "sketch.extend", json!({"curve": "l3", "at": [40, 29]}));
+    assert!(end(&s, "l3").dist(Vec2::new(40.0, 50.0)) < 1e-6, "a further click runs on to the frame edge: {:?}", end(&s, "l3"));
+}
+
 /// #2874, #8903: an offset's corners follow its source curves, so a fillet there first releases
 /// the offset into ordinary lines, each held parallel to its source at the offset's distance
 /// (still driven by the offset's parameter), and then rounds the corners. Before #8903 the fillet

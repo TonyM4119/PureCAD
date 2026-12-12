@@ -1840,6 +1840,19 @@ fn line_aim(sk: &Sketch, ci: usize, at: Vec2) -> Result<Option<LineAim>> {
         if segment_count > 16_384 {
             return Err(bad(cmd, "too many exact curve pieces to extend safely"));
         }
+        // A finite line also stops the extension where its own line runs on past either end, up
+        // to its length beyond it, as other CAD tools extend to the next curve's extension: two
+        // offset copies that stop short of a corner meet at it (one click reaches the corner, the
+        // next runs on to the following curve).
+        if !other.infinite
+            && let CurveKind::Line { a, b } = other.kind
+            && let (Some(pa), Some(pb)) = (sk.point(a), sk.point(b))
+            && let Some(along) = (pb - pa).normalized()
+        {
+            let reach = pa.dist(pb);
+            pieces.push(solidcraft_kernel::api::record::Seg2::Line { a: pb, b: pb + along * reach });
+            pieces.push(solidcraft_kernel::api::record::Seg2::Line { a: pa - along * reach, b: pa });
+        }
         for piece in &pieces {
             for q in support::hits(&sh, piece, &mut budget)? {
                 let t = sh.param(q);
