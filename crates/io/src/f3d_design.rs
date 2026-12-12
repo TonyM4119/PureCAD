@@ -779,6 +779,9 @@ fn edges(doc: &mut Document, t: &Edges, swap: bool, body_of: &HashMap<i64, Strin
                 setbacks: Vec::new(),
                 turn: Default::default(),
                 tangent_chain: g.tangent_chain,
+                // The imported design is checked against the file's own solids; roll past is how
+                // the import's fillets were built when those checks were set.
+                overflow: solidcraft_doc::FilletOverflow::RollPast,
             },
             size => {
                 let (distance, distance2, angle) = match size {
