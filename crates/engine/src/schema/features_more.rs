@@ -545,10 +545,14 @@ pub struct ArrangeParams {
     #[serde(default)]
     #[schemars(with = "Option<Vec<Value>>")]
     pub envelopes: Option<Value>,
-    /// How the parts are packed: `rectangular` (by their boxes, the default) or `true_shape` (by
-    /// their outlines).
+    /// How the parts are packed: `rectangular` (by their boxes, the default), `true_shape` (by
+    /// their outlines) or `3d` (boxes stacked in a volume on the plane).
     #[serde(default)]
     pub solver: Option<String>,
+    /// With the 3D solver, the volume's height. Default: its width.
+    #[serde(default)]
+    #[schemars(with = "Option<LengthExpr>")]
+    pub height: Option<Value>,
     /// With the true-shape solver, a part may sit in another part's hole. Default true.
     #[serde(default)]
     pub part_in_part: Option<bool>,

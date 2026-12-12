@@ -31,6 +31,7 @@ pub mod lean_geom;
 pub mod mass;
 pub mod mesh_qualification;
 pub mod nest;
+pub mod nest_box;
 pub mod nest_shape;
 pub mod numbered;
 pub mod path;

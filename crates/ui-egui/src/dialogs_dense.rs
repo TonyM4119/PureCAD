@@ -1817,8 +1817,10 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
     }
     let mut enter = false;
     // Arrange's pages: the other page's pick box stays out of sight.
-    if let Kind::Arrange { page, on, .. } = &d.kind {
-        host.hide_picks(match (*page, *on) {
+    if let Kind::Arrange { page, on, solver, .. } = &d.kind {
+        // The 3D solver fills a volume on a plane: no envelopes to pick.
+        let on = if *solver == 2 { 1 } else { *on };
+        host.hide_picks(match (*page, on) {
             (0, _) => &[super::ARRANGE_ON, super::ARRANGE_ENVELOPES],
             (_, 0) => &[super::ARRANGE_OBJECTS, super::ARRANGE_ON],
             _ => &[super::ARRANGE_OBJECTS, super::ARRANGE_ENVELOPES],

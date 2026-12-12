@@ -242,6 +242,7 @@ fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
         grain,
         frame,
         spacing,
+        height,
     } = kind
     else {
         return Vec::new();
@@ -253,6 +254,8 @@ fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
     }
     let objects = *page == 0;
     let true_shape = *solver == 1;
+    // The 3D solver fills a volume on a plane, so its Envelopes tab has no faces to pick.
+    let three_d = *solver == 2;
     let mut out = vec![Field::segments("arrange_page", "", page, &super::ARRANGE_PAGES, &["arrange_tab_objects", "arrange_tab_envelopes"]).as_tabs()];
     if objects {
         out.push(Field::choice("arrange_solver", "Solver Type", solver, &super::ARRANGE_SOLVERS).reveals(&[super::ARRANGE_OBJECTS]));
@@ -279,13 +282,11 @@ fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
         out.push(Field::choice("arrange_face", "Objects Selected by Face", face, &super::ARRANGE_FACE));
         out.push(Field::toggle("arrange_part_in_part", "Allow Part-in-Part", part_in_part).enabled(true_shape));
     } else {
-        let plane = *on == 1;
+        let plane = three_d || *on == 1;
         let mut arrange_on = vec![
-            Field::segments("arrange_on_type", "", on, &super::ARRANGE_ON_CHOICES, &["arrange_on_faces", "arrange_on_plane"]).reveals(if plane {
-                &[super::ARRANGE_ON]
-            } else {
-                &[super::ARRANGE_ENVELOPES]
-            }),
+            Field::segments("arrange_on_type", "", on, &super::ARRANGE_ON_CHOICES, &["arrange_on_faces", "arrange_on_plane"])
+                .reveals(if plane { &[super::ARRANGE_ON] } else { &[super::ARRANGE_ENVELOPES] })
+                .enabled(!three_d),
         ];
         if plane {
             arrange_on.extend([
@@ -293,6 +294,9 @@ fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
                 Field::positive("length", "Length", length, "").with_quantity(Quantity::Length),
                 Field::text("sheets", "Envelopes", sheets, "1"),
             ]);
+        }
+        if three_d {
+            arrange_on.push(Field::positive("height", "Height", height, "").with_quantity(Quantity::Length));
         }
         arrange_on.extend([
             Field::toggle("partial", "Allow Partial Arrange", partial),

@@ -236,6 +236,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             envelopes,
             solver,
             part_in_part,
+            height,
         } => arrange(
             doc,
             vals,
@@ -261,6 +262,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                 envelopes,
                 true_shape: *solver == crate::ArrangeSolver::TrueShape,
                 part_in_part: *part_in_part,
+                volume: (*solver == crate::ArrangeSolver::Box3d).then_some(height),
             },
         ),
         FeatureKind::Remove { bodies } => {
@@ -302,6 +304,8 @@ struct ArrangeInput<'a> {
     envelopes: &'a [crate::ArrangeEnvelope],
     true_shape: bool,
     part_in_part: bool,
+    /// The 3D solver, with the volume's height (none: as tall as it is wide).
+    volume: Option<&'a Option<Expr>>,
 }
 
 /// The nesting's turns for an Arrange's.
@@ -512,6 +516,14 @@ fn arrange(
     } else {
         envelope_frames(st, a.envelopes, grain, a.flip)?
     };
+    if a.volume.is_some() && !a.envelopes.is_empty() {
+        return Err(DocError::Invalid("the 3D Arrange fills a volume on a plane, not envelopes".into()));
+    }
+    let volume_height = match a.volume {
+        Some(Some(e)) => Some(length_of(e, "volume height")?),
+        Some(None) => Some(length_of(a.width, "sheet width")?),
+        None => None,
+    };
     let bodies: Vec<ModelBody> = a
         .items
         .iter()
@@ -578,7 +590,25 @@ fn arrange(
             })
             .collect();
         let sheet = cad_geom::nest::Sheet { width: fr.width, length: fr.length, frame, spacing, max_sheets: fr.max_sheets };
-        let nest = if a.true_shape {
+        let mut heights: Vec<f64> = Vec::new();
+        let nest = if let Some(height) = volume_height {
+            let boxes: Vec<cad_geom::nest_box::BoxPart> = parts
+                .iter()
+                .zip(remaining.iter().filter_map(|&g| owners.get(g)).filter_map(|&(k, _)| laid.get(k)))
+                .map(|((p, _), (_, bbox, _))| cad_geom::nest_box::BoxPart {
+                    width: p.width,
+                    length: p.length,
+                    height: bbox.max.z - bbox.min.z,
+                    turns: p.turns,
+                    priority: p.priority,
+                })
+                .collect();
+            let vol = cad_geom::nest_box::Volume { width: fr.width, length: fr.length, height, frame, spacing, max_volumes: fr.max_sheets };
+            cad_geom::nest_box::nest_boxes(&boxes, &vol).map(|b| {
+                heights = b.placed.iter().map(|p| p.z).collect();
+                cad_geom::nest::Nest { placed: b.placed.iter().map(|p| p.at).collect(), left: b.left, sheets: b.volumes }
+            })
+        } else if a.true_shape {
             let shapes: Vec<cad_geom::nest_shape::ShapePart> = parts
                 .iter()
                 .map(|(p, outline)| cad_geom::nest_shape::ShapePart { regions: (*outline).clone(), turns: p.turns, priority: p.priority })
@@ -593,7 +623,8 @@ fn arrange(
         }
         .map_err(|e| DocError::Invalid(e.to_string()))?;
         let pitch = sheet.width + (2.0 * sheet.frame).max(10.0);
-        for p in &nest.placed {
+        for (n, p) in nest.placed.iter().enumerate() {
+            let up = heights.get(n).copied().unwrap_or(0.0);
             let Some(&g) = remaining.get(p.part) else { continue };
             let Some(&(k, copy)) = owners.get(g) else { continue };
             let (Some(mb), Some((local, bbox, _))) = (bodies.get(k), laid.get(k)) else { continue };
@@ -608,7 +639,7 @@ fn arrange(
                     least = Vec3::new(least.x.min(c.x), least.y.min(c.y), 0.0);
                 }
             }
-            let shift = Vec3::new(p.x + pitch * f64::from(u32::try_from(p.sheet).unwrap_or(0)) - least.x, p.y - least.y, lift - bbox.min.z);
+            let shift = Vec3::new(p.x + pitch * f64::from(u32::try_from(p.sheet).unwrap_or(0)) - least.x, p.y - least.y, up + lift - bbox.min.z);
             let m = crate::mat_mul(&fr.to_world, &crate::mat_mul(&translation(shift), &crate::mat_mul(&turn, local)));
             let moved = kernel::transform_matrix(&mb.body, m)?;
             // A rigid move keeps each face's identity, as Align's does; a copy traces back to its body.

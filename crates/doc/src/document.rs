@@ -492,6 +492,10 @@ pub enum ArrangeSolver {
     /// 2D True Shape: each part's outline on the sheet, so parts nest into each other's corners
     /// (and holes, with `part_in_part`).
     TrueShape,
+    /// 3D: each part's box packed in a volume `width` by `length` by `height` standing on the
+    /// plane, stacked as well as side by side (a 3D printer's build volume).
+    #[serde(rename = "3d")]
+    Box3d,
 }
 
 impl ArrangeSolver {
@@ -2769,6 +2773,10 @@ pub enum FeatureKind {
         /// With the true-shape solver, a part may sit in another part's hole.
         #[serde(default = "yes", skip_serializing_if = "is_yes")]
         part_in_part: bool,
+        /// With the 3D solver, the volume's height above the plane.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[walk(length = "Volume height")]
+        height: Option<Expr>,
     },
     /// A cell grid (#14044): the cells of one shape that fill the closed profiles of a sketch (an
     /// outer loop is the field, a loop inside it a keep-out), cut from the targets `depth` deep

@@ -99,7 +99,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("drawing_align_views")
         .contract(&ARRANGE_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params("bodies: [names]; width, length: the sheet's size along the plane's x and y (expr); plane?: XY|XZ|YZ|construction plane|{origin, normal} (default XY); frame?: expr (clear round each sheet's edge, default 0); spacing?: expr (clear between parts, default 0); clearance?: expr (height above the plane, default 0); turns?: all|none|half_only|quarter_only (default all); sheets?: 1..1000 (default 1; more sheets lie side by side along the plane's x); down?: [[x,y,z] on the flat face that lies on the plane, or null to keep the body's turn], one per body; priority?: [u32] one per body (higher first); body_turns?: [turns or null] one per body; quantity?: 1..1000 (how many of each body, default 1); body_quantity?: [1..1000 or null] one per body; filler?: [bool] one per body (a filler fills the room left with as many as fit; its quantity is ignored); envelopes?: [{face: [x,y,z]} | {sketch, profiles?}] (flat faces or closed sketch profiles to pack onto, in order, in place of the plane's sheets); solver?: rectangular|true_shape (default rectangular: parts packed by their boxes; true_shape: by their outlines); part_in_part?: bool (true shape: a part may sit in another's hole, default true); copies?: bool (leave the bodies and lay out copies); face_up?: bool (a body's `down` face faces up instead); flip?: bool (sheets on the plane's other side); grain?: angle expr (the sheets' x turned about the normal); partial?: bool (default true: what fits no sheet stays where it is, with a warning; false: fail)."),
+        .params("bodies: [names]; width, length: the sheet's size along the plane's x and y (expr); plane?: XY|XZ|YZ|construction plane|{origin, normal} (default XY); frame?: expr (clear round each sheet's edge, default 0); spacing?: expr (clear between parts, default 0); clearance?: expr (height above the plane, default 0); turns?: all|none|half_only|quarter_only (default all); sheets?: 1..1000 (default 1; more sheets lie side by side along the plane's x); down?: [[x,y,z] on the flat face that lies on the plane, or null to keep the body's turn], one per body; priority?: [u32] one per body (higher first); body_turns?: [turns or null] one per body; quantity?: 1..1000 (how many of each body, default 1); body_quantity?: [1..1000 or null] one per body; filler?: [bool] one per body (a filler fills the room left with as many as fit; its quantity is ignored); envelopes?: [{face: [x,y,z]} | {sketch, profiles?}] (flat faces or closed sketch profiles to pack onto, in order, in place of the plane's sheets); solver?: rectangular|true_shape|3d (default rectangular: parts packed by their boxes; true_shape: by their outlines; 3d: boxes stacked in a volume width by length by height on the plane); height?: expr (3d: the volume's height, default the width); part_in_part?: bool (true shape: a part may sit in another's hole, default true); copies?: bool (leave the bodies and lay out copies); face_up?: bool (a body's `down` face faces up instead); flip?: bool (sheets on the plane's other side); grain?: angle expr (the sheets' x turned about the normal); partial?: bool (default true: what fits no sheet stays where it is, with a warning; false: fail)."),
 ];
 
 fn coil(s: &mut Session, p: &Value) -> Result<Value> {
@@ -953,7 +953,8 @@ fn arrange(s: &mut Session, p: &Value) -> Result<Value> {
     let solver = match p.get("solver").and_then(Value::as_str) {
         None | Some("rectangular") => solidcraft_doc::ArrangeSolver::Rectangular,
         Some("true_shape") => solidcraft_doc::ArrangeSolver::TrueShape,
-        Some(_) => return Err(bad(cmd, "`solver` must be rectangular or true_shape")),
+        Some("3d") => solidcraft_doc::ArrangeSolver::Box3d,
+        Some(_) => return Err(bad(cmd, "`solver` must be rectangular, true_shape or 3d")),
     };
     let quantity = match p.get("quantity") {
         None | Some(Value::Null) => 1,
@@ -981,6 +982,10 @@ fn arrange(s: &mut Session, p: &Value) -> Result<Value> {
     let frame = expr(p, "frame").unwrap_or_else(zero);
     let spacing = expr(p, "spacing").unwrap_or_else(zero);
     let clearance = expr(p, "clearance");
+    let height = expr(p, "height");
+    if let Some(h) = &height {
+        check_expr(s, h, Kind::Length, cmd, "height")?;
+    }
     for (e, what) in [(&width, "width"), (&length, "length"), (&frame, "frame"), (&spacing, "spacing")] {
         check_expr(s, e, Kind::Length, cmd, what)?;
     }
@@ -1026,6 +1031,7 @@ fn arrange(s: &mut Session, p: &Value) -> Result<Value> {
             envelopes,
             solver,
             part_in_part: flag("part_in_part", true),
+            height,
         },
     )
 }

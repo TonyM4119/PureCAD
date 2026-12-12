@@ -193,7 +193,7 @@ pub(crate) const ARRANGE_PAGES: [&str; 2] = ["Objects", "Envelopes"];
 /// What a face a body was picked by does.
 pub(crate) const ARRANGE_FACE: [&str; 2] = ["Face Up", "Face Down"];
 /// Arrange's solvers: by the parts' boxes or by their outlines.
-pub(crate) const ARRANGE_SOLVERS: [&str; 2] = ["2D Rectangular", "2D True Shape"];
+pub(crate) const ARRANGE_SOLVERS: [&str; 3] = ["2D Rectangular", "2D True Shape", "3D Arrange"];
 /// Arrange's pick boxes, each shown on its own page.
 pub(crate) const ARRANGE_OBJECTS: &str = "Objects";
 pub(crate) const ARRANGE_ON: &str = "Arrange On";
@@ -521,6 +521,8 @@ crate::dialog_descriptor::dialog_descriptors! {
                 face: usize,
                 /// What to arrange on: 0 picked faces and sketch profiles, 1 sheets on a plane.
                 on: usize,
+                /// The 3D solver's volume height.
+                height: String,
                 width: String,
                 length: String,
                 sheets: String,
@@ -1749,6 +1751,7 @@ impl Dialog {
                         rows: Vec::new(),
                         face: 1,
                         on: 0,
+                        height: length_default(s, w),
                         width: length_default(s, w),
                         length: length_default(s, l),
                         sheets: "1".into(),
@@ -11108,6 +11111,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             spacing,
             solver,
             part_in_part,
+            height,
             ..
         } => {
             need(0, "objects")?;
@@ -11148,15 +11152,19 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                 "turns": ARRANGE_TURN_KEYS.get(*turns).copied().unwrap_or("all"),
                 "sheets": sheets, "quantity": quantity, "copies": copies, "face_up": *face == 0,
                 "flip": flip, "partial": partial,
-                "solver": if *solver == 1 { "true_shape" } else { "rectangular" }, "part_in_part": part_in_part,
+                "solver": match *solver { 1 => "true_shape", 2 => "3d", _ => "rectangular" }, "part_in_part": part_in_part,
             });
+            let three_d = *solver == 2;
+            if three_d && !height.trim().is_empty() {
+                p["height"] = json!(height);
+            }
             if !clearance.trim().is_empty() {
                 p["clearance"] = json!(clearance);
             }
             if !grain.trim().is_empty() {
                 p["grain"] = json!(grain);
             }
-            if *on == 0 {
+            if *on == 0 && !three_d {
                 // Picked flat faces and sketch profiles, each an envelope.
                 let mut envelopes = Vec::new();
                 let mut profiles: Vec<(u64, Vec<usize>)> = Vec::new();
@@ -15191,6 +15199,7 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             envelopes: env,
             solver: so,
             part_in_part: pp,
+            height: hi,
             ..
         } => {
             let mut d = start("solid.arrange")?;
@@ -15250,11 +15259,19 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                 spacing,
                 solver,
                 part_in_part,
+                height,
                 ..
             } = &mut d.kind
             {
+                if let Some(h) = hi {
+                    *height = h.to_string();
+                }
                 *on = usize::from(env.is_empty());
-                *solver = usize::from(*so == solidcraft_engine::doc::ArrangeSolver::TrueShape);
+                *solver = match so {
+                    solidcraft_engine::doc::ArrangeSolver::Rectangular => 0,
+                    solidcraft_engine::doc::ArrangeSolver::TrueShape => 1,
+                    solidcraft_engine::doc::ArrangeSolver::Box3d => 2,
+                };
                 *part_in_part = *pp;
                 (*width, *length, *frame, *spacing) = (w.to_string(), l.to_string(), fr.to_string(), sp.to_string());
                 *clearance = cl.as_ref().map(ToString::to_string).unwrap_or_default();

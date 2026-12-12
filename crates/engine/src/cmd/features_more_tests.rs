@@ -8180,6 +8180,35 @@ fn arrange_true_shape_puts_a_part_in_another_parts_hole() {
     assert!(s.execute("solid.arrange", &json!({"bodies": ["Frame"], "width": 64, "length": 64, "solver": "nope"})).is_err());
 }
 
+/// 3D Arrange stacks parts in a volume when the floor is full: four 40 by 40 by 20 boxes in a 90 by
+/// 50 floor, two on the floor and two on top of them, all inside the volume.
+#[test]
+fn arrange_3d_stacks_parts_in_a_volume() {
+    let mut s = Session::default();
+    for (k, name) in ["A", "B", "C", "D"].iter().enumerate() {
+        let x = 200.0 * k as f64;
+        run(&mut s, "solid.box", json!({"length": 40, "width": 40, "height": 20, "corner": [x, 300, 30], "body_name": name}));
+    }
+    let out = run(
+        &mut s,
+        "solid.arrange",
+        json!({"bodies": ["A", "B", "C", "D"], "width": 90, "length": 50, "height": 100, "spacing": 2, "turns": "none", "solver": "3d"}),
+    );
+    let id = out["feature"].as_u64().unwrap();
+    let warning = s.model.results.iter().find(|r| r.id == id).and_then(|r| r.warning.clone());
+    assert!(warning.is_none(), "all four fit: {warning:?}");
+    let st = s.model.state();
+    let boxes: Vec<_> = ["A", "B", "C", "D"].iter().map(|n| solidcraft_kernel::measure(&st.body(n).unwrap().body).unwrap().bbox).collect();
+    assert_eq!(boxes.iter().filter(|b| b.min.z.abs() < 1e-6).count(), 2, "two on the floor: {boxes:?}");
+    assert_eq!(boxes.iter().filter(|b| (b.min.z - 22.0).abs() < 1e-6).count(), 2, "two stacked a spacing up: {boxes:?}");
+    for b in &boxes {
+        assert!(
+            b.min.x >= -1e-6 && b.max.x <= 90.0 + 1e-6 && b.min.y >= -1e-6 && b.max.y <= 50.0 + 1e-6 && b.max.z <= 100.0 + 1e-6,
+            "inside the volume: {b:?}"
+        );
+    }
+}
+
 // Refs #8842: the annular end of a revolved tube must accept a sketch.
 #[test]
 fn revolved_tube_end_accepts_an_exact_face_sketch() {
