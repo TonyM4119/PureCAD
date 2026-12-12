@@ -12902,9 +12902,9 @@ mod tests {
         h.app.home.open = false;
         h.call("ui.resize", json!({"width":2400,"height":1000}));
         for (lang, want) in [
-            ("en", ["Model", "Surface", "Mesh", "Form", "Sheet Metal", "Render"]),
-            ("de", ["Modell", "Fläche", "Netz", "Form", "Blech", "Rendern"]),
-            ("fr", ["Modèle", "Surface", "Maillage", "Forme", "Tôlerie", "Rendu"]),
+            ("en", ["Solid", "Surface", "Mesh", "Form", "Sheet Metal", "Render"]),
+            ("de", ["Volumen", "Fläche", "Netz", "Form", "Blech", "Rendern"]),
+            ("fr", ["Solide", "Surface", "Maillage", "Forme", "Tôlerie", "Rendu"]),
         ] {
             h.app.preferences.language = lang.into();
             h.frames(3);
