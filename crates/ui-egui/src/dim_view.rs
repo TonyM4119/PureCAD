@@ -1981,7 +1981,7 @@ pub fn show(app: &mut SolveApp, ui: &egui::Ui, painter: &egui::Painter, proj: &P
             DRAFT_TEXT.with(|d| d.set(Some(r)));
         }
         placed.push(r);
-        painter.rect_filled(r, tk.radius_sm / 2, tk.viewport_top.gamma_multiply(0.85));
+        // PureCAD: the value sits on the view with no box behind it, as other CAD tools draw it.
         painter.galley(r.min + vec2(3.0, 1.0), galley, col);
         if matches!(frame, DimFrame::ArcLength { .. }) {
             // The arc-length mark over the value.
