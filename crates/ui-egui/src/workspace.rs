@@ -920,6 +920,10 @@ pub const SECTIONS: &[Section] = &[
             "solid.pattern.circular",
             "solid.pattern.path",
             "solid.mirror",
+            "solid.rib",
+            "solid.web",
+            "solid.emboss",
+            "solid.thread",
         ],
     },
     Section {
@@ -988,6 +992,42 @@ pub const SECTIONS: &[Section] = &[
     Section { tab: "MESH", panel: "SELECT", promoted: 1, ids: &["select.filter"] },
     // Fusion's Mesh tab ends with Export.
     Section { tab: "MESH", panel: "EXPORT", promoted: 1, ids: &["file.save_mesh"] },
+    // PureCAD: Plastic is its own tab, as in Fusion: its rules, then the solid tools with the
+    // plastic features (Boss, Snap Fit, Lip, Rest), which live here and not on Solid.
+    Section { tab: "PLASTIC", panel: "SETUP", promoted: 2, ids: &["plastic.assign_rule", "plastic.manage_rules"] },
+    Section { tab: "PLASTIC", panel: "SKETCH", promoted: 1, ids: &["sketch.create"] },
+    Section {
+        tab: "PLASTIC",
+        panel: "CREATE",
+        promoted: 7,
+        ids: &[
+            "solid.extrude",
+            "solid.revolve",
+            "solid.rib",
+            "solid.web",
+            "plastic.boss",
+            "plastic.snap_fit",
+            "plastic.lip",
+            "plastic.rest",
+            "solid.hole",
+            "solid.emboss",
+            "solid.thread",
+            "solid.pattern.rectangular",
+            "solid.mirror",
+        ],
+    },
+    Section {
+        tab: "PLASTIC",
+        panel: "MODIFY",
+        promoted: 5,
+        ids: &["solid.press_pull", "solid.fillet", "solid.chamfer", "solid.shell", "solid.move", "solid.align"],
+    },
+    Section { tab: "PLASTIC", panel: "ASSEMBLE", promoted: 3, ids: ASSEMBLE_GROUP },
+    Section { tab: "PLASTIC", panel: "CONFIGURE", promoted: 2, ids: CONFIGURE },
+    Section { tab: "PLASTIC", panel: "CONSTRUCT", promoted: 1, ids: CONSTRUCT_GROUP },
+    Section { tab: "PLASTIC", panel: "INSPECT", promoted: 2, ids: INSPECT_GROUP },
+    Section { tab: "PLASTIC", panel: "INSERT", promoted: 3, ids: INSERT_GROUP },
+    Section { tab: "PLASTIC", panel: "SELECT", promoted: 1, ids: &["select.filter"] },
     // Assemble mode (#28099): Start opens its own tab, as Create Sketch opens SKETCH.
     Section { tab: "ASSEMBLE", panel: "ASSEMBLE MODE", promoted: 1, ids: &["assemble.begin"] },
     Section {
@@ -1600,8 +1640,8 @@ pub const PLACEMENTS: &[(&str, &str, &str, &str)] = &[
     ("SHEET METAL", "MODIFY", "SHEET METAL", "FLAT"),
     ("WELDMENTS", "CREATE", "WELDMENTS", "CREATE"),
     ("WELDMENTS", "MODIFY", "WELDMENTS", "MODIFY"),
-    ("PLASTIC", "CREATE", "MODEL", "CREATE"),
-    ("PLASTIC", "SETUP", "MANAGE", "RULES"),
+    ("PLASTIC", "CREATE", "PLASTIC", "CREATE"),
+    ("PLASTIC", "SETUP", "PLASTIC", "SETUP"),
     ("MESH", "MODIFY", "INSERT", "FILES"),
     ("RENDER", "SCENE", "RENDER CAMERA", "SHOTS"),
     ("RENDER", "IMAGE", "RENDER", "RENDER"),
@@ -1779,7 +1819,12 @@ pub struct SpecialtyTab {
 }
 
 pub const SPECIALTY_TABS: &[SpecialtyTab] =
-    &[SpecialtyTab { tab: "SHEET METAL", icon: "sheet" }, SpecialtyTab { tab: "WELDMENTS", icon: "frame_member" }];
+    // PureCAD: Sheet Metal and Plastic in Fusion's order, then Weldments, the other way a part is made.
+    &[
+        SpecialtyTab { tab: "SHEET METAL", icon: "sheet" },
+        SpecialtyTab { tab: "PLASTIC", icon: "boss" },
+        SpecialtyTab { tab: "WELDMENTS", icon: "frame_member" },
+    ];
 
 /// A tab's row in the toolbar menu: the icon of the command that leads the tab (Model › Create ›
 /// Extrude, Inspect › Measure, View › Views and so on).
@@ -1845,8 +1890,8 @@ pub fn visible_tabs(app: &crate::SolveApp) -> Vec<&'static str> {
     if assemble_mode_tab(app) {
         tabs.push(ASSEMBLE_MODE_TAB);
     }
-    // PureCAD: Sheet Metal and Weldments follow Surface (or Model), as in Fusion.
-    let at = ["SURFACE", "SKETCH", "MODEL"].iter().find_map(|t| tabs.iter().position(|x| x == t)).map_or(0, |i| i + 1);
+    // PureCAD: Sheet Metal, Plastic and Weldments follow Mesh (or Surface, or Model), as in Fusion.
+    let at = ["MESH", "SURFACE", "SKETCH", "MODEL"].iter().find_map(|t| tabs.iter().position(|x| x == t)).map_or(0, |i| i + 1);
     let specialty: Vec<&'static str> = SPECIALTY_TABS.iter().map(|o| o.tab).filter(|tab| tab_turned_on(app, tab)).collect();
     tabs.splice(at..at, specialty);
     tabs
@@ -2947,7 +2992,7 @@ mod tests {
             assert_eq!(cmds.iter().take(n).map(|c| c.id).collect::<Vec<_>>(), expected);
         }
         for (tab, panel, id) in [
-            ("MODEL", "CREATE", "plastic.boss"),
+            ("PLASTIC", "CREATE", "plastic.boss"),
             ("INSERT", "FILES", "component.insert_design"),
             ("ASSEMBLE", "COMPONENTS", "component.insert_design"),
             ("SHEET METAL", "CREATE", "sheet.convert"),
@@ -3410,11 +3455,15 @@ mod tests {
         assert!(ids("SHEET METAL", "FLAT").contains(&"sheet.flat_pattern"));
         assert!(ids("SHEET METAL", "FLAT").contains(&"sheet.unfold"));
         assert!(ids("MANAGE", "RULES").contains(&"plastic.manage_rules"));
+        // PureCAD: the plastic features are on the Plastic tab, as in Fusion; Rib is on both.
+        let plastic = ids("PLASTIC", "CREATE");
+        assert!(plastic.contains(&"plastic.boss") && plastic.contains(&"solid.rib") && plastic.contains(&"plastic.lip"));
         let create = ids("MODEL", "CREATE");
-        assert!(create.contains(&"plastic.boss") && create.contains(&"solid.rib") && create.contains(&"plastic.lip"));
-        // Cell Grid cuts a sketch's area into a part, as Hole does: it comes right after Hole.
+        assert!(create.contains(&"solid.rib") && !create.contains(&"plastic.boss"));
+        // Cell Grid cuts a sketch's area into a part, as Hole does: it comes right after Hole and
+        // (PureCAD) the Rectangular Pattern button that follows it, as in Fusion.
         let hole = create.iter().position(|id| *id == "solid.hole");
-        assert_eq!(hole.and_then(|i| create.get(i + 1)).copied(), Some("solid.cell_grid"), "{create:?}");
+        assert_eq!(hole.and_then(|i| create.get(i + 2)).copied(), Some("solid.cell_grid"), "{create:?}");
         assert!(ids("MODEL", "MODIFY").contains(&"solid.shell"));
         assert_eq!(panels("MANAGE"), ["PARAMETERS", "CONFIGURATIONS", "MATERIALS", "RULES", "DESIGN"]);
         // The former sketch/solid INSPECT panels now share a global INSPECT tab.

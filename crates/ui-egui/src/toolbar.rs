@@ -1440,7 +1440,7 @@ pub(crate) fn contextual_tab(app: &SolveApp, tab: &str) -> bool {
 /// The names a tab is also published under: the tabs it took over.
 fn tab_aliases(tab: &str) -> &'static [&'static str] {
     match tab {
-        "MODEL" => &["SOLID", "PLASTIC"],
+        "MODEL" => &["SOLID"],
         "MANAGE" => &["UTILITIES"],
         _ => &[],
     }
