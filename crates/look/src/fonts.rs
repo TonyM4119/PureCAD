@@ -1,5 +1,5 @@
-//! SolidCraft's interface faces: IBM Plex Sans (one variable face at 400, 500, 600 and 700) and
-//! Plex Mono, bound to the kit's weight families (`solidcraft_ui_kit::type_face`) ahead of egui's
+//! The interface faces: Inter (PureCAD's choice; one variable face at 400, 500, 600 and 700) and
+//! IBM Plex Mono, bound to the kit's weight families (`solidcraft_ui_kit::type_face`) ahead of egui's
 //! own faces, with egui's Hack last for the symbols the others lack.
 //!
 //! A host that adds faces of its own (a chosen interface font, script fallbacks) builds on
@@ -10,21 +10,25 @@ use std::sync::Arc;
 use egui::{FontDefinitions, FontFamily};
 use solidcraft_ui_kit::type_face::{BOLD_FAMILY, MEDIUM_FAMILY, SEMIBOLD_FAMILY, SYMBOL_FALLBACK, sans_families, semibold};
 
-/// IBM Plex Sans, variable in width and weight (SIL OFL 1.1, `fonts/ibm-plex-sans/OFL.txt`).
+/// Inter, variable in weight and optical size (SIL OFL 1.1, `fonts/inter/OFL.txt`): PureCAD's
+/// interface font.
+pub const INTER: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/fonts/inter/InterVariable.ttf"));
+/// IBM Plex Sans, variable in width and weight (SIL OFL 1.1, `fonts/ibm-plex-sans/OFL.txt`): still
+/// bundled for sketch and drawing text.
 pub const PLEX_SANS: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/fonts/ibm-plex-sans/IBMPlexSans-Variable.ttf"));
 /// IBM Plex Mono Regular (SIL OFL 1.1, `fonts/ibm-plex-mono/OFL.txt`).
 pub const PLEX_MONO: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/fonts/ibm-plex-mono/IBMPlexMono-Regular.ttf"));
-/// The Plex Sans instances: the font name each is installed under and its weight, in the order of
+/// The interface sans instances (Inter): the font name each is installed under and its weight, in the order of
 /// the kit's sans families (regular, medium, semibold, bold).
-pub const WEIGHTS: [(&str, f32); 4] = [("plex-sans", 400.0), (MEDIUM_FAMILY, 500.0), (SEMIBOLD_FAMILY, 600.0), (BOLD_FAMILY, 700.0)];
+pub const WEIGHTS: [(&str, f32); 4] = [("ui-sans", 400.0), (MEDIUM_FAMILY, 500.0), (SEMIBOLD_FAMILY, 600.0), (BOLD_FAMILY, 700.0)];
 
-/// IBM Plex Sans at 400/500/600/700 and Plex Mono Regular, followed by egui's symbol/emoji
+/// Inter at 400/500/600/700 and Plex Mono Regular, followed by egui's symbol/emoji
 /// fallbacks. Each variable instance shares the embedded bytes and selects a real weight.
 pub fn definitions() -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     let fallbacks = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
     for ((name, weight), family) in WEIGHTS.into_iter().zip(sans_families()) {
-        let mut data = egui::FontData::from_static(PLEX_SANS);
+        let mut data = egui::FontData::from_static(INTER);
         data.tweak.coords = egui::epaint::text::VariationCoords::new([(b"wght", weight)]);
         fonts.font_data.insert(name.to_owned(), Arc::new(data));
         fonts.families.insert(family, std::iter::once(name.to_owned()).chain(fallbacks.iter().cloned()).collect());

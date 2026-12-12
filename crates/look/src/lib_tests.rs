@@ -33,7 +33,7 @@ fn install_gives_the_kit_solidcrafts_icons_glyphs_fonts_and_themes() {
     for family in type_face::sans_families().into_iter().chain([egui::FontFamily::Monospace]) {
         assert_eq!(installed.families.get(&family), bundled.families.get(&family), "{family:?}");
     }
-    assert_eq!(installed.font_data["plex-sans"].bytes(), fonts::PLEX_SANS);
+    assert_eq!(installed.font_data["ui-sans"].bytes(), fonts::INTER);
     assert_eq!(installed.font_data["plex-mono"].bytes(), fonts::PLEX_MONO);
     assert!(ctx.fonts_mut(|f| f.has_glyphs(&type_face::semibold(14.0), "Extrude")));
     let heading = ctx.global_style().text_styles[&egui::TextStyle::Heading].family.clone();
