@@ -900,14 +900,20 @@ jobs:
         run: |
           # Pull requests archive only the affected packages (scripts/ci/affected.py).
           scope=(--workspace)
-          if [ "$FULL" != true ]; then scope=(); for p in $PACKAGES; do scope+=(-p "$p"); done; fi
+          # `--lib` only when a selected package has a library: cargo refuses it otherwise.
+          kinds=(--lib --bins --tests)
+          if [ "$FULL" != true ]; then
+            scope=(); for p in $PACKAGES; do scope+=(-p "$p"); done
+            read -ra pkgs <<< "$PACKAGES"
+            flags=$(python3 -I scripts/ci/affected.py --test-targets "${pkgs[@]}"); read -ra kinds <<< "$flags"
+          fi
           # PureCAD, GitHub's small runner: a capped cgroup at low priority keeps a core and memory
           # free for the runner process (full runs lost runners here, 2026-12-04).
           lim=()
           if sudo -n systemd-run --scope --quiet -p MemoryMax=12G -p CPUQuota=300% -- true 2>/dev/null; then
             lim=(sudo -n -E env "PATH=$PATH" "HOME=$HOME" systemd-run --scope --quiet --uid="$(id -u)" --gid="$(id -g)" -p MemoryMax=12G -p CPUQuota=300% -- nice -n 10)
           fi
-          "${lim[@]}" cargo nextest archive "${scope[@]}" --lib --bins --tests --cargo-profile ci --locked --archive-file tests.tar.zst
+          "${lim[@]}" cargo nextest archive "${scope[@]}" "${kinds[@]}" --cargo-profile ci --locked --archive-file tests.tar.zst
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nextest-archive
@@ -1066,13 +1072,18 @@ jobs:
           # disk the whole workspace costs only what changed, which is what those packages are.
           # Without a warm disk (a new key, or one Blacksmith evicted) the whole workspace is a cold
           # build, so a pull request then builds only its packages, as before.
+          # With `-p`, `--lib` only when a selected package has a library: cargo refuses it when none
+          # has one (apps/solidcraft alone is binaries only), so the kinds come from cargo metadata.
           scope=(--workspace)
+          kinds=(--lib --bins --tests)
           picked=
           if [ "$FULL" != true ] && [ "$WARM_DISK" = true ]; then
             for p in $PACKAGES; do picked="${picked:+$picked | }package(=$p)"; done
             base="($base) & ($picked)"
           elif [ "$FULL" != true ]; then
             scope=(); for p in $PACKAGES; do scope+=(-p "$p"); done
+            read -ra pkgs <<< "$PACKAGES"
+            flags=$(python3 -I scripts/ci/affected.py --test-targets "${pkgs[@]}"); read -ra kinds <<< "$flags"
           fi
           # The GPU path tracer's tests run in their own job (GPU path tests): one at a time, they
           # took about 36 of this job's 45 minutes.
@@ -1088,7 +1099,7 @@ jobs:
           # (a build error, a bad filter) and fails the step at once.
           status=0
           if [ "$SHARD" = 0 ]; then
-            cargo nextest run "${scope[@]}" --lib --bins --tests --cargo-profile ci --locked --profile "$profile" --no-tests=pass \
+            cargo nextest run "${scope[@]}" "${kinds[@]}" --cargo-profile ci --locked --profile "$profile" --no-tests=pass \
               --ignore-default-filter -E "($base) & not ($excluded)" || status=$?
             if [ "$status" -ne 0 ] && [ "$status" -ne 100 ]; then exit "$status"; fi
             if [ "$profile" != ci ] && [ -f "$junit" ]; then
@@ -1116,7 +1127,7 @@ jobs:
             echo "The build may use at most 12 GB and three cores; each part 11 GB (no swap) and three cores, at low priority."
           fi
           # Build first, without the address-space limit (rustc needs the memory).
-          "${build_capped[@]}" cargo nextest list "${scope[@]}" --lib --bins --tests --cargo-profile ci --locked --profile "$profile" --partition "hash:$SHARD/4" >/dev/null
+          "${build_capped[@]}" cargo nextest list "${scope[@]}" "${kinds[@]}" --cargo-profile ci --locked --profile "$profile" --partition "hash:$SHARD/4" >/dev/null
           ulimit -v $((9 * 1024 * 1024))
           echo "Each test may use at most 9 GB of address space (ulimit -v)."
           junits=()
@@ -1126,7 +1137,7 @@ jobs:
             echo "::group::Tests, part $part of 16"
             rm -f "$junit"
             ps=0
-            "${capped[@]}" timeout --kill-after=60 45m cargo nextest run "${scope[@]}" --lib --bins --tests --cargo-profile ci --locked --profile "$profile" \
+            "${capped[@]}" timeout --kill-after=60 45m cargo nextest run "${scope[@]}" "${kinds[@]}" --cargo-profile ci --locked --profile "$profile" \
               --no-tests=pass --partition "hash:$part/16" --ignore-default-filter \
               -E "($base) & not ($excluded) & not (package(solidcraft-engine) & test(=tests::hostile_params_never_panic))" || ps=$?
             echo "::endgroup::"
@@ -1145,12 +1156,12 @@ jobs:
           # an hour on this runner: it runs alone, last, with a longer limit, in the shard its hash
           # puts it in, and names the commands that take long.
           hostile='package(solidcraft-engine) & test(=tests::hostile_params_never_panic)'
-          if cargo nextest list "${scope[@]}" --lib --bins --tests --cargo-profile ci --locked --profile "$profile" --partition "hash:$SHARD/4" \
+          if cargo nextest list "${scope[@]}" "${kinds[@]}" --cargo-profile ci --locked --profile "$profile" --partition "hash:$SHARD/4" \
                --ignore-default-filter -E "($base) & not ($excluded) & ($hostile)" 2>/dev/null | grep -q hostile_params_never_panic; then
             echo "::group::The hostile-parameter test, alone"
             rm -f "$junit"
             ps=0
-            "${capped[@]}" timeout --kill-after=60 150m cargo nextest run "${scope[@]}" --lib --bins --tests --cargo-profile ci --locked --profile "$profile" \
+            "${capped[@]}" timeout --kill-after=60 150m cargo nextest run "${scope[@]}" "${kinds[@]}" --cargo-profile ci --locked --profile "$profile" \
               --no-tests=pass --ignore-default-filter -E "($base) & not ($excluded) & ($hostile)" || ps=$?
             echo "::endgroup::"
             if [ -f "$junit" ]; then cp "$junit" "$junit.hostile.xml"; junits+=(--junit "$junit.hostile.xml"); fi

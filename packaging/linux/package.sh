@@ -37,7 +37,7 @@ case "$ARCH" in
   aarch64 | arm64) ARCH=aarch64; DEB_ARCH=arm64 ;;
   *) echo "unsupported architecture $ARCH" >&2; exit 2 ;;
 esac
-export SOLIDCRAFT_MAINTAINER="${SOLIDCRAFT_MAINTAINER:-PureCAD contributors <https://github.com/TonyM4119/PureCAD>}"
+export SOLIDCRAFT_MAINTAINER="${SOLIDCRAFT_MAINTAINER:-Tangency Labs <contact@tangencylabs.io>}"
 BASENAME="purecad-$VERSION-linux-$ARCH"
 
 echo "==> PureCAD $VERSION for Linux $ARCH ($FORMATS)"
