@@ -4985,7 +4985,14 @@ pub(crate) fn build_sketch_scene(app: &SolveApp, proj: &Proj) -> GpuScene {
         let hidden = failed || app.session.visibility.hidden_profiles.contains(&sid) || ss.sketch.view.hide_profile;
         let profiles = if hidden { &[][..] } else { &ss.profiles[..] };
         let profile_fill = sc.color(if faded { faded_colour(c4(tk.profile_fill)) } else { c4(tk.profile_fill) });
+        // PureCAD: a region bounded only by projected curves (the face a sketch was started on,
+        // brought in automatically) is not shaded, so a new sketch on a face looks like the face;
+        // it stays pickable, and shades when it is hovered or picked.
+        let linked = |id: &String| ss.sketch.curve_index(id).is_some_and(|ci| ss.sketch.is_linked_curve(ci));
         for (index, profile) in profiles.iter().enumerate() {
+            if profile.outer_curves.iter().all(linked) && profile.hole_curves.iter().flatten().all(linked) {
+                continue;
+            }
             let (sampled, cached);
             let display = if here {
                 sampled = uncached.profile(&profile.region, &ss.plane, proj, ppp);
