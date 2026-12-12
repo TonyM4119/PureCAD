@@ -2817,8 +2817,9 @@ pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) {
             .map(|preview_line| preview_line.iter().map(|p| ss.plane.to_world(*p)).collect::<Vec<_>>())
             .or_else(|| extend_preview_piece_3d(app, *sketch, id, *point));
         if let Some(world) = extend_world {
-            // Draw the preview extension line using preview_new color (same as fillet/chamfer preview)
-            crate::tools::paint_sketch_path(&world, 0, 0.0, painter, proj, Stroke::new(2.0, tk.preview_new.gamma_multiply(0.9)));
+            // PureCAD: the piece an Extend adds, in red like other CAD tools draw it, so it reads
+            // against a grey face.
+            crate::tools::paint_sketch_path(&world, 0, 0.0, painter, proj, Stroke::new(2.5, tk.error));
         }
     }
     let stroke = Stroke::new(1.5, tk.sketch_accent);
