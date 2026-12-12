@@ -7595,10 +7595,16 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
                     apply_again = false;
                 }
                 Some(crate::ui_kit::Action::Cancel) => cancel = true,
+                // PureCAD: Apply from the view's right-click menu, as the footer's Apply does.
+                Some(crate::ui_kit::Action::Apply) if ok_enabled && repeatable => {
+                    ok = true;
+                    apply_again = true;
+                }
                 _ => {}
             }
         }
         app.viewport.corner_ok = ok_enabled;
+        app.viewport.dialog_can_apply = ok_enabled && repeatable;
     }
     if let Some(r) = app.viewport.dialog_rect {
         crate::scenario::publish_rect("dialog:outer", r);

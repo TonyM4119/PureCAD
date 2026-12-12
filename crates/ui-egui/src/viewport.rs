@@ -369,6 +369,9 @@ pub struct ViewportState {
     /// Whether the open dialog's OK was enabled when it was last drawn: the corner's check
     /// greys out with it.
     pub(crate) corner_ok: bool,
+    /// Whether the open dialog offers Apply (it can run and stay open): the view's right-click
+    /// menu lists Apply then.
+    pub(crate) dialog_can_apply: bool,
     pub gpu: Option<GpuTarget>,
     /// The view's pipelines could not be built (the thread compiling them at start failed): the
     /// view says so where the model would be, instead of staying empty (#1210).
@@ -12704,6 +12707,10 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
                 // A section's outline in a loft dialog: its Add Connector menu (#16528).
             } else if app.preferences.right_click_confirms {
                 crate::dialogs::right_click(app);
+            } else {
+                // PureCAD: with a dialog open, a right-click in the view offers its OK, Apply and
+                // Cancel, as other CAD tools' marking menus do.
+                crate::context_menu::open_for(app, p, crate::context_menu::Target::DialogActions);
             }
         }
     }
