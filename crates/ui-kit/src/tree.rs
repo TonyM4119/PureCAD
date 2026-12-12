@@ -214,6 +214,14 @@ fn paint_icon_badge(p: &egui::Painter, icon: Rect, badge: IconBadge<'_>, opacity
     let centre = pos2(icon.right() + BADGE_PAST_RIGHT - BADGE / 2.0, icon.bottom() + BADGE_PAST_BOTTOM - BADGE / 2.0);
     let radius = BADGE / 2.0;
     let ink = badge.ink.gamma_multiply(opacity);
+    // A lock (a fully constrained sketch) is drawn as the lock itself, no disc: a disc-sized
+    // glyph is too small to read, so it sits on a pale backing over the icon's corner.
+    if badge.glyph == "lock" {
+        let at = Rect::from_center_size(centre + vec2(0.0, -1.0), vec2(12.0, 13.0));
+        p.rect_filled(at.expand(1.0), 2.5, badge.fill.gamma_multiply(opacity));
+        icons::glyphs::badge(p, at, "lock", ink);
+        return;
+    }
     if badge.outlined {
         p.circle_filled(centre, radius, badge.fill.gamma_multiply(opacity));
         p.add(egui::Shape::dashed_line(&badge_ring(centre, radius - BADGE_DASH_RING / 2.0), Stroke::new(BADGE_DASH_RING, ink), 2.0, 2.0));
