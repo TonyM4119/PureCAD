@@ -17,7 +17,7 @@ rough edges. Please report what you find on the
 - **CAM for milling**: adaptive clearing, pocket, contour, face, drilling, rest machining, raster,
   waterline and Z-level toolpaths, stock simulation and posts for Grbl, LinuxCNC, Mach3/4,
   Carvera, Techno and RepRap. Turning is coming in a later release.
-- Everything from SolidCraft up to v0.61.0, which PureCAD is based on.
+- Everything from SolidCraft up to v0.62.0, which PureCAD is based on.
 
 ## Download
 

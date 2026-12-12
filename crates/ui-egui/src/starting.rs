@@ -224,7 +224,7 @@ impl<T> Starting<T> {
 /// The app's mark for the splash, drawn once per window and kept with it; none on a build that
 /// cannot draw it (the page still shows the name).
 fn splash_logo(ctx: &egui::Context) -> Option<egui::TextureHandle> {
-    let key = Id::new("purecad-splash-logo");
+    let key = Id::unique("purecad-splash-logo");
     if let Some(logo) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(key)) {
         return Some(logo);
     }
