@@ -2,6 +2,7 @@
 use super::navigator_controls::{arrows, control, home, navigate};
 use super::*;
 use crate::icons::navigation::{Facet, paint_cube};
+use cad_geom::det::DetMath;
 use solidcraft_engine::geom::Ring;
 
 use super::navigator_controls::DESIGN_SIZE;
@@ -21,7 +22,7 @@ fn camera(app: &SolveApp) -> Camera {
 fn inverse_focal_length(cam: &Camera) -> f64 {
     // The field of view spans the whole navigator, including the margin around its cube.
     let half_height = f64::from(DESIGN_SIZE) / (2.0 * HALF);
-    if cam.fov.is_finite() { (cam.fov.clamp(0.0, std::f64::consts::FRAC_PI_2) * 0.5).tan() / half_height } else { 0.0 }
+    if cam.fov.is_finite() { (cam.fov.clamp(0.0, std::f64::consts::FRAC_PI_2) * 0.5).det_tan() / half_height } else { 0.0 }
 }
 
 fn project(cam: &Camera, v: Vec3, scale: f64) -> egui::Vec2 {
@@ -81,7 +82,7 @@ fn facets(cam: &Camera, c: Pos2, half: f64) -> Vec<Facet> {
         vertices.sort_by(|a, b| {
             let a = project(cam, *a, half) - projected_centre;
             let b = project(cam, *b, half) - projected_centre;
-            a.y.atan2(a.x).total_cmp(&b.y.atan2(b.x))
+            a.y.det_atan2(a.x).total_cmp(&b.y.det_atan2(b.x))
         });
         let vertices = Ring::new(vertices);
         let outer_edges = vertices

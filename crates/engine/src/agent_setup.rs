@@ -278,11 +278,14 @@ enum Verdict {
     Custom,
 }
 
-/// Whether `command` runs a SolidCraft CLI (under this name or the pre-rename one).
+/// Whether `command` runs a SolidCraft CLI (under this name or the pre-rename one), or is the
+/// SolidCraft app's own executable. Older `mcp setup` runs under a package's launcher wrote the
+/// app's executable (`solidcraft.exe`), which opens the window instead of serving MCP (#29089):
+/// such an entry is ours and stale, so a later setup corrects it.
 fn is_solidcraft_cli(command: &str) -> bool {
     let name = command.rsplit(['/', '\\']).next().unwrap_or(command).to_ascii_lowercase();
     let stem = name.strip_suffix(".exe").unwrap_or(&name);
-    stem == "purecad-cli"
+    stem == "purecad-cli" || stem == "purecad"
 }
 
 /// The command and arguments of an entry, whether it spells them as `command` + `args` or as
@@ -780,7 +783,7 @@ pub fn assistants(env: &Env, exe: &str) -> Vec<Assistant> {
         .into_iter()
         .map(|t| {
             let state = match configure_file(&t, exe, false, true, Mode::Add) {
-                Ok((_, changes)) => match changes.iter().find(|(n, _)| *n == "solidcraft").map(|(_, c)| c) {
+                Ok((_, changes)) => match changes.iter().find(|(n, _)| *n == "purecad").map(|(_, c)| c) {
                     Some(Change::Added) => State::NotConnected,
                     Some(Change::Updated) => State::Outdated,
                     Some(Change::Unchanged) => State::Connected,
@@ -803,7 +806,7 @@ pub fn connect(env: &Env, exe: &str, client: &str, file: &Path) -> Result<(), St
 /// `mcpServers` form most of them read.
 pub fn snippet(exe: &str) -> String {
     let exe = serde_json::to_string(exe).unwrap_or_default();
-    format!("{{\n  \"mcpServers\": {{\n    \"solidcraft\": {{\n      \"command\": {exe},\n      \"args\": [\"mcp\"]\n    }}\n  }}\n}}\n")
+    format!("{{\n  \"mcpServers\": {{\n    \"purecad\": {{\n      \"command\": {exe},\n      \"args\": [\"mcp\"]\n    }}\n  }}\n}}\n")
 }
 
 /// What a quiet run did: the clients that got a new entry, and the ones that took one out.
@@ -888,6 +891,15 @@ mod tests {
         // Another program under that name: theirs.
         let other = r#"{"mcpServers": {"purecad": {"command": "node", "args": ["mcp"]}}}"#;
         assert_eq!(edit(other, Shape::McpServers).1, [("purecad", Change::Custom)]);
+        // The app's own executable, as `mcp setup` under a package's launcher wrote it (#29089):
+        // ours and stale, so it is corrected to the CLI.
+        for app in [r"C:\\Pkg\\purecad.exe", "/Applications/PureCAD.app/Contents/MacOS/PureCAD"] {
+            let wrong = format!(r#"{{"mcpServers": {{"purecad": {{"command": "{app}", "args": ["mcp"]}}}}}}"#);
+            let (t, c) = edit(&wrong, Shape::McpServers);
+            assert_eq!(c, [("purecad", Change::Updated)], "{app}");
+            let v: Value = serde_json::from_str(&t).unwrap();
+            assert_eq!(v["mcpServers"]["purecad"]["command"], EXE, "{app}");
+        }
         // Already right: the text is untouched.
         let same = format!(r#"{{"mcpServers": {{"purecad": {{"command": "{EXE}", "args": ["mcp"]}}}}}}"#);
         let (t, c) = edit(&same, Shape::McpServers);
@@ -1113,7 +1125,7 @@ mod tests {
         connect(&env, EXE, "muse", &muse.file).unwrap();
         let v: Value = serde_json::from_str(&std::fs::read_to_string(&muse.file).unwrap()).unwrap();
         assert_eq!(v["schema_version"], 1, "Muse Code will not start without it");
-        assert_eq!(v["mcpServers"]["solidcraft"], json!({"type": "stdio", "command": EXE, "args": ["mcp"]}));
+        assert_eq!(v["mcpServers"]["purecad"], json!({"type": "stdio", "command": EXE, "args": ["mcp"]}));
         assert_eq!(assistants(&env, EXE)[1].state, State::Connected);
         // An old path shows as outdated, and connecting refreshes it.
         let cursor = h.join(".cursor/mcp.json");
@@ -1131,7 +1143,7 @@ mod tests {
     fn an_existing_muse_settings_file_keeps_its_contents() {
         let src = "{\n  \"schema_version\": 1,\n  \"model\": \"x\"\n}\n";
         let (t, c) = edit(src, Shape::Muse);
-        assert_eq!(c, [("solidcraft", Change::Added)]);
+        assert_eq!(c, [("purecad", Change::Added)]);
         let v: Value = serde_json::from_str(&t).unwrap();
         assert_eq!((v["schema_version"].clone(), v["model"].clone()), (json!(1), json!("x")));
     }
@@ -1139,6 +1151,6 @@ mod tests {
     #[test]
     fn the_snippet_for_other_assistants_is_an_mcp_servers_entry() {
         let v: Value = serde_json::from_str(&snippet(EXE)).unwrap();
-        assert_eq!(v, json!({"mcpServers": {"solidcraft": {"command": EXE, "args": ["mcp"]}}}));
+        assert_eq!(v, json!({"mcpServers": {"purecad": {"command": EXE, "args": ["mcp"]}}}));
     }
 }

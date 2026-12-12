@@ -960,8 +960,10 @@ fn vertex(body: &str, p: [f64; 3]) -> Option<Sel> {
 /// A saved axis pick as the pick it stands for.
 fn axis_sel(app: &SolveApp, g: &GeoRef) -> Option<Sel> {
     match g {
-        GeoRef::World { axis } => Some(Sel::Axis { name: axis.to_ascii_uppercase() }),
-        GeoRef::Axis { name } => Some(Sel::Axis { name: name.to_string() }),
+        GeoRef::World { axis } => Some(Sel::Axis { name: axis.to_ascii_uppercase(), feature: None }),
+        GeoRef::Axis { feature } => {
+            crate::dialogs::axis_reference_pick(&app.session, &solidcraft_engine::doc::AxisRef::Construction { feature: *feature }, None)
+        }
         _ => crate::dialogs::model_axis_sel(&app.session, g),
     }
 }
@@ -977,7 +979,7 @@ fn legacy_axis(a: AxisDir) -> (Sel, bool) {
         AxisDir::PlusZ => ("Z", false),
         AxisDir::MinusZ => ("Z", true),
     };
-    (Sel::Axis { name: name.into() }, flip)
+    (Sel::Axis { name: name.into(), feature: None }, flip)
 }
 
 fn setup_inputs(app: &SolveApp, setup: Option<&CamSetup>) -> Vec<SelInput> {

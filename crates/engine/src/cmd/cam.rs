@@ -5,6 +5,8 @@
 //! and back into toolpaths and programs. Work coordinates: X and Y as the model's, Z up, zero at
 //! the setup's stock point. Operations cut sketch profiles drawn on a plane parallel to the XY
 //! plane; the stock box is the setup's bodies' exact bounds with the setup's offsets.
+// PureCAD: CAM keeps the platform's maths, as crates/cam does (see its lib.rs).
+#![allow(clippy::disallowed_methods)]
 
 use serde_json::{Value, json};
 use solidcraft_cam as cam;

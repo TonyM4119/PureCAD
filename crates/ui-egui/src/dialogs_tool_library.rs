@@ -2,6 +2,8 @@
 //! every design), a table of the shown library's tools, and a tool's details in General, Cutter,
 //! Cutting data and Post processor tabs. Every change runs a command: `cam.tool.*` for the
 //! design's library, `cam.library.*` for those on this computer (`cmd/cam.rs`).
+// PureCAD: CAM keeps the platform's maths, as crates/cam does (see its lib.rs).
+#![allow(clippy::disallowed_methods)]
 use serde_json::{Value, json};
 use solidcraft_engine::doc::cam::{CamTool, CamToolExtra, CamToolShape};
 
