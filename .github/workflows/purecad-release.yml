@@ -1,0 +1,185 @@
+# PureCAD's release: Windows x64 (.msi and portable .zip) and Linux x86_64 (AppImage, .deb,
+# .rpm, .tar.gz), built on GitHub's own runners, staged as a draft GitHub Release to look over and
+# publish by hand.
+#
+# SolidCraft's release.yml (left disabled here) needs SolidCraft's Blacksmith runners, SignPath
+# and Apple signing, and its version comes from Cargo.toml (SolidCraft's). This one takes
+# PureCAD's version from BRAND_VERSION (crates/ui-text/src/lib.rs) and builds it into the app as
+# SOLIDCRAFT_VERSION, which the updater reads.
+#
+# The updater (crates/ui-egui/src/update.rs) asks for releases/latest, so a published release must
+# not be marked pre-release, and it picks assets by these fixed names:
+#   purecad-windows-x64.msi, purecad-windows-x64-portable.zip,
+#   purecad-linux-x86_64.AppImage, .deb, .rpm, purecad-<version>-linux-x86_64.tar.gz
+# Each is also uploaded with the version in its name.
+#
+#   gh workflow run purecad-release.yml -R TonyM4119/PureCAD -r main            # build only
+#   gh workflow run purecad-release.yml -R TonyM4119/PureCAD -r main -f draft=true
+
+name: PureCAD release
+
+on:
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: "Stage a draft GitHub Release (off: build the packages only)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: purecad-release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      date: ${{ steps.v.outputs.date }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: v
+        name: PureCAD's version (BRAND_VERSION)
+        run: |
+          VERSION=$(sed -n 's/^pub const BRAND_VERSION: &str = "\([^"]*\)";/\1/p' crates/ui-text/src/lib.rs)
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::BRAND_VERSION in crates/ui-text/src/lib.rs must look like 1.2.3 (found '$VERSION')"
+            exit 1
+          fi
+          { echo "version=$VERSION"; echo "date=$(date -u +%Y-%m-%d)"; } >>"$GITHUB_OUTPUT"
+          echo "### PureCAD v$VERSION (\`${GITHUB_SHA::9}\`)" >>"$GITHUB_STEP_SUMMARY"
+
+  linux:
+    name: Linux x86_64
+    needs: version
+    # The oldest GitHub-hosted image, so the binaries need only glibc >= 2.35.
+    runs-on: ubuntu-22.04
+    env:
+      SOLIDCRAFT_VERSION: ${{ needs.version.outputs.version }}
+      SOLIDCRAFT_BUILD_DATE: ${{ needs.version.outputs.date }}
+      NFPM_VERSION: 2.47.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Make room on the runner
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends desktop-file-utils appstream zsync rpm
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o "$RUNNER_TEMP/nfpm.deb" \
+            "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_amd64.deb"
+          sudo dpkg -i "$RUNNER_TEMP/nfpm.deb"
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: purecad-release-linux
+      - name: Build and package (AppImage, deb, rpm, tar.gz)
+        run: packaging/linux/package.sh
+      - name: Check the packages
+        run: |
+          ls -l dist/release
+          dpkg-deb --contents dist/release/*.deb | grep -E 'usr/bin/purecad$'
+          tar -tzf dist/release/purecad-[0-9]*-linux-*.tar.gz | grep -E '/bin/purecad$'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-linux-x86_64
+          path: dist/release/*
+          if-no-files-found: error
+
+  windows:
+    name: Windows x64
+    needs: version
+    runs-on: windows-2025
+    env:
+      SOLIDCRAFT_VERSION: ${{ needs.version.outputs.version }}
+      SOLIDCRAFT_BUILD_DATE: ${{ needs.version.outputs.date }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: purecad-release-windows-x64
+      - name: Install WiX
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          wix extension add -g WixToolset.UI.wixext/5.0.2 WixToolset.Util.wixext/5.0.2
+      # Not signed yet: Windows shows "Windows protected your PC" on the first run.
+      - name: Build and package (msi, portable zip)
+        shell: pwsh
+        run: ./packaging/windows/package.ps1 -Arch x64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-windows-x64
+          path: dist/release/*
+          if-no-files-found: error
+
+  release:
+    name: Draft release or build artifacts
+    needs: [version, linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: artifacts
+          merge-multiple: true
+      - name: Copies under the names the updater and the README use
+        working-directory: artifacts
+        run: |
+          shopt -s nullglob
+          for f in "purecad-$VERSION-"*; do
+            case "$f" in
+              *.msi | *-portable.zip | *.AppImage | *.deb | *.rpm)
+                cp -- "$f" "purecad-${f#"purecad-$VERSION-"}" ;;
+            esac
+          done
+          for f in purecad-windows-x64.msi purecad-windows-x64-portable.zip \
+            purecad-linux-x86_64.AppImage purecad-linux-x86_64.deb purecad-linux-x86_64.rpm \
+            "purecad-$VERSION-linux-x86_64.tar.gz"; do
+            test -s "$f" || { echo "::error::missing $f"; exit 1; }
+          done
+          ls -l
+      - name: Checksums and notes
+        run: |
+          (cd artifacts && sha256sum -- * | tee SHA256SUMS.txt)
+          sed "s/{version}/$VERSION/g" .github/purecad-release-notes.md >notes.md
+      - name: Create or update the draft release
+        if: inputs.draft
+        working-directory: artifacts
+        run: |
+          tag="v$VERSION"
+          if gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref' | grep -Fxq "refs/tags/$tag"; then
+            echo "::error::Tag $tag already exists. Raise BRAND_VERSION; never move a release tag."
+            exit 1
+          fi
+          if draft="$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            if [ "$draft" != true ]; then
+              echo "::error::Release $tag is already published. Raise BRAND_VERSION first."
+              exit 1
+            fi
+            gh release upload "$tag" --clobber -- *
+            gh release edit "$tag" --notes-file ../notes.md --target "$GITHUB_SHA"
+          else
+            gh release create "$tag" --draft --title "PureCAD $VERSION (preview)" --target "$GITHUB_SHA" \
+              --notes-file ../notes.md -- *
+          fi
+          echo "### Draft release $tag staged: look it over and publish it on the Releases page" >>"$GITHUB_STEP_SUMMARY"
+      - name: Keep the packages as a workflow artifact
+        if: ${{ !inputs.draft }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: purecad-${{ needs.version.outputs.version }}-packages
+          path: artifacts/*

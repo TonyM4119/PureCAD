@@ -16,6 +16,16 @@
   Based on <a href="https://github.com/tangency-labs/solidcraft">SolidCraft</a>
 </p>
 
+## Download
+
+**[Get the latest release](https://github.com/TonyM4119/PureCAD/releases/latest)**: a Windows
+installer (`.msi`) or portable `.zip`, and a Linux AppImage, `.deb` or `.rpm`. PureCAD is a preview:
+expect rough edges, and please [report them](https://github.com/TonyM4119/PureCAD/issues).
+
+The Windows installer isn't code-signed yet, so Windows may say "Windows protected your PC": click
+**More info**, then **Run anyway**. PureCAD checks for new versions itself. macOS builds aren't
+available yet; you can [build from source](#build-from-source).
+
 ## About
 
 PureCAD is a modified version of [SolidCraft](https://github.com/tangency-labs/solidcraft), the
@@ -32,6 +42,20 @@ works:
 - **Inches by default**, and designs save as `.pcad` (SolidCraft's `.sc` and `.solidcraft` files
   still open).
 - **A white drafting area**, an origin marker that is always shown, and red X and green Y axes.
+
+## What PureCAD adds
+
+- **Opens Fusion 360 designs (`.f3d`)** with their timeline: sketches, user parameters,
+  extrudes, revolves, fillets, chamfers, shells, holes, mirrors, patterns and
+  construction planes and axes come in as features you can edit. Each rebuilt design is checked
+  against the file's own solids; when PureCAD can't rebuild one yet (sweeps, lofts and components,
+  for now), it opens the solids instead and says why.
+- **A Fusion-style ribbon** (Solid, Surface, Mesh, Sheet Metal, Plastic, Weldments) and
+  **Arrange**, which lays bodies out flat on sheets for cutting.
+- **CAM for milling:** adaptive clearing, pocket, contour, face, drilling, rest
+  machining, raster, waterline and Z-level toolpaths, stock simulation, and
+  post-processors for Grbl, LinuxCNC, Mach3/4, Carvera, Techno and RepRap. The goal is CAM as
+  capable as Fusion's, free and open; turning comes next.
 
 ## What works
 

@@ -34,7 +34,7 @@ pub const SHARED_ENGLISH: &str = include_str!("../locales/en.json");
 pub const BRAND_NAME: &str = "PureCAD";
 /// PureCAD: the product's version, as the interface shows it (title, About, diagnostics). The crates
 /// keep the upstream version (`CARGO_PKG_VERSION`) for plugins, files and caches.
-pub const BRAND_VERSION: &str = "0.1.0";
+pub const BRAND_VERSION: &str = "0.2.0";
 /// The upstream project's name, as its texts write it.
 pub const UPSTREAM_NAME: &str = "SolidCraft";
 
