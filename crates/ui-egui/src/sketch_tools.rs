@@ -2908,7 +2908,7 @@ pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) {
 /// Constraint glyphs of the active sketch: a small badge per constraint at its anchor
 /// (failing ones in `sketch_conflict`).
 /// Glyph size and spacing (screen pixels) at the default `constraint_glyph_scale` of 1.
-const GLYPH: f32 = 15.0;
+const GLYPH: f32 = 20.0;
 
 /// The `constraint_glyph_scale` values Preferences › Sketch offers and the glyphs honour (#10794).
 pub const GLYPH_SCALES: std::ops::RangeInclusive<f32> = 1.0..=3.0;
@@ -3291,7 +3291,7 @@ fn glyphs(app: &SolveApp, painter: &egui::Painter, proj: &Proj, hover: Option<Po
             let r = egui::Rect::from_center_size(*sp, egui::vec2(glyph, glyph));
             painter.rect_filled(r, tk.radius_sm.saturating_sub(1), if lit { tk.accent_soft } else { tk.glyph_bg });
             painter.rect_stroke(r, tk.radius_sm.saturating_sub(1), Stroke::new(1.0, if lit { col } else { tk.glyph_edge }), egui::StrokeKind::Inside);
-            crate::icons::paint_icon(painter, r.shrink(2.0 * scale), "c_fix", f32::from(col.a()) / 255.0);
+            crate::icons::paint_icon(painter, r.shrink(1.0 * scale), "c_fix", f32::from(col.a()) / 255.0);
             drawn_fixed.push((id.clone(), *sp));
             continue;
         }
@@ -3334,7 +3334,7 @@ fn glyphs(app: &SolveApp, painter: &egui::Painter, proj: &Proj, hover: Option<Po
             }
         });
         if let Some(icon) = pattern_icon.or_else(|| glyph_icon(c.kind.name())) {
-            crate::icons::paint_icon(painter, r.shrink(2.0 * scale), icon, f32::from(col.a()) / 255.0);
+            crate::icons::paint_icon(painter, r.shrink(1.0 * scale), icon, f32::from(col.a()) / 255.0);
         }
         drawn.push((id.clone(), *sp));
     }
@@ -3954,8 +3954,8 @@ mod glyph_zoom_tests {
     #[test]
     fn glyph_size_follows_the_preference_and_defaults_to_the_old_size() {
         assert_eq!(glyph_px(crate::prefs::Prefs::default().constraint_glyph_scale), GLYPH);
-        assert_eq!(GLYPH, 15.0, "the default badge keeps its size (#10794)");
-        assert_eq!(glyph_px(2.0), 30.0);
+        assert_eq!(GLYPH, 20.0, "PureCAD's default badge is large enough to read at a glance");
+        assert_eq!(glyph_px(2.0), 40.0);
         // A hand-edited settings file can hold anything: it never gives a glyph out of range.
         for hostile in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -4.0, 0.0, 1e9] {
             let px = glyph_px(hostile);
