@@ -14967,10 +14967,14 @@ fn overlays(app: &SolveApp, painter: &egui::Painter, proj: &Proj) {
             // A virtual sharp corner: an open square, it is not on any drawn curve. A construction
             // point (#18448) is one too: it is reference geometry, not a point to use.
             painter.rect_stroke(Rect::from_center_size(sp, vec2(6.0, 6.0)), 0.0, Stroke::new(1.2, c), egui::StrokeKind::Middle);
+        } else if selected.contains(&i) {
+            // PureCAD: points are small round dots as other CAD tools draw them, filled white and
+            // ringed in their state's colour; a selected one fills blue.
+            painter.circle(sp, 4.0, t.sel_edge, Stroke::new(1.2, t.body_edge));
         } else {
-            painter.rect_filled(Rect::from_center_size(sp, vec2(5.0, 5.0)), 0.0, c);
+            painter.circle(sp, 3.5, Color32::WHITE, Stroke::new(1.3, c));
         }
-        if selected.contains(&i) {
+        if selected.contains(&i) && (i == 0 || virtual_corners.binary_search(&i).is_ok() || p.construction) {
             painter.circle_stroke(sp, 6.0, Stroke::new(2.0, t.sel_edge));
         }
     }
@@ -15144,9 +15148,9 @@ fn loose_end_markers(
     t: &Tokens,
 ) {
     let screen = |i: usize| sk.point(i).and_then(|p| proj.to_screen(plane.to_world(p)));
-    for sp in ends.open.iter().filter_map(|&i| screen(i)) {
-        painter.circle_stroke(sp, 7.0, Stroke::new(1.8, t.warning));
-    }
+    // PureCAD: open ends get no ring (other CAD tools show none); a point drawn on a curve
+    // without being tied to it still gets its diamond.
+    let _ = &ends.open;
     for sp in ends.untied.iter().filter_map(|u| screen(u.point)) {
         let r = 7.5;
         let diamond = vec![pos2(sp.x, sp.y - r), pos2(sp.x + r, sp.y), pos2(sp.x, sp.y + r), pos2(sp.x - r, sp.y)];
