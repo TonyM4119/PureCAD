@@ -9514,7 +9514,7 @@ mod persistent_ribbon_tests {
         // PureCAD: the mesh tools are on their own Mesh tab, as in Fusion.
         let mesh_lists = crate::toolbar_custom::panel_lists_for(&h.app, "MESH");
         let (_, mesh, count) = mesh_lists.iter().find(|(p, _, _)| *p == "MODIFY").unwrap();
-        assert_eq!(mesh.iter().map(|c| c.id).collect::<Vec<_>>(), ["mesh.reduce", "mesh.convert", "mesh.section_stack", "file.save_mesh"]);
+        assert_eq!(mesh.iter().map(|c| c.id).collect::<Vec<_>>(), ["mesh.reduce", "mesh.convert", "mesh.section_stack"]);
         assert_eq!(
             crate::toolbar_custom::buttons(&h.app, "MESH", "MODIFY", mesh, *count).iter().map(|c| c.id).collect::<Vec<_>>(),
             ["mesh.reduce", "mesh.convert", "mesh.section_stack"]

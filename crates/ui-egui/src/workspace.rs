@@ -973,7 +973,7 @@ pub const SECTIONS: &[Section] = &[
     },
     // PureCAD: Mesh is its own tab, as in Fusion (SolidCraft keeps its tools in a Surface group).
     Section { tab: "MESH", panel: "CREATE", promoted: 2, ids: &["file.insert_mesh", "pointcloud.insert"] },
-    Section { tab: "MESH", panel: "MODIFY", promoted: 3, ids: &["mesh.reduce", "mesh.convert", "mesh.section_stack", "file.save_mesh"] },
+    Section { tab: "MESH", panel: "MODIFY", promoted: 3, ids: &["mesh.reduce", "mesh.convert", "mesh.section_stack"] },
     Section { tab: "SURFACE", panel: "ASSEMBLE", promoted: 3, ids: ASSEMBLE_GROUP },
     Section { tab: "SURFACE", panel: "CONFIGURE", promoted: 2, ids: CONFIGURE },
     Section { tab: "SURFACE", panel: "CONSTRUCT", promoted: 1, ids: CONSTRUCT_GROUP },
@@ -986,6 +986,8 @@ pub const SECTIONS: &[Section] = &[
     Section { tab: "MESH", panel: "INSPECT", promoted: 2, ids: INSPECT_GROUP },
     Section { tab: "MESH", panel: "INSERT", promoted: 3, ids: INSERT_GROUP },
     Section { tab: "MESH", panel: "SELECT", promoted: 1, ids: &["select.filter"] },
+    // Fusion's Mesh tab ends with Export.
+    Section { tab: "MESH", panel: "EXPORT", promoted: 1, ids: &["file.save_mesh"] },
     // Assemble mode (#28099): Start opens its own tab, as Create Sketch opens SKETCH.
     Section { tab: "ASSEMBLE", panel: "ASSEMBLE MODE", promoted: 1, ids: &["assemble.begin"] },
     Section {
