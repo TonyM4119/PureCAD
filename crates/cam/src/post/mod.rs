@@ -226,6 +226,17 @@ pub trait PostProcessor {
     fn canned_cycles(&self) -> CycleStyle {
         CycleStyle::None
     }
+    /// Whether the controller has the canned cycle `kind` (when it has
+    /// canned cycles at all, [`PostProcessor::canned_cycles`]): G81, G83
+    /// and G73 unless it says otherwise.
+    fn has_cycle(&self, kind: CycleKind) -> bool {
+        matches!(kind, CycleKind::Drill | CycleKind::Peck | CycleKind::ChipBreak)
+    }
+    /// The number of a dwell's P word (G4, G82, G89): seconds unless the
+    /// controller reads milliseconds.
+    fn dwell_word(&self, out: &Output, seconds: f64) -> String {
+        out.seconds(seconds)
+    }
     /// Whether the header probes the work zero when the settings ask.
     fn probes_work_zero(&self) -> bool {
         false
@@ -291,7 +302,8 @@ pub trait PostProcessor {
     }
     /// A pause of `seconds`.
     fn dwell(&self, out: &mut Output, seconds: f64) {
-        out.line(format!("G4 P{}", out.seconds(seconds)));
+        let p = self.dwell_word(out, seconds);
+        out.line(format!("G4 P{p}"));
     }
     /// Moves to a place in machine coordinates, Z first.
     fn park(&self, out: &mut Output, at: P3) {
@@ -709,10 +721,13 @@ fn fill(line: &str, out: &Output, tool: &Tool, slot: &RackSlot, changer: &MacroC
 }
 
 /// The words of a drilling cycle at a hole.
-fn cycle_words(out: &Output, c: &DrillCycle, hole: [f64; 2]) -> String {
+fn cycle_words(out: &Output, c: &DrillCycle, hole: [f64; 2], dialect: &dyn PostProcessor) -> String {
     let mut s = format!("{} X{} Y{} Z{} R{}", c.kind.code(), out.len(hole[0]), out.len(hole[1]), out.len(c.bottom), out.len(c.retract));
-    if c.kind != CycleKind::Drill {
+    if c.kind.pecks() {
         s.push_str(&format!(" Q{}", out.len(c.peck)));
+    }
+    if c.kind.dwells() {
+        s.push_str(&format!(" P{}", dialect.dwell_word(out, c.dwell)));
     }
     s.push_str(&format!(" F{}", out.feed(c.feed)));
     s
@@ -722,13 +737,13 @@ fn cycle_words(out: &Output, c: &DrillCycle, hole: [f64; 2]) -> String {
 /// for: a hole's cycle with the move that brings the tool down to the
 /// retract height above it, the end with its last move. `None` when the
 /// moves are not what the cycle says (they are written out then).
-fn cycle_lines(c: &DrillCycle, moves: &[Move], style: CycleStyle, out: &Output) -> Option<(Vec<Vec<String>>, P3)> {
+fn cycle_lines(c: &DrillCycle, moves: &[Move], style: CycleStyle, out: &Output, dialect: &dyn PostProcessor) -> Option<(Vec<Vec<String>>, P3)> {
     let near = |a: P3, b: P3| (0..3).all(|k| (a[k] - b[k]).abs() <= 1e-9);
-    let peck_ok = match c.kind {
-        CycleKind::Drill => true,
-        CycleKind::Peck | CycleKind::ChipBreak => c.peck.is_finite() && c.peck > 0.0,
-    };
+    let peck_ok = !c.kind.pecks() || (c.peck.is_finite() && c.peck > 0.0);
+    let dwell_ok = !c.kind.dwells() || (c.dwell.is_finite() && c.dwell > 0.0);
     if style == CycleStyle::None
+        || !dialect.has_cycle(c.kind)
+        || !dwell_ok
         || c.holes.is_empty()
         || c.first == 0
         || c.count == 0
@@ -753,9 +768,9 @@ fn cycle_lines(c: &DrillCycle, moves: &[Move], style: CycleStyle, out: &Output) 
         let above = [h[0], h[1], c.retract];
         let j = (from..span.len()).find(|&j| near(span[j].to(), above))?;
         lines[j] = match style {
-            CycleStyle::Modal if k == 0 => vec![format!("G98 {}", cycle_words(out, c, *h))],
+            CycleStyle::Modal if k == 0 => vec![format!("G98 {}", cycle_words(out, c, *h, dialect))],
             CycleStyle::Modal => vec![format!("X{} Y{}", out.len(h[0]), out.len(h[1]))],
-            _ => vec![cycle_words(out, c, *h), format!("G0 Z{}", out.len(c.clearance))],
+            _ => vec![cycle_words(out, c, *h, dialect), format!("G0 Z{}", out.len(c.clearance))],
         };
         from = j + 1;
     }
@@ -965,14 +980,26 @@ fn write(program: &Program, dialect: &dyn PostProcessor, settings: &PostSettings
             coolant = op.coolant;
         }
         let moves = &op.toolpath.moves;
+        for c in &op.toolpath.cycles {
+            if c.kind.cycle_only() && cycle_lines(c, moves, style, &out, dialect).is_none() {
+                let why = if !settings.canned_cycles { "turn on canned cycles in the post settings" } else { "pick a controller that has it" };
+                return Err(CamError::new(format!("{}: {} runs tapping only as its {} cycle; {why}.", op.name, dialect.label(), c.kind.code())));
+            }
+        }
         for (i, m) in moves.iter().enumerate() {
             if style != CycleStyle::None
                 && let Some(c) = op.toolpath.cycles.iter().find(|c| c.first == i)
-                && let Some((lines, end)) = cycle_lines(c, moves, style, &out)
+                && let Some((lines, end)) = cycle_lines(c, moves, style, &out, dialect)
             {
                 out.replace_next(lines, end, c.feed);
             }
+            let replaced = !out.replace.is_empty();
             out.motion(m, arcs, settings.arc_tolerance)?;
+            if !replaced {
+                for d in op.toolpath.dwells.iter().filter(|d| d.after == i && d.seconds > 0.0) {
+                    dialect.dwell(&mut out, d.seconds);
+                }
+            }
         }
     }
     if spindle.is_some() {

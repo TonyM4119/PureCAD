@@ -14,7 +14,7 @@ use crate::CamError;
 use crate::tool::{Cutting, Tool};
 
 pub use contour::{ContourOp, Side, contour};
-pub use drill::{DrillOp, drill};
+pub use drill::{DrillOp, HoleCycle, drill};
 pub use face::{FaceOp, face};
 pub use pocket::{PocketOp, pocket};
 

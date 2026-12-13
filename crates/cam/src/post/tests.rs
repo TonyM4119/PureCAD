@@ -683,6 +683,7 @@ fn holes(peck: bool, chip_break: bool) -> Program {
         chip_break,
         canned_cycle: true,
         cutting: crate::tool::Cutting { spindle_rpm: 3000.0, feed: 200.0, plunge_feed: 150.0 },
+        cycle: Default::default(),
     };
     let mut p = Program::new("Holes", 15.0);
     p.operations.push(ProgramOp {
@@ -944,4 +945,69 @@ fn the_industrial_dialects_write_their_makers_dwell_and_program_number() {
     // Fanuc and Haas write every length and feed with a decimal point.
     let g = post(&holes(false, false), &Fanuc, &PostSettings::default(), None).unwrap();
     assert!(g.contains("\nG1 Z-9. F150.\n"), "{g}");
+}
+
+/// The two holes of [`holes`] with another cycle.
+fn holes_with(cycle: crate::ops::HoleCycle) -> Program {
+    let mut p = holes(false, false);
+    let op = crate::ops::DrillOp {
+        points: vec![[30.0, 10.0], [10.0, 10.0]],
+        depths: crate::ops::Depths { top: 0.0, bottom: -9.0, step_down: 3.0 },
+        heights: crate::ops::Heights { clearance: 10.0, retract: 2.0 },
+        peck: false,
+        chip_break: false,
+        canned_cycle: true,
+        cutting: crate::tool::Cutting { spindle_rpm: 500.0, feed: 200.0, plunge_feed: 150.0 },
+        cycle,
+    };
+    p.operations[0].spindle_rpm = 500.0;
+    p.operations[0].toolpath = crate::ops::drill(&op, &drill_tool()).unwrap();
+    p
+}
+
+#[test]
+fn taps_dwells_and_bores_are_written_as_the_controllers_cycles() {
+    use crate::ops::HoleCycle;
+    let tap = holes_with(HoleCycle::Tap { pitch: 1.0, left_hand: false });
+    let g = post(&tap, &LinuxCnc, &cycles(), None).unwrap();
+    assert!(g.contains("\nG98 G84 X10 Y10 Z-9 R2 F500\nX30 Y10\nG80\n"), "{g}");
+    let left = holes_with(HoleCycle::Tap { pitch: 1.0, left_hand: true });
+    let g = post(&left, &Haas, &cycles(), None).unwrap();
+    assert!(g.contains("\nG98 G74 X10. Y10. Z-9. R2. F500.\nX30. Y10.\nG80\n"), "{g}");
+    // The dwell's P in the controller's unit: milliseconds on Fanuc,
+    // seconds on LinuxCNC.
+    let spot = holes_with(HoleCycle::Dwell { seconds: 0.5 });
+    let g = post(&spot, &Fanuc, &cycles(), None).unwrap();
+    assert!(g.contains("\nG98 G82 X10. Y10. Z-9. R2. P500 F150.\n"), "{g}");
+    let g = post(&spot, &LinuxCnc, &cycles(), None).unwrap();
+    assert!(g.contains("\nG98 G82 X10 Y10 Z-9 R2 P0.5 F150\n"), "{g}");
+    let bore = holes_with(HoleCycle::Bore { dwell: 1.0 });
+    let g = post(&bore, &Centroid, &cycles(), None).unwrap();
+    assert!(g.contains("\nG98 G89 X10 Y10 Z-9 R2 P1 F150\n"), "{g}");
+    let ream = holes_with(HoleCycle::Bore { dwell: 0.0 });
+    let g = post(&ream, &Mach3, &cycles(), None).unwrap();
+    assert!(g.contains("\nG98 G85 X10 Y10 Z-9 R2 F150\n"), "{g}");
+}
+
+#[test]
+fn a_dwell_without_its_cycle_is_written_as_moves_and_a_pause_and_a_tap_is_refused() {
+    use crate::ops::HoleCycle;
+    // grbl has no cycles: down, the pause, up.
+    let spot = holes_with(HoleCycle::Dwell { seconds: 0.5 });
+    let g = post(&spot, &Grbl, &cycles(), None).unwrap();
+    assert!(g.contains("\nG1 Z-9 F150\nG4 P0.5\nG0 Z2\n"), "{g}");
+    // MASSO has G82 but not G89: the bore is written out, its pause in
+    // milliseconds.
+    let bore = holes_with(HoleCycle::Bore { dwell: 1.0 });
+    let g = post(&bore, &Masso, &cycles(), None).unwrap();
+    assert!(!g.contains("G89") && g.contains("\nG1 Z-9 F150\nG4 P1000\nG1 Z2\n"), "{g}");
+    // Tapping runs only as a cycle.
+    let tap = holes_with(HoleCycle::Tap { pitch: 1.0, left_hand: false });
+    let e = post(&tap, &Grbl, &cycles(), None).unwrap_err();
+    assert!(e.message.contains("pick a controller"), "{e}");
+    let e = post(&tap, &LinuxCnc, &PostSettings::default(), None).unwrap_err();
+    assert!(e.message.contains("turn on canned cycles"), "{e}");
+    let left = holes_with(HoleCycle::Tap { pitch: 1.0, left_hand: true });
+    assert!(post(&left, &Uccnc, &cycles(), None).is_err());
+    assert!(post(&tap, &Uccnc, &cycles(), None).is_ok());
 }

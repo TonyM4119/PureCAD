@@ -11,11 +11,13 @@
 //! - A dwell is `G4 P` in milliseconds, UCCNC's default (its "Measure
 //!   dwell in seconds" setting must stay off).
 //! - The end is M30.
-//! - The canned drilling cycles G81, G83 and G73 with G98 and G80 (G73's
+//! - The canned cycles with G98 and G80: drilling (G81, G83, G73), G82,
+//!   G84, G85 and G89 (G73's
 //!   back-off is the controller's own setting).
 
 use super::{CycleStyle, Job, Output, PostProcessor, ToolChange};
 use crate::CamError;
+use crate::toolpath::CycleKind;
 
 pub struct Uccnc;
 
@@ -28,6 +30,10 @@ impl PostProcessor for Uccnc {
     }
     fn canned_cycles(&self) -> CycleStyle {
         CycleStyle::Modal
+    }
+    /// No left-hand tapping (G74) in UCCNC's list.
+    fn has_cycle(&self, kind: CycleKind) -> bool {
+        kind != CycleKind::TapLeft
     }
     fn tool_length_offset(&self) -> bool {
         true
@@ -46,7 +52,7 @@ impl PostProcessor for Uccnc {
         out.line(format!("T{} M6", change.tool.number));
         Ok(())
     }
-    fn dwell(&self, out: &mut Output, seconds: f64) {
-        out.line(format!("G4 P{}", out.milliseconds(seconds)));
+    fn dwell_word(&self, out: &Output, seconds: f64) -> String {
+        out.milliseconds(seconds)
     }
 }

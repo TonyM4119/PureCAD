@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use super::{Depths, Heights};
 use crate::CamError;
 use crate::tool::{Cutting, Tool};
-use crate::toolpath::{CycleKind, DrillCycle, PathBuilder, Toolpath};
+use crate::toolpath::{CycleKind, DrillCycle, Dwell, PathBuilder, Toolpath};
 
 /// A drilling operation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -35,6 +35,54 @@ pub struct DrillOp {
     #[serde(default = "yes")]
     pub canned_cycle: bool,
     pub cutting: Cutting,
+    /// What the tool does in each hole: drilling (with `peck` and
+    /// `chip_break`), a dwell at the bottom, tapping or boring.
+    #[serde(default)]
+    pub cycle: HoleCycle,
+}
+
+/// What a hole operation does in each hole.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum HoleCycle {
+    /// Drilling, in one go or in pecks.
+    #[default]
+    Drill,
+    /// Down in one go and a pause at the bottom (G82): spot drilling,
+    /// counterbores and countersinks, a clean floor.
+    Dwell { seconds: f64 },
+    /// Tapping (G84, or G74 left-hand): down at the spindle speed times
+    /// the pitch, the spindle reversed at the bottom, out at the same
+    /// feed. Only as the controller's own cycle.
+    Tap {
+        /// The thread's pitch (mm per turn).
+        pitch: f64,
+        #[serde(default)]
+        left_hand: bool,
+    },
+    /// Boring or reaming: fed in and fed out at the plunge feed (G85), with
+    /// a pause at the bottom when `dwell` is more than zero (G89).
+    Bore {
+        #[serde(default)]
+        dwell: f64,
+    },
+}
+
+impl HoleCycle {
+    fn validate(&self) -> Result<(), CamError> {
+        let ok_dwell = |s: f64| s.is_finite() && (0.0..=300.0).contains(&s);
+        match *self {
+            HoleCycle::Drill => Ok(()),
+            HoleCycle::Dwell { seconds } if !(ok_dwell(seconds) && seconds > 0.0) => {
+                Err(CamError::new("The dwell must be more than zero and at most 300 seconds."))
+            }
+            HoleCycle::Tap { pitch, .. } if !(pitch.is_finite() && (0.05..=10.0).contains(&pitch)) => {
+                Err(CamError::new("The thread's pitch must be 0.05 to 10 mm."))
+            }
+            HoleCycle::Bore { dwell } if !ok_dwell(dwell) => Err(CamError::new("The dwell must be 0 to 300 seconds.")),
+            _ => Ok(()),
+        }
+    }
 }
 
 fn yes() -> bool {
@@ -57,6 +105,10 @@ pub fn drill(op: &DrillOp, tool: &Tool) -> Result<Toolpath, CamError> {
     }
     if op.depths.top - op.depths.bottom > tool.flute_length + 1e-9 {
         return Err(CamError::new("The hole is deeper than the tool's flutes are long."));
+    }
+    op.cycle.validate()?;
+    if !matches!(op.cycle, HoleCycle::Drill) {
+        return holes(op);
     }
     let levels = if op.peck {
         op.depths.levels()?
@@ -131,6 +183,83 @@ pub fn drill(op: &DrillOp, tool: &Tool) -> Result<Toolpath, CamError> {
             bottom: op.depths.bottom,
             peck,
             feed,
+            dwell: 0.0,
+        });
+    }
+    Ok(path)
+}
+
+/// The nearest hole next, from the origin.
+fn nearest_first(points: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    let mut left: Vec<[f64; 2]> = points.to_vec();
+    let mut order = Vec::with_capacity(left.len());
+    let mut at = [0.0, 0.0];
+    while !left.is_empty() {
+        let i = (0..left.len())
+            .min_by(|&a, &c| {
+                let da = (left[a][0] - at[0]).hypot(left[a][1] - at[1]);
+                let dc = (left[c][0] - at[0]).hypot(left[c][1] - at[1]);
+                da.total_cmp(&dc)
+            })
+            .unwrap_or_default();
+        at = left.remove(i);
+        order.push(at);
+    }
+    order
+}
+
+/// The holes of a dwell, tapping or boring cycle: each from the retract
+/// height straight down to the bottom, a pause there when the cycle has
+/// one, and back up to the retract height, fed out where the cycle feeds
+/// out (tapping, boring) and fast otherwise.
+fn holes(op: &DrillOp) -> Result<Toolpath, CamError> {
+    let (kind, feed, dwell, feed_out) = match op.cycle {
+        HoleCycle::Drill => (CycleKind::Drill, op.cutting.plunge_feed, 0.0, false),
+        HoleCycle::Dwell { seconds } => (CycleKind::Dwell, op.cutting.plunge_feed, seconds, false),
+        HoleCycle::Tap { pitch, left_hand } => {
+            let rpm = op.cutting.spindle_rpm;
+            if rpm <= 0.0 {
+                return Err(CamError::new("Tapping needs a spindle speed: the feed is the speed times the pitch."));
+            }
+            (if left_hand { CycleKind::TapLeft } else { CycleKind::Tap }, rpm * pitch, 0.0, true)
+        }
+        HoleCycle::Bore { dwell } if dwell > 0.0 => (CycleKind::BoreDwell, op.cutting.plunge_feed, dwell, true),
+        HoleCycle::Bore { .. } => (CycleKind::Bore, op.cutting.plunge_feed, 0.0, true),
+    };
+    let order = nearest_first(&op.points);
+    let (top, bottom) = (op.heights.retract, op.depths.bottom);
+    let mut b = PathBuilder::new();
+    let mut dwells = Vec::new();
+    for p in &order {
+        b.retract_to(*p, op.heights.clearance);
+        b.rapid([p[0], p[1], top]);
+        b.line([p[0], p[1], bottom], feed);
+        if dwell > 0.0 {
+            dwells.push((b.len() - 1, dwell));
+        }
+        if feed_out {
+            b.line([p[0], p[1], top], feed);
+        } else {
+            b.rapid([p[0], p[1], top]);
+        }
+    }
+    let end = b.at().unwrap_or_default();
+    b.rapid([end[0], end[1], op.heights.clearance]);
+    let mut path = b.finish();
+    path.dwells = dwells.into_iter().map(|(after, seconds)| Dwell { after, seconds }).collect();
+    // Tapping runs only as the controller's cycle, so it is always recorded.
+    if op.canned_cycle || kind.cycle_only() {
+        path.cycles.push(DrillCycle {
+            first: 1,
+            count: path.moves.len() - 1,
+            kind,
+            holes: order,
+            clearance: op.heights.clearance,
+            retract: op.heights.retract,
+            bottom,
+            peck: 0.0,
+            feed,
+            dwell,
         });
     }
     Ok(path)
@@ -150,6 +279,7 @@ mod tests {
             chip_break: false,
             canned_cycle: true,
             cutting: Cutting { spindle_rpm: 3000.0, feed: 200.0, plunge_feed: 150.0 },
+            cycle: HoleCycle::Drill,
         }
     }
 
@@ -223,11 +353,76 @@ mod tests {
                 bottom: -9.0,
                 peck: 3.0,
                 feed: 150.0,
+                dwell: 0.0,
             }]
         );
         assert_eq!(drill(&op(false), &t).unwrap().cycles[0].kind, CycleKind::Drill);
         assert_eq!(drill(&op(true), &t).unwrap().cycles[0].kind, CycleKind::Peck);
         o.canned_cycle = false;
         assert!(drill(&o, &t).unwrap().cycles.is_empty());
+    }
+
+    fn tool() -> Tool {
+        Tool::flat_end_mill(5, 5.0)
+    }
+
+    #[test]
+    fn a_tap_feeds_in_and_out_at_the_speed_times_the_pitch() {
+        let mut o = op(false);
+        o.cutting.spindle_rpm = 500.0;
+        o.cycle = HoleCycle::Tap { pitch: 1.0, left_hand: false };
+        let p = drill(&o, &tool()).unwrap();
+        let first: Vec<Move> = p.moves.iter().take(4).cloned().collect();
+        assert_eq!(
+            first,
+            vec![
+                Move::Rapid { to: [10.0, 0.0, 10.0] },
+                Move::Rapid { to: [10.0, 0.0, 2.0] },
+                Move::Line { to: [10.0, 0.0, -9.0], feed: 500.0 },
+                Move::Line { to: [10.0, 0.0, 2.0], feed: 500.0 },
+            ]
+        );
+        assert_eq!(p.cycles[0].kind, CycleKind::Tap);
+        assert_eq!(p.cycles[0].feed, 500.0);
+        // Tapping is always recorded as the cycle: it runs no other way.
+        o.canned_cycle = false;
+        o.cycle = HoleCycle::Tap { pitch: 1.25, left_hand: true };
+        let p = drill(&o, &tool()).unwrap();
+        assert_eq!(p.cycles[0].kind, CycleKind::TapLeft);
+        assert_eq!(p.cycles[0].feed, 625.0);
+        // No speed, no pitch: refused.
+        o.cutting.spindle_rpm = 0.0;
+        assert!(drill(&o, &tool()).is_err());
+        o.cutting.spindle_rpm = 500.0;
+        o.cycle = HoleCycle::Tap { pitch: 0.0, left_hand: false };
+        assert!(drill(&o, &tool()).is_err());
+    }
+
+    #[test]
+    fn a_dwell_or_a_bore_pauses_at_the_bottom_of_each_hole() {
+        let mut o = op(false);
+        o.cycle = HoleCycle::Dwell { seconds: 0.5 };
+        let p = drill(&o, &tool()).unwrap();
+        // The pause follows the move to the bottom of each hole; the tool
+        // comes out fast.
+        let bottoms: Vec<usize> = p.dwells.iter().map(|d| d.after).collect();
+        assert_eq!(bottoms, vec![2, 7]);
+        assert!(p.dwells.iter().all(|d| d.seconds == 0.5));
+        assert_eq!(p.moves[2], Move::Line { to: [10.0, 0.0, -9.0], feed: 150.0 });
+        assert_eq!(p.moves[3], Move::Rapid { to: [10.0, 0.0, 2.0] });
+        assert_eq!((p.cycles[0].kind, p.cycles[0].dwell), (CycleKind::Dwell, 0.5));
+        // 1 s of pauses on top of the moves' time.
+        let plain = drill(&op(false), &tool()).unwrap();
+        assert!((p.duration(1000.0) - plain.duration(1000.0) - 1.0 / 60.0).abs() < 1e-3);
+        // A bore feeds out; with a dwell it is G89, without G85.
+        o.cycle = HoleCycle::Bore { dwell: 0.0 };
+        let p = drill(&o, &tool()).unwrap();
+        assert_eq!(p.moves[3], Move::Line { to: [10.0, 0.0, 2.0], feed: 150.0 });
+        assert!(p.dwells.is_empty());
+        assert_eq!(p.cycles[0].kind, CycleKind::Bore);
+        o.cycle = HoleCycle::Bore { dwell: 1.0 };
+        assert_eq!(drill(&o, &tool()).unwrap().cycles[0].kind, CycleKind::BoreDwell);
+        o.cycle = HoleCycle::Dwell { seconds: 0.0 };
+        assert!(drill(&o, &tool()).is_err());
     }
 }

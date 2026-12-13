@@ -12,10 +12,11 @@
 //!   the controller).
 //! - A dwell is `G4 P` in milliseconds.
 //! - The end is M30.
-//! - The canned drilling cycles G81, G83 and G73 with G98 and G80.
+//! - The canned cycles G81, G82, G83 and G73 with G98 and G80.
 
 use super::{CycleStyle, Job, Output, PostProcessor, ToolChange};
 use crate::CamError;
+use crate::toolpath::CycleKind;
 
 pub struct Masso;
 
@@ -28,6 +29,10 @@ impl PostProcessor for Masso {
     }
     fn canned_cycles(&self) -> CycleStyle {
         CycleStyle::Modal
+    }
+    /// MASSO lists G73, G81, G82 and G83.
+    fn has_cycle(&self, kind: CycleKind) -> bool {
+        matches!(kind, CycleKind::Drill | CycleKind::Peck | CycleKind::ChipBreak | CycleKind::Dwell)
     }
     fn header(&self, out: &mut Output, job: &Job) -> Result<(), CamError> {
         out.line("G90 G94 G17 G40 G80");
@@ -43,7 +48,7 @@ impl PostProcessor for Masso {
         out.line(format!("T{} M6", change.tool.number));
         Ok(())
     }
-    fn dwell(&self, out: &mut Output, seconds: f64) {
-        out.line(format!("G4 P{}", out.milliseconds(seconds)));
+    fn dwell_word(&self, out: &Output, seconds: f64) -> String {
+        out.milliseconds(seconds)
     }
 }

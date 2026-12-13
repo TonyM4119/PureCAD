@@ -3103,6 +3103,7 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
                 chip_break: false,
                 canned_cycle: setup.post.canned_cycles,
                 cutting,
+                cycle: Default::default(),
             };
             cam::ops::drill(&drill, &tool).map_err(fail)
         }

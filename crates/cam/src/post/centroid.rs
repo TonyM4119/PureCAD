@@ -9,10 +9,12 @@
 //!   by the tool length offset (G43 H).
 //! - A dwell is `G4 P` in seconds (0.01 to 327.67).
 //! - The end is M30.
-//! - The canned drilling cycles G81, G83 and G73 with G98 and G80.
+//! - The canned cycles with G98 and G80: drilling (G81, G83, G73), a
+//!   dwell at the bottom (G82), tapping (G84, G74) and boring (G85, G89).
 
 use super::{CommentStyle, CycleStyle, Job, Output, PostProcessor, ToolChange};
 use crate::CamError;
+use crate::toolpath::CycleKind;
 
 pub struct Centroid;
 
@@ -28,6 +30,9 @@ impl PostProcessor for Centroid {
     }
     fn canned_cycles(&self) -> CycleStyle {
         CycleStyle::Modal
+    }
+    fn has_cycle(&self, _kind: CycleKind) -> bool {
+        true
     }
     fn tool_length_offset(&self) -> bool {
         true
@@ -46,8 +51,8 @@ impl PostProcessor for Centroid {
         out.line(format!("T{} M6", change.tool.number));
         Ok(())
     }
-    fn dwell(&self, out: &mut Output, seconds: f64) {
+    fn dwell_word(&self, out: &Output, seconds: f64) -> String {
         // The control takes 0.01 to 327.67 seconds.
-        out.line(format!("G4 P{}", out.seconds(seconds.clamp(0.01, 327.67))));
+        out.seconds(seconds.clamp(0.01, 327.67))
     }
 }

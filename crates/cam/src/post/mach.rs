@@ -13,6 +13,7 @@
 use super::grbl::work_offset;
 use super::{CycleStyle, Job, Output, PostProcessor, ToolChange};
 use crate::CamError;
+use crate::toolpath::CycleKind;
 
 pub struct Mach3;
 pub struct Mach4;
@@ -22,6 +23,12 @@ fn header(out: &mut Output, job: &Job) {
     let units = out.units_code();
     out.line(units);
     out.line(work_offset(job.program.work_offset));
+}
+
+/// Drilling, a dwell at the bottom (G82) and boring (G85, G89); tapping
+/// is left out until a machine has run it.
+fn has_cycle(kind: CycleKind) -> bool {
+    !kind.cycle_only()
 }
 
 fn change(out: &mut Output, change: &ToolChange) {
@@ -37,6 +44,9 @@ impl PostProcessor for Mach3 {
     }
     fn canned_cycles(&self) -> CycleStyle {
         CycleStyle::Modal
+    }
+    fn has_cycle(&self, kind: CycleKind) -> bool {
+        has_cycle(kind)
     }
     fn extension(&self) -> &'static str {
         "tap"
@@ -66,6 +76,9 @@ impl PostProcessor for Mach4 {
     }
     fn canned_cycles(&self) -> CycleStyle {
         CycleStyle::Modal
+    }
+    fn has_cycle(&self, kind: CycleKind) -> bool {
+        has_cycle(kind)
     }
     fn extension(&self) -> &'static str {
         "tap"

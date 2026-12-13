@@ -18,10 +18,12 @@
 //! - A dwell is `G4 P` in whole milliseconds: a P without a decimal point
 //!   is milliseconds on both (on Haas a point makes it seconds).
 //! - The end sends Z home (G91 G28 Z0, then G90) and stops with M30.
-//! - The canned drilling cycles G81, G83 and G73 with G98 and G80.
+//! - The canned cycles with G98 and G80: drilling (G81, G83, G73), a
+//!   dwell at the bottom (G82), tapping (G84, G74) and boring (G85, G89).
 
 use super::{CycleStyle, Job, Output, PostProcessor, ToolChange};
 use crate::CamError;
+use crate::toolpath::CycleKind;
 
 pub struct Fanuc;
 pub struct Haas;
@@ -49,6 +51,9 @@ impl PostProcessor for Fanuc {
     fn canned_cycles(&self) -> CycleStyle {
         CycleStyle::Modal
     }
+    fn has_cycle(&self, _kind: CycleKind) -> bool {
+        true
+    }
     fn tool_length_offset(&self) -> bool {
         true
     }
@@ -75,8 +80,8 @@ impl PostProcessor for Fanuc {
         out.line(format!("T{} M6", change.tool.number));
         Ok(())
     }
-    fn dwell(&self, out: &mut Output, seconds: f64) {
-        out.line(format!("G4 P{}", out.milliseconds(seconds)));
+    fn dwell_word(&self, out: &Output, seconds: f64) -> String {
+        out.milliseconds(seconds)
     }
 }
 
@@ -89,6 +94,9 @@ impl PostProcessor for Haas {
     }
     fn canned_cycles(&self) -> CycleStyle {
         CycleStyle::Modal
+    }
+    fn has_cycle(&self, _kind: CycleKind) -> bool {
+        true
     }
     fn tool_length_offset(&self) -> bool {
         true
@@ -116,7 +124,7 @@ impl PostProcessor for Haas {
         out.line(format!("T{} M6", change.tool.number));
         Ok(())
     }
-    fn dwell(&self, out: &mut Output, seconds: f64) {
-        out.line(format!("G4 P{}", out.milliseconds(seconds)));
+    fn dwell_word(&self, out: &Output, seconds: f64) -> String {
+        out.milliseconds(seconds)
     }
 }
