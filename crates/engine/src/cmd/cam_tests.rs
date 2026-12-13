@@ -1060,3 +1060,76 @@ fn hole_selection_finds_the_models_holes_and_drills_every_one_of_a_size() {
     // No hole of that size: refused.
     assert!(s.execute("cam.drill", &json!({"hole_diameter": 5})).is_err());
 }
+
+#[test]
+fn a_pattern_posts_its_operations_again_at_each_copy() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 1, "dialect": "grbl"}));
+    let drill = run(&mut s, "cam.drill", json!({"sketch": sketch, "depth": 3}))["operation"].as_u64().unwrap();
+    let made = run(&mut s, "cam.pattern.new", json!({"operations": [drill], "count": 3, "spacing": 5}));
+    assert_eq!(made["copies"], 3, "{made}");
+    assert_eq!(s.doc.cam.setups[0].patterns[0].name, "Pattern1");
+    let gcode = run(&mut s, "cam.post", json!({}))["gcode"].as_str().unwrap().to_string();
+    for x in ["X80", "X85", "X90"] {
+        assert!(gcode.contains(x), "no {x} in\n{gcode}");
+    }
+    // An operation of another setup, or one in a pattern already: refused.
+    assert!(s.execute("cam.pattern.new", &json!({"operations": [drill], "count": 2, "spacing": 5})).is_err());
+    assert!(s.execute("cam.pattern.new", &json!({"operations": [987_654], "count": 2, "spacing": 5})).is_err());
+    assert!(s.execute("cam.pattern.new", &json!({"operations": [drill], "count": 2, "spacing": 5, "kind": "ring"})).is_err());
+    run(&mut s, "cam.pattern.delete", json!({"index": 0}));
+    let gcode = run(&mut s, "cam.post", json!({}))["gcode"].as_str().unwrap().to_string();
+    assert!(!gcode.contains("X85"));
+    assert!(s.execute("cam.pattern.delete", &json!({"index": 0})).is_err());
+}
+
+#[test]
+fn manual_nc_is_written_before_its_operation_and_refused_where_the_control_would_not_run_it() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 1, "dialect": "linuxcnc"}));
+    run(&mut s, "cam.2d.face", json!({"tool_diameter": 12}));
+    let drill = run(&mut s, "cam.drill", json!({"sketch": sketch, "depth": 3}))["operation"].as_u64().unwrap();
+    run(&mut s, "cam.manual_nc", json!({"code": "M0\n\n(TURN THE PART OVER)", "before": drill, "name": "Flip"}));
+    let block = &s.doc.cam.setups[0].manual[0];
+    assert_eq!((block.name.as_str(), block.before, block.lines.len()), ("Flip", Some(drill), 2));
+    let gcode = run(&mut s, "cam.post", json!({}))["gcode"].as_str().unwrap().to_string();
+    let begin = gcode.find("MANUAL CODE BEGIN").unwrap_or_else(|| panic!("no manual block in\n{gcode}"));
+    let stop = gcode[begin..].find("M0").map(|k| k + begin).unwrap();
+    let drilled = gcode.find("Drill1").unwrap();
+    assert!(gcode.find("Face1").unwrap() < begin && stop < drilled, "{gcode}");
+    // The program's end, or no code: refused.
+    assert!(s.execute("cam.manual_nc", &json!({"code": "M30"})).is_err());
+    assert!(s.execute("cam.manual_nc", &json!({"code": "  \n "})).is_err());
+    // At the end when it names no operation.
+    run(&mut s, "cam.manual_nc", json!({"code": "M5"}));
+    assert_eq!(s.doc.cam.setups[0].manual[1].name, "Manual NC2");
+    run(&mut s, "cam.manual_nc.delete", json!({"index": 0}));
+    let gcode = run(&mut s, "cam.post", json!({}))["gcode"].as_str().unwrap().to_string();
+    assert!(gcode.find("MANUAL CODE BEGIN").unwrap() > gcode.find("Drill1").unwrap());
+}
+
+#[test]
+fn sort_by_tool_saves_a_tool_change_without_moving_past_what_an_operation_needs() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 1, "dialect": "grbl"}));
+    let profile = rect_profile(&s, sketch);
+    let a = run(&mut s, "cam.2d.contour", json!({"sketch": sketch, "profiles": [profile], "side": "inside", "depth": 2, "tool_diameter": 3}))
+        ["operation"]
+        .as_u64()
+        .unwrap();
+    let b = run(&mut s, "cam.drill", json!({"sketch": sketch, "depth": 3}))["operation"].as_u64().unwrap();
+    let c =
+        run(&mut s, "cam.2d.pocket", json!({"sketch": sketch, "profiles": [profile], "depth": 2, "tool_diameter": 3}))["operation"].as_u64().unwrap();
+    let ops = &s.doc.cam.setups[0].operations;
+    assert_eq!(ops[0].tool.number, ops[2].tool.number);
+    // A stop before the pocket keeps it where it is.
+    run(&mut s, "cam.manual_nc", json!({"code": "M0", "before": c}));
+    let kept = run(&mut s, "cam.sort_by_tool", json!({}));
+    assert_eq!(kept["order"], json!([a, b, c]), "{kept}");
+    run(&mut s, "cam.manual_nc.delete", json!({"index": 0}));
+    // The pocket and the contour share a tool and the drill cuts elsewhere: the pocket moves up.
+    let sorted = run(&mut s, "cam.sort_by_tool", json!({}));
+    assert_eq!(sorted["order"], json!([a, c, b]), "{sorted}");
+    assert!(sorted["tool_changes"].as_u64() < sorted["tool_changes_before"].as_u64(), "{sorted}");
+    assert_eq!(s.doc.cam.setups[0].operations.iter().map(|o| o.id).collect::<Vec<_>>(), [a, c, b]);
+}

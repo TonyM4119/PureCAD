@@ -651,3 +651,70 @@ pub struct LibraryCopy {
     #[serde(default)]
     pub numbers: Option<Vec<u32>>,
 }
+
+/// A toolpath pattern: operations cut again at other places.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct PatternParams {
+    /// The setup (none: the operations' setup, or the last).
+    #[serde(default)]
+    pub setup: Option<u64>,
+    /// The operations it copies, by id (cut in the setup's order).
+    pub operations: Vec<u64>,
+    #[serde(default)]
+    pub name: Option<String>,
+    /// linear (default) or grid.
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// The copies' direction in work X and Y (default [1, 0]).
+    #[serde(default)]
+    pub direction: Option<[f64; 2]>,
+    /// How many copies along it, the operations as they are counted (default 2).
+    #[serde(default)]
+    pub count: Option<u32>,
+    /// The distance between copies (mm).
+    pub spacing: f64,
+    /// Grid: the second direction (default [0, 1]), count and spacing.
+    #[serde(default)]
+    pub direction2: Option<[f64; 2]>,
+    #[serde(default)]
+    pub count2: Option<u32>,
+    #[serde(default)]
+    pub spacing2: Option<f64>,
+    /// by_operation (default), preserve_order or by_tool.
+    #[serde(default)]
+    pub order: Option<String>,
+    /// Copies left out, by number (1 is the operations as they are).
+    #[serde(default)]
+    pub skipped: Vec<u32>,
+    /// A work offset per copy (G55, G56 …) in place of shifted moves.
+    #[serde(default)]
+    pub work_offsets: bool,
+}
+
+/// A setup's pattern or manual NC block, by its place in the setup's list.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct SetupItemRef {
+    #[serde(default)]
+    pub setup: Option<u64>,
+    pub index: usize,
+}
+
+/// Manual NC: G-code written into the program as it is.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct ManualNcParams {
+    #[serde(default)]
+    pub setup: Option<u64>,
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The lines, one per line of the text.
+    pub code: String,
+    /// The operation it goes before, by id (none: the program's end).
+    #[serde(default)]
+    pub before: Option<u64>,
+}

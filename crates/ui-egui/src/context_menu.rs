@@ -195,6 +195,12 @@ pub enum Target {
     CamOperation {
         id: u64,
     },
+    /// A setup's toolpath pattern or manual NC block, by its place in the setup's list (PureCAD).
+    CamItem {
+        setup: u64,
+        pattern: bool,
+        index: usize,
+    },
     /// A row under a CAM operation: its tool, toolpath or contour selection (PureCAD).
     CamOperationPart {
         id: u64,
@@ -849,6 +855,7 @@ pub fn items(app: &SolveApp, target: &Target) -> Vec<Item> {
         Target::CamSetups => crate::manufacture_workspace::setups_items(app),
         Target::CamSetup { id } => crate::manufacture_workspace::setup_items(app, *id),
         Target::CamOperation { id } => crate::manufacture_workspace::operation_items(app, *id),
+        Target::CamItem { setup, pattern, index } => crate::manufacture_workspace::item_items(app, *setup, *pattern, *index),
         Target::CamOperationPart { id, part } => crate::manufacture_workspace::operation_part_items(*id, part),
         Target::SketchGroup { sketch, group } => sketch_group_row_items(app, *sketch, group),
         Target::Origin => crate::browser::origin_items(app),
@@ -3730,6 +3737,7 @@ pub fn check_target(app: &SolveApp, target: &Target) -> Result<(), String> {
         Target::Canvas { id } => doc.canvases.iter().any(|c| c.id == *id),
         Target::CamSetups => true,
         Target::CamSetup { id } => doc.cam.setup(*id).is_some(),
+        Target::CamItem { setup, pattern, index } => doc.cam.setup(*setup).is_some_and(|s| *index < if *pattern { s.patterns.len() } else { s.manual.len() }),
         Target::CamOperation { id } | Target::CamOperationPart { id, .. } => doc.cam.setups.iter().flat_map(|s| &s.operations).any(|o| o.id == *id),
         Target::PointCloud { id } => doc.point_clouds.iter().any(|c| c.id == *id),
         // Shown or hidden, the browser lists it, in the Analysis folder while it has any plane.

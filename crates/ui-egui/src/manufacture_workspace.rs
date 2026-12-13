@@ -274,6 +274,7 @@ pub fn setup_items(app: &SolveApp, id: u64) -> Vec<crate::ui_kit::Item> {
         act("ui.camPost", "Post Process", "cam_post").with(p.clone()),
         Item::sep(),
         cmd(app, "cam.setup_sheet", "Setup Sheet"),
+        cmd(app, "cam.sort_by_tool", "Sort by Tool").with(p.clone()),
         act("ui.camClear", "Clear Toolpath", "cam_delete_passes").with(p.clone()),
         act("ui.camTime", "Machining Time", "cam_machining_time").with(p.clone()),
         act("ui.camShow", "Show All", "eye").with(p.clone()),
@@ -314,6 +315,16 @@ pub fn operation_items(app: &SolveApp, id: u64) -> Vec<crate::ui_kit::Item> {
         Item::sep(),
         act("ui.camCollapse", "Collapse All Children", "fold").with(serde_json::json!({ "key": format!("manufacture:operation:{id}") })),
     ]
+}
+
+/// The menu of a setup's pattern or manual NC block: delete it.
+pub fn item_items(app: &SolveApp, setup: u64, pattern: bool, index: usize) -> Vec<crate::ui_kit::Item> {
+    let p = serde_json::json!({ "setup": setup, "index": index });
+    if pattern {
+        vec![crate::context_menu::cmd(app, "cam.pattern.delete", "Delete Pattern").with(p)]
+    } else {
+        vec![crate::context_menu::cmd(app, "cam.manual_nc.delete", "Delete Manual NC").with(p)]
+    }
 }
 
 /// The menu of a row under an operation, as Fusion's: Edit, and on the tool's row Edit Tool.
@@ -804,6 +815,8 @@ mod tests {
             "cam.2d.engrave",
             "cam.2d.chamfer",
             "cam.drill",
+            "cam.pattern.new",
+            "cam.manual_nc",
             "cam.generate",
             "cam.post",
             "cam.setup_sheet",

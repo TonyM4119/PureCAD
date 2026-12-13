@@ -15,7 +15,7 @@ use solidcraft_doc::cam::{
     CamRadialPasses, CamSetup, CamTabs, CamTool, CamToolShape, ChainExtension, ChainLoops, ChainSide, Compensation, ContourSide, CutDirection,
     Height, HeightFrom, HighFeedMode, OriginOn, StockMode, StockOffsetMode, StockPoint, StockPosition, WcsMode,
 };
-use solidcraft_doc::cam::{CamHoleCycle, TraceSide};
+use solidcraft_doc::cam::{CamHoleCycle, CamManualNc, CamPattern, TraceSide};
 use solidcraft_doc::cam_outline::WorkPlane as Plane;
 use solidcraft_doc::construct::GeoRef;
 use solidcraft_doc::{ProfileSel, SolvedSketch};
@@ -25,8 +25,8 @@ use super::CommandSpec;
 use crate::params::bad;
 use crate::schema::TypedContract;
 use crate::schema::cam::{
-    HeightParams, HolesParams, LibraryCopy, LibraryRef, LibraryTool, OperationParams, OperationRef, PostParams, SetupParams, SetupRef,
-    SetupSheetParams, SimulateParams, ToolFile, ToolParams, ToolPut, ToolRef,
+    HeightParams, HolesParams, LibraryCopy, LibraryRef, LibraryTool, ManualNcParams, OperationParams, OperationRef, PatternParams, PostParams,
+    SetupItemRef, SetupParams, SetupRef, SetupSheetParams, SimulateParams, ToolFile, ToolParams, ToolPut, ToolRef,
 };
 use crate::{Result, Session};
 
@@ -43,6 +43,9 @@ const OPERATION_REF: TypedContract<OperationRef> = TypedContract::new();
 const POST: TypedContract<PostParams> = TypedContract::new();
 const SHEET: TypedContract<SetupSheetParams> = TypedContract::new();
 const HOLES: TypedContract<HolesParams> = TypedContract::new();
+const PATTERN: TypedContract<PatternParams> = TypedContract::new();
+const SETUP_ITEM: TypedContract<SetupItemRef> = TypedContract::new();
+const MANUAL: TypedContract<ManualNcParams> = TypedContract::new();
 const TOOL: TypedContract<ToolParams> = TypedContract::new();
 const TOOL_REF: TypedContract<ToolRef> = TypedContract::new();
 const TOOL_FILE: TypedContract<ToolFile> = TypedContract::new();
@@ -301,6 +304,39 @@ pub static COMMANDS: &[CommandSpec] = &[
         .params(
             "setup?: id → holes: [{center: [x, y] work mm, diameter, top, bottom, depth (below the stock's top), through, steps}], \
              groups: [{diameter, count, deepest}] (for cam.drill's hole_diameter)",
+        ),
+    CommandSpec::new("cam.pattern.new", "New Pattern", crate::checked!("cam.pattern.new", pattern_new))
+        .at(MILLING, "SETUP")
+        .icon("cam_pattern")
+        .contract(&PATTERN)
+        .params(
+            "setup?: id; operations: [id] (cut again at each copy); name?; kind?: linear|grid; direction?: [x, y] (work XY, default [1, 0]); \
+             count?: copies along it, the operations as they are counted (default 2); spacing: mm; direction2?, count2?, spacing2? (a grid's \
+             other way, default [0, 1]); order?: by_operation|preserve_order|by_tool; skipped?: [copy number]; work_offsets?: a work \
+             offset per copy (G55, G56 …) → setup, pattern: its index, copies",
+        ),
+    CommandSpec::new("cam.pattern.delete", "Delete Pattern", crate::checked!("cam.pattern.delete", pattern_delete))
+        .icon("delete")
+        .contract(&SETUP_ITEM)
+        .params("setup?: id; index: the pattern's place in the setup's list → setup, deleted: its name"),
+    CommandSpec::new("cam.manual_nc", "Manual NC", crate::checked!("cam.manual_nc", manual_nc))
+        .at(MILLING, "SETUP")
+        .icon("cam_manual_nc")
+        .contract(&MANUAL)
+        .params(
+            "setup?: id; name?; code: the G-code lines, written as they are with the spindle and coolant off; before?: operation id \
+             (none: the program's end) → setup, manual: its index",
+        ),
+    CommandSpec::new("cam.manual_nc.delete", "Delete Manual NC", crate::checked!("cam.manual_nc.delete", manual_nc_delete))
+        .icon("delete")
+        .contract(&SETUP_ITEM)
+        .params("setup?: id; index: the block's place in the setup's list → setup, deleted: its name"),
+    CommandSpec::new("cam.sort_by_tool", "Sort by Tool", crate::checked!("cam.sort_by_tool", sort_by_tool))
+        .icon("cam_tool_library")
+        .contract(&SETUP_REF)
+        .params(
+            "setup?: id → order: [operation id], tool_changes, tool_changes_before (never one moved ahead of an earlier one cutting \
+             where it cuts or with its tool; a pattern's operations move together; one with manual NC before it stays put)",
         ),
     CommandSpec::new("cam.setup_sheet", "Setup Sheet", crate::checked!("cam.setup_sheet", setup_sheet))
         .at(MILLING, "ACTIONS")
@@ -3955,6 +3991,224 @@ fn setup_sheet(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({ "html": html, "path": r.path, "tools": tools.len(), "operations": ops.len(), "seconds": total }))
 }
 
+// --- patterns, manual NC and sort by tool ----------------------------------------------------
+
+/// The most patterns and manual NC blocks a setup has, and lines in one block.
+const MAX_PATTERNS: usize = 100;
+const MAX_MANUAL: usize = 200;
+const MAX_MANUAL_LINES: usize = 2000;
+
+/// The setup an item goes in: the one given, else the operation's, else the last.
+fn item_setup(s: &Session, cmd: &str, setup: Option<u64>, operation: Option<u64>) -> Result<u64> {
+    match (setup, operation.and_then(|id| find_operation(s, id))) {
+        (None, Some((id, _))) => Ok(id),
+        _ => setup_id(s, cmd, setup),
+    }
+}
+
+fn item_name(cmd: &str, name: Option<&str>, base: &str, taken: usize) -> Result<String> {
+    let name = name.map(str::trim).filter(|n| !n.is_empty()).map_or_else(|| format!("{base}{}", taken + 1), str::to_string);
+    if name.chars().count() > 120 {
+        return Err(bad(cmd, "`name` is at most 120 characters"));
+    }
+    Ok(name)
+}
+
+fn pattern_new(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.pattern.new";
+    let r: PatternParams = crate::schema::read(CMD, p)?;
+    let id = item_setup(s, CMD, r.setup, r.operations.first().copied())?;
+    let setup = s.doc.cam.setup(id).ok_or_else(|| bad(CMD, format!("no setup {id}")))?;
+    if setup.patterns.len() >= MAX_PATTERNS {
+        return Err(bad(CMD, format!("a setup has at most {MAX_PATTERNS} patterns")));
+    }
+    if r.operations.is_empty() {
+        return Err(bad(CMD, "`operations` names the operations the pattern copies"));
+    }
+    let mut operations: Vec<u64> = Vec::new();
+    for op in &r.operations {
+        if !setup.operations.iter().any(|o| o.id == *op) {
+            return Err(bad(CMD, format!("operation {op} is not in setup {}", setup.name)));
+        }
+        if let Some(other) = setup.patterns.iter().find(|x| x.operations.contains(op)) {
+            return Err(bad(CMD, format!("operation {op} is in pattern {} already", other.name)));
+        }
+        if !operations.contains(op) {
+            operations.push(*op);
+        }
+    }
+    let count = r.count.unwrap_or(2);
+    let kind = match r.kind.as_deref().unwrap_or("linear") {
+        "linear" => cam::pattern::PatternKind::Linear { direction: r.direction.unwrap_or([1.0, 0.0]), count, spacing: r.spacing },
+        "grid" => cam::pattern::PatternKind::Grid {
+            direction: r.direction.unwrap_or([1.0, 0.0]),
+            count,
+            spacing: r.spacing,
+            direction2: r.direction2.unwrap_or([0.0, 1.0]),
+            count2: r.count2.unwrap_or(2),
+            spacing2: r.spacing2.unwrap_or(r.spacing),
+        },
+        other => return Err(bad(CMD, format!("`kind` must be linear or grid, not {other}"))),
+    };
+    let order = match r.order.as_deref().unwrap_or("by_operation") {
+        "by_operation" => cam::pattern::PatternOrder::ByOperation,
+        "preserve_order" => cam::pattern::PatternOrder::PreserveOrder,
+        "by_tool" => cam::pattern::PatternOrder::ByTool,
+        other => return Err(bad(CMD, format!("`order` must be by_operation, preserve_order or by_tool, not {other}"))),
+    };
+    let pattern = cam::pattern::Pattern { kind, order, skipped: r.skipped.clone(), work_offsets: r.work_offsets };
+    let copies = pattern.copies().map_err(|e| bad(CMD, e.to_string()))?.len();
+    let name = item_name(CMD, r.name.as_deref(), "Pattern", setup.patterns.len())?;
+    let setup = s.doc_mut().cam.setup_mut(id).ok_or_else(|| bad(CMD, format!("no setup {id}")))?;
+    setup.patterns.push(CamPattern { name, operations, pattern });
+    Ok(json!({ "setup": id, "pattern": setup.patterns.len() - 1, "copies": copies }))
+}
+
+fn pattern_delete(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.pattern.delete";
+    let r: SetupItemRef = crate::schema::read(CMD, p)?;
+    let id = setup_id(s, CMD, r.setup)?;
+    let setup = s.doc_mut().cam.setup_mut(id).ok_or_else(|| bad(CMD, format!("no setup {id}")))?;
+    if r.index >= setup.patterns.len() {
+        return Err(bad(CMD, format!("setup {} has no pattern {}", setup.name, r.index)));
+    }
+    let gone = setup.patterns.remove(r.index);
+    Ok(json!({ "setup": id, "deleted": gone.name }))
+}
+
+fn manual_nc(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.manual_nc";
+    let r: ManualNcParams = crate::schema::read(CMD, p)?;
+    let id = item_setup(s, CMD, r.setup, r.before)?;
+    let setup = s.doc.cam.setup(id).ok_or_else(|| bad(CMD, format!("no setup {id}")))?;
+    if setup.manual.len() >= MAX_MANUAL {
+        return Err(bad(CMD, format!("a setup has at most {MAX_MANUAL} manual NC blocks")));
+    }
+    if let Some(op) = r.before
+        && !setup.operations.iter().any(|o| o.id == op)
+    {
+        return Err(bad(CMD, format!("operation {op} is not in setup {}", setup.name)));
+    }
+    let lines: Vec<String> = r.code.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect();
+    if lines.is_empty() {
+        return Err(bad(CMD, "`code` has no line to write"));
+    }
+    if lines.len() > MAX_MANUAL_LINES || lines.iter().any(|l| l.chars().count() > 256) {
+        return Err(bad(CMD, format!("`code` is at most {MAX_MANUAL_LINES} lines of 256 characters")));
+    }
+    // What the setup's post would refuse, said now (the post says it again if the post changes).
+    if let Some(dialect) = cam::dialect(&setup.dialect) {
+        let Some(control) = dialect.manual_control() else {
+            return Err(bad(CMD, format!("{} does not write manual G-code", dialect.label())));
+        };
+        for (k, line) in lines.iter().enumerate() {
+            if let Some(why) = cam::manual::manual_refusal(line, control) {
+                return Err(bad(CMD, format!("line {} has {why}", k + 1)));
+            }
+        }
+    }
+    let name = item_name(CMD, r.name.as_deref(), "Manual NC", setup.manual.len())?;
+    let setup = s.doc_mut().cam.setup_mut(id).ok_or_else(|| bad(CMD, format!("no setup {id}")))?;
+    setup.manual.push(CamManualNc { name, before: r.before, lines });
+    Ok(json!({ "setup": id, "manual": setup.manual.len() - 1 }))
+}
+
+fn manual_nc_delete(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.manual_nc.delete";
+    let r: SetupItemRef = crate::schema::read(CMD, p)?;
+    let id = setup_id(s, CMD, r.setup)?;
+    let setup = s.doc_mut().cam.setup_mut(id).ok_or_else(|| bad(CMD, format!("no setup {id}")))?;
+    if r.index >= setup.manual.len() {
+        return Err(bad(CMD, format!("setup {} has no manual NC block {}", setup.name, r.index)));
+    }
+    let gone = setup.manual.remove(r.index);
+    Ok(json!({ "setup": id, "deleted": gone.name }))
+}
+
+/// Items sorted by tool (each its cuts, tools and whether it stays put): the new order, and the
+/// tool changes before and after.
+fn by_tool_order(cuts: &[cam::sort::Cuts<'_>], tools: Vec<Vec<u32>>, fixed: &[bool]) -> (Vec<usize>, usize, usize) {
+    let overlap = cam::sort::overlaps(cuts);
+    let needs = cam::sort::dependencies(&tools, &overlap);
+    let items: Vec<cam::sort::SortItem> = tools
+        .into_iter()
+        .zip(needs)
+        .enumerate()
+        .map(|(k, (tools, needs))| cam::sort::SortItem { tools, needs, fixed: fixed.get(k).copied().unwrap_or(false) })
+        .collect();
+    let sorted = cam::sort::by_tool(&items);
+    let as_is: Vec<usize> = (0..items.len()).collect();
+    let before = cam::sort::tool_changes(&items, &as_is);
+    let after = cam::sort::tool_changes(&items, &sorted.order);
+    (sorted.order, before, after)
+}
+
+/// Sort by tool: the setup's operations grouped by tool, so the program changes tools fewer
+/// times, never one moved ahead of an earlier one cutting where it cuts or with its tool. A
+/// pattern's operations move together; an operation with manual NC before it stays put.
+fn sort_by_tool(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.sort_by_tool";
+    let r: SetupRef = crate::schema::read(CMD, p)?;
+    let id = setup_id(s, CMD, r.setup)?;
+    let setup = s.doc.cam.setup(id).cloned().ok_or_else(|| bad(CMD, format!("no setup {id}")))?;
+    let frame = frame(s, CMD, &setup)?;
+    let ops = &setup.operations;
+    // The items: an operation, or a pattern's operations together.
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    let mut seen = vec![false; ops.len()];
+    for (i, op) in ops.iter().enumerate() {
+        if seen.get(i).copied().unwrap_or(true) {
+            continue;
+        }
+        let group: Vec<usize> = match setup.patterns.iter().find(|x| x.operations.contains(&op.id)) {
+            Some(pattern) => (0..ops.len()).filter(|&k| ops.get(k).is_some_and(|o| pattern.operations.contains(&o.id))).collect(),
+            None => vec![i],
+        };
+        for &k in &group {
+            if let Some(v) = seen.get_mut(k) {
+                *v = true;
+            }
+        }
+        groups.push(group);
+    }
+    // What each cuts: none when its toolpath fails (it then overlaps every other).
+    let paths: Vec<Option<cam::Toolpath>> =
+        ops.iter().map(|op| if op.suppressed { None } else { toolpath(s, CMD, &setup, &frame, op).ok() }).collect();
+    let mut cuts: Vec<cam::sort::Cuts<'_>> = Vec::with_capacity(groups.len());
+    let mut tools: Vec<Vec<u32>> = Vec::with_capacity(groups.len());
+    let mut fixed: Vec<bool> = Vec::with_capacity(groups.len());
+    for group in &groups {
+        let mut cut = Some(Vec::new());
+        let mut used: Vec<u32> = Vec::new();
+        for &k in group {
+            let (Some(op), Some(path)) = (ops.get(k), paths.get(k)) else { continue };
+            if op.suppressed {
+                continue;
+            }
+            if !used.contains(&op.tool.number) {
+                used.push(op.tool.number);
+            }
+            match (path, cut.as_mut()) {
+                (Some(path), Some(list)) => list.push((path, op.tool.diameter / 2.0)),
+                _ => cut = None,
+            }
+        }
+        cuts.push(cut);
+        tools.push(used);
+        fixed.push(group.iter().any(|&k| ops.get(k).is_some_and(|o| setup.manual.iter().any(|m| m.before == Some(o.id)))));
+    }
+    let (order, before, after) = by_tool_order(&cuts, tools, &fixed);
+    let new: Vec<CamOperation> = order.iter().filter_map(|&g| groups.get(g)).flatten().filter_map(|&k| ops.get(k).cloned()).collect();
+    let ids: Vec<u64> = new.iter().map(|o| o.id).collect();
+    if new.len() == ops.len()
+        && ids != ops.iter().map(|o| o.id).collect::<Vec<_>>()
+        && let Some(setup) = s.doc_mut().cam.setup_mut(id)
+    {
+        setup.operations = new;
+    }
+    Ok(json!({ "setup": id, "order": ids, "tool_changes": after, "tool_changes_before": before }))
+}
+
 fn post(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "cam.post";
     let r: PostParams = crate::schema::read(CMD, p)?;
@@ -3964,9 +4218,12 @@ fn post(s: &mut Session, p: &Value) -> Result<Value> {
     let dialect = cam::dialect(&dialect_id).ok_or_else(|| bad(CMD, format!("`dialect` must be one of {}", dialect_ids().join(", "))))?;
     let frame = frame(s, CMD, &setup)?;
     let mut operations = Vec::new();
+    // Each operation's id beside it: patterns and manual NC find their places by it.
+    let mut ids: Vec<u64> = Vec::new();
     let chosen = |id: u64| r.operations.as_ref().is_none_or(|list| list.contains(&id));
     for op in setup.operations.iter().filter(|o| !o.suppressed && chosen(o.id)) {
         let toolpath = toolpath(s, CMD, &setup, &frame, op)?;
+        ids.push(op.id);
         operations.push(cam::ProgramOp {
             name: op.name.clone(),
             tool: op.tool.as_cam(),
@@ -4001,21 +4258,58 @@ fn post(s: &mut Session, p: &Value) -> Result<Value> {
         Some(over) => post_over(CMD, "settings", &setup.post, over)?,
         None => setup.post.clone(),
     };
-    // Several work offsets: the operations again in each, by operation or by offset.
     let first = setup.program.work_offset.max(1);
     let count = setup.program.work_offsets.max(1);
-    let (operations, op_offsets) = if count == 1 {
-        (operations, Vec::new())
+    let safe_z = frame.stock_top() + setup.clearance;
+    let mut list: Vec<(u64, cam::ProgramOp)> = ids.into_iter().zip(operations).collect();
+    // Toolpath patterns: their operations again at each copy, where the first of them was.
+    for pattern in &setup.patterns {
+        let at: Vec<usize> = (0..list.len()).filter(|&i| list.get(i).is_some_and(|(id, _)| pattern.operations.contains(id))).collect();
+        let Some(&start) = at.first() else { continue };
+        if pattern.pattern.work_offsets && count > 1 {
+            return Err(bad(CMD, format!("{}: a work offset per copy, and the setup in several work offsets: one or the other", pattern.name)));
+        }
+        let mut members: Vec<(u64, cam::ProgramOp)> = at.iter().filter_map(|&i| list.get(i).cloned()).collect();
+        if pattern.pattern.order == cam::pattern::PatternOrder::ByTool {
+            let cuts: Vec<cam::sort::Cuts<'_>> = members.iter().map(|(_, op)| Some(vec![(&op.toolpath, op.tool.diameter / 2.0)])).collect();
+            let tools: Vec<Vec<u32>> = members.iter().map(|(_, op)| vec![op.tool.number]).collect();
+            let (order, _, _) = by_tool_order(&cuts, tools, &[]);
+            members = order.iter().filter_map(|&k| members.get(k).cloned()).collect();
+        }
+        let ops: Vec<cam::ProgramOp> = members.iter().map(|(_, op)| op.clone()).collect();
+        let copies = cam::pattern::expand(&ops, &pattern.pattern, safe_z, first).map_err(|e| bad(CMD, format!("{}: {e}", pattern.name)))?;
+        for &i in at.iter().rev() {
+            list.remove(i);
+        }
+        let copies: Vec<(u64, cam::ProgramOp)> = copies.into_iter().filter_map(|c| members.get(c.member).map(|m| (m.0, c.op))).collect();
+        list.splice(start..start, copies);
+    }
+    // Several work offsets: the operations again in each, by operation or by offset.
+    let (list, op_offsets) = if count == 1 {
+        (list, Vec::new())
     } else {
         let offsets = first..first.saturating_add(count);
-        let pairs: Vec<(u8, &cam::ProgramOp)> = if setup.program.by_operation {
-            operations.iter().flat_map(|op| offsets.clone().map(move |n| (n, op))).collect()
+        let pairs: Vec<(u8, &(u64, cam::ProgramOp))> = if setup.program.by_operation {
+            list.iter().flat_map(|op| offsets.clone().map(move |n| (n, op))).collect()
         } else {
-            offsets.flat_map(|n| operations.iter().map(move |op| (n, op))).collect()
+            offsets.flat_map(|n| list.iter().map(move |op| (n, op))).collect()
         };
         (pairs.iter().map(|(_, op)| (*op).clone()).collect(), pairs.iter().map(|(n, _)| *n).collect())
     };
-    let program = cam::Program { name, work_offset: first, safe_z: frame.stock_top() + setup.clearance, operations, op_offsets, manual: Vec::new() };
+    // Manual NC: before its operation's first cut (left out with it), or at the end.
+    let manual: Vec<cam::manual::ManualBlock> = setup
+        .manual
+        .iter()
+        .filter_map(|m| {
+            let at = match m.before {
+                Some(id) => list.iter().position(|(op, _)| *op == id)?,
+                None => list.len(),
+            };
+            Some(cam::manual::ManualBlock { name: m.name.clone(), at, lines: m.lines.clone() })
+        })
+        .collect();
+    let operations: Vec<cam::ProgramOp> = list.into_iter().map(|(_, op)| op).collect();
+    let program = cam::Program { name, work_offset: first, safe_z, operations, op_offsets, manual };
     let gcode = cam::post(&program, dialect.as_ref(), &settings, None).map_err(|e| bad(CMD, e.to_string()))?;
     let mut reply = json!({ "gcode": gcode, "lines": gcode.lines().count(), "dialect": dialect_id });
     if let Some(path) = r.path {

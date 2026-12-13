@@ -619,6 +619,31 @@ pub struct CamSetup {
     pub retract: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub operations: Vec<CamOperation>,
+    /// Operations cut again at other places (toolpath patterns).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub patterns: Vec<CamPattern>,
+    /// G-code written as it is between operations (manual NC).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub manual: Vec<CamManualNc>,
+}
+
+/// A toolpath pattern: its operations (by id, cut in the setup's order) again at each copy.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CamPattern {
+    pub name: String,
+    pub operations: Vec<u64>,
+    #[serde(flatten)]
+    pub pattern: solidcraft_cam::pattern::Pattern,
+}
+
+/// Manual NC: lines written into the program as they are, before an operation (by id) or, with
+/// none, at the program's end.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CamManualNc {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<u64>,
+    pub lines: Vec<String>,
 }
 
 fn default_fixture_clearance() -> f64 {
@@ -655,6 +680,8 @@ impl CamSetup {
             clearance: default_clearance(),
             retract: default_retract(),
             operations: Vec::new(),
+            patterns: Vec::new(),
+            manual: Vec::new(),
         }
     }
 }

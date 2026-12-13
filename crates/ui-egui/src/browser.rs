@@ -2348,6 +2348,17 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
         if !open {
             continue;
         }
+        // Its patterns and manual NC blocks, after its operations.
+        let items: Vec<(bool, usize, String)> = app
+            .session
+            .doc
+            .cam
+            .setup(id)
+            .map(|s| {
+                let patterns = s.patterns.iter().enumerate().map(|(k, p)| (true, k, p.name.clone()));
+                patterns.chain(s.manual.iter().enumerate().map(|(k, m)| (false, k, m.name.clone()))).collect()
+            })
+            .unwrap_or_default();
         for (op, label, suppressed) in ops {
             let key = format!("manufacture:operation:{op}");
             let generated = app.manufacture.generated.as_ref().and_then(|g| g.operations.iter().find(|o| o.id == op));
@@ -2406,6 +2417,14 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
                 } else if let Some(p) = r.secondary {
                     acts.menu = Some((p, Target::CamOperationPart { id: op, part: part.to_string() }));
                 }
+            }
+        }
+        for (pattern, index, label) in items {
+            let key = format!("manufacture:{}:{id}:{index}", if pattern { "pattern" } else { "manual" });
+            let icon = if pattern { "cam_pattern" } else { "cam_manual_nc" };
+            let r = node_row(rows, Spec { key: &key, ..Default::default() }, Row { depth: 3, icon, label: &label, name: true, ..Default::default() });
+            if let Some(p) = r.secondary {
+                acts.menu = Some((p, Target::CamItem { setup: id, pattern, index }));
             }
         }
     }

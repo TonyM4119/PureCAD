@@ -25,6 +25,8 @@ pub enum Cam {
     Setup(Box<SetupForm>),
     Operation(Box<OperationForm>),
     Library(Box<crate::dialogs_tool_library::LibraryForm>),
+    Pattern(Box<crate::dialogs_cam_items::PatternForm>),
+    Manual(Box<crate::dialogs_cam_items::ManualForm>),
 }
 
 impl Cam {
@@ -33,6 +35,8 @@ impl Cam {
             Cam::Setup(_) => "New Setup",
             Cam::Operation(o) => o.op.label(),
             Cam::Library(_) => "Tool Library",
+            Cam::Pattern(_) => "New Pattern",
+            Cam::Manual(_) => "Manual NC",
         }
     }
 }
@@ -995,6 +999,8 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
     match id {
         "cam.setup.new" => return Some((Kind::Cam(Cam::Setup(Box::new(setup_form(app, None)))), setup_inputs(app, None))),
         "cam.tools" => return Some((Kind::Cam(Cam::Library(Box::default())), Vec::new())),
+        "cam.pattern.new" => return Some((Kind::Cam(Cam::Pattern(Box::new(crate::dialogs_cam_items::pattern_form(app)))), Vec::new())),
+        "cam.manual_nc" => return Some((Kind::Cam(Cam::Manual(Box::new(crate::dialogs_cam_items::manual_form(app)))), Vec::new())),
         _ => {}
     }
     let op = match id {
@@ -1116,7 +1122,7 @@ pub fn shown_picks(c: &Cam, count: usize) -> Vec<std::ops::Range<usize>> {
         Cam::Setup(_) => Vec::new(),
         Cam::Operation(f) if f.shown() == OpTab::Geometry => std::iter::once(0..count.min(1)).collect(),
         Cam::Operation(_) => Vec::new(),
-        Cam::Library(_) => Vec::new(),
+        Cam::Library(_) | Cam::Pattern(_) | Cam::Manual(_) => Vec::new(),
     }
 }
 
@@ -1469,6 +1475,8 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, d: &mut Dialog) -> bool {
             (enter, f.shown() == OpTab::Linking && f.op != Op::Drill)
         }
         Cam::Library(f) => (crate::dialogs_tool_library::rows(app, ui, f), false),
+        Cam::Pattern(f) => (crate::dialogs_cam_items::pattern_rows(app, ui, f), false),
+        Cam::Manual(f) => (crate::dialogs_cam_items::manual_rows(app, ui, f), false),
     };
     // Fusion's Positions, last on the Linking tab: Predrill, Preferred Lead-In and Exit.
     if positions && d.inputs.len() > 1 {
@@ -1499,7 +1507,7 @@ pub fn tab_strip(app: &SolveApp, ui: &mut egui::Ui, c: &mut Cam) {
             let labels = [app.tr_label("Setup"), app.tr_label("Stock"), app.tr_label("Post Process")];
             tabs(ui, &mut f.tab, &labels, &["cam_tab_setup", "cam_tab_stock", "cam_tab_post"]);
         }
-        Cam::Library(_) => {}
+        Cam::Library(_) | Cam::Pattern(_) | Cam::Manual(_) => {}
     }
 }
 
@@ -2264,6 +2272,8 @@ pub fn commands(app: &SolveApp, c: &Cam, inputs: &[SelInput], extra: &Map<String
         Cam::Operation(f) => operation_command(app, f, inputs, extra),
         // The library saves as it goes: its card only closes.
         Cam::Library(_) => Ok(Vec::new()),
+        Cam::Pattern(f) => crate::dialogs_cam_items::pattern_commands(app, f, extra),
+        Cam::Manual(f) => Ok(crate::dialogs_cam_items::manual_commands(f, extra)),
     }
 }
 
