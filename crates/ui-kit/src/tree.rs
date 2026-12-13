@@ -388,10 +388,15 @@ pub(crate) fn tree_row_with_badges(
     x += if row.compact { t.space_16 } else { 14.0 };
     // Eye.
     if let Some(vis) = row.eye {
-        let eye_size = if row.compact { t.space_14 } else { t.space_12 + t.space_3 };
+        // PureCAD: a larger, solid eye (an outline with a slash when hidden), easy to see, as Fusion's.
+        let eye_size = if row.compact { t.space_16 } else { t.space_16 + t.space_3 };
         let er = Rect::from_center_size(eye_r.center(), vec2(eye_size, eye_size));
-        // Hidden or faded rows keep main's dimming, with the rounded suppression asset.
-        icons::paint_icon(ui.painter(), er, if vis { "eye" } else { "suppress" }, if vis && !row.dim { 0.85 } else { DIM_ICON_OPACITY });
+        icons::paint_icon(
+            ui.painter(),
+            er,
+            if vis { "browser_eye" } else { "browser_eye_off" },
+            if vis && !row.dim { 1.0 } else { DIM_ICON_OPACITY },
+        );
         out.eye = resp.clicked() && click_on == 2;
         // A press on an eye that turns into a drag takes the opposite state, and each eye the
         // pointer then passes over takes that same state (#9680).

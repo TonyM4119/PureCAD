@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Browser Eye Off</title>
+  <defs>
+    <mask id="browser-eye-off-slash" maskUnits="userSpaceOnUse" x="-32" y="-32" width="128" height="128">
+      <path d="M-32 -32L96 -32L96 96L-32 96Z" fill="white"/>
+      <path d="M12 52L52 12" fill="none" stroke="black" stroke-width="13" stroke-linejoin="round" stroke-linecap="round"/>
+    </mask>
+  </defs>
+  <path d="M5 32C14 13 50 13 59 32C50 51 14 51 5 32Z" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round" mask="url(#browser-eye-off-slash)"/>
+  <circle cx="32" cy="32" r="8" fill="none" stroke="currentColor" stroke-width="4.5" mask="url(#browser-eye-off-slash)"/>
+  <path d="M12 52L52 12" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>
