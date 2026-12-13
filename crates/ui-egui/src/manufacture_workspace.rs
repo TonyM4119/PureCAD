@@ -185,7 +185,7 @@ pub fn start_action(app: &mut SolveApp, id: &str) -> bool {
             app.pick_save_command(&format!("{name} setup sheet.html"), &["html"], "cam.setup_sheet", params);
             true
         }
-        "cam.post" => {
+        "cam.post" | "cam.nc_program.new" => {
             // The NC Program window, for what is picked in the browser.
             let setup = app.manufacture.picked.as_ref().map(|(id, _)| *id);
             let operation = app.manufacture.picked_op;
@@ -828,6 +828,7 @@ mod tests {
             "cam.generate",
             "cam.simulate",
             "cam.post",
+            "cam.nc_program.new",
             "cam.setup_sheet",
             "cam.machining_time",
             "cam.tools",

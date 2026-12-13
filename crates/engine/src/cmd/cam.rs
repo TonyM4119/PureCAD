@@ -90,6 +90,15 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("cam_setup")
         .contract(&SETUP)
         .params(SETUP_PARAMS),
+    // Fusion's Create NC Program opens the same NC Program window as Post Process; called on its
+    // own it posts as cam.post does.
+    CommandSpec::new("cam.nc_program.new", "Create NC Program", crate::checked!("cam.nc_program.new", post))
+        .at(MILLING, "SETUP")
+        .icon("cam_nc_program")
+        .contract(&POST)
+        .noundo()
+        .read_only()
+        .params("as cam.post"),
     CommandSpec::new("cam.setup.edit", "Edit Setup", crate::checked!("cam.setup.edit", setup_edit))
         .icon("cam_setup")
         .contract(&SETUP)

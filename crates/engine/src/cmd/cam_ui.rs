@@ -24,7 +24,6 @@ const MILLING: &str = "CAM MILLING";
 
 pub static COMMANDS: &[CommandSpec] = &[
     // SETUP
-    cam_planned!("cam.nc_program.new", "Create NC Program").at(MILLING, "SETUP").icon("cam_nc_program"),
     cam_planned!("cam.folder.new", "New Folder").at(MILLING, "SETUP").icon("cam_new_folder"),
     cam_planned!("cam.probe_wcs", "Probe WCS").at(MILLING, "SETUP").icon("cam_probe_wcs"),
     cam_planned!("cam.data.insert", "Insert Manufacturing Data").at(MILLING, "SETUP").icon("cam_insert_data"),

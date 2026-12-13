@@ -88,7 +88,7 @@ pub fn command_effect(id: &str, params: &Value) -> Effect {
     if FILE_COMMANDS.contains(&id)
         || (exports && given("path"))
         || (OUTPUT_PATH_COMMANDS.contains(&id) && given("output_path"))
-        || (id == "cam.post" && given("path"))
+        || ((id == "cam.post" || id == "cam.nc_program.new") && given("path"))
     {
         Effect::WritesFile
     } else if command_reads_only(id) || exports {

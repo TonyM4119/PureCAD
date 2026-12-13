@@ -404,6 +404,7 @@ const FILE_COMMANDS: &[&str] = &[
     "cam.library.from_document",
     "cam.library.new",
     "cam.library.put",
+    "cam.nc_program.new",
     "cam.post",
     "cam.tool.export",
     "cam.tool.from_library",
