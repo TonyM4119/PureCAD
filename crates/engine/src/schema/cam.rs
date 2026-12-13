@@ -547,6 +547,18 @@ pub struct OperationRef {
     pub operation: u64,
 }
 
+/// A setup's setup sheet: a page of its stock, tools and operations for the operator.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct SetupSheetParams {
+    #[serde(default)]
+    pub setup: Option<u64>,
+    /// The HTML file to write; none: the page is only returned.
+    #[serde(default)]
+    pub path: Option<String>,
+}
+
 /// Write a setup's G-code.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

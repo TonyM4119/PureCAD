@@ -152,7 +152,7 @@ impl Generated {
     }
 }
 
-/// Generate, Post Process and Machining Time: run at once from the ribbon. Returns whether `id`
+/// Generate, Post Process, Setup Sheet and Machining Time: run at once from the ribbon. Returns whether `id`
 /// was one of them.
 pub fn start_action(app: &mut SolveApp, id: &str) -> bool {
     match id {
@@ -175,6 +175,14 @@ pub fn start_action(app: &mut SolveApp, id: &str) -> bool {
                 }
                 Err(why) => app.set_status(why, true),
             }
+            true
+        }
+        "cam.setup_sheet" => {
+            // Asks where to save the page, for the setup picked in the browser (none: the last).
+            let setup = app.manufacture.picked.as_ref().map(|(id, _)| *id).or_else(|| app.session.doc.cam.setups.last().map(|s| s.id));
+            let name = setup.and_then(|id| app.session.doc.cam.setup(id)).map_or_else(|| "Setup".to_string(), |s| s.name.clone());
+            let params = setup.map_or_else(|| serde_json::json!({}), |id| serde_json::json!({ "setup": id }));
+            app.pick_save_command(&format!("{name} setup sheet.html"), &["html"], "cam.setup_sheet", params);
             true
         }
         "cam.post" => {
@@ -798,6 +806,7 @@ mod tests {
             "cam.drill",
             "cam.generate",
             "cam.post",
+            "cam.setup_sheet",
             "cam.machining_time",
             "cam.tools",
         ];

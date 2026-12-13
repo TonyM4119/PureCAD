@@ -1002,3 +1002,23 @@ fn slot_trace_engrave_and_chamfer_cut_a_sketchs_outlines() {
     assert!(!chamfer.is_empty());
     assert!(chamfer.iter().all(|p| (off(p) + 0.5).abs() < 1e-6), "{chamfer:?}");
 }
+
+#[test]
+fn a_setup_sheet_lists_the_stock_tools_and_operations() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({"name": "Plate <top>", "stock_side": 0, "stock_top": 1}));
+    let profile = rect_profile(&s, sketch);
+    run(&mut s, "cam.2d.pocket", json!({"sketch": sketch, "profiles": [profile], "depth": 4}));
+    run(&mut s, "cam.drill", json!({"sketch": sketch, "depth": 10}));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sheet.html");
+    let sheet = run(&mut s, "cam.setup_sheet", json!({"path": path.to_string_lossy()}));
+    assert_eq!((sheet["tools"].as_u64(), sheet["operations"].as_u64()), (Some(2), Some(2)));
+    assert!(sheet["seconds"].as_f64().unwrap() > 0.0);
+    let html = sheet["html"].as_str().unwrap();
+    // The name is escaped; the stock is the plate's 100 x 60 and 11 mm.
+    assert!(html.contains("<h1>Plate &lt;top&gt;</h1>"), "{html}");
+    assert!(html.contains("<td>100 mm</td><td>60 mm</td><td>11 mm</td>"), "{html}");
+    assert!(html.contains("2D Pocket1") && html.contains("Drill1"));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), html);
+}

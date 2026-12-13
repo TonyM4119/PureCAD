@@ -25,8 +25,8 @@ use super::CommandSpec;
 use crate::params::bad;
 use crate::schema::TypedContract;
 use crate::schema::cam::{
-    HeightParams, LibraryCopy, LibraryRef, LibraryTool, OperationParams, OperationRef, PostParams, SetupParams, SetupRef, SimulateParams, ToolFile,
-    ToolParams, ToolPut, ToolRef,
+    HeightParams, LibraryCopy, LibraryRef, LibraryTool, OperationParams, OperationRef, PostParams, SetupParams, SetupRef, SetupSheetParams,
+    SimulateParams, ToolFile, ToolParams, ToolPut, ToolRef,
 };
 use crate::{Result, Session};
 
@@ -41,6 +41,7 @@ const SETUP_REF: TypedContract<SetupRef> = TypedContract::new();
 const SIMULATE: TypedContract<SimulateParams> = TypedContract::new();
 const OPERATION_REF: TypedContract<OperationRef> = TypedContract::new();
 const POST: TypedContract<PostParams> = TypedContract::new();
+const SHEET: TypedContract<SetupSheetParams> = TypedContract::new();
 const TOOL: TypedContract<ToolParams> = TypedContract::new();
 const TOOL_REF: TypedContract<ToolRef> = TypedContract::new();
 const TOOL_FILE: TypedContract<ToolFile> = TypedContract::new();
@@ -292,6 +293,15 @@ pub static COMMANDS: &[CommandSpec] = &[
         .noundo()
         .read_only()
         .params("setup?: id → seconds, operations: [{id, name, seconds}]"),
+    CommandSpec::new("cam.setup_sheet", "Setup Sheet", crate::checked!("cam.setup_sheet", setup_sheet))
+        .at(MILLING, "ACTIONS")
+        .icon("cam_setup_sheet")
+        .contract(&SHEET)
+        .noundo()
+        .read_only()
+        .params(
+            "setup?: id; path?: the HTML file to write → html, path?, tools: count, operations: count, seconds (the setup's machining time)",
+        ),
     CommandSpec::new("cam.post", "Post Process", crate::checked!("cam.post", post))
         .at(MILLING, "ACTIONS")
         .icon("cam_post")
@@ -3719,6 +3729,110 @@ fn machining_time(s: &mut Session, p: &Value) -> Result<Value> {
         ops.push(json!({ "id": op.id, "name": op.name, "seconds": seconds }));
     }
     Ok(json!({ "seconds": total, "operations": ops }))
+}
+
+/// Text for HTML: `&`, `<`, `>` and quotes written as entities.
+fn html_text(t: &str) -> String {
+    let mut out = String::with_capacity(t.len());
+    for c in t.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// A length for the sheet: millimetres to three places, without trailing zeros.
+fn sheet_mm(v: f64) -> String {
+    let s = format!("{v:.3}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s == "-0" { "0".to_string() } else { s.to_string() }
+}
+
+/// Fusion's Setup Sheet: one self-contained HTML page for the operator with the setup's stock,
+/// work offset, post and program, its tools (once each, in the order first used) and its
+/// operations with their tools, feeds, depths and times. Read-only; with `path` the page is also
+/// written there.
+fn setup_sheet(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.setup_sheet";
+    let r: SetupSheetParams = crate::schema::read(CMD, p)?;
+    let id = setup_id(s, CMD, r.setup)?;
+    let setup = s.doc.cam.setup(id).cloned().ok_or_else(|| bad(CMD, format!("no setup {id}")))?;
+    let frame = frame(s, CMD, &setup)?;
+    let (min, max) = frame.stock;
+    let size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
+    let mut tools: Vec<&CamTool> = Vec::new();
+    let mut rows = String::new();
+    let mut total = 0.0;
+    let ops: Vec<&CamOperation> = setup.operations.iter().filter(|o| !o.suppressed).collect();
+    for (k, op) in ops.iter().enumerate() {
+        if !tools.iter().any(|t| t.number == op.tool.number) {
+            tools.push(&op.tool);
+        }
+        let (depth, time) = match (toolpath(s, CMD, &setup, &frame, op), resolve_heights(s, CMD, &setup, &frame, op)) {
+            (Ok(path), Ok((_, top, bottom, _))) => {
+                let seconds = path.duration(RAPID) * 60.0;
+                total += seconds;
+                (sheet_mm(top - bottom), format!("{}:{:02}", (seconds / 60.0).floor(), (seconds % 60.0).round().min(59.0)))
+            }
+            (Err(e), _) | (_, Err(e)) => (String::from("-"), html_text(&e.to_string())),
+        };
+        rows.push_str(&format!(
+            "<tr><td>{}</td><td>{}</td><td>{}</td><td>T{} {}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>\n",
+            k + 1,
+            html_text(&op.name),
+            html_text(op.kind.kind()),
+            op.tool.number,
+            html_text(&op.tool.label()),
+            sheet_mm(op.tool.spindle_rpm),
+            sheet_mm(op.tool.feed),
+            sheet_mm(op.tool.plunge_feed),
+            depth,
+            time,
+        ));
+    }
+    let mut tool_rows = String::new();
+    for t in &tools {
+        tool_rows.push_str(&format!(
+            "<tr><td>T{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>\n",
+            t.number,
+            html_text(&t.label()),
+            html_text(t.shape.label()),
+            sheet_mm(t.diameter),
+            sheet_mm(t.flute_length),
+            t.flutes,
+        ));
+    }
+    let post = cam::dialect(&setup.dialect).map_or_else(|| setup.dialect.clone(), |d| d.label().to_string());
+    let minutes = format!("{}:{:02}", (total / 60.0).floor(), (total % 60.0).round().min(59.0));
+    let html = format!(
+        "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>{name} setup sheet</title>\n<style>body{{font-family:sans-serif;margin:24px;color:#222}}\
+         table{{border-collapse:collapse;margin:8px 0 20px}}td,th{{border:1px solid #bbb;padding:4px 8px;text-align:left}}th{{background:#eee}}\
+         h1{{font-size:20px}}h2{{font-size:16px;margin-top:20px}}</style></head><body>\n<h1>{name}</h1>\n\
+         <p>Program {program} &middot; {post} &middot; work offset G{offset} &middot; machining time {minutes}</p>\n\
+         <h2>Stock</h2>\n<table><tr><th>Mode</th><th>X</th><th>Y</th><th>Z</th></tr>\
+         <tr><td>{mode}</td><td>{x} mm</td><td>{y} mm</td><td>{z} mm</td></tr></table>\n\
+         <h2>Tools</h2>\n<table><tr><th>Tool</th><th>Name</th><th>Type</th><th>Diameter (mm)</th><th>Flute length (mm)</th><th>Flutes</th></tr>\n{tool_rows}</table>\n\
+         <h2>Operations</h2>\n<table><tr><th>#</th><th>Name</th><th>Type</th><th>Tool</th><th>Spindle (rpm)</th><th>Feed (mm/min)</th>\
+         <th>Plunge (mm/min)</th><th>Depth (mm)</th><th>Time</th></tr>\n{rows}</table>\n</body></html>\n",
+        name = html_text(&setup.name),
+        program = html_text(&setup.program.number),
+        post = html_text(&post),
+        offset = 53 + u32::from(setup.program.work_offset.clamp(1, 6)),
+        mode = html_text(setup.stock.mode.id()),
+        x = sheet_mm(size[0]),
+        y = sheet_mm(size[1]),
+        z = sheet_mm(size[2]),
+    );
+    if let Some(path) = &r.path {
+        std::fs::write(path, &html).map_err(|e| bad(CMD, format!("{path}: {e}")))?;
+    }
+    Ok(json!({ "html": html, "path": r.path, "tools": tools.len(), "operations": ops.len(), "seconds": total }))
 }
 
 fn post(s: &mut Session, p: &Value) -> Result<Value> {
