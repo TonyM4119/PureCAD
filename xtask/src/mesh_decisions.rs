@@ -46,6 +46,10 @@ pub const SKIPPED_MODULES: &[(&str, &str)] = &[
     ("crates/engine/src/cmd/mesh.rs", "mesh bodies: repair, decimate and inspect imported meshes"),
     ("crates/engine/src/cmd/render", "rendered pictures"),
     ("crates/engine/src/cmd/render.rs", "rendered pictures"),
+    (
+        "crates/engine/src/cmd/cam_surface.rs",
+        "PureCAD's CAM exception: 3D toolpaths and stock comparison cut against the bodies' mesh within the operation's tolerance, as Fusion's do",
+    ),
     ("crates/engine/src/cmd/silhouette.rs", "a picture's view-aligned silhouette of the display meshes"),
     ("crates/engine/src/cmd/surface_analysis.rs", "view analyses: zebra, draft and curvature shading of the display mesh"),
     ("crates/engine/src/cosmetic_threads.rs", "cosmetic thread hatching drawn on the displayed triangles"),

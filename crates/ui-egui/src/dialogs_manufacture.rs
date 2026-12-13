@@ -8,7 +8,7 @@ use solidcraft_engine::doc::cam::{
     AxisDir, CamEntry, CamLead, CamLeadOut, CamOperation, CamOperationKind, CamSetup, CamTool, CamToolShape, Compensation, ContourSide, CutDirection,
     Height, HeightFrom, Orientation, OriginOn, StockMode, StockOffsetMode, StockPoint, StockPosition, WcsMode,
 };
-use solidcraft_engine::doc::cam::{CamHoleCycle, TraceSide};
+use solidcraft_engine::doc::cam::{CamHoleCycle, Surface3dMethod, TraceSide};
 use solidcraft_engine::doc::construct::GeoRef;
 
 use crate::dialogs_tool_library::{ToolFields, shown_feed, shown_len, tool_fields};
@@ -177,6 +177,8 @@ pub enum Op {
     Circular,
     Engrave,
     Chamfer,
+    /// A 3D operation over the bodies' surfaces.
+    Surface(Surface3dMethod),
 }
 
 impl Op {
@@ -194,6 +196,14 @@ impl Op {
         Op::Circular,
         Op::Engrave,
         Op::Chamfer,
+        Op::Surface(Surface3dMethod::Adaptive),
+        Op::Surface(Surface3dMethod::Pocket),
+        Op::Surface(Surface3dMethod::SteepShallow),
+        Op::Surface(Surface3dMethod::Parallel),
+        Op::Surface(Surface3dMethod::Contour),
+        Op::Surface(Surface3dMethod::Horizontal),
+        Op::Surface(Surface3dMethod::Spiral),
+        Op::Surface(Surface3dMethod::Radial),
     ];
 
     /// The kind `cam.operation.heights` takes for a new operation.
@@ -211,6 +221,12 @@ impl Op {
             Op::Circular => "circular",
             Op::Engrave => "engrave",
             Op::Chamfer => "chamfer",
+            Op::Surface(m) => match m {
+                Surface3dMethod::Pocket => "3d_pocket",
+                Surface3dMethod::Adaptive => "3d_adaptive",
+                Surface3dMethod::Contour => "3d_contour",
+                other => other.id(),
+            },
         }
     }
     fn command(self) -> &'static str {
@@ -227,6 +243,16 @@ impl Op {
             Op::Circular => "cam.2d.circular",
             Op::Engrave => "cam.2d.engrave",
             Op::Chamfer => "cam.2d.chamfer",
+            Op::Surface(m) => match m {
+                Surface3dMethod::Pocket => "cam.3d.pocket",
+                Surface3dMethod::Adaptive => "cam.3d.adaptive",
+                Surface3dMethod::Parallel => "cam.3d.parallel",
+                Surface3dMethod::Contour => "cam.3d.contour",
+                Surface3dMethod::SteepShallow => "cam.3d.steep_shallow",
+                Surface3dMethod::Horizontal => "cam.3d.horizontal",
+                Surface3dMethod::Radial => "cam.3d.radial",
+                Surface3dMethod::Spiral => "cam.3d.spiral",
+            },
         }
     }
     fn label(self) -> &'static str {
@@ -243,6 +269,11 @@ impl Op {
             Op::Circular => "Circular",
             Op::Engrave => "Engrave",
             Op::Chamfer => "2D Chamfer",
+            Op::Surface(m) => match m {
+                Surface3dMethod::Pocket => "3D Pocket Clearing",
+                Surface3dMethod::Adaptive => "3D Adaptive Clearing",
+                other => other.label(),
+            },
         }
     }
     fn of(kind: &CamOperationKind, tool: &CamTool) -> Op {
@@ -260,6 +291,7 @@ impl Op {
             CamOperationKind::Bore { .. } => Op::Bore,
             CamOperationKind::Circular { .. } => Op::Circular,
             CamOperationKind::Chamfer { .. } => Op::Chamfer,
+            CamOperationKind::Surface3d { method, .. } => Op::Surface(*method),
         }
     }
     /// Whether it works at a sketch's circles (picked as profiles) rather than outlines.
@@ -296,6 +328,10 @@ pub struct OperationForm {
     /// Contour: 0 outside, 1 inside, 2 on.
     pub side: usize,
     pub tabs: String,
+    /// 3D Parallel and Steep and Shallow: the passes' direction (degrees from X).
+    pub surface_angle: String,
+    /// 3D: Parallel's steepest, 3D Contour's shallowest, Steep and Shallow's threshold (degrees).
+    pub surface_slope: String,
     /// Drill's cycle: 0 one plunge, 1 peck, 2 a dwell at the bottom, 3 tapping, 4 boring, 5 chip
     /// breaking.
     pub peck: usize,
@@ -876,7 +912,8 @@ impl OpTab {
     /// The tabs an operation shows: a face cuts the whole stock, so it has no Geometry tab.
     pub fn of(op: Op) -> &'static [OpTab] {
         match op {
-            Op::Face => &[OpTab::Tool, OpTab::Heights, OpTab::Passes, OpTab::Linking],
+            // 3D operations cut the whole model too (a boundary comes later).
+            Op::Face | Op::Surface(_) => &[OpTab::Tool, OpTab::Heights, OpTab::Passes, OpTab::Linking],
             _ => &[OpTab::Tool, OpTab::Geometry, OpTab::Heights, OpTab::Passes, OpTab::Linking],
         }
     }
@@ -1023,7 +1060,7 @@ fn inputs(op: Op) -> Vec<SelInput> {
         ]
     };
     match op {
-        Op::Face => Vec::new(),
+        Op::Face | Op::Surface(_) => Vec::new(),
         op if op.at_circles() => vec![SelInput::new("ui.cam.circles", PROFILES, true)],
         _ => std::iter::once(SelInput::new("ui.cam.geometry", PROFILES | EDGES | FACES, true)).chain(positions()).collect(),
     }
@@ -1249,9 +1286,10 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         Some(CamOperationKind::Trace { depth, side, .. }) => (Some(*depth), None, if *side == TraceSide::Left { 1 } else { 2 }, 0, false),
         Some(CamOperationKind::Circular { depth, stepover, .. }) => (Some(*depth), *stepover, 0, 0, false),
         Some(CamOperationKind::Chamfer { side, .. }) => (None, None, usize::from(*side == ContourSide::Inside), 0, false),
+        Some(CamOperationKind::Surface3d { depth, stepover, .. }) => (*depth, *stepover, 0, 0, false),
         None => (
             match op {
-                Op::Face | Op::Chamfer => None,
+                Op::Face | Op::Chamfer | Op::Surface(_) => None,
                 Op::Drill | Op::Bore | Op::Circular => Some(5.0),
                 Op::Thread => Some(10.0),
                 Op::Trace => Some(1.0),
@@ -1382,6 +1420,14 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         stock_to_leave: existing.map(|o| shown_len(app, o.stock_to_leave)).unwrap_or_else(|| shown_len(app, 0.0)),
         side,
         tabs: tabs.to_string(),
+        surface_angle: match existing.map(|o| &o.kind) {
+            Some(CamOperationKind::Surface3d { angle, .. }) => format!("{angle}"),
+            _ => "0".into(),
+        },
+        surface_slope: match existing.map(|o| &o.kind) {
+            Some(CamOperationKind::Surface3d { slope: Some(s), .. }) => format!("{s}"),
+            _ => String::new(),
+        },
         peck: cycle,
         pitch: shown_len(app, pitch),
         dwell: format!("{dwell}"),
@@ -1455,6 +1501,37 @@ pub fn for_operation(app: &SolveApp, id: u64) -> Option<Dialog> {
 }
 
 pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, d: &mut Dialog) -> bool {
+    // PureCAD: the CAM forms' sections headed as Fusion's ("▾ Tool"), not "TOOL" with a rule.
+    crate::ui_kit::plain_sections(|| form_rows(app, ui, d))
+}
+
+/// The title Fusion gives a CAM form: its kind, and the name of what it edits, in capitals
+/// ("2D CONTOUR : 2D CONTOUR1", "SETUP : SETUP1").
+pub fn form_title(app: &SolveApp, d: &Dialog) -> Option<String> {
+    let Kind::Cam(c) = &d.kind else { return None };
+    let id = |key: &str| d.extra.get(key).and_then(Value::as_u64);
+    let (kind, name) = match c {
+        Cam::Operation(f) => {
+            let named = id("operation")
+                .and_then(|op| app.session.doc.cam.setups.iter().flat_map(|s| &s.operations).find(|o| o.id == op))
+                .map(|o| o.name.clone());
+            (app.tr_label(f.op.label()), named.or_else(|| Some(f.name.trim().to_string()).filter(|n| !n.is_empty())))
+        }
+        Cam::Setup(f) => {
+            let named = id("setup").and_then(|s| app.session.doc.cam.setup(s)).map(|s| s.name.clone());
+            (app.tr_label("Setup"), named.or_else(|| Some(f.name.trim().to_string()).filter(|n| !n.is_empty())))
+        }
+        Cam::Library(_) => return None,
+        other => (app.tr_label(other.title()), None),
+    };
+    let kind = kind.to_uppercase();
+    Some(match name {
+        Some(name) => format!("{kind} : {}", name.to_uppercase()),
+        None => kind,
+    })
+}
+
+fn form_rows(app: &mut SolveApp, ui: &mut egui::Ui, d: &mut Dialog) -> bool {
     // The setup's picks are drawn among its sections, so its rows take the whole dialog.
     if let Kind::Cam(Cam::Setup(f)) = &d.kind {
         let mut f = f.clone();
@@ -1491,21 +1568,29 @@ pub fn rows(app: &mut SolveApp, ui: &mut egui::Ui, d: &mut Dialog) -> bool {
 /// Passes, Linking), above their picks and rows: always a row of tabs, never folded into a list
 /// (`compact` clips a long name rather than turning the row into a dropdown).
 pub fn tab_strip(app: &SolveApp, ui: &mut egui::Ui, c: &mut Cam) {
-    let tabs = |ui: &mut egui::Ui, selected: &mut usize, labels: &[&str], targets: &[&str]| {
-        let config = crate::ui_kit::Segments { page_switch: true, compact: true, targets, ..Default::default() };
-        crate::ui_kit::segmented(ui, selected, labels, config);
-    };
+    use crate::ui_kit::FolderTab;
+    // Folder tabs, as Fusion's CAM forms: a setup's with their words, an operation's icons only
+    // (each names itself on hover).
     match c {
         Cam::Operation(f) => {
             let list = OpTab::of(f.op);
-            let labels: Vec<&str> =
-                list.iter().map(|t| if t.label().starts_with("ui.") { app.tr_by_id(t.label()) } else { app.tr_label(t.label()) }).collect();
-            let targets: Vec<&str> = list.iter().map(|t| t.icon()).collect();
-            tabs(ui, &mut f.tab, &labels, &targets);
+            let tabs: Vec<FolderTab<'_>> = list
+                .iter()
+                .map(|t| FolderTab {
+                    icon: t.icon(),
+                    label: if t.label().starts_with("ui.") { app.tr_by_id(t.label()) } else { app.tr_label(t.label()) },
+                    target: t.icon(),
+                })
+                .collect();
+            crate::ui_kit::folder_tabs(ui, &mut f.tab, &tabs, false);
         }
         Cam::Setup(f) => {
-            let labels = [app.tr_label("Setup"), app.tr_label("Stock"), app.tr_label("Post Process")];
-            tabs(ui, &mut f.tab, &labels, &["cam_tab_setup", "cam_tab_stock", "cam_tab_post"]);
+            let tabs = [
+                FolderTab { icon: "cam_setup", label: app.tr_label("Setup"), target: "cam_tab_setup" },
+                FolderTab { icon: "cam_stock_materials", label: app.tr_label("Stock"), target: "cam_tab_stock" },
+                FolderTab { icon: "cam_post", label: app.tr_label("Post Process"), target: "cam_tab_post" },
+            ];
+            crate::ui_kit::folder_tabs(ui, &mut f.tab, &tabs, true);
         }
         Cam::Library(_) | Cam::Pattern(_) | Cam::Manual(_) => {}
     }
@@ -1969,6 +2054,7 @@ fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm, 
         apply_user_defaults(ui.ctx(), f);
     }
     follow_tool(app, f);
+    crate::dialogs_cam_items::untested_notice(app, ui, f.op.command());
     // Every field but the Geometry tab's has its ⋮ menu (Fusion's).
     let menus = f.shown() != OpTab::Geometry;
     let enter =
@@ -2076,8 +2162,24 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                 } else if !matches!(f.op, Op::Drill | Op::Thread) {
                     choice_row(ui, "Direction", "cam_direction", &mut f.direction, &[app.tr_label("Climb"), app.tr_label("Conventional")]);
                 }
-                if matches!(f.op, Op::Face | Op::Pocket | Op::Adaptive | Op::Circular) {
+                if matches!(f.op, Op::Face | Op::Pocket | Op::Adaptive | Op::Circular | Op::Surface(_)) {
                     enter |= expr_row(ui, "Stepover", &mut f.stepover);
+                }
+                // 3D: the mesh's tolerance, the passes' direction and the slope that limits them.
+                if let Op::Surface(m) = f.op {
+                    enter |= expr_row(ui, "Tolerance", &mut f.tolerance);
+                    if matches!(m, Surface3dMethod::Parallel | Surface3dMethod::SteepShallow) {
+                        enter |= text_row(ui, "Pass Direction (degrees)", &mut f.surface_angle, "0").0;
+                    }
+                    let slope = match m {
+                        Surface3dMethod::Parallel => Some(("Steepest Slope (degrees)", "90")),
+                        Surface3dMethod::Contour => Some(("Shallowest Slope (degrees)", "0")),
+                        Surface3dMethod::SteepShallow => Some(("Threshold Slope (degrees)", "45")),
+                        _ => None,
+                    };
+                    if let Some((label, hint)) = slope {
+                        enter |= text_row(ui, label, &mut f.surface_slope, hint).0;
+                    }
                 }
                 match f.op {
                     Op::Drill => {
@@ -2583,7 +2685,20 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
     if matches!(f.op, Op::Face | Op::Pocket | Op::Adaptive | Op::Circular) {
         length_arg(app, &mut args, "stepover", "Stepover", &f.stepover)?;
     }
-    if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive | Op::Bore | Op::Circular | Op::Slot) {
+    if let Op::Surface(m) = f.op {
+        // Empty: the method's own stepover and slope.
+        if !f.stepover.trim().is_empty() {
+            length_arg(app, &mut args, "stepover", "Stepover", &f.stepover)?;
+        }
+        length_arg(app, &mut args, "tolerance", "Tolerance", &f.tolerance)?;
+        if matches!(m, Surface3dMethod::Parallel | Surface3dMethod::SteepShallow) {
+            number_arg::<f64>(app, &mut args, "angle", "Pass Direction (degrees)", f.surface_angle.trim())?;
+        }
+        if matches!(m, Surface3dMethod::Parallel | Surface3dMethod::Contour | Surface3dMethod::SteepShallow) && !f.surface_slope.trim().is_empty() {
+            number_arg::<f64>(app, &mut args, "slope", "Slope (degrees)", f.surface_slope.trim())?;
+        }
+    }
+    if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive | Op::Bore | Op::Circular | Op::Slot | Op::Surface(_)) {
         if f.more.stock_to_leave {
             length_arg(app, &mut args, "stock_to_leave", "Radial Stock to Leave", &f.stock_to_leave)?;
         } else {

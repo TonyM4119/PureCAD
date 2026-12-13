@@ -1160,6 +1160,98 @@ pub enum CamOperationKind {
         #[serde(default)]
         tip_offset: f64,
     },
+    /// A 3D toolpath over the bodies' surfaces (PureCAD). Cut against the bodies' mesh within the
+    /// operation's tolerance, as Fusion's 3D operations are: the one place CAM decides with a mesh
+    /// (`xtask/src/mesh_decisions.rs`, `crates/engine/src/cmd/cam_surface.rs`).
+    Surface3d {
+        method: Surface3dMethod,
+        /// The distance between passes (mm); none: the method's default for the tool.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stepover: Option<f64>,
+        /// Parallel and Steep and Shallow: the passes' direction (degrees from work X).
+        #[serde(default, skip_serializing_if = "is_zero")]
+        angle: f64,
+        /// Parallel: cut only where the surface is at most this steep; 3D Contour: only where it
+        /// is at least this steep; Steep and Shallow: where waterlines give way to passes (degrees
+        /// from the horizontal).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        slope: Option<f64>,
+        /// Radial and Spiral: the center in work X and Y; none: the middle of the bodies.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        center: Option<[f64; 2]>,
+        /// How far under the stock's top; none: down to the bodies' bottom.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        depth: Option<f64>,
+    },
+}
+
+/// The ways a 3D operation runs over the bodies' surfaces.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Surface3dMethod {
+    /// 3D Pocket: levels of offset loops, clearing the stock down round the bodies.
+    #[default]
+    Pocket,
+    /// 3D Adaptive: levels cleared at a steady engagement.
+    Adaptive,
+    /// Parallel: passes back and forth over the surface.
+    Parallel,
+    /// 3D Contour: waterlines round the walls.
+    Contour,
+    /// Steep and Shallow: waterlines on steep walls, passes on shallow areas.
+    SteepShallow,
+    /// Horizontal: the flat floors only.
+    Horizontal,
+    /// Radial: rays out from a center.
+    Radial,
+    /// Spiral: one pass round and out from a center.
+    Spiral,
+}
+
+impl Surface3dMethod {
+    pub const ALL: &[Surface3dMethod] = &[
+        Surface3dMethod::Pocket,
+        Surface3dMethod::Adaptive,
+        Surface3dMethod::Parallel,
+        Surface3dMethod::Contour,
+        Surface3dMethod::SteepShallow,
+        Surface3dMethod::Horizontal,
+        Surface3dMethod::Radial,
+        Surface3dMethod::Spiral,
+    ];
+
+    /// Its id in commands and saved designs.
+    pub fn id(self) -> &'static str {
+        match self {
+            Surface3dMethod::Pocket => "pocket",
+            Surface3dMethod::Adaptive => "adaptive",
+            Surface3dMethod::Parallel => "parallel",
+            Surface3dMethod::Contour => "contour",
+            Surface3dMethod::SteepShallow => "steep_shallow",
+            Surface3dMethod::Horizontal => "horizontal",
+            Surface3dMethod::Radial => "radial",
+            Surface3dMethod::Spiral => "spiral",
+        }
+    }
+
+    /// The name operations of it are given ("Parallel1").
+    pub fn label(self) -> &'static str {
+        match self {
+            Surface3dMethod::Pocket => "3D Pocket",
+            Surface3dMethod::Adaptive => "3D Adaptive",
+            Surface3dMethod::Parallel => "Parallel",
+            Surface3dMethod::Contour => "3D Contour",
+            Surface3dMethod::SteepShallow => "Steep and Shallow",
+            Surface3dMethod::Horizontal => "Horizontal",
+            Surface3dMethod::Radial => "Radial",
+            Surface3dMethod::Spiral => "Spiral",
+        }
+    }
+
+    /// Whether it roughs (a flat end mill, clearing levels) rather than finishes (a ball).
+    pub fn roughs(self) -> bool {
+        matches!(self, Surface3dMethod::Pocket | Surface3dMethod::Adaptive | Surface3dMethod::Horizontal)
+    }
 }
 
 fn is_false(b: &bool) -> bool {
@@ -1227,6 +1319,7 @@ impl CamOperationKind {
             CamOperationKind::Slot { .. } => "slot",
             CamOperationKind::Trace { .. } => "trace",
             CamOperationKind::Chamfer { .. } => "chamfer",
+            CamOperationKind::Surface3d { .. } => "surface3d",
         }
     }
 
@@ -1288,7 +1381,7 @@ impl CamOperationKind {
             | CamOperationKind::Thread { depth, .. }
             | CamOperationKind::Slot { depth, .. }
             | CamOperationKind::Trace { depth, .. } => Some(depth),
-            CamOperationKind::Face { .. } | CamOperationKind::Chamfer { .. } => None,
+            CamOperationKind::Face { .. } | CamOperationKind::Chamfer { .. } | CamOperationKind::Surface3d { .. } => None,
         }
     }
 }

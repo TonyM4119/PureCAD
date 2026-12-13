@@ -2295,6 +2295,19 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
                 K::Trace { .. } if o.tool.shape == Shape::VBit => "cam_engrave",
                 K::Trace { .. } => "cam_trace",
                 K::Chamfer { .. } => "cam_2d_chamfer",
+                K::Surface3d { method, .. } => {
+                    use solidcraft_engine::doc::cam::Surface3dMethod as M;
+                    match method {
+                        M::Pocket => "cam_3d_pocket",
+                        M::Adaptive => "cam_3d_adaptive",
+                        M::Parallel => "cam_parallel",
+                        M::Contour => "cam_3d_contour",
+                        M::SteepShallow => "cam_steep_shallow",
+                        M::Horizontal => "cam_horizontal",
+                        M::Radial => "cam_radial",
+                        M::Spiral => "cam_spiral",
+                    }
+                }
             };
             let shape = match o.tool.shape {
                 Shape::FlatEndMill => "flat",

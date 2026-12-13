@@ -33,6 +33,20 @@ pub struct ManualForm {
     pub before: usize,
 }
 
+/// The operations someone has cut with on a machine (their dialog ids, as `Op::command`):
+/// every other CAM form says it is untested. Empty until the first air-cut is reported.
+pub const PROVEN: &[&str] = &[];
+
+/// The caution at the top of a CAM form whose operation nobody has cut with yet.
+pub fn untested_notice(app: &SolveApp, ui: &mut egui::Ui, command: &str) {
+    if PROVEN.contains(&command) {
+        return;
+    }
+    crate::ui_kit::row(ui, app.tr_label("Untested"), |ui| {
+        ui.colored_label(solidcraft_theme::Tokens::get().warning, app.tr_label("Not proven on a machine yet: Simulate and air-cut first"))
+    });
+}
+
 /// The setup picked in the browser, else the last.
 fn picked_setup(app: &SolveApp) -> Option<u64> {
     app.manufacture.picked.as_ref().map(|(id, _)| *id).or_else(|| app.session.doc.cam.setups.last().map(|s| s.id))
@@ -66,6 +80,7 @@ pub fn manual_form(app: &SolveApp) -> ManualForm {
 }
 
 pub fn pattern_rows(app: &SolveApp, ui: &mut egui::Ui, f: &mut PatternForm) -> bool {
+    untested_notice(app, ui, "cam.pattern.new");
     let mut enter = false;
     crate::ui_kit::section(ui, "cam_pattern_operations", app.tr_label("Operations"), true, |ui| {
         if f.operations.is_empty() {
@@ -96,6 +111,7 @@ pub fn pattern_rows(app: &SolveApp, ui: &mut egui::Ui, f: &mut PatternForm) -> b
 }
 
 pub fn manual_rows(app: &SolveApp, ui: &mut egui::Ui, f: &mut ManualForm) -> bool {
+    untested_notice(app, ui, "cam.manual_nc");
     let enter = crate::ui_kit::text_row(ui, app.tr_label("Name"), &mut f.name, app.tr_label("Manual NC")).0;
     let id = ui.scope_id().with("cam_manual_code");
     let response = crate::ui_kit::multiline_text_field(ui, app.tr_label("Code"), id, &mut f.code);

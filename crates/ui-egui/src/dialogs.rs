@@ -7519,7 +7519,9 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let fixed_width = manager && !chart_rule;
     let grow_key = egui::Id::unique(("sc_dialog_label_grow", raw_title));
     let label_grow = ctx.data(|data| data.get_temp::<f32>(grow_key)).unwrap_or(0.0).min((vp.width() - t.space_24 - card_width(&d)).max(0.0));
-    let panel = crate::ui_kit::Panel::new(&heading, egui::Id::unique(("sc_dialog", title_of(&d))), anchor, drag_bounds, side, frame);
+    // PureCAD: CAM forms put OK before Cancel, both plain, as Fusion's.
+    let panel = crate::ui_kit::Panel::new(&heading, egui::Id::unique(("sc_dialog", title_of(&d))), anchor, drag_bounds, side, frame)
+        .ok_first(matches!(d.kind, Kind::Cam(ref c) if !matches!(c, crate::dialogs_manufacture::Cam::Library(_))));
     let max_width = (docked.x - drag_bounds.left()).max(crate::frame::DIALOG_MIN_W);
     // The configuration table's card is resized by its edges, like the Parameters card (T-693).
     // PureCAD's Tool Library too, starting at a height of its own rather than the view's.
@@ -7563,6 +7565,8 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let icon = spec.as_ref().map_or("", |s| s.icon);
     let label = spec.as_ref().map_or(heading.as_str(), |s| tr(s.label));
     let label = if d.editing.is_some() { heading.as_str() } else { label };
+    let cam_title = crate::dialogs_manufacture::form_title(app, &d);
+    let label = cam_title.as_deref().unwrap_or(label);
     let header = ToolHeader { icon, title: label };
     let host = ToolHost::new(panel, header, actions, drag_key, moved, docked);
     let window = host.panel.window(ctx);

@@ -41,6 +41,7 @@ pub(crate) mod browser;
 pub use browser::camera_of as named_view_camera;
 mod cam;
 mod cam_chains;
+mod cam_surface;
 mod cam_ui;
 mod cell_grid;
 pub(crate) mod clearance;

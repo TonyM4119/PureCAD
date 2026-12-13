@@ -193,6 +193,15 @@ pub fn holes(walls: &[Wall]) -> Vec<Hole> {
     out
 }
 
+/// A body's mesh in work coordinates, for CAM's 3D toolpaths and stock comparison (PureCAD's
+/// one mesh exception for model decisions): each position put in the work frame.
+pub fn work_points(frame: &WorkFrame, positions: &[Vec3]) -> Vec<[f64; 3]> {
+    positions
+        .iter()
+        .map(|p| frame.to_work([p.x, p.y, p.z]))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

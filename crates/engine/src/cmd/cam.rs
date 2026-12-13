@@ -15,7 +15,7 @@ use solidcraft_doc::cam::{
     CamRadialPasses, CamSetup, CamTabs, CamTool, CamToolShape, ChainExtension, ChainLoops, ChainSide, Compensation, ContourSide, CutDirection,
     Height, HeightFrom, HighFeedMode, OriginOn, StockMode, StockOffsetMode, StockPoint, StockPosition, WcsMode,
 };
-use solidcraft_doc::cam::{CamHoleCycle, CamManualNc, CamPattern, TraceSide};
+use solidcraft_doc::cam::{CamHoleCycle, CamManualNc, CamPattern, Surface3dMethod, TraceSide};
 use solidcraft_doc::cam_outline::WorkPlane as Plane;
 use solidcraft_doc::construct::GeoRef;
 use solidcraft_doc::{ProfileSel, SolvedSketch};
@@ -58,6 +58,13 @@ const COPY: TypedContract<LibraryCopy> = TypedContract::new();
 const MAX_LIBRARIES: usize = 200;
 /// Tools a library may hold.
 const MAX_TOOLS: usize = 1000;
+
+/// The 3D operations' parameters.
+const SURFACE_PARAMS: &str = "setup?: id; tool_diameter?: mm (a flat end mill roughing, a ball end mill finishing); depth?: mm under the \
+     stock's top (none: to the bodies' bottom); stepover?: mm; angle?: Parallel's and Steep and Shallow's passes (degrees from X); \
+     slope?: Parallel's steepest, 3D Contour's shallowest, Steep and Shallow's threshold (degrees); center?: [x, y] (Radial, Spiral); \
+     tolerance?: mm (the bodies are meshed within it); and the other operations' tool, heights and passes parameters → operation: id, \
+     setup: id. Cut against a mesh of the bodies, as Fusion's 3D operations are";
 
 const OP_PARAMS: &str = "setup?: id (default the last setup); name?; tool_diameter?: mm (default 6, a drill 5); tool_number?; flutes?; \
                          flute_length?: mm; rpm?; feed?: mm/min; plunge_feed?: mm/min; step_down?: mm; stock_to_leave?: mm; sketch?: id; \
@@ -233,6 +240,46 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("cam_2d_chamfer")
         .contract(&OPERATION)
         .params(OP_PARAMS),
+    CommandSpec::new("cam.3d.adaptive", "3D Adaptive Clearing", crate::checked!("cam.3d.adaptive", adaptive3d_new))
+        .at(MILLING, "3D")
+        .icon("cam_3d_adaptive")
+        .contract(&OPERATION)
+        .params(SURFACE_PARAMS),
+    CommandSpec::new("cam.3d.pocket", "3D Pocket Clearing", crate::checked!("cam.3d.pocket", pocket3d_new))
+        .at(MILLING, "3D")
+        .icon("cam_3d_pocket")
+        .contract(&OPERATION)
+        .params(SURFACE_PARAMS),
+    CommandSpec::new("cam.3d.steep_shallow", "Steep and Shallow", crate::checked!("cam.3d.steep_shallow", steep_shallow_new))
+        .at(MILLING, "3D")
+        .icon("cam_steep_shallow")
+        .contract(&OPERATION)
+        .params(SURFACE_PARAMS),
+    CommandSpec::new("cam.3d.parallel", "Parallel", crate::checked!("cam.3d.parallel", parallel_new))
+        .at(MILLING, "3D")
+        .icon("cam_parallel")
+        .contract(&OPERATION)
+        .params(SURFACE_PARAMS),
+    CommandSpec::new("cam.3d.contour", "3D Contour", crate::checked!("cam.3d.contour", contour3d_new))
+        .at(MILLING, "3D")
+        .icon("cam_3d_contour")
+        .contract(&OPERATION)
+        .params(SURFACE_PARAMS),
+    CommandSpec::new("cam.3d.horizontal", "Horizontal", crate::checked!("cam.3d.horizontal", horizontal_new))
+        .at(MILLING, "3D")
+        .icon("cam_horizontal")
+        .contract(&OPERATION)
+        .params(SURFACE_PARAMS),
+    CommandSpec::new("cam.3d.spiral", "Spiral", crate::checked!("cam.3d.spiral", spiral_new))
+        .at(MILLING, "3D")
+        .icon("cam_spiral")
+        .contract(&OPERATION)
+        .params(SURFACE_PARAMS),
+    CommandSpec::new("cam.3d.radial", "Radial", crate::checked!("cam.3d.radial", radial_new))
+        .at(MILLING, "3D")
+        .icon("cam_radial")
+        .contract(&OPERATION)
+        .params(SURFACE_PARAMS),
     CommandSpec::new("cam.drill", "Drill", crate::checked!("cam.drill", drill_new))
         .at(MILLING, "DRILLING")
         .icon("cam_drill")
@@ -1137,6 +1184,7 @@ enum Kind {
     Circular,
     Engrave,
     Chamfer,
+    Surface(Surface3dMethod),
 }
 
 impl Kind {
@@ -1154,6 +1202,14 @@ impl Kind {
         ("circular", Kind::Circular),
         ("engrave", Kind::Engrave),
         ("chamfer", Kind::Chamfer),
+        ("3d_pocket", Kind::Surface(Surface3dMethod::Pocket)),
+        ("3d_adaptive", Kind::Surface(Surface3dMethod::Adaptive)),
+        ("parallel", Kind::Surface(Surface3dMethod::Parallel)),
+        ("3d_contour", Kind::Surface(Surface3dMethod::Contour)),
+        ("steep_shallow", Kind::Surface(Surface3dMethod::SteepShallow)),
+        ("horizontal", Kind::Surface(Surface3dMethod::Horizontal)),
+        ("radial", Kind::Surface(Surface3dMethod::Radial)),
+        ("spiral", Kind::Surface(Surface3dMethod::Spiral)),
     ];
 
     /// Whether it works at a sketch's circles rather than its profiles.
@@ -1198,6 +1254,30 @@ fn engrave_new(s: &mut Session, p: &Value) -> Result<Value> {
 fn chamfer_new(s: &mut Session, p: &Value) -> Result<Value> {
     operation_new(s, p, "cam.2d.chamfer", Kind::Chamfer)
 }
+fn pocket3d_new(s: &mut Session, p: &Value) -> Result<Value> {
+    operation_new(s, p, "cam.3d.pocket", Kind::Surface(Surface3dMethod::Pocket))
+}
+fn adaptive3d_new(s: &mut Session, p: &Value) -> Result<Value> {
+    operation_new(s, p, "cam.3d.adaptive", Kind::Surface(Surface3dMethod::Adaptive))
+}
+fn parallel_new(s: &mut Session, p: &Value) -> Result<Value> {
+    operation_new(s, p, "cam.3d.parallel", Kind::Surface(Surface3dMethod::Parallel))
+}
+fn contour3d_new(s: &mut Session, p: &Value) -> Result<Value> {
+    operation_new(s, p, "cam.3d.contour", Kind::Surface(Surface3dMethod::Contour))
+}
+fn steep_shallow_new(s: &mut Session, p: &Value) -> Result<Value> {
+    operation_new(s, p, "cam.3d.steep_shallow", Kind::Surface(Surface3dMethod::SteepShallow))
+}
+fn horizontal_new(s: &mut Session, p: &Value) -> Result<Value> {
+    operation_new(s, p, "cam.3d.horizontal", Kind::Surface(Surface3dMethod::Horizontal))
+}
+fn radial_new(s: &mut Session, p: &Value) -> Result<Value> {
+    operation_new(s, p, "cam.3d.radial", Kind::Surface(Surface3dMethod::Radial))
+}
+fn spiral_new(s: &mut Session, p: &Value) -> Result<Value> {
+    operation_new(s, p, "cam.3d.spiral", Kind::Surface(Surface3dMethod::Spiral))
+}
 
 fn operation_new(s: &mut Session, p: &Value, cmd: &str, kind: Kind) -> Result<Value> {
     let r: OperationParams = crate::schema::read(cmd, p)?;
@@ -1235,6 +1315,12 @@ fn new_operation(s: &mut Session, cmd: &str, kind: Kind, r: &OperationParams, pr
             let mut t = CamTool::end_mill(number, diameter);
             t.shape = CamToolShape::VBit;
             t.extra.tip_angle = Some(90.0);
+            t
+        }
+        // 3D finishing: a ball end mill.
+        Kind::Surface(m) if !m.roughs() => {
+            let mut t = CamTool::end_mill(number, diameter);
+            t.shape = CamToolShape::BallEndMill;
             t
         }
         _ => CamTool::end_mill(number, diameter),
@@ -1282,17 +1368,22 @@ fn new_operation(s: &mut Session, cmd: &str, kind: Kind, r: &OperationParams, pr
         Kind::Bore => CamOperationKind::Bore { sketch: sketch()?, depth: depth(5.0)?, pitch: None },
         Kind::Circular => CamOperationKind::Circular { sketch: sketch()?, depth: depth(5.0)?, boss: false, stepover: None },
         Kind::Chamfer => CamOperationKind::Chamfer { geometry: geometry(s)?, side: ContourSide::Outside, width: 0.5, tip_offset: 0.1 },
+        Kind::Surface(method) => CamOperationKind::Surface3d {
+            method,
+            stepover: None,
+            angle: 0.0,
+            slope: None,
+            center: None,
+            depth: r.depth.map(|d| length(cmd, "depth", d, 0.0, 1000.0)).transpose()?,
+        },
     };
     let id = if preview { 0 } else { s.doc_mut().allocate_id()? };
-    // Counted by name: an engraving is a trace underneath, but numbered apart from the traces.
+    // Counted by name too: an engraving is a trace underneath, and the 3D methods one kind, but
+    // each is numbered apart.
     let base = if kind == Kind::Engrave { "Engrave" } else { default_name(&op_kind) };
-    let engrave = kind == Kind::Engrave;
-    let count = setup
-        .operations
-        .iter()
-        .filter(|o| std::mem::discriminant(&o.kind) == std::mem::discriminant(&op_kind) && o.name.starts_with("Engrave") == engrave)
-        .count()
-        + 1;
+    let count =
+        setup.operations.iter().filter(|o| std::mem::discriminant(&o.kind) == std::mem::discriminant(&op_kind) && o.name.starts_with(base)).count()
+            + 1;
     let name = format!("{base}{count}");
     let mut op = CamOperation {
         id,
@@ -1324,6 +1415,7 @@ fn default_name(kind: &CamOperationKind) -> &'static str {
         CamOperationKind::Slot { .. } => "Slot",
         CamOperationKind::Trace { .. } => "Trace",
         CamOperationKind::Chamfer { .. } => "2D Chamfer",
+        CamOperationKind::Surface3d { method, .. } => method.label(),
     }
 }
 
@@ -1707,10 +1799,11 @@ fn apply_operation(s: &Session, cmd: &str, op: &mut CamOperation, r: &OperationP
             CamOperationKind::Face { stepover, .. }
             | CamOperationKind::Pocket { stepover, .. }
             | CamOperationKind::Adaptive { stepover, .. }
-            | CamOperationKind::Circular { stepover, .. } => {
+            | CamOperationKind::Circular { stepover, .. }
+            | CamOperationKind::Surface3d { stepover, .. } => {
                 *stepover = v;
             }
-            _ => return Err(bad(cmd, "`stepover` is for face, pocket, adaptive and circular operations")),
+            _ => return Err(bad(cmd, "`stepover` is for face, pocket, adaptive, circular and 3D operations")),
         }
     }
     if let Some(side) = &r.side {
@@ -1858,6 +1951,29 @@ fn apply_round_and_edge(cmd: &str, op: &mut CamOperation, r: &OperationParams) -
                 *tip_offset = length(cmd, "tip_offset", v, 0.0, 100.0)?;
             }
         }
+        CamOperationKind::Surface3d { angle, slope, center, depth, .. } => {
+            if let Some(v) = r.angle {
+                if !(v.is_finite() && (-360.0..=360.0).contains(&v)) {
+                    return Err(bad(cmd, "`angle` must be -360 to 360 degrees"));
+                }
+                *angle = v;
+            }
+            if let Some(v) = r.slope {
+                if !(v.is_finite() && (0.0..=90.0).contains(&v)) {
+                    return Err(bad(cmd, "`slope` must be 0 to 90 degrees"));
+                }
+                *slope = Some(v);
+            }
+            if let Some(c) = r.center {
+                if !c.iter().all(|v| v.is_finite() && v.abs() <= 1e6) {
+                    return Err(bad(cmd, "`center` must be two numbers within a kilometre"));
+                }
+                *center = Some(c);
+            }
+            if let Some(v) = r.depth {
+                *depth = Some(length(cmd, "depth", v, 0.0, 1000.0)?);
+            }
+        }
         _ => {}
     }
     let only =
@@ -1868,6 +1984,8 @@ fn apply_round_and_edge(cmd: &str, op: &mut CamOperation, r: &OperationParams) -
     only(r.left_hand.is_some() && !matches!(k, CamOperationKind::Thread { .. }), "left_hand", "threads and taps")?;
     only(r.boss.is_some() && !matches!(k, CamOperationKind::Circular { .. }), "boss", "circular operations")?;
     only((r.width.is_some() || r.tip_offset.is_some()) && !matches!(k, CamOperationKind::Chamfer { .. }), "width", "chamfers")?;
+    let surface = matches!(k, CamOperationKind::Surface3d { .. });
+    only((r.angle.is_some() || r.slope.is_some() || r.center.is_some()) && !surface, "angle, slope and center", "3D operations")?;
     Ok(())
 }
 
@@ -3078,6 +3196,8 @@ pub(crate) fn resolve_heights(
         | CamOperationKind::Thread { depth, .. }
         | CamOperationKind::Slot { depth, .. }
         | CamOperationKind::Trace { depth, .. } => stock_top - depth,
+        // 3D: down to the bodies' bottom, or as deep as asked.
+        CamOperationKind::Surface3d { depth, .. } => depth.map_or(frame.model.0[2], |d| stock_top - d),
     };
     // A chamfer's bottom is where its tip goes, whatever the bottom height says.
     let bottom = if matches!(op.kind, CamOperationKind::Chamfer { .. }) { by_depth } else { at(op.heights.bottom, by_depth, retract, top)? };
@@ -3658,6 +3778,90 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
                 direction,
             };
             cam::ops::chamfer(&chamfer, &tool).map_err(fail)
+        }
+        // 3D: over the bodies' mesh within the tolerance (`cam_surface`).
+        CamOperationKind::Surface3d { method, stepover, angle, slope, center, .. } => {
+            use solidcraft_doc::cam::Surface3dMethod as M;
+            let surface = super::cam_surface::surface(s, cmd, setup, frame, tolerance)?;
+            let stock_to_leave = op.stock_to_leave;
+            let raster = |max_slope: Option<f64>| cam::ops::RasterOp {
+                boundary: None,
+                angle: *angle,
+                stepover: *stepover,
+                max_slope,
+                top,
+                bottom,
+                heights,
+                stock_to_leave,
+                cutting,
+                tolerance: Some(tolerance),
+            };
+            let round = cam::ops::RoundFinishOp {
+                center: *center,
+                inner_radius: 0.0,
+                outer_radius: None,
+                stepover: *stepover,
+                max_slope: None,
+                top,
+                bottom,
+                heights,
+                stock_to_leave,
+                cutting,
+                tolerance: Some(tolerance),
+            };
+            let rough = |adaptive: Option<cam::ops::Adaptive>| -> Result<cam::ops::Roughing3dOp> {
+                Ok(cam::ops::Roughing3dOp {
+                    boundary: None,
+                    stepover: *stepover,
+                    direction,
+                    depths: depths()?,
+                    heights,
+                    stock_to_leave,
+                    cutting,
+                    entry,
+                    adaptive,
+                    tolerance: Some(tolerance),
+                })
+            };
+            match method {
+                M::Pocket => cam::ops::roughing(&rough(None)?, &surface, &tool),
+                M::Adaptive => cam::ops::roughing(&rough(Some(cam::ops::Adaptive { max_engagement: 45.0 }))?, &surface, &tool),
+                M::Parallel => cam::ops::raster(&raster(*slope), &surface, &tool),
+                M::Horizontal => cam::ops::horizontal(&raster(None), &surface, &tool),
+                M::Contour => cam::ops::waterline(
+                    &cam::ops::WaterlineOp {
+                        boundary: None,
+                        depths: depths()?,
+                        heights,
+                        min_slope: *slope,
+                        stock_to_leave,
+                        direction,
+                        cutting,
+                        tolerance: Some(tolerance),
+                    },
+                    &surface,
+                    &tool,
+                ),
+                M::SteepShallow => cam::ops::steep_and_shallow(
+                    &cam::ops::SteepShallowOp {
+                        boundary: None,
+                        threshold: slope.unwrap_or(45.0),
+                        angle: *angle,
+                        stepover: *stepover,
+                        depths: depths()?,
+                        heights,
+                        stock_to_leave,
+                        direction,
+                        cutting,
+                        tolerance: Some(tolerance),
+                    },
+                    &surface,
+                    &tool,
+                ),
+                M::Radial => cam::ops::radial(&round, &surface, &tool),
+                M::Spiral => cam::ops::spiral(&round, &surface, &tool),
+            }
+            .map_err(fail)
         }
     };
     // Rapids down end at the feed height: the tool comes down fast to it and feeds in from there

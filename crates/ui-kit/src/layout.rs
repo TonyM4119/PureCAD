@@ -632,6 +632,21 @@ fn paint_section_heading(ui: &Ui, title: &str, rect: egui::Rect) {
     solidcraft_ui_registry::publish_rect(&format!("dialog:heading:{title}"), rect);
 }
 
+thread_local! {
+    /// Section headings drawn plainly: the title as written, bold in the text colour, no rule
+    /// ([`plain_sections`]).
+    static PLAIN_SECTIONS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Draws `add` with plain section headings (PureCAD's CAM forms, as Fusion's): "▾ Tool" bold in
+/// the text colour, not upper case and dim with a rule after it. Tokens: `font_label, form_ink`.
+pub fn plain_sections<R>(add: impl FnOnce() -> R) -> R {
+    let before = PLAIN_SECTIONS.with(|p| p.replace(true));
+    let out = add();
+    PLAIN_SECTIONS.with(|p| p.set(before));
+    out
+}
+
 pub fn section<R>(ui: &mut Ui, id: impl egui::AsIdSalt, title: &str, default_open: bool, add: impl FnOnce(&mut Ui) -> R) -> Option<R> {
     section_count(ui, id, title, default_open, None::<usize>, add)
 }
@@ -863,12 +878,17 @@ fn section_with_key_and_badge<R>(
     );
     super::disclosure(ui.painter(), icon_rect.center(), open, t.form_dim);
     let text_rect = egui::Rect::from_min_max(egui::pos2((icon_rect.right() + t.form_gap_y).min(rect.right()), rect.top()), rect.max);
-    let caption = solidcraft_ui_text::tr_label(title).to_uppercase();
+    let plain = PLAIN_SECTIONS.with(std::cell::Cell::get);
+    let caption = if plain { solidcraft_ui_text::tr_label(title).to_owned() } else { solidcraft_ui_text::tr_label(title).to_uppercase() };
+    let (caption_font, caption_ink) =
+        if plain { (crate::type_face::bold(t.font_label), t.form_ink) } else { (crate::type_face::semibold(t.font_caption), t.form_dim) };
     let badge_value = count;
     let badge_width = badge_value.as_ref().map_or(0.0, |value| label_width(ui, value) + t.space_12);
     let reserved = if badge_value.is_some() { badge_width + t.space_12 } else { 0.0 };
-    let mut format = egui::TextFormat::simple(crate::type_face::semibold(t.font_caption), t.form_dim);
-    format.extra_letter_spacing = t.font_caption * t.font_section_tracking;
+    let mut format = egui::TextFormat::simple(caption_font.clone(), caption_ink);
+    if !plain {
+        format.extra_letter_spacing = t.font_caption * t.font_section_tracking;
+    }
     let title_width = ui
         .fonts_mut(|fonts| fonts.layout_job(egui::text::LayoutJob::single_section(caption.clone(), format)))
         .size()
@@ -876,7 +896,7 @@ fn section_with_key_and_badge<R>(
         .ceil()
         .min((text_rect.width() - reserved).max(0.0));
     let title_rect = egui::Rect::from_min_max(text_rect.min, egui::pos2(text_rect.left() + title_width, text_rect.bottom()));
-    paint_text(ui, title_rect, &caption, crate::type_face::semibold(t.font_caption), t.form_dim, true);
+    paint_text(ui, title_rect, &caption, caption_font, caption_ink, true);
     let mut rule_left = title_rect.right() + t.space_12;
     let mut rule_right = rect.right();
     if let Some(value) = badge_value {
@@ -898,7 +918,7 @@ fn section_with_key_and_badge<R>(
             rule_left = badge.right() + t.space_12;
         }
     }
-    if rule_left < rule_right {
+    if rule_left < rule_right && !plain {
         t.secondary_hline(ui.painter(), rule_left..=rule_right, rect.center().y, t.dialog_rule);
     }
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::DisclosureTriangle, ui.is_enabled(), open, solidcraft_ui_text::tr_label(title)));

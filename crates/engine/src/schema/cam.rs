@@ -239,6 +239,22 @@ pub struct OperationParams {
     /// cylindrical faces along the setup's Z), in place of a sketch's circles.
     #[serde(default)]
     pub hole_diameter: Option<f64>,
+    /// 3D Parallel and Steep and Shallow: the passes' direction (degrees from work X).
+    #[serde(default)]
+    pub angle: Option<f64>,
+    /// 3D: Parallel's steepest, 3D Contour's shallowest, Steep and Shallow's threshold slope
+    /// (degrees from the horizontal).
+    #[serde(default)]
+    pub slope: Option<f64>,
+    /// 3D Radial and Spiral: the center in work X and Y.
+    #[serde(default)]
+    pub center: Option<[f64; 2]>,
+    /// Drill: each peck shorter than the last by this much (mm).
+    #[serde(default)]
+    pub peck_reduction: Option<f64>,
+    /// Drill: the shortest peck once reduced (mm).
+    #[serde(default)]
+    pub min_peck: Option<f64>,
     /// Drill: the pause at the bottom of each hole (seconds) of a dwell or bore cycle.
     #[serde(default)]
     pub dwell: Option<f64>,
