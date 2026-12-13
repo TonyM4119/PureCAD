@@ -1183,10 +1183,11 @@ fn a_tool_keeps_its_presets_and_its_holder_is_checked() {
     bad["holder"]["diameter"] = json!(-1);
     assert!(s.execute("cam.tool.put", &json!({"tool": bad})).is_err());
     // 4 mm deep with the tool (3 mm of flutes) 3 mm out of a holder wider than it: the holder
-    // runs into the stock.
+    // would run into the stock.
     let profile = rect_profile(&s, sketch);
     run(&mut s, "cam.2d.contour", json!({"sketch": sketch, "profiles": [profile], "depth": 4, "library_tool": 30, "step_down": 1}));
     let g = run(&mut s, "cam.generate", json!({}));
-    let warning = g["operations"][0]["warning"].as_str().unwrap_or_default();
-    assert!(warning.contains("holder"), "{g}");
+    // A cut deeper than the tool sticks out is refused, naming the holder.
+    let error = g["operations"][0]["error"].as_str().unwrap_or_default();
+    assert!(error.contains("holder"), "{g}");
 }
