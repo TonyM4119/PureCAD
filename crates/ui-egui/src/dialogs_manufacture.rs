@@ -292,7 +292,8 @@ pub struct OperationForm {
     /// Contour: 0 outside, 1 inside, 2 on.
     pub side: usize,
     pub tabs: String,
-    /// Drill's cycle: 0 one plunge, 1 peck, 2 a dwell at the bottom, 3 tapping, 4 boring.
+    /// Drill's cycle: 0 one plunge, 1 peck, 2 a dwell at the bottom, 3 tapping, 4 boring, 5 chip
+    /// breaking.
     pub peck: usize,
     /// A tap's or a thread's pitch, or a bore's helix pitch (as typed).
     pub pitch: String,
@@ -1263,6 +1264,7 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         Some(CamOperationKind::Drill { cycle: CamHoleCycle::Dwell { .. }, .. }) => 2,
         Some(CamOperationKind::Drill { cycle: CamHoleCycle::Tap { .. }, .. }) => 3,
         Some(CamOperationKind::Drill { cycle: CamHoleCycle::Bore { .. }, .. }) => 4,
+        Some(CamOperationKind::Drill { cycle: CamHoleCycle::ChipBreak, .. }) => 5,
         _ => usize::from(peck),
     };
     let pitch = match kind {
@@ -2077,6 +2079,7 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                             app.tr_label("Spot drilling (dwell)"),
                             app.tr_label("Tapping"),
                             app.tr_label("Boring and reaming"),
+                            app.tr_label("Chip-break drilling"),
                         ];
                         choice_row(ui, "Cycle", "cam_cycle", &mut f.peck, &cycles);
                         if matches!(f.peck, 2 | 4) {
@@ -2584,7 +2587,7 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
     }
     if f.op == Op::Drill {
         args.insert("peck".into(), json!(f.peck == 1));
-        let cycle = ["drill", "drill", "dwell", "tap", "bore"].get(f.peck).copied().unwrap_or("drill");
+        let cycle = ["drill", "drill", "dwell", "tap", "bore", "chip_break"].get(f.peck).copied().unwrap_or("drill");
         args.insert("cycle".into(), json!(cycle));
         if matches!(f.peck, 2 | 4) {
             number_arg::<f64>(app, &mut args, "dwell", "Dwell (s)", f.dwell.trim().trim_end_matches('s').trim())?;

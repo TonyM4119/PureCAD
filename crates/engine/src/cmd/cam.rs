@@ -60,8 +60,8 @@ const OP_PARAMS: &str = "setup?: id (default the last setup); name?; tool_diamet
                          profiles?: [index]; side?: outside | inside | on; depth?: mm under the stock's top; stepover?: mm; peck?; tabs?: \
                          count; tab_width?; tab_height?; suppressed?; library_tool?: number (copy the library's tool); tool_shape?: flat_end_mill | \
                          ball_end_mill | drill; tool_name?; clearance_height?, retract_height?, top_height?, bottom_height?: {from: stock_top | \
-                         stock_bottom | model_top | model_bottom | sketch | origin | retract | default, offset: mm}; cycle?: drill | dwell | tap | \
-                         bore (drill); dwell?: s; pitch?: mm (tap, thread, bore's helix); left_hand?; external? (thread); boss? (circular); \
+                         stock_bottom | model_top | model_bottom | sketch | origin | retract | default, offset: mm}; cycle?: drill | chip_break | \
+                         dwell | tap | bore (drill); dwell?: s; pitch?: mm (tap, thread, bore's helix); left_hand?; external? (thread); boss? (circular); \
                          side?: center | left | right (trace), outside | inside (chamfer); width?, tip_offset?: mm (chamfer) → operation: id";
 
 const SETUP_PARAMS: &str = "name?; bodies?: [name] (default every shown body); stock_mode?: relative_box | fixed_box | cylinder | tube | \
@@ -1714,6 +1714,7 @@ fn apply_round_and_edge(cmd: &str, op: &mut CamOperation, r: &OperationParams) -
         let kind = r.cycle.clone().unwrap_or_else(|| {
             match cycle {
                 CamHoleCycle::Drill => "drill",
+                CamHoleCycle::ChipBreak => "chip_break",
                 CamHoleCycle::Dwell { .. } => "dwell",
                 CamHoleCycle::Tap { .. } => "tap",
                 CamHoleCycle::Bore { .. } => "bore",
@@ -1732,6 +1733,7 @@ fn apply_round_and_edge(cmd: &str, op: &mut CamOperation, r: &OperationParams) -
         let old_left = matches!(*cycle, CamHoleCycle::Tap { left_hand: true, .. });
         *cycle = match kind.as_str() {
             "drill" => CamHoleCycle::Drill,
+            "chip_break" => CamHoleCycle::ChipBreak,
             "dwell" => {
                 let s = seconds(r.dwell.unwrap_or(old_dwell))?;
                 if s <= 0.0 {
@@ -1746,7 +1748,7 @@ fn apply_round_and_edge(cmd: &str, op: &mut CamOperation, r: &OperationParams) -
             "bore" => {
                 CamHoleCycle::Bore { dwell: seconds(r.dwell.unwrap_or(if matches!(*cycle, CamHoleCycle::Bore { .. }) { old_dwell } else { 0.0 }))? }
             }
-            _ => return Err(bad(cmd, "`cycle` must be drill, dwell, tap or bore")),
+            _ => return Err(bad(cmd, "`cycle` must be drill, chip_break, dwell, tap or bore")),
         };
         return Ok(());
     }
@@ -3399,12 +3401,12 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
                 points: circle_centres(s, cmd, frame, *sketch)?,
                 depths: depths()?,
                 heights,
-                peck: *peck,
-                chip_break: false,
+                peck: *peck || *cycle == CamHoleCycle::ChipBreak,
+                chip_break: *cycle == CamHoleCycle::ChipBreak,
                 canned_cycle: setup.post.canned_cycles,
                 cutting,
                 cycle: match *cycle {
-                    CamHoleCycle::Drill => cam::ops::HoleCycle::Drill,
+                    CamHoleCycle::Drill | CamHoleCycle::ChipBreak => cam::ops::HoleCycle::Drill,
                     CamHoleCycle::Dwell { seconds } => cam::ops::HoleCycle::Dwell { seconds },
                     CamHoleCycle::Tap { pitch, left_hand } => cam::ops::HoleCycle::Tap { pitch, left_hand },
                     CamHoleCycle::Bore { dwell } => cam::ops::HoleCycle::Bore { dwell },

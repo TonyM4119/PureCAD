@@ -1142,6 +1142,9 @@ pub enum CamHoleCycle {
     /// Drilling, in one go or pecking.
     #[default]
     Drill,
+    /// Pecking, backing off a little after each peck to break the chip (G73) rather than
+    /// coming out of the hole.
+    ChipBreak,
     /// In one go and a pause at the bottom (seconds): spot drills, counterbores.
     Dwell { seconds: f64 },
     /// Tapping at the speed times the pitch (mm), right- or left-hand.

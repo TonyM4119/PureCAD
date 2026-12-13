@@ -959,6 +959,11 @@ fn a_tap_posts_as_its_canned_cycle_and_a_left_hand_tap_turns_the_spindle_backwar
     run(&mut s, "cam.operation.edit", json!({"operation": drill, "cycle": "dwell", "dwell": 0.5}));
     let gcode = run(&mut s, "cam.post", json!({"dialect": "grbl"}))["gcode"].as_str().unwrap().to_string();
     assert!(gcode.contains("\nG4 P0.5\n"), "{gcode}");
+    // Chip breaking: G73 where the controller has it.
+    run(&mut s, "cam.operation.edit", json!({"operation": drill, "cycle": "chip_break", "step_down": 2}));
+    run(&mut s, "cam.setup.edit", json!({"setup": setup, "post_settings": {"canned_cycles": true}}));
+    let gcode = run(&mut s, "cam.post", json!({}))["gcode"].as_str().unwrap().to_string();
+    assert!(gcode.contains(" G73 ") && gcode.contains(" Q2 "), "{gcode}");
 }
 
 #[test]

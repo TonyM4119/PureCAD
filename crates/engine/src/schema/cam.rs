@@ -230,7 +230,8 @@ pub struct OperationParams {
     /// Drill: peck (retract to clear chips) instead of one plunge.
     #[serde(default)]
     pub peck: Option<bool>,
-    /// Drill: what the tool does in each hole: drill (default), dwell (a pause at the bottom,
+    /// Drill: what the tool does in each hole: drill (default), chip_break (pecks that back off a
+    /// little, G73), dwell (a pause at the bottom,
     /// G82), tap (G84; G74 with `left_hand`) or bore (fed in and out, G85; G89 with a dwell).
     #[serde(default)]
     pub cycle: Option<String>,
