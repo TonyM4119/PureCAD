@@ -658,7 +658,7 @@ fn the_heights_preview_places_each_height_over_the_stock_without_keeping_anythin
     let edited = run(&mut s, "cam.operation.heights", json!({"operation": op, "depth": 3}));
     assert!(edited["heights"].as_array().unwrap().iter().any(|h| h["name"] == "bottom" && (h["z"].as_f64().unwrap() + 3.0).abs() < 1e-9));
     assert!(s.execute("cam.operation.heights", &json!({})).is_err());
-    assert!(s.execute("cam.operation.heights", &json!({"kind": "spiral"})).is_err());
+    assert!(s.execute("cam.operation.heights", &json!({"kind": "no_such_strategy"})).is_err());
     assert!(s.execute("cam.2d.contour", &json!({"kind": "contour", "sketch": sketch})).is_err(), "kind is the preview's alone");
 }
 
