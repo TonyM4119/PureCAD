@@ -907,8 +907,9 @@ fn heading_weight_field_surfaces_and_disclosures_follow_tokens_in_both_themes() 
     fn inspect(shape: &egui::Shape, t: Tokens, title: &mut usize, section: &mut usize, fields: &mut usize) {
         match shape {
             egui::Shape::Text(text) => {
+                // PureCAD: a field's value is in the interface font.
                 if text.galley.job.text == "3 mm" {
-                    assert_eq!(text.galley.job.sections.first().unwrap().format.font_id.family, egui::FontFamily::Monospace);
+                    assert_eq!(text.galley.job.sections.first().unwrap().format.font_id.family, egui::FontFamily::Proportional);
                 }
                 if text.galley.job.text == "Fillet" {
                     assert_eq!(text.galley.job.sections.first().unwrap().format.font_id, crate::type_face::semibold(t.font_heading));
