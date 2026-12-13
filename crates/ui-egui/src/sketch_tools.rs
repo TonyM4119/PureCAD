@@ -2817,8 +2817,9 @@ pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) {
             .map(|preview_line| preview_line.iter().map(|p| ss.plane.to_world(*p)).collect::<Vec<_>>())
             .or_else(|| extend_preview_piece_3d(app, *sketch, id, *point));
         if let Some(world) = extend_world {
-            // Draw the preview extension line using preview_new color (same as fillet/chamfer preview)
-            crate::tools::paint_sketch_path(&world, 0, 0.0, painter, proj, Stroke::new(2.0, tk.preview_new.gamma_multiply(0.9)));
+            // PureCAD: the piece an Extend adds, in red like other CAD tools draw it, so it reads
+            // against a grey face.
+            crate::tools::paint_sketch_path(&world, 0, 0.0, painter, proj, Stroke::new(2.5, tk.error));
         }
     }
     let stroke = Stroke::new(1.5, tk.sketch_accent);
@@ -2907,7 +2908,7 @@ pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) {
 /// Constraint glyphs of the active sketch: a small badge per constraint at its anchor
 /// (failing ones in `sketch_conflict`).
 /// Glyph size and spacing (screen pixels) at the default `constraint_glyph_scale` of 1.
-const GLYPH: f32 = 15.0;
+const GLYPH: f32 = 20.0;
 
 /// The `constraint_glyph_scale` values Preferences › Sketch offers and the glyphs honour (#10794).
 pub const GLYPH_SCALES: std::ops::RangeInclusive<f32> = 1.0..=3.0;
@@ -3018,10 +3019,81 @@ fn sketch_span_px(ss: &solidcraft_engine::doc::SolvedSketch, proj: &Proj) -> f32
 
 /// The constraints that draw a glyph: no dimensions, one MidPoint glyph where lines' midpoints
 /// meet, and a pattern's constraints once, on its first instance.
+/// Whether lines `a` and `b` are an offset pair: a point of one is dimensioned from the other
+/// line (what Offset, and its release for Extend and Trim, leaves).
+/// A constraint glyph's icon in `r`, in the Preferences style: flat in `col`; outlined (the icon
+/// in the halo colour, edged in `col`); or flat on a small tile of the halo colour.
+fn paint_glyph(
+    painter: &egui::Painter,
+    r: egui::Rect,
+    scale: f32,
+    icon: &str,
+    col: egui::Color32,
+    style: crate::prefs::ConstraintGlyphStyle,
+    tk: &solidcraft_theme::Tokens,
+) {
+    use crate::prefs::ConstraintGlyphStyle;
+    let inner = r.shrink(1.0 * scale);
+    match style {
+        ConstraintGlyphStyle::Flat => crate::icons::paint_ink(painter, inner, icon, col),
+        ConstraintGlyphStyle::Outlined => {
+            // The edge: the icon drawn a pixel out all round, then the icon itself in white.
+            let d = 0.9 * scale.max(1.0);
+            for (dx, dy) in [(-d, 0.0), (d, 0.0), (0.0, -d), (0.0, d), (-d, -d), (d, -d), (-d, d), (d, d)] {
+                crate::icons::paint_ink(painter, inner.translate(egui::vec2(dx, dy)), icon, col);
+            }
+            crate::icons::paint_ink(painter, inner, icon, tk.sketch_halo.gamma_multiply(f32::from(col.a()) / 255.0));
+        }
+        ConstraintGlyphStyle::Tile => {
+            let tile = r.expand(2.0 * scale);
+            painter.rect_filled(tile, 3.0 * scale, tk.sketch_halo.gamma_multiply(0.92 * f32::from(col.a()) / 255.0));
+            painter.rect_stroke(tile, 3.0 * scale, egui::Stroke::new(1.0, col.gamma_multiply(0.55)), egui::StrokeKind::Inside);
+            crate::icons::paint_ink(painter, inner, icon, col);
+        }
+    }
+}
+
+pub(crate) fn offset_pair(sk: &solidcraft_engine::sketch::Sketch, a: usize, b: usize) -> bool {
+    let ends = |ci: usize| match sk.curves.get(ci).map(|c| &c.kind) {
+        Some(solidcraft_engine::sketch::CurveKind::Line { a, b }) => [Some(*a), Some(*b)],
+        _ => [None, None],
+    };
+    let id = |ci: usize| sk.curves.get(ci).map(|c| c.id.as_str());
+    let chained = |src: usize, out: usize| {
+        let (Some(src), Some(out)) = (id(src), id(out)) else { return false };
+        sk.offsets.iter().any(|ch| ch.sources.iter().any(|(s, _)| s == src) && ch.owns_output(out))
+    };
+    chained(a, b)
+        || chained(b, a)
+        || sk.constraints.iter().any(|k| match k.kind {
+            solidcraft_engine::sketch::ConstraintKind::PointLineDistance { p, l, .. } => {
+                (l == a && ends(b).contains(&Some(p))) || (l == b && ends(a).contains(&Some(p)))
+            }
+            _ => false,
+        })
+}
+
+/// Whether a line is already held horizontal or vertical: a parallel between two such lines
+/// says nothing their own glyphs do not, so PureCAD leaves its glyph out (a rectangle shows
+/// only its horizontal and vertical glyphs).
+fn on_axis(sk: &solidcraft_engine::sketch::Sketch, ci: usize) -> bool {
+    sk.constraints.iter().any(|k| {
+        matches!(k.kind, solidcraft_engine::sketch::ConstraintKind::Horizontal { l } | solidcraft_engine::sketch::ConstraintKind::Vertical { l } if l == ci)
+    })
+}
+
 fn glyph_constraints(sk: &solidcraft_engine::sketch::Sketch) -> impl Iterator<Item = &solidcraft_engine::sketch::Constraint> {
     let mut midpoints = std::collections::HashSet::new();
     sk.constraints.iter().filter(move |c| {
         if c.kind.is_dimension() {
+            return false;
+        }
+        // PureCAD: an offset copy is held parallel to its source with a distance dimension; the
+        // dimension says it all, so the parallel glyph is left out (as other CAD tools show an
+        // offset), keeping the sketch clear.
+        if let solidcraft_engine::sketch::ConstraintKind::Parallel { a, b } = c.kind
+            && (offset_pair(sk, a, b) || (on_axis(sk, a) && on_axis(sk, b)))
+        {
             return false;
         }
         if let solidcraft_engine::sketch::ConstraintKind::Midpoint { p, .. } = c.kind
@@ -3267,7 +3339,7 @@ fn glyphs(app: &SolveApp, painter: &egui::Painter, proj: &Proj, hover: Option<Po
             let r = egui::Rect::from_center_size(*sp, egui::vec2(glyph, glyph));
             painter.rect_filled(r, tk.radius_sm.saturating_sub(1), if lit { tk.accent_soft } else { tk.glyph_bg });
             painter.rect_stroke(r, tk.radius_sm.saturating_sub(1), Stroke::new(1.0, if lit { col } else { tk.glyph_edge }), egui::StrokeKind::Inside);
-            crate::icons::paint_icon(painter, r.shrink(2.0 * scale), "c_fix", f32::from(col.a()) / 255.0);
+            paint_glyph(painter, r, scale, "c_fix", col, app.preferences.constraint_glyph_style, &tk);
             drawn_fixed.push((id.clone(), *sp));
             continue;
         }
@@ -3310,9 +3382,39 @@ fn glyphs(app: &SolveApp, painter: &egui::Painter, proj: &Proj, hover: Option<Po
             }
         });
         if let Some(icon) = pattern_icon.or_else(|| glyph_icon(c.kind.name())) {
-            crate::icons::paint_icon(painter, r.shrink(2.0 * scale), icon, f32::from(col.a()) / 255.0);
+            paint_glyph(painter, r, scale, icon, col, app.preferences.constraint_glyph_style, &tk);
         }
         drawn.push((id.clone(), *sp));
+    }
+    // PureCAD: an Offset tool copy shows the offset glyph on its first line and on the line it
+    // came from, as other CAD tools mark an offset.
+    if !app.ui.constraint_glyphs_selected_only {
+        let mut extra: Vec<Pos2> = Vec::new();
+        for ch in &ss.sketch.offsets {
+            let first_line = |ids: &mut dyn Iterator<Item = &String>| {
+                ids.filter_map(|id| ss.sketch.curves.iter().find(|c| &c.id == id)).find_map(|c| match c.kind {
+                    solidcraft_engine::sketch::CurveKind::Line { a, b } => Some((ss.sketch.point(a)?, ss.sketch.point(b)?)),
+                    _ => None,
+                })
+            };
+            let ends = [first_line(&mut ch.sources.iter().map(|(id, _)| id)), first_line(&mut ch.outputs.iter())];
+            for (a, b) in ends.into_iter().flatten() {
+                let (Some(sa), Some(sb)) = (proj.to_screen(ss.plane.to_world(a)), proj.to_screen(ss.plane.to_world(b))) else { continue };
+                let t = (sb - sa).normalized();
+                let side = egui::vec2(-t.y, t.x);
+                let mid = sa + (sb - sa) * 0.5;
+                let mut sp = mid + side * (glyph * 0.9) + t * (glyph * 1.2);
+                for _ in 0..8 {
+                    if !placed.iter().map(|(_, q, _, _)| *q).chain(extra.iter().copied()).any(|q| q.distance(sp) < glyph + 1.0) {
+                        break;
+                    }
+                    sp += t * (glyph + 2.0);
+                }
+                let r = egui::Rect::from_center_size(sp, egui::vec2(glyph, glyph));
+                paint_glyph(painter, r, scale, "offset", tk.glyph_text, app.preferences.constraint_glyph_style, &tk);
+                extra.push(sp);
+            }
+        }
     }
     let taken: Vec<Pos2> = drawn.iter().chain(&drawn_fixed).map(|(_, p)| *p).collect();
     let group_label = crate::sketch_group_canvas::paint(app, ss, painter, proj, glyph, hover, &taken);
@@ -3930,8 +4032,8 @@ mod glyph_zoom_tests {
     #[test]
     fn glyph_size_follows_the_preference_and_defaults_to_the_old_size() {
         assert_eq!(glyph_px(crate::prefs::Prefs::default().constraint_glyph_scale), GLYPH);
-        assert_eq!(GLYPH, 15.0, "the default badge keeps its size (#10794)");
-        assert_eq!(glyph_px(2.0), 30.0);
+        assert_eq!(GLYPH, 20.0, "PureCAD's default badge is large enough to read at a glance");
+        assert_eq!(glyph_px(2.0), 40.0);
         // A hand-edited settings file can hold anything: it never gives a glyph out of range.
         for hostile in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -4.0, 0.0, 1e9] {
             let px = glyph_px(hostile);

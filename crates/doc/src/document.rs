@@ -476,6 +476,52 @@ pub struct ArrangeItem {
     pub turns: Option<ArrangeTurns>,
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub priority: u32,
+    /// A filler part: after the others are placed, as many more of it as fit fill the room left
+    /// (its quantity is ignored), and the ones that don't fit are simply not made.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub filler: bool,
+}
+
+/// How an Arrange packs its parts: by their bounding rectangles, or by their true outlines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArrangeSolver {
+    /// 2D Rectangular: each part's box on the sheet.
+    #[default]
+    Rectangular,
+    /// 2D True Shape: each part's outline on the sheet, so parts nest into each other's corners
+    /// (and holes, with `part_in_part`).
+    TrueShape,
+    /// 3D: each part's box packed in a volume `width` by `length` by `height` standing on the
+    /// plane, stacked as well as side by side (a 3D printer's build volume).
+    #[serde(rename = "3d")]
+    Box3d,
+    /// 3D True Shape: each part's outline in plan and its height, packed and stacked in the volume
+    /// (parts nest into each other's corners and, with `part_in_part`, holes).
+    TrueShape3d,
+}
+
+impl ArrangeSolver {
+    pub fn is_default(&self) -> bool {
+        *self == Self::Rectangular
+    }
+}
+
+/// One envelope an Arrange packs parts onto in place of sheets of a set size on a plane: a flat
+/// face (parts sit on its outer side) or closed profiles of a sketch (parts sit on the sketch's
+/// plane, on its normal's side). With the 2D rectangular solver an envelope is its bounding
+/// rectangle on its own plane.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ArrangeEnvelope {
+    /// The flat face through this pick.
+    Face { face: FacePick },
+    /// These closed profiles of a sketch, each one envelope.
+    Profiles {
+        sketch: SketchId,
+        #[walk(profiles_of = sketch)]
+        profiles: ProfileSel,
+    },
 }
 
 fn one_sheet() -> u32 {
@@ -2721,6 +2767,58 @@ pub enum FeatureKind {
         /// feature fails when anything does not fit.
         #[serde(default = "yes", skip_serializing_if = "is_yes")]
         partial: bool,
+        /// Faces or sketch profiles to pack onto, in order, in place of `plane`'s sheets (when
+        /// there are any, `plane`, `width`, `length` and `sheets` are not used).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        envelopes: Vec<ArrangeEnvelope>,
+        #[serde(default, skip_serializing_if = "ArrangeSolver::is_default")]
+        solver: ArrangeSolver,
+        /// With the true-shape solver, a part may sit in another part's hole.
+        #[serde(default = "yes", skip_serializing_if = "is_yes")]
+        part_in_part: bool,
+        /// With the 3D solver, the volume's height above the plane.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[walk(length = "Volume height")]
+        height: Option<Expr>,
+        /// With the 3D solver, a part may also be laid on its side (a quarter turn about x or y).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        tip: bool,
+    },
+    /// PureCAD's Arrange of components: the placements at `paths` laid out as Arrange lays out
+    /// bodies (each component's bodies as one, keeping its turn to the plane), on sheets on `plane`
+    /// or in a volume on it. Worked out again from the components' bodies whenever the design is
+    /// evaluated, as a Capture Position step: it moves the placements, not the bodies.
+    ArrangeComponents {
+        /// Each placement, a path of occurrence ids from the top.
+        paths: Vec<Vec<u64>>,
+        plane: PlaneRef,
+        #[walk(length = "Sheet width")]
+        width: Expr,
+        #[walk(length = "Sheet length")]
+        length: Expr,
+        #[walk(length = "Frame width")]
+        frame: Expr,
+        #[walk(length = "Object spacing")]
+        spacing: Expr,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[walk(length = "Volume height")]
+        height: Option<Expr>,
+        #[serde(default, skip_serializing_if = "ArrangeTurns::is_default")]
+        turns: ArrangeTurns,
+        /// Each placement's own turns (none: `turns`).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        own_turns: Vec<Option<ArrangeTurns>>,
+        /// Each placement's priority (higher goes first).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        priorities: Vec<u32>,
+        #[serde(default, skip_serializing_if = "ArrangeSolver::is_default")]
+        solver: ArrangeSolver,
+        #[serde(default = "yes", skip_serializing_if = "is_yes")]
+        part_in_part: bool,
+        #[serde(default = "one_sheet", skip_serializing_if = "is_one_sheet")]
+        sheets: u32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        tip: bool,
     },
     /// A cell grid (#14044): the cells of one shape that fill the closed profiles of a sketch (an
     /// outer loop is the field, a loop inside it a keep-out), cut from the targets `depth` deep
@@ -5721,6 +5819,7 @@ impl FeatureKind {
             FeatureKind::ReplaceFace { .. } => "ReplaceFaceFeature",
             FeatureKind::Align { .. } => "AlignFeature",
             FeatureKind::Arrange { .. } => "ArrangeFeature",
+            FeatureKind::ArrangeComponents { .. } => "ArrangeComponentsFeature",
             FeatureKind::Remove { .. } => "RemoveFeature",
             FeatureKind::Patch { .. } => "PatchFeature",
             FeatureKind::SurfaceExtrude { .. } => "SurfaceExtrudeFeature",
@@ -5806,6 +5905,7 @@ impl FeatureKind {
             FeatureKind::ReplaceFace { .. } => "replace_face",
             FeatureKind::Align { .. } => "align",
             FeatureKind::Arrange { .. } => "arrange",
+            FeatureKind::ArrangeComponents { .. } => "arrange_components",
             FeatureKind::Coil { .. } => "coil",
             FeatureKind::CellGrid { .. } => "cell_grid",
             FeatureKind::TabSlot { .. } => "tab_slot",
@@ -6070,7 +6170,7 @@ impl FeatureKind {
             FeatureKind::Rib { .. } => DefaultFeatureKind::Web,
             FeatureKind::ReplaceFace { .. } => DefaultFeatureKind::ReplaceFace,
             FeatureKind::Align { .. } => DefaultFeatureKind::Align,
-            FeatureKind::Arrange { .. } => DefaultFeatureKind::Arrange,
+            FeatureKind::Arrange { .. } | FeatureKind::ArrangeComponents { .. } => DefaultFeatureKind::Arrange,
             FeatureKind::Remove { .. } => DefaultFeatureKind::Remove,
             FeatureKind::Patch { .. } => DefaultFeatureKind::Patch,
             FeatureKind::SurfaceExtrude { .. } => DefaultFeatureKind::SurfaceExtrude,

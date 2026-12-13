@@ -136,6 +136,8 @@ pub enum Target {
     WorkspaceOptions,
     /// The view gizmo (axes or a custom body) at the viewport's corner.
     ViewGizmo,
+    /// A right-click in the view with a dialog open: its OK (or Done), Apply and Cancel.
+    DialogActions,
     /// The Named Views folder, and one view (saved or standard) in it.
     NamedViews,
     NamedView {
@@ -852,6 +854,7 @@ pub fn items(app: &SolveApp, target: &Target) -> Vec<Item> {
         Target::Origin => crate::browser::origin_items(app),
         Target::NamedViews => vec![act("ui.newView", "New Named View", "perspective")],
         Target::ViewGizmo => view_gizmo_items(app),
+        Target::DialogActions => dialog_action_items(app),
         Target::Section { plane } => crate::browser::section_items(app, *plane),
         Target::Analysis => crate::browser::analysis_items(app),
         Target::SavedSection { name } => crate::browser::saved_section_items(app, name),
@@ -2100,6 +2103,19 @@ fn occurrence_items(app: &SolveApp, path: &[u64]) -> Vec<Item> {
 /// The view navigator's menu: Set as Front / Top (#6455) makes the principal axis nearest the
 /// view that face for this design; then the navigator's own items (its type, Axes or Custom, and
 /// Home).
+/// The open dialog's footer in the view's right-click menu (PureCAD, as other CAD tools'
+/// marking menus offer it): OK or Done, Apply when the dialog can run and stay open, Cancel.
+fn dialog_action_items(app: &SolveApp) -> Vec<Item> {
+    let can_apply = app.viewport.dialog_can_apply;
+    let ok: &str = if can_apply { solidcraft_ui_text::tr("ui.dialog_done") } else { "OK" };
+    let mut items = vec![act("ui.dialogMenuOk", ok, "finish").key("Enter").on(app.viewport.corner_ok)];
+    if can_apply {
+        items.push(act("ui.dialogMenuApply", solidcraft_ui_text::tr("ui.apply"), "redo"));
+    }
+    items.push(act("ui.dialogMenuCancel", solidcraft_ui_text::tr("ui.cancel"), "close").key("Esc"));
+    items
+}
+
 fn view_gizmo_items(app: &SolveApp) -> Vec<Item> {
     let mut items = vec![set_as_item(app), Item::sep()];
     items.extend(crate::view_gizmo::menu_items(app));
@@ -2975,6 +2991,9 @@ pub fn run_item(app: &mut SolveApp, item: &Item, at: Pos2) {
         "ui.repeat" => {
             app.repeat_last();
         }
+        "ui.dialogMenuOk" => app.viewport.corner = Some(crate::ui_kit::Action::Ok),
+        "ui.dialogMenuApply" => app.viewport.corner = Some(crate::ui_kit::Action::Apply),
+        "ui.dialogMenuCancel" => app.viewport.corner = Some(crate::ui_kit::Action::Cancel),
         "ui.insertOpenDesign" => {
             let (Some(path), name) = (p.get("path").and_then(Value::as_str), p.get("name").and_then(Value::as_str).unwrap_or_default()) else {
                 return;
@@ -3666,6 +3685,7 @@ pub fn check_target(app: &SolveApp, target: &Target) -> Result<(), String> {
         | Target::NamedViews
         | Target::ViewGizmo
         | Target::Quick => true,
+        Target::DialogActions => app.dialog.is_some(),
         Target::Body { name } => crate::open_meshing::session_world(&app.session).body(name).is_some(),
         Target::Sketch { id } | Target::ReplaceSketchFile { sketch: id, .. } => {
             doc.feature(*id).is_some_and(|f| matches!(f.kind, FeatureKind::Sketch { .. }))

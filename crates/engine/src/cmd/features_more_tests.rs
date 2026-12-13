@@ -8066,6 +8066,186 @@ fn arrange_lays_out_copies_and_lays_a_body_on_its_picked_face() {
     assert_eq!(st.bodies.len(), 1, "no copies without `copies` and a quantity of 1");
 }
 
+/// Arrange's filler: after the other parts, as many of a filler as fit fill the sheet (its quantity
+/// is ignored, the ones that don't fit are not made and give no warning), all inside the frame and
+/// clear of each other.
+#[test]
+fn arrange_fills_the_room_left_with_a_filler_part() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 10, "corner": [0, 0, 50], "body_name": "A"}));
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 5, "corner": [100, 100, 20], "body_name": "F"}));
+    let out = run(
+        &mut s,
+        "solid.arrange",
+        json!({"bodies": ["A", "F"], "width": 100, "length": 80, "frame": 5, "spacing": 2, "turns": "none", "copies": true, "filler": [false, true]}),
+    );
+    let st = s.model.state();
+    let laid: Vec<_> = st
+        .bodies
+        .iter()
+        .filter(|b| b.name != "A" && b.name != "F")
+        .map(|b| (b.name.to_string(), solidcraft_kernel::measure(&b.body).unwrap().bbox))
+        .collect();
+    let fillers = laid.iter().filter(|(_, bb)| (bb.max.x - bb.min.x - 10.0).abs() < 1e-6).count();
+    assert!(fillers > 10, "the filler fills the room left: {fillers} of it");
+    for (n, bb) in &laid {
+        assert!(
+            bb.min.x >= 5.0 - 1e-6 && bb.min.y >= 5.0 - 1e-6 && bb.max.x <= 95.0 + 1e-6 && bb.max.y <= 75.0 + 1e-6,
+            "{n} inside the frame: {bb:?}"
+        );
+    }
+    for (i, (n, a)) in laid.iter().enumerate() {
+        for (m, b) in laid.iter().skip(i + 1) {
+            let apart = a.max.x + 2.0 <= b.min.x + 1e-6
+                || b.max.x + 2.0 <= a.min.x + 1e-6
+                || a.max.y + 2.0 <= b.min.y + 1e-6
+                || b.max.y + 2.0 <= a.min.y + 1e-6;
+            assert!(apart, "{n} {a:?} and {m} {b:?} are the spacing apart");
+        }
+    }
+    let id = out["feature"].as_u64().unwrap();
+    let warning = s.model.results.iter().find(|r| r.id == id).and_then(|r| r.warning.clone());
+    assert!(warning.is_none(), "fillers that don't fit give no warning: {warning:?}");
+}
+
+/// Arrange onto envelopes: a picked flat face (parts sit on its outer side, inside its outline)
+/// and a sketch's closed profile (parts sit on the sketch's plane, inside the profile's box).
+#[test]
+fn arrange_packs_onto_a_picked_face_or_sketch_profile() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 200, "width": 100, "height": 5, "corner": [0, 0, 0], "body_name": "Table"}));
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 10, "corner": [500, 0, 50], "body_name": "A"}));
+    run(&mut s, "solid.arrange", json!({"bodies": ["A"], "width": 1, "length": 1, "envelopes": [{"face": [50, 50, 5]}]}));
+    let st = s.model.state();
+    let a = solidcraft_kernel::measure(&st.body("A").unwrap().body).unwrap().bbox;
+    assert!((a.min.z - 5.0).abs() < 1e-6, "A sits on the table's top face: {a:?}");
+    assert!(a.min.x >= -1e-6 && a.max.x <= 200.0 + 1e-6 && a.min.y >= -1e-6 && a.max.y <= 100.0 + 1e-6, "A inside the face: {a:?}");
+    drop(st);
+
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 10, "corner": [500, 0, 50], "body_name": "A"}));
+    let sketch = run(&mut s, "sketch.create", json!({"name": "Bed", "plane": {"origin": [0, 0, 20], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}}));
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [10, 10], "p1": [110, 70]}));
+    run(&mut s, "sketch.finish", json!({}));
+    let id = sketch["sketch"].as_u64().unwrap();
+    run(&mut s, "solid.arrange", json!({"bodies": ["A"], "width": 1, "length": 1, "envelopes": [{"sketch": id}]}));
+    let st = s.model.state();
+    let a = solidcraft_kernel::measure(&st.body("A").unwrap().body).unwrap().bbox;
+    assert!((a.min.z - 20.0).abs() < 1e-6, "A sits on the sketch's plane: {a:?}");
+    assert!(a.min.x >= 10.0 - 1e-6 && a.max.x <= 110.0 + 1e-6 && a.min.y >= 10.0 - 1e-6 && a.max.y <= 70.0 + 1e-6, "A inside the profile: {a:?}");
+    assert!(
+        s.execute("solid.arrange", &json!({"bodies": ["A"], "width": 1, "length": 1, "envelopes": [{"nothing": 1}]})).is_err(),
+        "an envelope must say what it is"
+    );
+}
+
+/// Arrange's true-shape solver packs by outline: a small block goes in a frame's hole with
+/// part-in-part, and without it there is no room for the block on the sheet.
+#[test]
+fn arrange_true_shape_puts_a_part_in_another_parts_hole() {
+    let make = || {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length": 60, "width": 60, "height": 5, "corner": [0, 0, 0], "body_name": "Frame"}));
+        run(&mut s, "solid.box", json!({"length": 40, "width": 40, "height": 7, "corner": [10, 10, -1], "operation": "cut", "targets": ["Frame"]}));
+        run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 5, "corner": [200, 0, 0], "body_name": "Small"}));
+        s
+    };
+    let arrange = |s: &mut Session, part_in_part: bool| {
+        let out = run(
+            s,
+            "solid.arrange",
+            json!({"bodies": ["Frame", "Small"], "width": 64, "length": 64, "spacing": 1, "turns": "none", "priority": [1, 0],
+                   "solver": "true_shape", "part_in_part": part_in_part}),
+        );
+        let id = out["feature"].as_u64().unwrap();
+        s.model.results.iter().find(|r| r.id == id).and_then(|r| r.warning.clone())
+    };
+    let mut s = make();
+    let warning = arrange(&mut s, true);
+    assert!(warning.is_none(), "both fit: {warning:?}");
+    let st = s.model.state();
+    let bbox = |n: &str| solidcraft_kernel::measure(&st.body(n).unwrap().body).unwrap().bbox;
+    let (frame, small) = (bbox("Frame"), bbox("Small"));
+    assert!(
+        small.min.x >= frame.min.x + 10.0 - 1e-6
+            && small.max.x <= frame.max.x - 10.0 + 1e-6
+            && small.min.y >= frame.min.y + 10.0 - 1e-6
+            && small.max.y <= frame.max.y - 10.0 + 1e-6,
+        "the block sits in the frame's hole: {frame:?} {small:?}"
+    );
+    drop(st);
+    let mut s = make();
+    let warning = arrange(&mut s, false).unwrap_or_default();
+    assert!(warning.contains("Small"), "without part-in-part the block has no room: {warning:?}");
+    assert!(s.execute("solid.arrange", &json!({"bodies": ["Frame"], "width": 64, "length": 64, "solver": "nope"})).is_err());
+}
+
+/// 3D Arrange stacks parts in a volume when the floor is full: four 40 by 40 by 20 boxes in a 90 by
+/// 50 floor, two on the floor and two on top of them, all inside the volume.
+#[test]
+fn arrange_3d_stacks_parts_in_a_volume() {
+    let mut s = Session::default();
+    for (k, name) in ["A", "B", "C", "D"].iter().enumerate() {
+        let x = 200.0 * k as f64;
+        run(&mut s, "solid.box", json!({"length": 40, "width": 40, "height": 20, "corner": [x, 300, 30], "body_name": name}));
+    }
+    let out = run(
+        &mut s,
+        "solid.arrange",
+        json!({"bodies": ["A", "B", "C", "D"], "width": 90, "length": 50, "height": 100, "spacing": 2, "turns": "none", "solver": "3d"}),
+    );
+    let id = out["feature"].as_u64().unwrap();
+    let warning = s.model.results.iter().find(|r| r.id == id).and_then(|r| r.warning.clone());
+    assert!(warning.is_none(), "all four fit: {warning:?}");
+    let st = s.model.state();
+    let boxes: Vec<_> = ["A", "B", "C", "D"].iter().map(|n| solidcraft_kernel::measure(&st.body(n).unwrap().body).unwrap().bbox).collect();
+    assert_eq!(boxes.iter().filter(|b| b.min.z.abs() < 1e-6).count(), 2, "two on the floor: {boxes:?}");
+    assert_eq!(boxes.iter().filter(|b| (b.min.z - 22.0).abs() < 1e-6).count(), 2, "two stacked a spacing up: {boxes:?}");
+    for b in &boxes {
+        assert!(
+            b.min.x >= -1e-6 && b.max.x <= 90.0 + 1e-6 && b.min.y >= -1e-6 && b.max.y <= 50.0 + 1e-6 && b.max.z <= 100.0 + 1e-6,
+            "inside the volume: {b:?}"
+        );
+    }
+}
+
+/// Arrange Components moves whole components through a timeline step: each one's placement goes
+/// onto the sheet, its body standing on the plane inside the frame, the two apart.
+#[test]
+fn arrange_components_moves_their_placements_onto_the_sheet() {
+    let mut s = Session::default();
+    let mut occ = Vec::new();
+    for (name, x) in [("P1", 300.0), ("P2", 600.0)] {
+        let created = run(&mut s, "component.create", json!({"name": name, "grounded": false}));
+        occ.push(created["occurrence"].as_u64().unwrap());
+        run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 10, "corner": [x, 50, 70]}));
+        run(&mut s, "component.activate", json!({"component": 0}));
+    }
+    let out = run(&mut s, "occurrence.arrange", json!({"occurrences": occ, "width": 100, "length": 80, "frame": 5, "spacing": 3, "turns": "none"}));
+    assert_eq!(out["moved"].as_array().map(Vec::len), Some(2), "{out}");
+    assert!(
+        s.doc.features.iter().any(|f| matches!(f.kind, solidcraft_doc::FeatureKind::ArrangeComponents { .. })),
+        "the arrangement is a timeline step, worked out again on every evaluation"
+    );
+    let world = s.world_state().unwrap();
+    let boxes: Vec<_> = occ
+        .iter()
+        .map(|o| {
+            let names = s.occurrence_bodies(&[*o], true).unwrap();
+            solidcraft_kernel::measure(&world.body(&names[0]).unwrap().body).unwrap().bbox
+        })
+        .collect();
+    for b in &boxes {
+        assert!(b.min.z.abs() < 1e-6, "stands on XY: {b:?}");
+        assert!(b.min.x >= 5.0 - 1e-6 && b.min.y >= 5.0 - 1e-6 && b.max.x <= 95.0 + 1e-6 && b.max.y <= 75.0 + 1e-6, "inside the frame: {b:?}");
+    }
+    let (a, b) = (&boxes[0], &boxes[1]);
+    let apart =
+        a.max.x + 3.0 <= b.min.x + 1e-6 || b.max.x + 3.0 <= a.min.x + 1e-6 || a.max.y + 3.0 <= b.min.y + 1e-6 || b.max.y + 3.0 <= a.min.y + 1e-6;
+    assert!(apart, "{a:?} and {b:?} are the spacing apart");
+    assert!(s.execute("occurrence.arrange", &json!({"width": 100, "length": 80})).is_err(), "something to arrange is needed");
+}
+
 // Refs #8842: the annular end of a revolved tube must accept a sketch.
 #[test]
 fn revolved_tube_end_accepts_an_exact_face_sketch() {

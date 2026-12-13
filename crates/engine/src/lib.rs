@@ -3745,11 +3745,11 @@ impl Session {
                 let in_capture_moves: std::collections::BTreeSet<u64> = doc
                     .features
                     .iter()
-                    .filter_map(|f| match &f.kind {
-                        solidcraft_doc::FeatureKind::CapturePosition { moves, .. } => Some(moves.iter().map(|m| m.occurrence)),
-                        _ => None,
+                    .flat_map(|f| match &f.kind {
+                        solidcraft_doc::FeatureKind::CapturePosition { moves, .. } => moves.iter().map(|m| m.occurrence).collect::<Vec<_>>(),
+                        solidcraft_doc::FeatureKind::ArrangeComponents { paths, .. } => paths.iter().filter_map(|p| p.last().copied()).collect(),
+                        _ => Vec::new(),
                     })
-                    .flatten()
                     .collect();
                 for o in &mut doc.occurrences {
                     if let Some(&t) = resolved_occs.get(&o.id)

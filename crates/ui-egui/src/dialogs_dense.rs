@@ -1817,8 +1817,40 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
     }
     let mut enter = false;
     // Arrange's pages: the other page's pick box stays out of sight.
-    if let Kind::Arrange { page, .. } = &d.kind {
-        host.hide_picks(if *page == 0 { &[super::ARRANGE_ON] } else { &[super::ARRANGE_OBJECTS] });
+    if matches!(d.kind, Kind::Arrange { .. }) {
+        // The picked components' names, for their rows in the parts table.
+        let labels: serde_json::Map<String, serde_json::Value> = d
+            .inputs
+            .first()
+            .map(|i| super::arrange_keys(&i.items))
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|key| {
+                let id = key.strip_prefix("occ:")?.rsplit('/').next()?.parse::<u64>().ok()?;
+                let name = app.session.doc.occurrences.iter().find(|o| o.id == id)?.name.clone();
+                Some((key, serde_json::Value::String(name)))
+            })
+            .collect();
+        d.extra.insert("arrange_labels".into(), serde_json::Value::Object(labels));
+        // The picked faces and sketch profiles, named for the envelopes list.
+        let names = app.preferences.origin_plane_names;
+        let envelopes: Vec<String> = d
+            .inputs
+            .get(2)
+            .map(|input| input.items.iter().map(|item| super::selection_label(&app.session, names, d, input, item)).collect())
+            .unwrap_or_default();
+        if let Kind::Arrange { envelope_rows, .. } = &mut d.kind {
+            *envelope_rows = envelopes;
+        }
+    }
+    if let Kind::Arrange { page, on, solver, .. } = &d.kind {
+        // The 3D solver fills a volume on a plane: no envelopes to pick.
+        let on = if *solver >= 2 { 1 } else { *on };
+        host.hide_picks(match (*page, on) {
+            (0, _) => &[super::ARRANGE_ON, super::ARRANGE_ENVELOPES],
+            (_, 0) => &[super::ARRANGE_OBJECTS, super::ARRANGE_ON],
+            _ => &[super::ARRANGE_OBJECTS, super::ARRANGE_ENVELOPES],
+        });
     }
     if let Some(fields) = super::tool_definitions::fields(d) {
         let mut enter = render(host, fields);

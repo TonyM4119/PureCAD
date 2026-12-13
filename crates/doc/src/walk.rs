@@ -137,6 +137,7 @@ impl Walk for crate::document::PatternDistance {}
 impl Walk for crate::document::SheetPick {}
 impl Walk for crate::document::CellGridMode {}
 impl Walk for crate::document::ArrangeTurns {}
+impl Walk for crate::document::ArrangeSolver {}
 impl Walk for solidcraft_feature_cell_grid::data::CellShape {}
 impl Walk for solidcraft_feature_cell_grid::data::DotGrid {}
 impl Walk for solidcraft_feature_cell_grid::data::Clip {}

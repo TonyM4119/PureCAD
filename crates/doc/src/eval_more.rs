@@ -233,6 +233,11 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             flip,
             grain,
             partial,
+            envelopes,
+            solver,
+            part_in_part,
+            height,
+            tip,
         } => arrange(
             doc,
             vals,
@@ -255,6 +260,11 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                 flip: *flip,
                 grain,
                 partial: *partial,
+                envelopes,
+                true_shape: matches!(solver, crate::ArrangeSolver::TrueShape | crate::ArrangeSolver::TrueShape3d),
+                part_in_part: *part_in_part,
+                volume: matches!(solver, crate::ArrangeSolver::Box3d | crate::ArrangeSolver::TrueShape3d).then_some(height),
+                tip: *tip && *solver == crate::ArrangeSolver::Box3d,
             },
         ),
         FeatureKind::Remove { bodies } => {
@@ -293,6 +303,13 @@ struct ArrangeInput<'a> {
     flip: bool,
     grain: &'a Option<Expr>,
     partial: bool,
+    envelopes: &'a [crate::ArrangeEnvelope],
+    true_shape: bool,
+    part_in_part: bool,
+    /// The 3D solver, with the volume's height (none: as tall as it is wide).
+    volume: Option<&'a Option<Expr>>,
+    /// 3D boxes may be laid on their sides.
+    tip: bool,
 }
 
 /// The nesting's turns for an Arrange's.
@@ -308,11 +325,174 @@ fn nest_turns(t: crate::ArrangeTurns) -> cad_geom::nest::Turns {
 /// The most of one body an Arrange lays out.
 const MAX_ARRANGE_QUANTITY: u32 = 1000;
 
-/// Arrange: each body turned so its picked face lies on the plane (or faces up), its box on the
-/// plane taken as its footprint, as many footprints as its quantity packed on sheets
-/// (`cad_geom::nest`), and the body and its copies moved there. Sheets after the first lie side by
-/// side along the sheets' x. What fits no sheet stays where it is, named in the warning, unless
-/// partial arranging is off, when the feature fails.
+/// One place an Arrange packs onto: its frame (x and y on it, z its normal, the origin its least
+/// corner, as a to-world matrix), its size, and how many of it may be used side by side along x.
+struct ArrangeFrame {
+    to_world: crate::Mat,
+    width: f64,
+    length: f64,
+    max_sheets: usize,
+    /// Its outline on itself (from its least corner), for the true-shape solver.
+    rings: Vec<Vec<[f64; 2]>>,
+}
+
+/// A body laid down in a frame: its transform into the frame, its box there, and (true shape) its
+/// outline there.
+type Laid = (crate::Mat, Aabb3, Vec<Vec<Vec<[f64; 2]>>>);
+
+/// A placed part's turn: a quarter turn about x (`tip` 1) or y (`tip` 2) to lay it on its side,
+/// then `quarters` quarter turns about the vertical.
+fn placed_turn(quarters: u8, tip: u8) -> crate::Mat {
+    let laid = match tip {
+        1 => rotation(Vec3::ZERO, Vec3::X, std::f64::consts::FRAC_PI_2),
+        2 => rotation(Vec3::ZERO, Vec3::Y, std::f64::consts::FRAC_PI_2),
+        _ => translation(Vec3::ZERO),
+    };
+    crate::mat_mul(&rotation(Vec3::ZERO, Vec3::Z, f64::from(quarters) * std::f64::consts::FRAC_PI_2), &laid)
+}
+
+/// The least corner of the box `lo`..`hi` turned by `turn`, from its eight corners.
+fn least_corner(turn: &crate::Mat, lo: Vec3, hi: Vec3) -> Vec3 {
+    let mut least = Vec3::new(f64::INFINITY, f64::INFINITY, f64::INFINITY);
+    for x in [lo.x, hi.x] {
+        for y in [lo.y, hi.y] {
+            for z in [lo.z, hi.z] {
+                let c = crate::apply_point(turn, Vec3::new(x, y, z));
+                least = Vec3::new(least.x.min(c.x), least.y.min(c.y), least.z.min(c.z));
+            }
+        }
+    }
+    least
+}
+
+/// A to-world matrix from a frame's axes and origin.
+fn frame_matrix(x: Vec3, y: Vec3, n: Vec3, o: Vec3) -> crate::Mat {
+    [[x.x, x.y, x.z, 0.0], [y.x, y.y, y.z, 0.0], [n.x, n.y, n.z, 0.0], [o.x, o.y, o.z, 1.0]]
+}
+
+/// How closely a true-shape outline follows a curve, in mm.
+const OUTLINE_TOLERANCE: f64 = 0.05;
+
+/// The loops of face `i` of `b` as points along its exact edges (twenty-four along each curved
+/// edge, the ends of a straight one).
+fn face_loops(b: &Body, i: usize) -> Vec<Vec<Vec3>> {
+    let mut out = Vec::new();
+    for edges in b.topology().face_edge_loops(i).unwrap_or_default() {
+        let mut ring = Vec::new();
+        for (e, forward) in edges {
+            let Some(edge) = b.edge_exact(e as usize) else { continue };
+            let Ok(eval) = solidcraft_kernel::record_eval().curve(edge.parameters()) else { continue };
+            let [t0, t1] = edge.interval;
+            let n = if matches!(edge.parameters(), solidcraft_kernel::api::record::brep::Curve::Line { .. }) { 1 } else { 24 };
+            for k in 0..n {
+                let f = k as f64 / n as f64;
+                let t = if forward { t0 + (t1 - t0) * f } else { t1 - (t1 - t0) * f };
+                if let Some(p) = eval.point(t) {
+                    ring.push(p);
+                }
+            }
+        }
+        if ring.len() >= 3 {
+            out.push(ring);
+        }
+    }
+    out
+}
+
+/// A body's outline on the plane z = 0 of its own coordinates, as the true-shape solver takes it:
+/// each face lying flat as its loops (holes open), every other face but an upright flat one as
+/// the hull of its edges, and a body with no edges (a sphere) as its box.
+fn body_outline(b: &Body, bbox: &Aabb3) -> Vec<Vec<Vec<[f64; 2]>>> {
+    let flat = |p: &Vec3| [p.x, p.y];
+    let mut regions = Vec::new();
+    for i in 0..b.topology().face_count() {
+        let loops = face_loops(b, i);
+        if loops.is_empty() {
+            continue;
+        }
+        match b.planar_face(i).map(|pl| pl.normal().z.abs()) {
+            Some(nz) if nz > 1.0 - 1e-9 => regions.push(loops.iter().map(|l| l.iter().map(flat).collect()).collect()),
+            Some(nz) if nz < 1e-9 => {}
+            _ => {
+                let pts: Vec<[f64; 2]> = loops.iter().flatten().map(flat).collect();
+                let ring = cad_geom::nest_shape::hull(&pts);
+                if ring.len() >= 3 {
+                    regions.push(vec![ring]);
+                }
+            }
+        }
+    }
+    if regions.is_empty() {
+        let (lo, hi) = (bbox.min, bbox.max);
+        regions.push(vec![vec![[lo.x, lo.y], [hi.x, lo.y], [hi.x, hi.y], [lo.x, hi.y]]]);
+    }
+    regions
+}
+
+/// The frames of an Arrange's envelopes: each picked flat face (parts on its outer side) and each
+/// picked sketch profile (parts on the sketch normal's side), as its bounding rectangle on its own
+/// plane, its x turned by `grain`.
+fn envelope_frames(st: &ModelState, envelopes: &[crate::ArrangeEnvelope], grain: f64, flip: bool) -> Result<Vec<ArrangeFrame>> {
+    let mut frames = Vec::new();
+    // A frame from a plane's x and normal and points on it: their box on that plane.
+    let mut push = |x: Vec3, n: Vec3, pts: &[Vec3], loops: &[Vec<Vec3>]| -> Result<()> {
+        let n = if flip { n * -1.0 } else { n };
+        let turn = rotation(Vec3::ZERO, n, grain);
+        let x = crate::apply_vector(&turn, x);
+        let y = n.cross(x);
+        let (mut lo, mut hi) = (Vec2::new(f64::INFINITY, f64::INFINITY), Vec2::new(f64::NEG_INFINITY, f64::NEG_INFINITY));
+        for p in pts {
+            let (u, v) = (p.dot(x), p.dot(y));
+            lo = Vec2::new(lo.x.min(u), lo.y.min(v));
+            hi = Vec2::new(hi.x.max(u), hi.y.max(v));
+        }
+        let (w, l) = (hi.x - lo.x, hi.y - lo.y);
+        if !(w > 0.0 && l > 0.0 && w.is_finite() && l.is_finite()) {
+            return Err(DocError::Invalid("an Arrange envelope has no area".into()));
+        }
+        // The origin: the box's least corner, in the envelope's plane.
+        let h = pts.first().map_or(0.0, |p| p.dot(n));
+        let o = x * lo.x + y * lo.y + n * h;
+        let rings = loops.iter().map(|ring| ring.iter().map(|p| [p.dot(x) - lo.x, p.dot(y) - lo.y]).collect()).collect();
+        frames.push(ArrangeFrame { to_world: frame_matrix(x, y, n, o), width: w, length: l, max_sheets: 1, rings });
+        Ok(())
+    };
+    for env in envelopes {
+        match env {
+            crate::ArrangeEnvelope::Face { face } => {
+                let found = st.bodies.iter().find_map(|mb| crate::appearance::face_index_at(mb, face.0).map(|i| (mb, i)));
+                let (mb, i) = found.ok_or_else(|| DocError::Invalid("an Arrange envelope face was not found".into()))?;
+                let plane = mb.body.planar_face(i).ok_or_else(|| DocError::Invalid("an Arrange envelope face is not flat".into()))?;
+                let n = planar_normal_at(&mb.body, face.0).unwrap_or_else(|| plane.normal());
+                let loops = face_loops(&mb.body, i);
+                let pts: Vec<Vec3> = loops.iter().flatten().copied().collect();
+                push(plane.x, n, &pts, &loops)?;
+            }
+            crate::ArrangeEnvelope::Profiles { sketch, profiles } => {
+                let ss = st.sketch(sketch.0).ok_or_else(|| DocError::Unknown(format!("sketch {sketch}")))?;
+                for region in select_profiles(ss, profiles)? {
+                    let Some((lo, hi)) = crate::frame::profile_bounds(std::slice::from_ref(&region)) else { continue };
+                    let corners = [lo, Vec2::new(hi.x, lo.y), hi, Vec2::new(lo.x, hi.y)].map(|q| ss.plane.to_world(q));
+                    let loops: Vec<Vec<Vec3>> =
+                        region.loops().map(|l| l.polyline(OUTLINE_TOLERANCE).into_iter().map(|q| ss.plane.to_world(q)).collect()).collect();
+                    push(ss.plane.x, ss.plane.normal(), &corners, &loops)?;
+                }
+            }
+        }
+    }
+    if frames.is_empty() {
+        return Err(DocError::Invalid("the Arrange envelopes give nothing to arrange on".into()));
+    }
+    Ok(frames)
+}
+
+/// Arrange: each body turned so its picked face lies on the place it is packed onto (or faces
+/// up), its box there taken as its footprint, as many footprints as its quantity packed
+/// (`cad_geom::nest`), and the body and its copies moved there. With no envelopes the places are
+/// sheets on the plane, side by side along the sheets' x; with envelopes, each envelope in turn,
+/// what one leaves going on to the next. Filler parts go last and fill what room is left. What
+/// fits nowhere stays where it is, named in the warning, unless partial arranging is off, when the
+/// feature fails (filler parts that don't fit are simply not made).
 fn arrange(
     doc: &Document,
     vals: &BTreeMap<String, Value>,
@@ -324,122 +504,435 @@ fn arrange(
     if a.items.is_empty() {
         return Err(DocError::Invalid("no bodies to arrange".into()));
     }
-    let pl = doc.resolve_plane_in(vals, a.plane, 0, f.component, Some(&*st))?;
     let length_of = |e: &Expr, what: &str| -> Result<f64> {
         let v = val(vals, e, Kind::Length)?;
         if v.is_finite() { Ok(v) } else { Err(DocError::Invalid(format!("the Arrange {what} is not a finite length"))) }
     };
-    let sheet = cad_geom::nest::Sheet {
-        width: length_of(a.width, "sheet width")?,
-        length: length_of(a.length, "sheet length")?,
-        frame: length_of(a.frame, "frame width")?,
-        spacing: length_of(a.spacing, "object spacing")?,
-        max_sheets: usize::try_from(a.sheets.max(1)).unwrap_or(1),
-    };
+    let frame = length_of(a.frame, "frame width")?;
+    let spacing = length_of(a.spacing, "object spacing")?;
     let lift = match a.clearance {
         Some(e) => length_of(e, "placement clearance")?,
         None => 0.0,
     };
-    // The sheets' frame: the plane's, on its other side when flipped, its x turned to the grain.
-    let (mut x, mut y, mut n) = (pl.x, pl.y, pl.normal());
-    if a.flip {
-        (y, n) = (y * -1.0, n * -1.0);
-    }
-    if let Some(g) = a.grain {
-        let g = val(vals, g, Kind::Angle)?;
-        if !g.is_finite() {
-            return Err(DocError::Invalid("the Arrange grain direction is not a finite angle".into()));
-        }
-        let turn = rotation(Vec3::ZERO, n, g);
-        (x, y) = (crate::apply_vector(&turn, x), crate::apply_vector(&turn, y));
-    }
-    let to_world: crate::Mat = [[x.x, x.y, x.z, 0.0], [y.x, y.y, y.z, 0.0], [n.x, n.y, n.z, 0.0], [pl.origin.x, pl.origin.y, pl.origin.z, 1.0]];
-    let to_plane = crate::mat_inverse(&to_world).ok_or_else(|| DocError::Invalid("the Arrange plane has no frame".into()))?;
-    // Each body as it was, laid down and brought into the sheets' frame, with its box there; and
-    // a footprint for each of it to lay out.
-    let mut laid = Vec::with_capacity(a.items.len());
-    let mut parts = Vec::new();
-    let mut owners = Vec::new();
-    for (k, item) in a.items.iter().enumerate() {
-        let Some(mb) = st.bodies.iter().find(|b| b.name == item.body).cloned() else {
-            return Err(DocError::Unknown(format!("body `{}`", item.body)));
-        };
-        let mut down = translation(Vec3::ZERO);
-        if let Some(face) = &item.down {
-            let fa = planar_normal_at(&mb.body, face.0)
-                .ok_or_else(|| DocError::Invalid(format!("{}: the face it was picked by is not flat", item.body)))?;
-            let want = if a.face_up { n } else { n * -1.0 };
-            let axis = fa.cross(want);
-            let ang = axis.len().det_atan2(fa.dot(want));
-            let axis = axis.normalized().unwrap_or_else(|| fa.any_perp());
-            if ang.abs() > 1e-12 {
-                down = rotation(face.0, axis, ang);
+    let grain = match a.grain {
+        Some(g) => {
+            let g = val(vals, g, Kind::Angle)?;
+            if !g.is_finite() {
+                return Err(DocError::Invalid("the Arrange grain direction is not a finite angle".into()));
             }
+            g
         }
-        let local = crate::mat_mul(&to_plane, &down);
-        let bbox = kernel::measure(&kernel::transform_matrix(&mb.body, local)?)?.bbox;
-        let count = item.quantity.unwrap_or(a.quantity).clamp(1, MAX_ARRANGE_QUANTITY);
-        let part = cad_geom::nest::Part {
-            width: bbox.max.x - bbox.min.x,
-            length: bbox.max.y - bbox.min.y,
-            turns: nest_turns(item.turns.unwrap_or(a.turns)),
-            priority: i32::try_from(item.priority).unwrap_or(i32::MAX),
+        None => 0.0,
+    };
+    let frames = if a.envelopes.is_empty() {
+        let pl = doc.resolve_plane_in(vals, a.plane, 0, f.component, Some(&*st))?;
+        // The sheets' frame: the plane's, on its other side when flipped, its x turned to the grain.
+        let (mut x, mut y, mut n) = (pl.x, pl.y, pl.normal());
+        if a.flip {
+            (y, n) = (y * -1.0, n * -1.0);
+        }
+        if a.grain.is_some() {
+            let turn = rotation(Vec3::ZERO, n, grain);
+            (x, y) = (crate::apply_vector(&turn, x), crate::apply_vector(&turn, y));
+        }
+        vec![ArrangeFrame {
+            to_world: frame_matrix(x, y, n, pl.origin),
+            width: length_of(a.width, "sheet width")?,
+            length: length_of(a.length, "sheet length")?,
+            max_sheets: usize::try_from(a.sheets.max(1)).unwrap_or(1),
+            rings: Vec::new(),
+        }]
+    } else {
+        envelope_frames(st, a.envelopes, grain, a.flip)?
+    };
+    if a.volume.is_some() && !a.envelopes.is_empty() {
+        return Err(DocError::Invalid("the 3D Arrange fills a volume on a plane, not envelopes".into()));
+    }
+    let volume_height = match a.volume {
+        Some(Some(e)) => Some(length_of(e, "volume height")?),
+        Some(None) => Some(length_of(a.width, "sheet width")?),
+        None => None,
+    };
+    let bodies: Vec<ModelBody> = a
+        .items
+        .iter()
+        .map(|item| st.bodies.iter().find(|b| b.name == item.body).cloned().ok_or_else(|| DocError::Unknown(format!("body `{}`", item.body))))
+        .collect::<Result<_>>()?;
+    // Each body laid down and brought into a frame, with its box there.
+    let lay = |fr: &ArrangeFrame| -> Result<Vec<Laid>> {
+        let to_plane = crate::mat_inverse(&fr.to_world).ok_or_else(|| DocError::Invalid("the Arrange plane has no frame".into()))?;
+        let n = crate::apply_vector(&fr.to_world, Vec3::Z);
+        let mut out = Vec::with_capacity(bodies.len());
+        for (item, mb) in a.items.iter().zip(&bodies) {
+            let mut down = translation(Vec3::ZERO);
+            if let Some(face) = &item.down {
+                let fa = planar_normal_at(&mb.body, face.0)
+                    .ok_or_else(|| DocError::Invalid(format!("{}: the face it was picked by is not flat", item.body)))?;
+                let want = if a.face_up { n } else { n * -1.0 };
+                let axis = fa.cross(want);
+                let ang = axis.len().det_atan2(fa.dot(want));
+                let axis = axis.normalized().unwrap_or_else(|| fa.any_perp());
+                if ang.abs() > 1e-12 {
+                    down = rotation(face.0, axis, ang);
+                }
+            }
+            let local = crate::mat_mul(&to_plane, &down);
+            let laid = kernel::transform_matrix(&mb.body, local)?;
+            let bbox = kernel::measure(&laid)?.bbox;
+            let outline = if a.true_shape { body_outline(&laid, &bbox) } else { Vec::new() };
+            out.push((local, bbox, outline));
+        }
+        Ok(out)
+    };
+    // How many of each item: its quantity, or for a filler as many as the places could hold.
+    let room: f64 = frames.iter().map(|fr| fr.width * fr.length * fr.max_sheets as f64).sum();
+    let first = lay(frames.first().ok_or_else(|| DocError::Invalid("nothing to arrange on".into()))?)?;
+    let mut owners: Vec<(usize, u32)> = Vec::new();
+    for (k, item) in a.items.iter().enumerate() {
+        let count = if item.filler {
+            let area = first.get(k).map_or(0.0, |(_, b, _)| ((b.max.x - b.min.x) + spacing).max(1e-9) * ((b.max.y - b.min.y) + spacing).max(1e-9));
+            let fits = if area > 0.0 { (room / area).floor() } else { 0.0 };
+            if fits.is_finite() { (fits as u32).clamp(1, MAX_ARRANGE_QUANTITY) } else { 1 }
+        } else {
+            item.quantity.unwrap_or(a.quantity).clamp(1, MAX_ARRANGE_QUANTITY)
         };
         for copy in 0..count {
-            parts.push(part);
             owners.push((k, copy));
         }
-        laid.push((mb, local, bbox));
     }
-    let nest = cad_geom::nest::nest_rectangles(&parts, &sheet).map_err(|e| DocError::Invalid(e.to_string()))?;
-    let left_names = || -> Vec<String> {
-        let mut names: Vec<String> =
-            nest.left.iter().filter_map(|&p| owners.get(p)).filter_map(|&(k, _)| a.items.get(k)).map(|it| it.body.to_string()).collect();
-        names.dedup();
-        names
-    };
-    if !a.partial && !nest.left.is_empty() {
-        return Err(DocError::Invalid(format!(
-            "{} did not fit on the sheets (allow partial arranging to lay out the rest)",
-            left_names().join(", ")
-        )));
-    }
-    // The gap between sheets side by side: the frame twice, at least 10 mm.
-    let pitch = sheet.width + (2.0 * sheet.frame).max(10.0);
-    for p in &nest.placed {
-        let Some(&(k, copy)) = owners.get(p.part) else { continue };
-        let Some((mb, local, bbox)) = laid.get(k) else { continue };
-        let turn = rotation(Vec3::ZERO, Vec3::Z, f64::from(p.quarters) * std::f64::consts::FRAC_PI_2);
-        // The turned box's least corner, from its four corners on the plane.
-        let mut least = Vec3::new(f64::INFINITY, f64::INFINITY, 0.0);
-        for (cx, cy) in [(bbox.min.x, bbox.min.y), (bbox.max.x, bbox.min.y), (bbox.min.x, bbox.max.y), (bbox.max.x, bbox.max.y)] {
-            let c = crate::apply_point(&turn, Vec3::new(cx, cy, 0.0));
-            least = Vec3::new(least.x.min(c.x), least.y.min(c.y), 0.0);
+    let mut remaining: Vec<usize> = (0..owners.len()).collect();
+    let mut outlines: Vec<[Vec3; 4]> = Vec::new();
+    // Places a frame's sheets are laid along x in, apart by the frame twice (at least 10 mm).
+    for (index, fr) in frames.iter().enumerate() {
+        if remaining.is_empty() && index > 0 {
+            break;
         }
-        let shift = Vec3::new(p.x + pitch * f64::from(u32::try_from(p.sheet).unwrap_or(0)) - least.x, p.y - least.y, lift - bbox.min.z);
-        let m = crate::mat_mul(&to_world, &crate::mat_mul(&translation(shift), &crate::mat_mul(&turn, local)));
-        let moved = kernel::transform_matrix(&mb.body, m)?;
-        // A rigid move keeps each face's identity, as Align's does; a copy traces back to its body.
-        let traced = Traced::step(moved, &[&mb.traced()]);
-        if copy == 0 && !a.copies {
-            if let Some(slot) = st.bodies.iter_mut().find(|b| b.name == mb.name) {
-                *slot = mb.remade(traced);
-            }
+        let laid = if index == 0 { first.clone() } else { lay(fr)? };
+        let parts: Vec<(cad_geom::nest::Part, &Vec<Vec<Vec<[f64; 2]>>>)> = remaining
+            .iter()
+            .filter_map(|&g| owners.get(g))
+            .filter_map(|&(k, _)| Some((a.items.get(k)?, laid.get(k)?)))
+            .map(|(item, (_, bbox, outline))| {
+                let turns = nest_turns(item.turns.unwrap_or(a.turns));
+                let priority = if item.filler { i32::MIN } else { i32::try_from(item.priority).unwrap_or(i32::MAX) };
+                (cad_geom::nest::Part { width: bbox.max.x - bbox.min.x, length: bbox.max.y - bbox.min.y, turns, priority }, outline)
+            })
+            .collect();
+        let sheet = cad_geom::nest::Sheet { width: fr.width, length: fr.length, frame, spacing, max_sheets: fr.max_sheets };
+        let mut heights: Vec<f64> = Vec::new();
+        let mut tips: Vec<u8> = Vec::new();
+        let part_heights: Vec<f64> =
+            remaining.iter().filter_map(|&g| owners.get(g)).filter_map(|&(k, _)| laid.get(k)).map(|(_, bbox, _)| bbox.max.z - bbox.min.z).collect();
+        let nest = if let (Some(height), true) = (volume_height, a.true_shape) {
+            let shapes: Vec<cad_geom::nest_shape::ShapePart> = parts
+                .iter()
+                .map(|(p, outline)| cad_geom::nest_shape::ShapePart { regions: (*outline).clone(), turns: p.turns, priority: p.priority })
+                .collect();
+            let rings =
+                if fr.rings.is_empty() { vec![vec![[0.0, 0.0], [fr.width, 0.0], [fr.width, fr.length], [0.0, fr.length]]] } else { fr.rings.clone() };
+            let shape_sheet = cad_geom::nest_shape::ShapeSheet { rings, frame, spacing, max_sheets: fr.max_sheets, part_in_part: a.part_in_part };
+            cad_geom::nest_shape::nest_shapes_3d(&shapes, &part_heights, &shape_sheet, height).map(|b| {
+                heights = b.placed.iter().map(|p| p.z).collect();
+                cad_geom::nest::Nest { placed: b.placed.iter().map(|p| p.at).collect(), left: b.left, sheets: b.volumes }
+            })
+        } else if let Some(height) = volume_height {
+            let boxes: Vec<cad_geom::nest_box::BoxPart> = parts
+                .iter()
+                .zip(remaining.iter().filter_map(|&g| owners.get(g)).filter_map(|&(k, _)| laid.get(k)))
+                .map(|((p, _), (_, bbox, _))| cad_geom::nest_box::BoxPart {
+                    width: p.width,
+                    length: p.length,
+                    height: bbox.max.z - bbox.min.z,
+                    turns: p.turns,
+                    priority: p.priority,
+                    tip: a.tip,
+                })
+                .collect();
+            let vol = cad_geom::nest_box::Volume { width: fr.width, length: fr.length, height, frame, spacing, max_volumes: fr.max_sheets };
+            cad_geom::nest_box::nest_boxes(&boxes, &vol).map(|b| {
+                heights = b.placed.iter().map(|p| p.z).collect();
+                tips = b.placed.iter().map(|p| p.tip).collect();
+                cad_geom::nest::Nest { placed: b.placed.iter().map(|p| p.at).collect(), left: b.left, sheets: b.volumes }
+            })
+        } else if a.true_shape {
+            let shapes: Vec<cad_geom::nest_shape::ShapePart> = parts
+                .iter()
+                .map(|(p, outline)| cad_geom::nest_shape::ShapePart { regions: (*outline).clone(), turns: p.turns, priority: p.priority })
+                .collect();
+            let rings =
+                if fr.rings.is_empty() { vec![vec![[0.0, 0.0], [fr.width, 0.0], [fr.width, fr.length], [0.0, fr.length]]] } else { fr.rings.clone() };
+            let shape_sheet = cad_geom::nest_shape::ShapeSheet { rings, frame, spacing, max_sheets: fr.max_sheets, part_in_part: a.part_in_part };
+            cad_geom::nest_shape::nest_shapes(&shapes, &shape_sheet)
         } else {
-            let name = unique_body_name(st, &mb.name);
-            st.bodies.push(ModelBody::traced_new(name, traced, f.id));
+            let boxes: Vec<cad_geom::nest::Part> = parts.iter().map(|(p, _)| *p).collect();
+            cad_geom::nest::nest_rectangles(&boxes, &sheet)
+        }
+        .map_err(|e| DocError::Invalid(e.to_string()))?;
+        let pitch = sheet.width + (2.0 * sheet.frame).max(10.0);
+        for (n, p) in nest.placed.iter().enumerate() {
+            let up = heights.get(n).copied().unwrap_or(0.0);
+            let Some(&g) = remaining.get(p.part) else { continue };
+            let Some(&(k, copy)) = owners.get(g) else { continue };
+            let (Some(mb), Some((local, bbox, _))) = (bodies.get(k), laid.get(k)) else { continue };
+            let turn = placed_turn(p.quarters, tips.get(n).copied().unwrap_or(0));
+            // A true-shape placement moves the turned part; a box placement puts the turned box's
+            // least corner at the place. Either way the part stands at its height.
+            let corner = least_corner(&turn, bbox.min, bbox.max);
+            let least = if a.true_shape { Vec3::new(0.0, 0.0, corner.z) } else { corner };
+            let shift = Vec3::new(p.x + pitch * f64::from(u32::try_from(p.sheet).unwrap_or(0)) - least.x, p.y - least.y, up + lift - least.z);
+            let m = crate::mat_mul(&fr.to_world, &crate::mat_mul(&translation(shift), &crate::mat_mul(&turn, local)));
+            let moved = kernel::transform_matrix(&mb.body, m)?;
+            // A rigid move keeps each face's identity, as Align's does; a copy traces back to its body.
+            let traced = Traced::step(moved, &[&mb.traced()]);
+            if copy == 0 && !a.copies {
+                if let Some(slot) = st.bodies.iter_mut().find(|b| b.name == mb.name) {
+                    *slot = mb.remade(traced);
+                }
+            } else {
+                let name = unique_body_name(st, &mb.name);
+                st.bodies.push(ModelBody::traced_new(name, traced, f.id));
+            }
+        }
+        // The sheets used (at least the first), for the view to outline.
+        for s in 0..nest.sheets.max(1) {
+            let x0 = pitch * f64::from(u32::try_from(s).unwrap_or(0));
+            let corner = |x: f64, y: f64| crate::apply_point(&fr.to_world, Vec3::new(x, y, 0.0));
+            let (w, l) = (sheet.width, sheet.length);
+            outlines.push([corner(x0, 0.0), corner(x0 + w, 0.0), corner(x0 + w, l), corner(x0, l)]);
+        }
+        remaining = nest.left.iter().filter_map(|&p| remaining.get(p).copied()).collect();
+    }
+    st.arrange_sheets.retain(|(id, _)| *id != f.id);
+    st.arrange_sheets.extend(outlines.into_iter().map(|o| (f.id, o)));
+    // What did not fit, fillers aside: they fill only what room there is.
+    let mut left: Vec<String> = remaining
+        .iter()
+        .filter_map(|&g| owners.get(g))
+        .filter_map(|&(k, _)| a.items.get(k))
+        .filter(|it| !it.filler)
+        .map(|it| it.body.to_string())
+        .collect();
+    left.dedup();
+    if !left.is_empty() {
+        if !a.partial {
+            return Err(DocError::Invalid(format!("{} did not fit on the sheets (allow partial arranging to lay out the rest)", left.join(", "))));
+        }
+        *warning = Some(format!("{} did not fit on the sheets and stayed where they are", left.join(", ")));
+    }
+    Ok(())
+}
+
+/// The settings [`arrange_groups`] lays groups out with, as an Arrange feature's.
+pub struct ArrangeGroups<'a> {
+    pub plane: &'a PlaneRef,
+    pub width: &'a Expr,
+    pub length: &'a Expr,
+    pub frame: &'a Expr,
+    pub spacing: &'a Expr,
+    /// The 3D solver's volume height (none: its width).
+    pub height: Option<&'a Expr>,
+    pub turns: crate::ArrangeTurns,
+    pub solver: crate::ArrangeSolver,
+    pub part_in_part: bool,
+    pub sheets: u32,
+    /// Each group's own turns (none: `turns`) and priority (higher first); shorter lists leave the
+    /// rest at `turns` and 0.
+    pub group_turns: Vec<Option<crate::ArrangeTurns>>,
+    pub priorities: Vec<i32>,
+    /// 3D boxes may be laid on their sides.
+    pub tip: bool,
+}
+
+/// Arrange for groups of bodies that move as one (a component's bodies, in world coordinates):
+/// each group keeps its turn to the plane and is laid out on sheets on the plane (or, 3D, in a
+/// volume on it) as an Arrange feature lays out bodies, standing on the plane. Returns for each
+/// group the world move that puts it in place, or `None` for one that fits nowhere.
+pub fn arrange_groups(doc: &Document, groups: &[Vec<Body>], a: &ArrangeGroups) -> Result<Vec<Option<crate::Mat>>> {
+    let (vals, _) = doc.param_values();
+    let len = |e: &Expr, what: &str| -> Result<f64> {
+        let v = val(&vals, e, Kind::Length)?;
+        if v.is_finite() { Ok(v) } else { Err(DocError::Invalid(format!("the Arrange {what} is not a finite length"))) }
+    };
+    let pl = doc.resolve_plane(&vals, a.plane, 0)?;
+    let to_world = frame_matrix(pl.x, pl.y, pl.normal(), pl.origin);
+    let to_plane = crate::mat_inverse(&to_world).ok_or_else(|| DocError::Invalid("the Arrange plane has no frame".into()))?;
+    let (width, length) = (len(a.width, "sheet width")?, len(a.length, "sheet length")?);
+    let (frame, spacing) = (len(a.frame, "frame width")?, len(a.spacing, "object spacing")?);
+    let true_shape = matches!(a.solver, crate::ArrangeSolver::TrueShape | crate::ArrangeSolver::TrueShape3d);
+    // Each group brought into the plane's frame: its box there and (true shape) its outline.
+    let mut laid: Vec<(Vec3, Vec3, Vec<Vec<Vec<[f64; 2]>>>)> = Vec::with_capacity(groups.len());
+    for g in groups {
+        let (mut lo, mut hi) =
+            (Vec3::new(f64::INFINITY, f64::INFINITY, f64::INFINITY), Vec3::new(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
+        let mut outline = Vec::new();
+        for b in g {
+            let t = kernel::transform_matrix(b, to_plane)?;
+            let bb = kernel::measure(&t)?.bbox;
+            lo = Vec3::new(lo.x.min(bb.min.x), lo.y.min(bb.min.y), lo.z.min(bb.min.z));
+            hi = Vec3::new(hi.x.max(bb.max.x), hi.y.max(bb.max.y), hi.z.max(bb.max.z));
+            if true_shape {
+                outline.extend(body_outline(&t, &bb));
+            }
+        }
+        if !(lo.x.is_finite() && hi.x.is_finite()) {
+            return Err(DocError::Invalid("a component to arrange has no bodies".into()));
+        }
+        laid.push((lo, hi, outline));
+    }
+    let max_sheets = usize::try_from(a.sheets.max(1)).unwrap_or(1);
+    let turns_of = |k: usize| nest_turns(a.group_turns.get(k).copied().flatten().unwrap_or(a.turns));
+    let priority_of = |k: usize| a.priorities.get(k).copied().unwrap_or(0);
+    let boxes: Vec<cad_geom::nest::Part> = laid
+        .iter()
+        .enumerate()
+        .map(|(k, (lo, hi, _))| cad_geom::nest::Part { width: hi.x - lo.x, length: hi.y - lo.y, turns: turns_of(k), priority: priority_of(k) })
+        .collect();
+    let mut heights: Vec<f64> = Vec::new();
+    let mut tips: Vec<u8> = Vec::new();
+    let volume_height = || -> Result<f64> {
+        match a.height {
+            Some(e) => len(e, "volume height"),
+            None => Ok(width),
+        }
+    };
+    let nest = match a.solver {
+        crate::ArrangeSolver::Rectangular => {
+            cad_geom::nest::nest_rectangles(&boxes, &cad_geom::nest::Sheet { width, length, frame, spacing, max_sheets })
+        }
+        crate::ArrangeSolver::TrueShape => {
+            let shapes: Vec<cad_geom::nest_shape::ShapePart> = laid
+                .iter()
+                .enumerate()
+                .map(|(k, (_, _, o))| cad_geom::nest_shape::ShapePart { regions: o.clone(), turns: turns_of(k), priority: priority_of(k) })
+                .collect();
+            let rings = vec![vec![[0.0, 0.0], [width, 0.0], [width, length], [0.0, length]]];
+            cad_geom::nest_shape::nest_shapes(
+                &shapes,
+                &cad_geom::nest_shape::ShapeSheet { rings, frame, spacing, max_sheets, part_in_part: a.part_in_part },
+            )
+        }
+        crate::ArrangeSolver::TrueShape3d => {
+            let height = volume_height()?;
+            let shapes: Vec<cad_geom::nest_shape::ShapePart> = laid
+                .iter()
+                .enumerate()
+                .map(|(k, (_, _, o))| cad_geom::nest_shape::ShapePart { regions: o.clone(), turns: turns_of(k), priority: priority_of(k) })
+                .collect();
+            let tall: Vec<f64> = laid.iter().map(|(lo, hi, _)| hi.z - lo.z).collect();
+            let rings = vec![vec![[0.0, 0.0], [width, 0.0], [width, length], [0.0, length]]];
+            let sheet = cad_geom::nest_shape::ShapeSheet { rings, frame, spacing, max_sheets, part_in_part: a.part_in_part };
+            cad_geom::nest_shape::nest_shapes_3d(&shapes, &tall, &sheet, height).map(|b| {
+                heights = b.placed.iter().map(|p| p.z).collect();
+                cad_geom::nest::Nest { placed: b.placed.iter().map(|p| p.at).collect(), left: b.left, sheets: b.volumes }
+            })
+        }
+        crate::ArrangeSolver::Box3d => {
+            let height = volume_height()?;
+            let parts: Vec<cad_geom::nest_box::BoxPart> = boxes
+                .iter()
+                .zip(&laid)
+                .map(|(p, (lo, hi, _))| cad_geom::nest_box::BoxPart {
+                    width: p.width,
+                    length: p.length,
+                    height: hi.z - lo.z,
+                    turns: p.turns,
+                    priority: p.priority,
+                    tip: a.tip,
+                })
+                .collect();
+            cad_geom::nest_box::nest_boxes(&parts, &cad_geom::nest_box::Volume { width, length, height, frame, spacing, max_volumes: max_sheets })
+                .map(|b| {
+                    heights = b.placed.iter().map(|p| p.z).collect();
+                    tips = b.placed.iter().map(|p| p.tip).collect();
+                    cad_geom::nest::Nest { placed: b.placed.iter().map(|p| p.at).collect(), left: b.left, sheets: b.volumes }
+                })
         }
     }
-    // The sheets used (at least the first), for the view to outline.
-    st.arrange_sheets.retain(|(id, _)| *id != f.id);
-    for k in 0..nest.sheets.max(1) {
-        let x0 = pitch * f64::from(u32::try_from(k).unwrap_or(0));
-        let corner = |x: f64, y: f64| crate::apply_point(&to_world, Vec3::new(x, y, 0.0));
-        let (w, l) = (sheet.width, sheet.length);
-        st.arrange_sheets.push((f.id, [corner(x0, 0.0), corner(x0 + w, 0.0), corner(x0 + w, l), corner(x0, l)]));
+    .map_err(|e| DocError::Invalid(e.to_string()))?;
+    let pitch = width + (2.0 * frame).max(10.0);
+    let mut out = vec![None; groups.len()];
+    for (n, p) in nest.placed.iter().enumerate() {
+        let Some((lo, hi, _)) = laid.get(p.part) else { continue };
+        let turn = placed_turn(p.quarters, tips.get(n).copied().unwrap_or(0));
+        let corner = least_corner(&turn, *lo, *hi);
+        let least = if true_shape { Vec3::new(0.0, 0.0, corner.z) } else { corner };
+        let up = heights.get(n).copied().unwrap_or(0.0);
+        let shift = Vec3::new(p.x + pitch * f64::from(u32::try_from(p.sheet).unwrap_or(0)) - least.x, p.y - least.y, up - least.z);
+        let m = crate::mat_mul(&to_world, &crate::mat_mul(&translation(shift), &crate::mat_mul(&turn, &to_plane)));
+        if let Some(slot) = out.get_mut(p.part) {
+            *slot = Some(m);
+        }
     }
-    if !nest.left.is_empty() {
-        *warning = Some(format!("{} did not fit on the sheets and stayed where they are", left_names().join(", ")));
+    Ok(out)
+}
+
+/// An Arrange of components as the capture stepper applies it to `doc`'s placements: each
+/// placement's bodies in `state` placed where `doc` has them now, laid out as one group
+/// ([`arrange_groups`]), and the placement's own transform moved by what puts its group there.
+pub(super) fn arrange_components_step(doc: &mut Document, _vals: &BTreeMap<String, Value>, state: &ModelState, kind: &FeatureKind) -> Result<()> {
+    let FeatureKind::ArrangeComponents {
+        paths,
+        plane,
+        width,
+        length,
+        frame,
+        spacing,
+        height,
+        turns,
+        own_turns,
+        priorities,
+        solver,
+        part_in_part,
+        sheets,
+        tip,
+    } = kind
+    else {
+        return Ok(());
+    };
+    let owners = doc.model_body_components(state);
+    let placements = doc.placements();
+    let world_of = |path: &[u64]| -> crate::Mat { placements.iter().find(|(_, p, _)| p.as_slice() == path).map_or(crate::IDENTITY, |(_, _, m)| *m) };
+    let mut groups = Vec::with_capacity(paths.len());
+    for path in paths {
+        let mut bodies = Vec::new();
+        for (comp, p, m) in &placements {
+            if !p.starts_with(path) {
+                continue;
+            }
+            for (b, owner) in state.bodies.iter().zip(&owners) {
+                if owner == comp {
+                    bodies.push(kernel::transform_matrix(&b.body, doc.placed_body_frame(b, m))?);
+                }
+            }
+        }
+        groups.push(bodies);
+    }
+    let settings = ArrangeGroups {
+        plane,
+        width,
+        length,
+        frame,
+        spacing,
+        height: height.as_ref(),
+        turns: *turns,
+        solver: *solver,
+        part_in_part: *part_in_part,
+        sheets: *sheets,
+        group_turns: own_turns.clone(),
+        priorities: priorities.iter().map(|&p| i32::try_from(p).unwrap_or(i32::MAX)).collect(),
+        tip: *tip,
+    };
+    let moves = arrange_groups(doc, &groups, &settings)?;
+    for (path, m) in paths.iter().zip(moves) {
+        let (Some(m), Some((&id, prefix))) = (m, path.split_last()) else { continue };
+        // The placement's new own transform: its parent's world, undone, after the move.
+        let parent = world_of(prefix);
+        let Some(undo) = crate::mat_inverse(&parent) else { continue };
+        let next = crate::mat_mul(&undo, &crate::mat_mul(&m, &world_of(path)));
+        let parent_component = prefix.last().and_then(|p| doc.occurrences.iter().find(|o| o.id == *p)).map_or(0, |o| o.component);
+        if let Some(o) = doc.occurrences.iter_mut().find(|o| o.id == id && o.parent == parent_component) {
+            o.transform = next;
+        }
     }
     Ok(())
 }

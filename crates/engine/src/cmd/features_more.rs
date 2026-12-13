@@ -4,7 +4,7 @@ use cad_values::Vec3;
 use serde_json::Value;
 use solidcraft_doc::expr::Kind;
 use solidcraft_doc::{AlignFrame, FeatureKind};
-use solidcraft_doc::{BodyName, Expr, SketchId};
+use solidcraft_doc::{BodyName, Expr, ProfileSel, SketchId};
 use solidcraft_doc::{Dir, DomeShape, FacePick, Position};
 use solidcraft_geom::prelude::*;
 
@@ -16,7 +16,8 @@ use crate::params::{bad, bool_, expr, expr_problem, req_expr, str_, string_list,
 use crate::schema::align::AlignParams;
 use crate::schema::features::FeatureResult;
 use crate::schema::features_more::{
-    ArrangeParams, BoundaryFillParams, CoilParams, DomeParams, EmbossParams, RemoveParams, ReplaceFaceParams, RibParams,
+    ArrangeOccurrencesParams, ArrangeOccurrencesResult, ArrangeParams, BoundaryFillParams, CoilParams, DomeParams, EmbossParams, RemoveParams,
+    ReplaceFaceParams, RibParams,
 };
 use crate::schema::{TypedContract, output_schema_for};
 use crate::{EngineError, Result, Session};
@@ -26,6 +27,7 @@ const RIB_CONTRACT: TypedContract<RibParams> = TypedContract::new();
 const ALIGN_CONTRACT: TypedContract<AlignParams> = TypedContract::new();
 const REMOVE_CONTRACT: TypedContract<RemoveParams> = TypedContract::new();
 const ARRANGE_CONTRACT: TypedContract<ArrangeParams> = TypedContract::new();
+const ARRANGE_OCCURRENCES_CONTRACT: TypedContract<ArrangeOccurrencesParams> = TypedContract::new();
 const BOUNDARY_FILL_CONTRACT: TypedContract<BoundaryFillParams> = TypedContract::new();
 const COIL_CONTRACT: TypedContract<CoilParams> = TypedContract::new();
 const EMBOSS_CONTRACT: TypedContract<EmbossParams> = TypedContract::new();
@@ -93,13 +95,20 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&REMOVE_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
         .params("bodies: [names] (removed from here on in the timeline)"),
+    // PureCAD: Fusion's Arrange of components: their placements moved, each component whole.
+    // Not in a menu: Arrange takes components too and runs this for them.
+    CommandSpec::new("occurrence.arrange", "Arrange Components", crate::checked!("occurrence.arrange", arrange_occurrences)).begins_edit()
+        .icon("drawing_align_views")
+        .contract(&ARRANGE_OCCURRENCES_CONTRACT)
+        .output(output_schema_for::<ArrangeOccurrencesResult>)
+        .params("occurrences?: [id or name] (top-level placements) | paths?: [[occurrence ids]] (exact placements); width, length: each sheet's size along the plane's x and y (expr); plane?: as solid.arrange (default XY); frame?, spacing?: expr (default 0); turns?: all|none|half_only|quarter_only (default all); sheets?: 1..1000 (default 1); solver?: rectangular|true_shape|3d|true_shape_3d (default rectangular); height?: expr (3d: the volume's height, default the width); tip?: bool (3d: components may also lie on their sides); part_in_part?: bool (true shape, default true). Each component's bodies move as one and keep their turn to the plane; a timeline step (arrange_components) moves their placements and lays them out again whenever the design is evaluated. priority?: [u32], body_turns?: [turns or null], body_quantity?: [1..1000 or null] one per picked placement, quantity?: 1..1000 (more than one places copies of it, occurrence.copy, laid out too). Replies the feature, with {moved: [ids], left: [ids]}"),
     // PureCAD: Fusion's Arrange, 2D rectangular.
     CommandSpec::new("solid.arrange", "Arrange", crate::checked!("solid.arrange", arrange)).begins_edit()
         .at("SOLID", "MODIFY")
         .icon("drawing_align_views")
         .contract(&ARRANGE_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params("bodies: [names]; width, length: the sheet's size along the plane's x and y (expr); plane?: XY|XZ|YZ|construction plane|{origin, normal} (default XY); frame?: expr (clear round each sheet's edge, default 0); spacing?: expr (clear between parts, default 0); clearance?: expr (height above the plane, default 0); turns?: all|none|half_only|quarter_only (default all); sheets?: 1..1000 (default 1; more sheets lie side by side along the plane's x); down?: [[x,y,z] on the flat face that lies on the plane, or null to keep the body's turn], one per body; priority?: [u32] one per body (higher first); body_turns?: [turns or null] one per body; quantity?: 1..1000 (how many of each body, default 1); body_quantity?: [1..1000 or null] one per body; copies?: bool (leave the bodies and lay out copies); face_up?: bool (a body's `down` face faces up instead); flip?: bool (sheets on the plane's other side); grain?: angle expr (the sheets' x turned about the normal); partial?: bool (default true: what fits no sheet stays where it is, with a warning; false: fail)."),
+        .params("bodies: [names]; width, length: the sheet's size along the plane's x and y (expr); plane?: XY|XZ|YZ|construction plane|{origin, normal} (default XY); frame?: expr (clear round each sheet's edge, default 0); spacing?: expr (clear between parts, default 0); clearance?: expr (height above the plane, default 0); turns?: all|none|half_only|quarter_only (default all); sheets?: 1..1000 (default 1; more sheets lie side by side along the plane's x); down?: [[x,y,z] on the flat face that lies on the plane, or null to keep the body's turn], one per body; priority?: [u32] one per body (higher first); body_turns?: [turns or null] one per body; quantity?: 1..1000 (how many of each body, default 1); body_quantity?: [1..1000 or null] one per body; filler?: [bool] one per body (a filler fills the room left with as many as fit; its quantity is ignored); envelopes?: [{face: [x,y,z]} | {sketch, profiles?}] (flat faces or closed sketch profiles to pack onto, in order, in place of the plane's sheets); solver?: rectangular|true_shape|3d|true_shape_3d (default rectangular: parts packed by their boxes; true_shape: by their outlines; 3d: boxes stacked in a volume width by length by height on the plane; true_shape_3d: outlines in plan stacked by height in that volume); height?: expr (3d: the volume's height, default the width); tip?: bool (3d: parts may also lie on their sides); part_in_part?: bool (true shape: a part may sit in another's hole, default true); copies?: bool (leave the bodies and lay out copies); face_up?: bool (a body's `down` face faces up instead); flip?: bool (sheets on the plane's other side); grain?: angle expr (the sheets' x turned about the normal); partial?: bool (default true: what fits no sheet stays where it is, with a warning; false: fail)."),
 ];
 
 fn coil(s: &mut Session, p: &Value) -> Result<Value> {
@@ -948,6 +957,15 @@ fn arrange(s: &mut Session, p: &Value) -> Result<Value> {
     let body_turns: Vec<Option<solidcraft_doc::ArrangeTurns>> = per_body(cmd, p, "body_turns", n, None, |v| arrange_turns(v).map(Some))?;
     let count = |v: &Value| v.as_u64().and_then(|x| u32::try_from(x).ok()).filter(|x| (1..=1000).contains(x));
     let body_quantity: Vec<Option<u32>> = per_body(cmd, p, "body_quantity", n, None, |v| count(v).map(Some))?;
+    let filler: Vec<bool> = per_body(cmd, p, "filler", n, false, Value::as_bool)?;
+    let envelopes = arrange_envelopes(s, p, cmd)?;
+    let solver = match p.get("solver").and_then(Value::as_str) {
+        None | Some("rectangular") => solidcraft_doc::ArrangeSolver::Rectangular,
+        Some("true_shape") => solidcraft_doc::ArrangeSolver::TrueShape,
+        Some("3d") => solidcraft_doc::ArrangeSolver::Box3d,
+        Some("true_shape_3d") => solidcraft_doc::ArrangeSolver::TrueShape3d,
+        Some(_) => return Err(bad(cmd, "`solver` must be rectangular, true_shape, 3d or true_shape_3d")),
+    };
     let quantity = match p.get("quantity") {
         None | Some(Value::Null) => 1,
         Some(v) => count(v).ok_or_else(|| bad(cmd, "`quantity` must be 1 to 1000"))?,
@@ -974,6 +992,10 @@ fn arrange(s: &mut Session, p: &Value) -> Result<Value> {
     let frame = expr(p, "frame").unwrap_or_else(zero);
     let spacing = expr(p, "spacing").unwrap_or_else(zero);
     let clearance = expr(p, "clearance");
+    let height = expr(p, "height");
+    if let Some(h) = &height {
+        check_expr(s, h, Kind::Length, cmd, "height")?;
+    }
     for (e, what) in [(&width, "width"), (&length, "length"), (&frame, "frame"), (&spacing, "spacing")] {
         check_expr(s, e, Kind::Length, cmd, what)?;
     }
@@ -986,7 +1008,15 @@ fn arrange(s: &mut Session, p: &Value) -> Result<Value> {
         .zip(priority)
         .zip(body_turns)
         .zip(body_quantity)
-        .map(|((((body, down), priority), turns), quantity)| solidcraft_doc::ArrangeItem { body: BodyName(body), down, quantity, turns, priority })
+        .zip(filler)
+        .map(|(((((body, down), priority), turns), quantity), filler)| solidcraft_doc::ArrangeItem {
+            body: BodyName(body),
+            down,
+            quantity,
+            turns,
+            priority,
+            filler,
+        })
         .collect();
     let flag = |k: &str, default: bool| bool_(p, k).unwrap_or(default);
     add_feature(
@@ -1008,8 +1038,39 @@ fn arrange(s: &mut Session, p: &Value) -> Result<Value> {
             flip: flag("flip", false),
             grain,
             partial: flag("partial", true),
+            envelopes,
+            solver,
+            part_in_part: flag("part_in_part", true),
+            height,
+            tip: flag("tip", false),
         },
     )
+}
+
+/// Arrange's `envelopes`: each `{face: [x,y,z]}` (a flat face) or `{sketch, profiles?}` (closed
+/// profiles of a sketch, as Extrude takes them; default all of them).
+fn arrange_envelopes(s: &Session, p: &Value, cmd: &str) -> Result<Vec<solidcraft_doc::ArrangeEnvelope>> {
+    let list = match p.get("envelopes") {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(a)) => a,
+        Some(_) => return Err(bad(cmd, "`envelopes` must be a list of {face} or {sketch, profiles}")),
+    };
+    if list.len() > 1000 {
+        return Err(bad(cmd, "`envelopes` may hold at most 1000"));
+    }
+    let mut out = Vec::with_capacity(list.len());
+    for e in list {
+        if let Some(at) = e.get("face").and_then(vec3) {
+            out.push(solidcraft_doc::ArrangeEnvelope::Face { face: FacePick(at) });
+        } else if e.get("sketch").is_some() {
+            let sketch = super::features::feature_sketch(s, e, cmd)?;
+            let profiles = if e.get("profiles").is_some() { super::features::sketch_profiles(s, e, sketch, cmd)? } else { ProfileSel::All };
+            out.push(solidcraft_doc::ArrangeEnvelope::Profiles { sketch: SketchId(sketch), profiles });
+        } else {
+            return Err(bad(cmd, "each envelope must be {face: [x,y,z]} or {sketch, profiles}"));
+        }
+    }
+    Ok(out)
 }
 
 /// The longest sketch point or curve id an Align frame takes.
@@ -1301,4 +1362,141 @@ pub(crate) fn coil_placed_edge(s: &Session, v: Option<&Value>, cmd: &str) -> Res
     solidcraft_doc::construct::model_axis_in(Some(&s.placed_document()), &s.model.state(), &geo, s.active_component)
         .map_err(|error| bad(cmd, format!("`axis`: {error}")))?;
     Ok(Some(geo))
+}
+
+/// Arrange whole components: each picked placement's bodies laid out as one group
+/// (`solidcraft_doc::arrange_groups`), then its placement moved there in world space.
+fn arrange_occurrences(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "occurrence.arrange";
+    let mut paths: Vec<Vec<u64>> = match p.get("paths") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(v) => serde_json::from_value(v.clone()).map_err(|_| bad(cmd, "`paths` must be lists of occurrence ids"))?,
+    };
+    if let Some(Value::Array(list)) = p.get("occurrences") {
+        for v in list {
+            let id = super::component::occurrence(s, &serde_json::json!({ "occurrence": v }), cmd)?;
+            paths.push(vec![id]);
+        }
+    }
+    if paths.is_empty() || paths.iter().any(Vec::is_empty) {
+        return Err(bad(cmd, "pick the components to arrange (`occurrences` or `paths`)"));
+    }
+    if paths.len() > 1000 {
+        return Err(bad(cmd, "at most 1000 components"));
+    }
+    // Per picked placement: its priority, turns and how many (the rest are copies of it).
+    let n = paths.len();
+    let priority: Vec<u32> = per_body(cmd, p, "priority", n, 0, |v| v.as_u64().and_then(|x| u32::try_from(x).ok()))?;
+    let own_turns: Vec<Option<solidcraft_doc::ArrangeTurns>> = per_body(cmd, p, "body_turns", n, None, |v| arrange_turns(v).map(Some))?;
+    let count = |v: &Value| v.as_u64().and_then(|x| u32::try_from(x).ok()).filter(|x| (1..=1000).contains(x));
+    let own_quantity: Vec<Option<u32>> = per_body(cmd, p, "body_quantity", n, None, |v| count(v).map(Some))?;
+    let quantity = match p.get("quantity") {
+        None | Some(Value::Null) => 1,
+        Some(v) => count(v).ok_or_else(|| bad(cmd, "`quantity` must be 1 to 1000"))?,
+    };
+    let mut group_turns = own_turns.clone();
+    let mut priorities: Vec<i32> = priority.iter().map(|&x| i32::try_from(x).unwrap_or(i32::MAX)).collect();
+    for k in 0..n {
+        let Some(path) = paths.get(k).cloned() else { continue };
+        let Some(&id) = path.last() else { continue };
+        let wanted = own_quantity.get(k).copied().flatten().unwrap_or(quantity);
+        for _ in 1..wanted {
+            let copy = super::component::copy_occurrence(s, &serde_json::json!({"occurrence": id, "path": path}))?;
+            let Some(new) = copy.get("occurrence").and_then(Value::as_u64) else { continue };
+            let mut copied = path.clone();
+            if let Some(last) = copied.last_mut() {
+                *last = new;
+            }
+            paths.push(copied);
+            group_turns.push(own_turns.get(k).copied().flatten());
+            priorities.push(priorities.get(k).copied().unwrap_or(0));
+        }
+    }
+    if paths.len() > 1000 {
+        return Err(bad(cmd, "at most 1000 components, copies included"));
+    }
+    let world = s.world_state()?;
+    let mut groups = Vec::with_capacity(paths.len());
+    for path in &paths {
+        let names = s.occurrence_bodies(path, true)?;
+        let bodies: Vec<_> = names.iter().filter_map(|n| world.body(n)).map(|b| b.body.clone()).collect();
+        if bodies.is_empty() {
+            return Err(bad(cmd, format!("the component at {path:?} has no bodies to arrange")));
+        }
+        groups.push(bodies);
+    }
+    let xy = Value::from("XY");
+    let plane = super::features::plane_param(s, Some(p.get("plane").filter(|v| !v.is_null()).unwrap_or(&xy)), cmd)?;
+    let width = req_expr(cmd, p, "width")?;
+    let length = req_expr(cmd, p, "length")?;
+    let zero = || Expr::from("0");
+    let frame = expr(p, "frame").unwrap_or_else(zero);
+    let spacing = expr(p, "spacing").unwrap_or_else(zero);
+    let height = expr(p, "height");
+    for (e, what) in [(&width, "width"), (&length, "length"), (&frame, "frame"), (&spacing, "spacing")] {
+        check_expr(s, e, Kind::Length, cmd, what)?;
+    }
+    if let Some(h) = &height {
+        check_expr(s, h, Kind::Length, cmd, "height")?;
+    }
+    let turns = match p.get("turns") {
+        None | Some(Value::Null) => solidcraft_doc::ArrangeTurns::All,
+        Some(v) => arrange_turns(v).ok_or_else(|| bad(cmd, "`turns` must be all, none, half_only or quarter_only"))?,
+    };
+    let solver = match p.get("solver").and_then(Value::as_str) {
+        None | Some("rectangular") => solidcraft_doc::ArrangeSolver::Rectangular,
+        Some("true_shape") => solidcraft_doc::ArrangeSolver::TrueShape,
+        Some("3d") => solidcraft_doc::ArrangeSolver::Box3d,
+        Some("true_shape_3d") => solidcraft_doc::ArrangeSolver::TrueShape3d,
+        Some(_) => return Err(bad(cmd, "`solver` must be rectangular, true_shape, 3d or true_shape_3d")),
+    };
+    let sheets = match p.get("sheets") {
+        None | Some(Value::Null) => 1,
+        Some(v) => {
+            v.as_u64().and_then(|x| u32::try_from(x).ok()).filter(|x| (1..=1000).contains(x)).ok_or_else(|| bad(cmd, "`sheets` must be 1 to 1000"))?
+        }
+    };
+    let settings = solidcraft_doc::ArrangeGroups {
+        plane: &plane,
+        width: &width,
+        length: &length,
+        frame: &frame,
+        spacing: &spacing,
+        height: height.as_ref(),
+        turns,
+        solver,
+        part_in_part: bool_(p, "part_in_part").unwrap_or(true),
+        sheets,
+        group_turns,
+        priorities,
+        tip: bool_(p, "tip").unwrap_or(false),
+    };
+    // Laid out once here to report what fits; the timeline step lays them out again whenever the
+    // design is evaluated (`FeatureKind::ArrangeComponents`).
+    let moves = solidcraft_doc::arrange_groups(&s.doc, &groups, &settings).map_err(|e| bad(cmd, e.to_string()))?;
+    let (mut moved, mut left) = (Vec::new(), Vec::new());
+    for (path, m) in paths.iter().zip(&moves) {
+        let Some(&id) = path.last() else { continue };
+        if m.is_some() { moved.push(id) } else { left.push(id) }
+    }
+    let kind = FeatureKind::ArrangeComponents {
+        paths: paths.clone(),
+        plane: plane.clone(),
+        width: width.clone(),
+        length: length.clone(),
+        frame: frame.clone(),
+        spacing: spacing.clone(),
+        height: height.clone(),
+        turns,
+        own_turns: settings.group_turns.clone(),
+        priorities: settings.priorities.iter().map(|&p| u32::try_from(p).unwrap_or(0)).collect(),
+        solver,
+        part_in_part: settings.part_in_part,
+        sheets,
+        tip: settings.tip,
+    };
+    let mut out = add_feature(s, p, kind)?;
+    out["moved"] = serde_json::json!(moved);
+    out["left"] = serde_json::json!(left);
+    Ok(out)
 }

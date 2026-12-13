@@ -1869,7 +1869,7 @@ pub fn show(app: &mut SolveApp, ui: &egui::Ui, painter: &egui::Painter, proj: &P
     let is_sel = |id: &str| app.session.selection.iter().any(|s| matches!(s, Sel::SketchConstraint { id: x } if x == id));
     let hover =
         ui.input(|i| i.pointer.hover_pos()).filter(|_| !crate::viewport::sketch_dragging(app) && ui.rect_contains_pointer(proj.rect)).and_then(hit);
-    let font = FontId::monospace(tk.font_body * crate::prefs::dimension_text_scale(&app.preferences));
+    let font = FontId::proportional(tk.font_body * crate::prefs::dimension_text_scale(&app.preferences));
     let centres = chain_centres(sk);
     let draft_sketch = draft.as_ref().and_then(|(_, d)| d.preview.sketch(d.sketch));
     let draft_centres = draft_sketch.map(|solved| chain_centres(&solved.sketch));
@@ -1951,8 +1951,31 @@ pub fn show(app: &mut SolveApp, ui: &egui::Ui, painter: &egui::Painter, proj: &P
             });
             lay = dim_layout_reaching(&frame, text, px, half, reach);
         }
+        // PureCAD: an offset's distance reads as one line from the original to the copy, its arrow
+        // on the copy and the value above the line, with no extension lines.
+        if let Some(copy_on_line) = offset_dimension(sk, &c.kind)
+            && let DimFrame::Linear { p0, dir, .. } = frame
+            && let [(a, _), (b, _)] = lay.arrows[..]
+        {
+            // The tip nearer the foot is on the measured line `l`.
+            let (on_l, on_p) = if (a - p0).dot(dir) <= (b - p0).dot(dir) { (a, b) } else { (b, a) };
+            let (tip, tail) = if copy_on_line { (on_l, on_p) } else { (on_p, on_l) };
+            if let Some(toward) = (tip - tail).normalized() {
+                lay.lines = vec![vec![tail, tip]];
+                lay.arrows = vec![(tip, toward)];
+                lay.extensions = 0;
+                if c.text.is_none() {
+                    let n = dir.perp();
+                    let up = if n.y.abs() > 1e-9 { n * n.y.signum() } else { n };
+                    let lift = if n.y.abs() > 0.5 { half.y } else { half.x };
+                    lay.text = (tip + tail) * 0.5 + up * (lift + 2.0 * px);
+                }
+            }
+        }
         let stroke = Stroke::new(1.0, col);
         let rim = app.preferences.dimension_rim.then_some(tk.sketch_halo);
+        // PureCAD: the value has no box behind it, so the lines break around it instead.
+        let text_hole = to(lay.text).map(|tc| Rect::from_center_size(tc, size).expand(1.0));
         let mut segs = Vec::new();
         for line in &lay.lines {
             let pts: Vec<Pos2> = line.iter().filter_map(|q| to(*q)).collect();
@@ -1960,7 +1983,12 @@ pub fn show(app: &mut SolveApp, ui: &egui::Ui, painter: &egui::Painter, proj: &P
                 segs.push([w[0], w[1]]);
             }
             // The lines stop short of the sketch's curves, so no edge looks broken (#25124).
-            for run in curves.clear_runs(&pts) {
+            let runs = curves.clear_runs(&pts);
+            let runs = match text_hole {
+                Some(hole) => runs.iter().flat_map(|run| gap::outside_rect(run, hole)).collect(),
+                None => runs,
+            };
+            for run in runs {
                 if let Some(rim) = rim {
                     crate::icons::markers::rounded_rim_line(painter, &run, 3.0, rim);
                 }
@@ -1981,7 +2009,7 @@ pub fn show(app: &mut SolveApp, ui: &egui::Ui, painter: &egui::Painter, proj: &P
             DRAFT_TEXT.with(|d| d.set(Some(r)));
         }
         placed.push(r);
-        painter.rect_filled(r, tk.radius_sm / 2, tk.viewport_top.gamma_multiply(0.85));
+        // PureCAD: the value sits on the view with no box behind it, as other CAD tools draw it.
         painter.galley(r.min + vec2(3.0, 1.0), galley, col);
         if matches!(frame, DimFrame::ArcLength { .. }) {
             // The arc-length mark over the value.
@@ -2033,6 +2061,33 @@ pub fn show(app: &mut SolveApp, ui: &egui::Ui, painter: &egui::Painter, proj: &P
 
 /// The open sketch's curves on screen, as the viewport draws them: from the display cache, or
 /// sampled from `ss` while a typed value redraws the sketch.
+/// PureCAD: for a distance between an offset copy and the line it came from, whether the copy is
+/// the measured line (else it is the line the measured point ends).
+fn offset_dimension(sk: &solidcraft_engine::sketch::Sketch, k: &ConstraintKind) -> Option<bool> {
+    // The Offset tool's own dimension runs from the source (p0) to the copy (p1).
+    if let ConstraintKind::OffsetDistance { .. } = *k {
+        return Some(false);
+    }
+    let ConstraintKind::PointLineDistance { p, l, .. } = *k else { return None };
+    let ends =
+        |ci: usize| matches!(sk.curves.get(ci).map(|c| &c.kind), Some(solidcraft_engine::sketch::CurveKind::Line { a, b }) if *a == p || *b == p);
+    let pl = (0..sk.curves.len()).find(|&ci| ci != l && ends(ci))?;
+    if !crate::sketch_tools::offset_pair(sk, pl, l) {
+        return None;
+    }
+    let output = |ci: usize| sk.curves.get(ci).is_some_and(|c| sk.offsets.iter().any(|ch| ch.owns_output(&c.id)));
+    Some(output(l) || !output(pl))
+}
+
+/// PureCAD: `line` (a sketch axis across the view) split to keep clear of the open sketch's
+/// curves, so the sketch's own lines show over the red and green axes.
+pub(crate) fn clear_of_sketch(app: &SolveApp, proj: &Proj, line: &[Pos2]) -> Vec<Vec<Pos2>> {
+    let Some(sid) = app.session.active_sketch else { return vec![line.to_vec()] };
+    let world = crate::open_meshing::session_world(&app.session);
+    let Some(ss) = world.sketch(sid) else { return vec![line.to_vec()] };
+    gap::Curves::new(curve_lines(app, ss, false, proj)).clear_runs(line)
+}
+
 fn curve_lines(app: &SolveApp, ss: &solidcraft_engine::doc::SolvedSketch, typed: bool, proj: &Proj) -> Vec<Vec<Pos2>> {
     let Some(sid) = app.session.active_sketch else { return Vec::new() };
     let ppp = app.viewport.pixels_per_point();

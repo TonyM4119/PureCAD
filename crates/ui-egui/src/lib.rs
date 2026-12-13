@@ -70,6 +70,7 @@ mod control_joint_pose;
 mod control_params;
 pub mod control_switch;
 pub mod crash_ui;
+pub mod data_panel;
 pub mod deferred;
 pub mod delete;
 pub mod design_properties;
@@ -705,7 +706,9 @@ impl Default for UiState {
             view_angles_lock_pitch: false,
             view_angles_lock_roll: false,
             palette_open: false,
-            dimension_hide_design_unit: false,
+            // PureCAD: dimension values show without the design's unit ("0.50"), as other CAD
+            // tools label them; the Sketch Palette switch brings the unit back.
+            dimension_hide_design_unit: true,
             constraint_glyphs_selected_only: false,
             sketch_open_view: Default::default(),
             dark: true,
@@ -714,7 +717,7 @@ impl Default for UiState {
             lasso_select: false,
             pick_mode: Default::default(),
             visual_style: 0,
-            ground_shadow: true,
+            ground_shadow: false, // PureCAD: no ground shadow by default, as other CAD tools draw a plain view.
             up_axis: Default::default(),
             agent_cursor: Default::default(),
             tool_cursor: false,
@@ -1419,6 +1422,8 @@ pub struct SolveApp {
     pub flat_view: dialogs_sheet::FlatView,
     /// The start page.
     pub home: home::HomeState,
+    /// The Data Panel's projects, folder listing and pictures.
+    pub data_panel: data_panel::DataState,
     /// The parts library panel's folder listing and pictures.
     pub parts_library: parts_library::LibraryState,
     /// The 3D mouse: which device, its reading, and the calibration window.
@@ -1779,6 +1784,7 @@ impl SolveApp {
             embedded: false,
             embed_editor: false,
             home: home::HomeState::default(),
+            data_panel: data_panel::DataState::default(),
             parts_library: parts_library::LibraryState::default(),
             space_mouse: Default::default(),
             pen_offer: Default::default(),
@@ -5840,6 +5846,7 @@ impl SolveApp {
         render_workspace::sync_backend(self);
         render_workspace::tick(self, ctx);
         parts_library::tick(self, ctx);
+        data_panel::tick(self, ctx);
         file_load::tick(self, ctx);
         dialogs_insert_drawing::tick(self);
         save_job::tick(self, false);

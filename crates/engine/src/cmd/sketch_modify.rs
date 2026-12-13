@@ -1005,6 +1005,55 @@ fn release_trim_offsets(sk: &mut Sketch, doc: &solidcraft_doc::Document, ci: usi
     release_offsets(sk, doc, affected, cmd)
 }
 
+/// Extend on an offset's copy releases that offset first, as Trim on a piece of a copy does
+/// (#8074): the copy's lines and arcs keep following their sources at the offset's distance,
+/// held by dimensions that keep its parameter, and their ends are their own to move. A chain
+/// offset with corners, or a trimmed chain offset, becomes ordinary geometry the same way.
+/// Anything else (a free-form copy) stays refused by [`refuse_offset_ends`].
+fn release_extended_offset(sk: &mut Sketch, doc: &solidcraft_doc::Document, ci: usize, cmd: &str) -> Result<Vec<String>> {
+    let Some(curve) = sk.curves.get(ci) else { return Ok(Vec::new()) };
+    let id = curve.id.clone();
+    if sk.offset_distance(&id).is_none() {
+        return Ok(Vec::new());
+    }
+    if let Some(index) = sk.freeform_chain_offsets.iter().position(|record| record.outputs.contains(&id)) {
+        let record = sk.freeform_chain_offsets.remove(index);
+        sk.constraints.retain(|c| !matches!(&c.kind, ConstraintKind::OffsetDistance { output, .. } if record.outputs.contains(output)));
+        for output in &record.outputs {
+            if let Some(curve) = sk.curve_index(output).and_then(|i| sk.curves.get(i)) {
+                for i in curve.kind.point_ids() {
+                    if let Some(p) = sk.points.get_mut(i) {
+                        p.fixed = false;
+                    }
+                }
+            }
+        }
+        return Ok(record.outputs);
+    }
+    if let Some(curves) = sk.break_offset_topology(&id)? {
+        return Ok(curves);
+    }
+    let line_or_arc = |id: &String| {
+        sk.curve_index(id)
+            .and_then(|i| sk.curves.get(i))
+            .is_some_and(|c| matches!(c.kind, CurveKind::Line { .. } | CurveKind::Arc { .. } | CurveKind::Circle { .. }))
+    };
+    let affected: Vec<usize> = sk
+        .offsets
+        .iter()
+        .enumerate()
+        .filter(|(_, offset)| {
+            offset.topology.is_none()
+                && offset.sources.len() == offset.outputs.len()
+                && offset.outputs.contains(&id)
+                && offset.outputs.iter().all(line_or_arc)
+                && offset.sources.iter().all(|(source, _)| line_or_arc(source))
+        })
+        .map(|(i, _)| i)
+        .collect();
+    release_offsets(sk, doc, affected, cmd)
+}
+
 /// Release the offset associations at `affected` (indices into `sk.offsets`, without a
 /// topology) into ordinary curves that still follow their sources: each line stays parallel to
 /// its source at the offset's distance, as a point-line dimension, and each arc keeps its
@@ -1791,6 +1840,19 @@ fn line_aim(sk: &Sketch, ci: usize, at: Vec2) -> Result<Option<LineAim>> {
         if segment_count > 16_384 {
             return Err(bad(cmd, "too many exact curve pieces to extend safely"));
         }
+        // A finite line also stops the extension where its own line runs on past either end, up
+        // to its length beyond it, as other CAD tools extend to the next curve's extension: two
+        // offset copies that stop short of a corner meet at it (one click reaches the corner, the
+        // next runs on to the following curve).
+        if !other.infinite
+            && let CurveKind::Line { a, b } = other.kind
+            && let (Some(pa), Some(pb)) = (sk.point(a), sk.point(b))
+            && let Some(along) = (pb - pa).normalized()
+        {
+            let reach = pa.dist(pb);
+            pieces.push(solidcraft_kernel::api::record::Seg2::Line { a: pb, b: pb + along * reach });
+            pieces.push(solidcraft_kernel::api::record::Seg2::Line { a: pa - along * reach, b: pa });
+        }
         for piece in &pieces {
             for q in support::hits(&sh, piece, &mut budget)? {
                 let t = sh.param(q);
@@ -2142,7 +2204,10 @@ fn extend(s: &mut Session, p: &Value) -> Result<Value> {
             if a_wire && b_wire {
                 if let (Some(id_a), Some(id_b)) = (ids.first(), ids.get(1)) {
                     let (out, info) = super::sketch_3d::extend_drawn_pair(s, p, cmd, id_a, id_b, *picks)?;
-                    return reply(cmd, ExtendResult { moved: out, sketch: info, follows: None, param_warnings: Vec::new() });
+                    return reply(
+                        cmd,
+                        ExtendResult { moved: out, sketch: info, follows: None, offset_released: Vec::new(), param_warnings: Vec::new() },
+                    );
                 }
             } else if a_wire || b_wire {
                 return Err(bad(cmd, "extend two curves together when both are 2D or both are 3D"));
@@ -2151,7 +2216,7 @@ fn extend(s: &mut Session, p: &Value) -> Result<Value> {
             && sketch_store::read(&s.doc, sketch_store::target(s, p, cmd)?)?.wire_index(wire).is_some()
         {
             let (out, info) = super::sketch_3d::extend_drawn(s, p, cmd, wire, pick)?;
-            return reply(cmd, ExtendResult { moved: out, sketch: info, follows: None, param_warnings: Vec::new() });
+            return reply(cmd, ExtendResult { moved: out, sketch: info, follows: None, offset_released: Vec::new(), param_warnings: Vec::new() });
         }
     }
     let pair_2d = match pair {
@@ -2163,6 +2228,7 @@ fn extend(s: &mut Session, p: &Value) -> Result<Value> {
         Some(pk) => pick_to_plane(s, p, cmd, pk)?,
         None => Vec2::default(),
     };
+    let mut released = Vec::new();
     let (out, info) = edit(s, p, cmd, true, |sk, doc| {
         // The sheet receiver has already solved the exact paper-owned sketch.
         // Model-only parameter evaluation would discard sheet expressions.
@@ -2173,10 +2239,16 @@ fn extend(s: &mut Session, p: &Value) -> Result<Value> {
             }
         }
         if let Some((ids, ats)) = &pair_2d {
+            for id in ids {
+                if let Some(ci) = sk.curve_index(id) {
+                    released.extend(release_extended_offset(sk, doc, ci, cmd)?);
+                }
+            }
             return extend_pair(sk, ids, *ats, cmd);
         }
         let ci = live_curve_arg(sk, p, cmd)?;
         let ci = detach_linked(sk, ci, cmd)?;
+        released.extend(release_extended_offset(sk, doc, ci, cmd)?);
         refuse_offset_ends(sk, ci, "extend", cmd)?;
         // An infinite line already reaches across the view: moving one of its two points would
         // move the whole line instead of extending it.
@@ -2205,7 +2277,9 @@ fn extend(s: &mut Session, p: &Value) -> Result<Value> {
         grow_line(sk, ci, aim)
     })?;
     let follows = str_(p, "curve").and_then(|id| source_of(s, p, cmd, id).or_else(|| sketch_cut_source(s, p, cmd, id)));
-    reply(cmd, ExtendResult { moved: out, sketch: info, follows, param_warnings: Vec::new() })
+    released.sort();
+    released.dedup();
+    reply(cmd, ExtendResult { moved: out, sketch: info, follows, offset_released: released, param_warnings: Vec::new() })
 }
 
 /// The projected curve that curve `id` was cut from, after an edit (#8979).

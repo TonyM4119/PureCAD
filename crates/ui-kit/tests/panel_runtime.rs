@@ -225,7 +225,14 @@ impl TestHost {
             max_size: Size { width: 640.0, height: 720.0 },
             edge_rule: EdgeRule::None,
             surface: PanelSurface::FollowZone,
-            features: PanelFeatures { closable: true, collapsible: true, popout: true, multi_instance: true, ..PanelFeatures::default() },
+            features: PanelFeatures {
+                closable: true,
+                collapsible: true,
+                popout: true,
+                multi_instance: true,
+                collapse_to_strip: true,
+                ..PanelFeatures::default()
+            },
             side_height_policy: SideHeightPolicy::Content,
             fixed_bottom_height: None,
             bottom_always_open: false,
@@ -488,6 +495,23 @@ fn panels_stack_on_same_side_and_switch_tabs() {
     let after_c = probe.counts(&id("panel-c"));
     assert!(after_c.mount_count > before_c.mount_count, "switching tab must mount newly active panel");
     assert!(after_c.paint_count > before_c.paint_count, "switching tab must paint newly active panel");
+}
+
+#[test]
+fn a_collapsed_side_panel_narrows_to_a_strip_and_its_tab_opens_it() {
+    let probe = StubProbe::default();
+    let mut host = TestHost::new(false, None, probe);
+    host.dispatch(vec![open_in_zone("panel-a", "sec-a", Zone::Left, 0)]).unwrap();
+    let open = host.frame(Vec::new());
+    let wide = open.layout.sections.iter().find(|s| s.section == sec("sec-a")).unwrap().outer;
+    host.click(HostControlTarget::Pointer(HostPointerTarget::Collapse { instance: id("panel-a") }));
+    assert!(host.runtime.layout().layout().section(&sec("sec-a")).unwrap().collapsed, "the collapse button collapses it");
+    let frame = host.frame(Vec::new());
+    let strip = frame.layout.sections.iter().find(|s| s.section == sec("sec-a")).unwrap();
+    assert!(strip.side_strip && strip.collapsed, "{strip:?}");
+    assert!(strip.outer.size.width < wide.size.width / 4.0 && strip.outer.size.height > wide.size.height, "{:?} {:?}", strip.outer, wide);
+    host.click(HostControlTarget::Pointer(HostPointerTarget::Tab { instance: id("panel-a") }));
+    assert!(!host.runtime.layout().layout().section(&sec("sec-a")).unwrap().collapsed, "its tab's button opens it again");
 }
 
 #[test]

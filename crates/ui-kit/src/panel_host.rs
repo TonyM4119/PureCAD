@@ -282,6 +282,49 @@ pub fn panel_host_disclosure(
     response
 }
 
+/// The collapse button of a side panel that collapses to a strip at the window's edge: open, its
+/// chevron points to that edge; as a strip, away from it. `left`: the panel docks on the left.
+pub fn panel_host_side_disclosure(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    bounds: egui::Rect,
+    label: &str,
+    enabled: bool,
+    collapsed: bool,
+    left: bool,
+) -> egui::Response {
+    let response = panel_host_control(
+        ui,
+        id,
+        bounds,
+        HostChrome {
+            label,
+            icon: None,
+            icon_only: true,
+            attention: false,
+            selected: false,
+            enabled,
+            drag: false,
+            title: false,
+            grip_only: false,
+            rtl: false,
+        },
+    );
+    ui.ctx().accesskit_node_builder(response.id, |node| node.set_expanded(!collapsed));
+    let t = Tokens::get();
+    let ink = if enabled { t.form_ink } else { t.form_dim };
+    let extent = (bounds.width().min(bounds.height()).min(t.control_height) - t.form_icon_inset * 2.0).max(0.0);
+    let icon = egui::Rect::from_center_size(bounds.center(), egui::vec2(extent, extent));
+    let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(bounds));
+    // `chevron_right` points right; mirrored, left.
+    if left == collapsed {
+        crate::icons::paint_ink(&painter, icon, "chevron_right", ink);
+    } else {
+        crate::icons::paint_ink_mirrored(&painter, icon, "chevron_right", ink);
+    }
+    response
+}
+
 /// Which way a sash splits, and so which resize cursor it shows.
 /// `Horizontal` is a horizontal divider (it moves vertically).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

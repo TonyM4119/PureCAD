@@ -6,7 +6,7 @@ use solidcraft_color::{AnalysisColors, KernelKindColors, SheetLines};
 /// The primary (`active-3`) strokes, light then dark, that the tokens share with SolidCraft's icon artwork
 /// (`crates/color/inputs/palette.toml`, including its colour vision variants). The look crate's icon tests hold them equal.
 pub mod icon_strokes {
-    pub const SKETCH_PRIMARY: [[u8; 3]; 2] = [[5, 127, 69], [18, 141, 69]];
+    pub const SKETCH_PRIMARY: [[u8; 3]; 2] = [[31, 111, 209], [47, 122, 216]];
     pub const CONSTRAINT_PRIMARY: [[u8; 3]; 2] = [[202, 71, 61], [193, 99, 88]];
     pub const CONSTRUCTION_PRIMARY: [[u8; 3]; 2] = [[156, 86, 0], [167, 93, 0]];
     pub const SKETCH_RED_GREEN: [[u8; 3]; 2] = [[29, 125, 82], [29, 127, 137]];
@@ -153,8 +153,8 @@ impl Tokens {
             mesh_accent: Color32::from_rgb(130, 103, 0),
             form_accent: Color32::from_rgb(115, 73, 205),
             render_accent: Color32::from_rgb(174, 45, 113),
-            sketch_ink: Color32::from_rgb(5, 127, 69),
-            sketch_soft: Color32::from_rgb(237, 247, 241),
+            sketch_ink: Color32::from_rgb(26, 95, 180),
+            sketch_soft: Color32::from_rgb(222, 234, 249),
             surface_fill: Color32::from_rgb(164, 80, 0),
             surface_ink: Color32::from_rgb(164, 80, 0),
             surface_soft: Color32::from_rgb(251, 235, 216),
@@ -403,8 +403,8 @@ impl Tokens {
         t.mesh_accent = Color32::from_rgb(133, 113, 0);
         t.form_accent = Color32::from_rgb(123, 99, 166);
         t.render_accent = Color32::from_rgb(224, 116, 174);
-        t.sketch_ink = Color32::from_rgb(70, 190, 120);
-        t.sketch_soft = Color32::from_rgb(31, 59, 43);
+        t.sketch_ink = Color32::from_rgb(120, 170, 235);
+        t.sketch_soft = Color32::from_rgb(30, 48, 72);
         t.surface_fill = Color32::from_rgb(178, 106, 20);
         t.surface_ink = Color32::from_rgb(224, 145, 74);
         t.surface_soft = Color32::from_rgb(69, 51, 30);

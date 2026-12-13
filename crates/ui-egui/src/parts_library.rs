@@ -3,10 +3,9 @@
 //! server share, each shown by its picture and name. Drag one into the view to put it in the open
 //! design: a SolidCraft design becomes a linked component (an occurrence placed where it is
 //! dropped, as Insert Design makes), a STEP or mesh file is imported (as Insert STEP or Insert
-//! Mesh). Folders open in place; double-click a part to open it on its own. The app bar's
-//! documents button (`|||`, left of File) shows and hides the panel in the left-hand place the
-//! old documents browser had; it remembers its folder, the subfolder last browsed into and the card
-//! size. The shared panel host owns its title, close, collapse and placement. Built from kit pieces
+//! Mesh). Folders open in place; double-click a part to open it on its own. It opens as a tab
+//! beside the Browser (`view.parts_library`); the app bar's `|||` button is the Data Panel's. It
+//! remembers its folder, the subfolder last browsed into and the card size. The shared panel host owns its title, close, collapse and placement. Built from kit pieces
 //! only (#8206).
 
 use cad_geom::det::DetMath;
@@ -131,14 +130,14 @@ pub struct Entry {
 
 impl Entry {
     /// What the card's picture is drawn from: the file's modification time and length.
-    fn stamp(&self) -> Stamp {
+    pub(crate) fn stamp(&self) -> Stamp {
         (self.modified, self.len)
     }
 }
 
 /// A file as the listing found it: its modification time and length. A picture drawn for one
 /// stamp is not the picture of the file written again since.
-type Stamp = (Option<std::time::SystemTime>, u64);
+pub(crate) type Stamp = (Option<std::time::SystemTime>, u64);
 
 /// A drawn picture of a part, with the file's stamp it was asked for.
 #[cfg(not(target_arch = "wasm32"))]
@@ -418,10 +417,21 @@ pub fn tick(app: &mut SolveApp, ctx: &egui::Context) {
             app.parts_library.listing = None;
             take_listing(app, l);
         }
+    }
+    tick_pictures(&mut app.parts_library, ctx);
+    refresh(app, ctx, false);
+}
+
+/// Per frame: the pictures drawn since, and the next ones to draw. The Data Panel shares it.
+pub(crate) fn tick_pictures(l: &mut LibraryState, ctx: &egui::Context) {
+    #[cfg(target_arch = "wasm32")]
+    let _ = (l, ctx);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
         let mut done = false;
-        while let Some(rx) = &app.parts_library.pictures {
+        while let Some(rx) = &l.pictures {
             match rx.try_recv() {
-                Ok(drawn) => take_picture(&mut app.parts_library.thumbs, &app.parts_library.drawn, ctx, drawn),
+                Ok(drawn) => take_picture(&mut l.thumbs, &l.drawn, ctx, drawn),
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     done = true;
@@ -430,10 +440,10 @@ pub fn tick(app: &mut SolveApp, ctx: &egui::Context) {
             }
         }
         if done {
-            app.parts_library.pictures = None;
+            l.pictures = None;
         }
-        let (thumbs, stamps) = (&mut app.parts_library.thumbs, &app.parts_library.drawn);
-        app.parts_library.slow_pictures.retain(|rx| {
+        let (thumbs, stamps) = (&mut l.thumbs, &l.drawn);
+        l.slow_pictures.retain(|rx| {
             loop {
                 match rx.try_recv() {
                     Ok(drawn) => take_picture(thumbs, stamps, ctx, drawn),
@@ -442,9 +452,8 @@ pub fn tick(app: &mut SolveApp, ctx: &egui::Context) {
                 }
             }
         });
-        start_pictures(&mut app.parts_library);
+        start_pictures(l);
     }
-    refresh(app, ctx, false);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -529,7 +538,7 @@ fn spawn_pictures(l: &LibraryState, keys: Vec<String>) -> Option<std::sync::mpsc
 
 /// The picture of the part at `key`, whose file the listing found at `stamp`. One not drawn yet,
 /// or drawn for the file as it was before it was written again, is queued to be drawn.
-fn thumb(l: &mut LibraryState, key: &str, stamp: Stamp) -> Option<crate::ui_kit::PreviewArt> {
+pub(crate) fn thumb(l: &mut LibraryState, key: &str, stamp: Stamp) -> Option<crate::ui_kit::PreviewArt> {
     if l.drawn.get(key).is_some_and(|asked| *asked != stamp) {
         l.thumbs.remove(key);
     }
@@ -677,49 +686,6 @@ pub(crate) fn shared_content(app: &mut SolveApp, ui: &mut egui::Ui) {
     let natural = egui::Frame::NONE.inner_margin(inset).show(ui, |ui| crate::ui_kit::catalog_scope(ui, |ui| contents(app, ui, &mut acts))).inner;
     crate::panel_runtime::report_content_extent(ui, top, natural + 2.0 * t.space_6, false);
     take(app, &ctx, acts);
-}
-
-/// The app bar's documents button (`|||`) is there: a desktop build with a folder picker, outside
-/// the Start page.
-pub(crate) fn available(app: &SolveApp) -> bool {
-    !cfg!(target_arch = "wasm32") && app.services.pick_folder.is_some() && !app.home.open
-}
-
-/// Show or hide the panel, as the app bar's documents button and `view.parts_library` do.
-pub(crate) fn toggle(app: &mut SolveApp) {
-    app.preferences.library_open = !app.preferences.library_open;
-}
-
-/// The button's name, for its tooltip and the app bar's overflow menu.
-pub(crate) fn toggle_label(app: &SolveApp) -> &'static str {
-    if app.preferences.library_open { tr!("parts_library.hide") } else { tr!("parts_library.show") }
-}
-
-/// The app bar's documents button (`|||`): shows and hides the parts library. Returns whether it is
-/// there; the shared bar renderer paints it from the response this leaves.
-pub(crate) fn app_bar_toggle(app: &mut SolveApp, ui: &mut egui::Ui, rect: egui::Rect) -> bool {
-    if !available(app) {
-        return false;
-    }
-    let t = Tokens::get();
-    let id = ui.scope_id().with("document_browser_toggle");
-    let response = ui.interact(rect, id, egui::Sense::click());
-    let label = toggle_label(app);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-    crate::scenario::publish_handle("library:toggle", rect.center());
-    crate::scenario::publish_rect("library:toggle", rect);
-    if response.hovered() || response.has_focus() {
-        ui.painter().rect_filled(rect, 4.0, t.app_bar_hover);
-    }
-    if response.has_focus() {
-        ui.painter().rect_stroke(rect.shrink(1.0), 4.0, egui::Stroke::new(1.0, t.app_bar_text), egui::StrokeKind::Inside);
-    }
-    crate::icons::paint_app_bar(ui.painter(), rect.shrink(4.0), "document_browser", 1.0);
-    if response.on_hover_text(label).clicked() {
-        ui.memory_mut(|memory| memory.request_focus(id));
-        toggle(app);
-    }
-    true
 }
 
 /// A header action of the shared panel: read the folder again, choose another, or the open
@@ -1770,11 +1736,10 @@ mod tests {
         })
     }
 
-    /// The library is a shared panel: docked left, in its own column at the window's edge outside
-    /// the Browser, hugging its contents (a shorter folder, a shorter panel), with its controls
+    /// The library is a shared panel: docked left as a tab beside the Browser, with its controls
     /// inside it.
     #[test]
-    fn the_library_is_a_shared_panel_left_of_the_browser() {
+    fn the_library_is_a_tab_beside_the_browser() {
         let mut h = crate::scenario::Harness::new();
         parts(&h.dir);
         h.app.home.open = false;
@@ -1784,18 +1749,20 @@ mod tests {
         assert!(requested_open(&h), "the toggle opens the shared panel");
         let (zone, card) = placed(&h, "parts-library").expect("the library's section");
         assert_eq!(zone, solidcraft_engine::panels::Zone::Left);
-        let (_, browser) = placed(&h, "browser").expect("the Browser's section");
-        assert!(card.right() <= browser.left() + 0.5, "the library is outside the Browser: {card:?} {browser:?}");
+        let together = h.app.panel_runtime.as_ref().is_some_and(|integration| {
+            let layout = integration.runtime().layout().layout();
+            let library = solidcraft_engine::panels::InstanceId::new("parts-library").unwrap();
+            layout.containing(&library).is_ok_and(|section| section.tabs.iter().any(|tab| tab.0 == "browser"))
+        });
+        assert!(together, "the library and the Browser share a section, as tabs");
         assert!(h.app.parts_library.shown.is_some_and(|body| card.contains(body.center())), "its body paints inside its section");
         for what in ["folder", "search"] {
             let at = crate::scenario::handle_at(&format!("library:{what}")).expect(what);
             assert!(card.contains(at), "{what} inside the panel");
         }
-        let bottom = card.bottom();
         control(&mut h.app, &json!({"subfolder": "Fasteners"})).unwrap();
         h.frames(6);
         let (_, card) = placed(&h, "parts-library").expect("the library's section");
-        assert!(card.bottom() < bottom, "fewer parts, a shorter panel: {bottom} -> {}", card.bottom());
         assert!(crate::scenario::handle_at("library:up").is_some_and(|at| card.contains(at)), "Up inside the panel");
     }
 
@@ -1830,37 +1797,34 @@ mod tests {
         assert!(h.app.parts_library.shown.is_none(), "and the panel is gone");
     }
 
-    /// The app bar's documents button (`|||`, left of Home and File) shows and hides the parts
-    /// library, in the left-hand place the documents browser had; the keyboard works it too, and
-    /// the Start page has no button.
+    /// The app bar's documents button (`|||`, between Home and File) shows and hides the Data
+    /// Panel, at the left; the keyboard works it too, and the Start page has no button.
     #[test]
-    fn the_app_bar_documents_button_shows_and_hides_the_library() {
+    fn the_app_bar_documents_button_shows_and_hides_the_data_panel() {
         let mut h = crate::scenario::Harness::new();
-        h.app.services.pick_folder = Some(Box::new(|_: &str| Box::pin(std::future::ready(None))));
+        h.app.preferences.data_folder = h.dir.join("data").to_string_lossy().to_string();
         h.app.home.open = false;
         h.frames(3);
-        assert!(!h.app.preferences.library_open, "hidden until asked for");
-        let toggle = crate::scenario::rect_of("library:toggle").expect("the documents button");
+        assert!(!h.app.preferences.data_open, "hidden until asked for");
+        let toggle = crate::scenario::rect_of("data:toggle").expect("the documents button");
         let home = crate::scenario::rect_of("appbar:home").unwrap();
         let file = crate::scenario::rect_of("appbar:file").unwrap();
-        assert!(toggle.right() < home.left() && home.right() <= file.left(), "{toggle:?} {home:?} {file:?}");
-        assert!(h.widget("Show parts library").is_some(), "it is named for what it does");
-        h.step(&json!({"click": {"handle": "library:toggle"}})).unwrap();
+        assert!(home.right() < toggle.left() && toggle.right() <= file.left(), "Home, then the button, then File: {home:?} {toggle:?} {file:?}");
+        assert!(h.widget("Show Data Panel").is_some(), "it is named for what it does");
+        h.step(&json!({"click": {"handle": "data:toggle"}})).unwrap();
         h.frames(4);
-        assert!(h.app.preferences.library_open && requested_open(&h), "shown");
-        let (zone, card) = placed(&h, "parts-library").expect("the library's section");
+        assert!(h.app.preferences.data_open, "shown");
+        let (zone, card) = placed(&h, "data").expect("the Data Panel's section");
         assert_eq!(zone, solidcraft_engine::panels::Zone::Left);
-        let viewport = h.app.viewport.rect.unwrap();
-        assert!(card.left() <= viewport.left() + 16.0 && card.right() < viewport.center().x, "at the view's left edge: {card:?} {viewport:?}");
         assert!(toggle.bottom() <= card.top(), "under the app bar");
-        assert!(h.widget("Hide parts library").is_some());
+        assert!(h.widget("Hide Data Panel").is_some());
         h.step(&json!({"key": "Enter"})).unwrap();
         h.frames(4);
-        assert!(!h.app.preferences.library_open && !requested_open(&h), "Enter on the focused button hides it");
-        assert_eq!(crate::scenario::rect_of("library:toggle"), Some(toggle), "the button stays put");
+        assert!(!h.app.preferences.data_open, "Enter on the focused button hides it");
+        assert_eq!(crate::scenario::rect_of("data:toggle"), Some(toggle), "the button stays put");
         h.app.home.open = true;
         h.frames(3);
-        assert!(crate::scenario::rect_of("library:toggle").is_none(), "no button on the Start page");
+        assert!(crate::scenario::rect_of("data:toggle").is_none(), "no button on the Start page");
     }
 
     /// A search that leaves nothing says so and clears with one click; the count follows it.

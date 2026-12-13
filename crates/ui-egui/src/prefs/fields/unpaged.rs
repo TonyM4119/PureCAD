@@ -38,6 +38,14 @@ macro_rules! unpaged_preferences {
             /// Imported theme files (`theme_files`), kept here so they also work in the browser.
             #[serde(deserialize_with = "themes_that_read")]
             custom_themes: Vec<crate::theme_files::ThemeFile> = Vec::new();
+            /// The Data Panel (`data_panel`, opened by the app bar's `|||` button): its folder (empty:
+            /// Documents/PureCAD), whether it shows, the project (a folder in it) and the folder last
+            /// browsed into inside the project, and whether it lists names instead of cards.
+            data_folder: String = String::new();
+            data_list: bool = false;
+            data_open: bool = false;
+            data_project: String = String::new();
+            data_subfolder: String = String::new();
             /// The user has agreed to Open with EasyPrint uploading a model to Printables' servers.
             easyprint_consent: bool = false;
             /// The distance the last new extrude was applied with, in mm (empty until one is); kept when

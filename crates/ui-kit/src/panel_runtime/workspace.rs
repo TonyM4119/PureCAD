@@ -1,6 +1,6 @@
 //! Shared opt-in workspace renderer. The only mutation path is the retained
 //! runtime action sink; resolved geometry and drag previews are observational.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{self as ui_kit, BackingTooltipExt as _, HostChrome};
 use solidcraft_panel_layout::*;
@@ -1120,6 +1120,7 @@ impl WorkspacePanelHost {
         let mut metadata = BTreeMap::new();
         let mut owners = BTreeMap::new();
         let mut header_icons = BTreeMap::new();
+        let mut strips = BTreeSet::new();
         for instance in &runtime.layout().layout().instances {
             if let Ok(value) = runtime.instance_presentation(&instance.id) {
                 metadata.insert(instance.id.clone(), value);
@@ -1129,6 +1130,9 @@ impl WorkspacePanelHost {
             }
             for action in &runtime.layout().registry().get(&instance.kind)?.header_actions {
                 header_icons.insert((instance.id.clone(), action.id.clone()), action.icon.clone());
+            }
+            if runtime.layout().registry().get(&instance.kind)?.features.collapse_to_strip {
+                strips.insert(instance.id.clone());
             }
         }
         let t = solidcraft_theme::Tokens::get();
@@ -1271,6 +1275,7 @@ impl WorkspacePanelHost {
             controls: &mut frame.controls,
             metadata: &metadata,
             header_icons: &header_icons,
+            strips: &strips,
             scope: &scope,
             window: &window,
             owned_focus: &mut self.owned_focus,
@@ -2644,6 +2649,8 @@ struct WorkspaceContentHost<'a> {
     controls: &'a mut Vec<HostFrameControl>,
     metadata: &'a BTreeMap<InstanceId, PanelPresentation>,
     header_icons: &'a BTreeMap<(InstanceId, ControlId), String>,
+    /// Panels that collapse to a strip at their side's edge (their collapse chevron points sideways).
+    strips: &'a BTreeSet<InstanceId>,
     scope: &'a LocalScope,
     window: &'a HostId,
     owned_focus: &'a mut Option<egui::Id>,
@@ -2827,7 +2834,29 @@ impl PanelHost for WorkspaceContentHost<'_> {
                     } else {
                         &mut *ui
                     };
-                    let response = if let HostPointerTarget::Tab { instance } = target {
+                    let strip = paint_section.side_strip && paint_section.collapsed;
+                    let response = if let HostPointerTarget::Tab { instance } = target
+                        && strip
+                    {
+                        ui_kit::panel_host_control_label_opacity(
+                            target_ui,
+                            control.id,
+                            bounds,
+                            HostChrome {
+                                label: data.map_or(label.as_str(), |presentation| presentation.title.as_str()),
+                                icon: Some(data.map_or("list", |presentation| presentation.icon.as_str())),
+                                icon_only: true,
+                                attention: data.is_some_and(|value| value.attention),
+                                selected: *instance == section.instance,
+                                enabled: control.enabled,
+                                drag: false,
+                                title: false,
+                                grip_only: false,
+                                rtl: self.layout.direction == Direction::Rtl,
+                            },
+                            1.0,
+                        )
+                    } else if let HostPointerTarget::Tab { instance } = target {
                         ui_kit::panel_tab(
                             target_ui,
                             control.id,
@@ -2838,6 +2867,12 @@ impl PanelHost for WorkspaceContentHost<'_> {
                             self.layout.direction == Direction::Rtl,
                             if self.move_source == Some(instance) { 0.5 } else { 1.0 },
                         )
+                    } else if matches!(target, HostPointerTarget::Collapse { .. })
+                        && paint_section.zone.side()
+                        && self.strips.contains(&section.instance)
+                    {
+                        let left = (paint_section.zone == Zone::Left) == (self.layout.direction == Direction::Ltr);
+                        ui_kit::panel_host_side_disclosure(target_ui, control.id, bounds, label, control.enabled, section.collapsed, left)
                     } else if matches!(target, HostPointerTarget::Collapse { .. }) {
                         ui_kit::panel_host_disclosure(
                             target_ui,
@@ -2987,6 +3022,19 @@ impl PanelHost for WorkspaceContentHost<'_> {
                                     source: response.id,
                                     secondary: true,
                                 });
+                            }
+                            // A tab of a strip opens the panel on that tab.
+                            HostPointerTarget::Tab { instance } if strip && clicked => {
+                                self.commands.push(HostCommand::WidgetLayout(
+                                    apply_action(
+                                        self.layout.revision,
+                                        vec![
+                                            Mutation::Activate { instance: instance.clone() },
+                                            Mutation::Collapse { section: section.section.clone(), collapsed: false },
+                                        ],
+                                    ),
+                                    control.id,
+                                ));
                             }
                             HostPointerTarget::Tab { instance } if !ui.input(|input| input.pointer.primary_released()) => {
                                 self.commands.push(HostCommand::WidgetLayout(
@@ -3465,7 +3513,7 @@ impl WorkspacePanelHost {
                 if runtime.layout().interaction().focused.as_ref() != Some(instance) || section.collapsed {
                     presentation.push(HostSharedAction::Focus);
                 }
-                if !frame.layout.sections.iter().any(|card| card.section == section.id && card.side_strip)
+                if !frame.layout.sections.iter().any(|card| card.section == section.id && card.side_strip && !card.collapsed)
                     && section_collapsible(layout, runtime.layout().registry(), section).unwrap_or(false)
                 {
                     presentation.push(HostSharedAction::Collapse);

@@ -743,7 +743,7 @@ pub fn map_dir_expr(m: &Mat, d: &mut crate::DirExpr) {
 impl FeatureKind {
     /// Map the feature's world geometry (points, directions, explicit planes) by `m`.
     pub fn transform_geometry(&mut self, m: &Mat) {
-        if matches!(self, FeatureKind::CapturePosition { .. }) {
+        if matches!(self, FeatureKind::CapturePosition { .. } | FeatureKind::ArrangeComponents { .. }) {
             return;
         }
         use crate::feature_geometry::Geo;
@@ -1721,7 +1721,7 @@ impl Document {
     pub fn has_capture_position_timeline(&self) -> bool {
         self.occurrences.iter().any(|o| o.base_transform.is_some())
             || self.assembly.joints.iter().any(|j| j.base_values.is_some())
-            || self.features.iter().any(|f| matches!(f.kind, FeatureKind::CapturePosition { .. }))
+            || self.features.iter().any(|f| matches!(f.kind, FeatureKind::CapturePosition { .. } | FeatureKind::ArrangeComponents { .. }))
     }
 
     /// Compute the new local transforms for every occurrence moved by one `CapturePosition` step

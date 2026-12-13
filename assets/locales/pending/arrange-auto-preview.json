@@ -1,0 +1,13 @@
+{
+  "en": {
+    "Auto Preview": "Auto Preview",
+    "arrange.auto_preview_tip": "Show the arrangement in the view as you change it. Off, press Preview to see it.",
+    "arrange.copies_tip": "Arrange copies of the picked parts, leaving the parts where they are.",
+    "arrange.flip_tip": "Arrange on the other side of the picked faces and sketches.",
+    "arrange.on_faces_tip": "Arrange on picked faces or closed sketch profiles.",
+    "arrange.on_plane_tip": "Arrange on rectangular envelopes of the size given, lying on a plane.",
+    "arrange.part_in_part_tip": "Let small parts go into holes and cut-outs of bigger ones.",
+    "arrange.partial_tip": "Arrange what fits, and leave the parts that don't where they are.",
+    "arrange.tip_tip": "Let parts lie on their sides to fit the volume better."
+  }
+}

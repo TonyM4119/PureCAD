@@ -459,6 +459,15 @@ struct AllocationColumn<'a> {
     width: f32,
 }
 
+fn strip_column(layout: &Layout, registry: &PanelRegistry, members: &[&Section]) -> PanelResult<bool> {
+    for section in members {
+        if !crate::model::section_strips(layout, registry, section)? {
+            return Ok(false);
+        }
+    }
+    Ok(!members.is_empty())
+}
+
 fn allocation_columns<'a>(layout: &'a Layout, registry: &PanelRegistry, env: &AllocationEnvironment) -> PanelResult<Vec<AllocationColumn<'a>>> {
     let mut columns = Vec::new();
     let mut limits = Vec::new();
@@ -477,7 +486,12 @@ fn allocation_columns<'a>(layout: &'a Layout, registry: &PanelRegistry, env: &Al
                 .find(|(lo, hi)| (*lo..=*hi).contains(&column.width))
                 .ok_or_else(|| error(Rule::Bounds, "saved width outside column intervals"))?;
             let preferred = column.width.clamp(min, max);
-            limits.push(AxisLimit { min, max: preferred, weight: (preferred - min).max(0.001), preferred: None, priority: 0 });
+            // A column of collapsed strips is as wide as a header is tall; its saved width waits.
+            if strip_column(layout, registry, &members)? {
+                limits.push(AxisLimit { min: env.header_height, max: env.header_height, weight: 0.001, preferred: None, priority: 0 });
+            } else {
+                limits.push(AxisLimit { min, max: preferred, weight: (preferred - min).max(0.001), preferred: None, priority: 0 });
+            }
             columns.push(AllocationColumn { column, members, width: 0.0 });
         }
     }
@@ -684,8 +698,14 @@ pub fn allocate_layout(layout: &Layout, registry: &PanelRegistry, env: &Allocati
     let mut side_height = 0.0_f32;
     for (column, x) in columns.iter().zip(&column_x) {
         let mut limits = Vec::new();
+        let strip = strip_column(layout, registry, &column.members)?;
         for section in &column.members {
-            limits.push(section_height_limit(layout, registry, section, env)?);
+            limits.push(if strip {
+                // A strip runs the full height of its side.
+                AxisLimit { min: env.header_height, max: MAX_LOGICAL, weight: 1.0, preferred: None, priority: 0 }
+            } else {
+                section_height_limit(layout, registry, section, env)?
+            });
         }
         if column.members.len() == 1
             && let (Some(section), Some(limit)) = (column.members.first(), limits.first_mut())

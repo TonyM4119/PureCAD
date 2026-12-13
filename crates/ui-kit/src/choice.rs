@@ -161,6 +161,10 @@ pub fn segmented(ui: &mut Ui, selected: &mut usize, options: &[&str], config: Se
             ne: if index + 1 == options.len() { t.control_radius } else { 0 },
             se: if index + 1 == options.len() { t.control_radius } else { 0 },
         };
+        // A page tab not shown lights up under the pointer, as every other control does.
+        if page_switch && !on && response.hovered() && ui.is_enabled() {
+            ui.painter().rect_filled(segment.shrink(t.space_2), t.radius_lg, t.hover);
+        }
         if !page_switch && (on || response.hovered()) {
             ui.painter().rect_filled(
                 segment,
@@ -414,14 +418,14 @@ pub fn options(ui: &mut Ui, id: &str, items: &mut [(&str, &mut bool)]) {
 /// Entire row is the checkbox hit target, including its label on the left.
 /// Full-row target with label left and box right; returns clicked. Tokens: `control_height, control_radius, hover, radius_sm, accent, control_fill/border, on_accent, font_label, text, space_2/3/6/14`.
 pub fn checkbox_row(ui: &mut egui::Ui, key: &str, label: &str, on: bool) -> bool {
-    let (rect, response) = checkbox_response(ui, label, on, None, ui.available_width());
+    let (rect, response) = checkbox_response(ui, label, on, None, ui.available_width(), false);
     solidcraft_ui_registry::publish_target(&format!("sketch_palette:toggle:{key}"), rect);
     response.clicked()
 }
 
 /// [`checkbox_row`] whose tooltip is `help`, for an option its label can't explain alone.
 pub fn checkbox_row_with_help(ui: &mut egui::Ui, key: &str, label: &str, on: bool, help: &str) -> bool {
-    let (rect, response) = checkbox_response(ui, label, on, Some(help), ui.available_width());
+    let (rect, response) = checkbox_response(ui, label, on, Some(help), ui.available_width(), false);
     solidcraft_ui_registry::publish_target(&format!("sketch_palette:toggle:{key}"), rect);
     response.clicked()
 }
@@ -431,13 +435,16 @@ pub fn form_checkbox_with_help(ui: &mut egui::Ui, label: &str, on: bool, help: O
     // A wide sibling may expand a scrolling body's content width beyond its visible panel.
     // Keep both the indicator and the accessible hit target inside the visible row.
     let width = ui.available_rect_before_wrap().intersect(ui.clip_rect()).width().max(0.0);
-    checkbox_response(ui, label, on, help, width).1
+    // The box sits at the start of the control column, by its label, as a form's fields do.
+    checkbox_response(ui, label, on, help, width, true).1
 }
 
-fn checkbox_response(ui: &mut egui::Ui, label: &str, on: bool, help: Option<&str>, width: f32) -> (egui::Rect, egui::Response) {
+fn checkbox_response(ui: &mut egui::Ui, label: &str, on: bool, help: Option<&str>, width: f32, in_column: bool) -> (egui::Rect, egui::Response) {
     let t = Tokens::get();
     let (rect, response) = ui.allocate_exact_size(vec2(width, t.control_height), egui::Sense::click());
-    let square = super::checks::box_at(ui, egui::pos2(rect.right() - t.space_14 / 2.0, rect.center().y));
+    let column = super::metrics::label_column(ui, label, width) + super::metrics::label_gap(ui, width);
+    let x = if in_column && column + t.space_14 < width { rect.left() + column + t.space_14 / 2.0 } else { rect.right() - t.space_14 / 2.0 };
+    let square = super::checks::box_at(ui, egui::pos2(x, rect.center().y));
     if response.hovered() || response.has_focus() {
         ui.painter().rect_filled(rect, t.control_radius, t.hover);
     }

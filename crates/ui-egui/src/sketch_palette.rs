@@ -1043,16 +1043,16 @@ mod tests {
         let mut h = crate::scenario::Harness::new();
         h.app.run("sketch.create", json!({"plane": "XY"})).unwrap();
         h.settle();
-        assert!(!h.app.ui.dimension_hide_design_unit, "old label display stays the default");
+        assert!(h.app.ui.dimension_hide_design_unit, "PureCAD hides the unit by default");
         let undo = h.app.session.undo.len();
         let at = crate::scenario::handle_at("sketch_palette:toggle:dimension_hide_design_unit")
             .expect("Sketch Palette exposes the display choice beside Dimensions");
         h.call("ui.click", json!({"x": at.x, "y": at.y}));
-        assert!(h.app.ui.dimension_hide_design_unit);
+        assert!(!h.app.ui.dimension_hide_design_unit);
         assert_eq!(h.app.session.undo.len(), undo, "changing a view label never edits geometry");
         let at = crate::scenario::handle_at("sketch_palette:toggle:dimension_hide_design_unit").unwrap();
         h.call("ui.click", json!({"x": at.x, "y": at.y}));
-        assert!(!h.app.ui.dimension_hide_design_unit);
+        assert!(h.app.ui.dimension_hide_design_unit);
         // `ui.set` changes only what it names: the palette's choice stays through a projection
         // switch and a layout change.
         h.app.ui.dimension_hide_design_unit = true;

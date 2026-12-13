@@ -67,16 +67,10 @@ fn install_kinds_are_told_apart() {
     );
     // An empty variable doesn't count.
     assert_eq!(probe("linux", true, &[("APPIMAGE", "")], "/opt/sc/bin/purecad", &[]), InstallKind::LinuxTarball);
-    assert_eq!(
-        probe("linux", true, &[], "/usr/bin/purecad", &["/var/lib/dpkg/info/purecad.list", "/var/lib/rpm"]),
-        InstallKind::Deb { repo: false }
-    );
+    assert_eq!(probe("linux", true, &[], "/usr/bin/purecad", &["/var/lib/dpkg/info/purecad.list", "/var/lib/rpm"]), InstallKind::Deb { repo: false });
     // The apt repository's source, in either format: apt updates it.
     for source in ["/etc/apt/sources.list.d/purecad.list", "/etc/apt/sources.list.d/purecad.sources"] {
-        assert_eq!(
-            probe("linux", true, &[], "/usr/bin/purecad", &["/var/lib/dpkg/info/purecad.list", source]),
-            InstallKind::Deb { repo: true }
-        );
+        assert_eq!(probe("linux", true, &[], "/usr/bin/purecad", &["/var/lib/dpkg/info/purecad.list", source]), InstallKind::Deb { repo: true });
     }
     assert_eq!(probe("linux", true, &[], "/usr/bin/purecad", &["/var/lib/rpm"]), InstallKind::Rpm);
     assert_eq!(probe("linux", true, &[], "/usr/bin/purecad", &["/usr/lib/sysimage/rpm"]), InstallKind::Rpm);

@@ -476,6 +476,84 @@ pub enum ArrangeTurnsParam {
     QuarterOnly,
 }
 
+/// PureCAD's Arrange of components: each picked component's bodies laid out as one on sheets on a
+/// plane (or in a volume on it), and its placement moved there. One undo step.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct ArrangeOccurrencesParams {
+    /// Top-level placements by id or name.
+    #[serde(default)]
+    #[schemars(with = "Option<Vec<IdOrName>>")]
+    pub occurrences: Option<Value>,
+    /// Exact placements, each a path of occurrence ids from the top.
+    #[serde(default)]
+    pub paths: Option<Vec<Vec<u64>>>,
+    /// The plane the sheets lie on. Default: XY.
+    #[serde(default)]
+    #[schemars(with = "Option<PlaneParam>")]
+    pub plane: Option<Value>,
+    /// Each sheet's size along the plane's x.
+    #[schemars(with = "LengthExpr")]
+    pub width: Value,
+    /// Each sheet's size along the plane's y.
+    #[schemars(with = "LengthExpr")]
+    pub length: Value,
+    /// Kept clear round each sheet's edge. Default 0.
+    #[serde(default)]
+    #[schemars(with = "Option<LengthExpr>")]
+    pub frame: Option<Value>,
+    /// Kept clear between components. Default 0.
+    #[serde(default)]
+    #[schemars(with = "Option<LengthExpr>")]
+    pub spacing: Option<Value>,
+    /// The turns every component may take. Default all.
+    #[serde(default)]
+    pub turns: Option<ArrangeTurnsParam>,
+    /// The most sheets to use, 1 to 1000. Default 1.
+    #[serde(default)]
+    pub sheets: Option<u32>,
+    /// `rectangular` (the default), `true_shape` or `3d`.
+    #[serde(default)]
+    pub solver: Option<String>,
+    /// With the 3D solver, the volume's height. Default: its width.
+    #[serde(default)]
+    #[schemars(with = "Option<LengthExpr>")]
+    pub height: Option<Value>,
+    /// With the 3D solver, parts may also lie on their sides. Default false.
+    #[serde(default)]
+    pub tip: Option<bool>,
+    /// With the true-shape solver, a component may sit in another's hole. Default true.
+    #[serde(default)]
+    pub part_in_part: Option<bool>,
+    /// For each picked placement, its priority (higher first). Default: all 0.
+    #[serde(default)]
+    #[schemars(with = "Option<Vec<u32>>")]
+    pub priority: Option<Value>,
+    /// For each picked placement, its own turns, or null for `turns`.
+    #[serde(default)]
+    #[schemars(with = "Option<Vec<Option<ArrangeTurnsParam>>>")]
+    pub body_turns: Option<Value>,
+    /// For each picked placement, how many (the rest are copies), or null for `quantity`.
+    #[serde(default)]
+    #[schemars(with = "Option<Vec<Option<u32>>>")]
+    pub body_quantity: Option<Value>,
+    /// How many of each, 1 to 1000. Default 1.
+    #[serde(default)]
+    pub quantity: Option<u32>,
+}
+
+/// What Arrange Components returns.
+#[derive(Debug, serde::Serialize, JsonSchema)]
+pub struct ArrangeOccurrencesResult {
+    /// The new Arrange step, as a feature command replies.
+    #[serde(flatten)]
+    pub feature: crate::schema::features::FeatureResult,
+    /// The occurrences moved.
+    pub moved: Vec<u64>,
+    /// The occurrences that fit nowhere and stayed where they are.
+    pub left: Vec<u64>,
+}
+
 /// PureCAD's Arrange: lay bodies flat on a plane and pack them on sheets of a set size by their
 /// boxes on it (2D rectangular). Bodies that fit no sheet stay where they are, with a warning.
 /// One undo step.
@@ -535,6 +613,30 @@ pub struct ArrangeParams {
     #[serde(default)]
     #[schemars(with = "Option<Vec<Option<u32>>>")]
     pub body_quantity: Option<Value>,
+    /// For each body, in order, whether it is a filler: after the others, as many of it as fit
+    /// fill the room left (its quantity is ignored). Default: none is.
+    #[serde(default)]
+    #[schemars(with = "Option<Vec<bool>>")]
+    pub filler: Option<Value>,
+    /// Flat faces (`{face: [x, y, z]}`) or closed sketch profiles (`{sketch, profiles?}`) to pack
+    /// onto, in order, in place of sheets on `plane`. Default: none (sheets on the plane).
+    #[serde(default)]
+    #[schemars(with = "Option<Vec<Value>>")]
+    pub envelopes: Option<Value>,
+    /// How the parts are packed: `rectangular` (by their boxes, the default), `true_shape` (by
+    /// their outlines) or `3d` (boxes stacked in a volume on the plane).
+    #[serde(default)]
+    pub solver: Option<String>,
+    /// With the 3D solver, the volume's height. Default: its width.
+    #[serde(default)]
+    #[schemars(with = "Option<LengthExpr>")]
+    pub height: Option<Value>,
+    /// With the 3D solver, parts may also lie on their sides. Default false.
+    #[serde(default)]
+    pub tip: Option<bool>,
+    /// With the true-shape solver, a part may sit in another part's hole. Default true.
+    #[serde(default)]
+    pub part_in_part: Option<bool>,
     /// Leave the bodies where they are and lay out copies. Default false: each body is the first
     /// of its quantity.
     #[serde(default)]

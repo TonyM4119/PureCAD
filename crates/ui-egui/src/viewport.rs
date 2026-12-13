@@ -369,6 +369,9 @@ pub struct ViewportState {
     /// Whether the open dialog's OK was enabled when it was last drawn: the corner's check
     /// greys out with it.
     pub(crate) corner_ok: bool,
+    /// Whether the open dialog offers Apply (it can run and stay open): the view's right-click
+    /// menu lists Apply then.
+    pub(crate) dialog_can_apply: bool,
     pub gpu: Option<GpuTarget>,
     /// The view's pipelines could not be built (the thread compiling them at start failed): the
     /// view says so where the model would be, instead of staying empty (#1210).
@@ -4985,7 +4988,14 @@ pub(crate) fn build_sketch_scene(app: &SolveApp, proj: &Proj) -> GpuScene {
         let hidden = failed || app.session.visibility.hidden_profiles.contains(&sid) || ss.sketch.view.hide_profile;
         let profiles = if hidden { &[][..] } else { &ss.profiles[..] };
         let profile_fill = sc.color(if faded { faded_colour(c4(tk.profile_fill)) } else { c4(tk.profile_fill) });
+        // PureCAD: a region bounded only by projected curves (the face a sketch was started on,
+        // brought in automatically) is not shaded, so a new sketch on a face looks like the face;
+        // it stays pickable, and shades when it is hovered or picked.
+        let linked = |id: &String| ss.sketch.curve_index(id).is_some_and(|ci| ss.sketch.is_linked_curve(ci));
         for (index, profile) in profiles.iter().enumerate() {
+            if profile.outer_curves.iter().all(linked) && profile.hole_curves.iter().flatten().all(linked) {
+                continue;
+            }
             let (sampled, cached);
             let display = if here {
                 sampled = uncached.profile(&profile.region, &ss.plane, proj, ppp);
@@ -5042,9 +5052,9 @@ pub(crate) fn build_sketch_scene(app: &SolveApp, proj: &Proj) -> GpuScene {
             let colour = if faded && !conflicting && col != colors::SKETCH_LOST { faded_colour(colour) } else { colour };
             strokes.push((segs, sc.color(colour), if cons { 1.2 } else { 2.0 }, haloed));
         }
-        // Active sketches retain their existing through-body display. Inactive sketches
-        // can opt into the same behaviour in Preferences.
-        let through = active || app.preferences.reference_geometry_through_bodies;
+        // PureCAD: a shown sketch's curves draw through the bodies, open or not, as other CAD
+        // tools show them, so a sketch under a part can still be seen.
+        let through = true;
         let halo = sc.color(c4(tk.sketch_halo));
         for m in &frames {
             for (segs, _, width, _) in strokes.iter().filter(|stroke| stroke.3) {
@@ -12697,6 +12707,10 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
                 // A section's outline in a loft dialog: its Add Connector menu (#16528).
             } else if app.preferences.right_click_confirms {
                 crate::dialogs::right_click(app);
+            } else {
+                // PureCAD: with a dialog open, a right-click in the view offers its OK, Apply and
+                // Cancel, as other CAD tools' marking menus do.
+                crate::context_menu::open_for(app, p, crate::context_menu::Target::DialogActions);
             }
         }
     }
@@ -14340,7 +14354,9 @@ fn points_2d(app: &SolveApp, painter: &egui::Painter, proj: &Proj, navigating: b
             if let Some((t0, t1)) = line_in_view(&proj.vp, Vec3::ZERO, dir)
                 && let (Some(a), Some(b)) = (proj.to_screen(dir * t0), proj.to_screen(dir * t1))
             {
-                painter.line_segment([a, b], Stroke::new(1.5, colour));
+                for run in crate::dim_view::clear_of_sketch(app, proj, &[a, b]) {
+                    painter.add(egui::Shape::line(run, Stroke::new(1.5, colour)));
+                }
             }
         }
     }
@@ -14960,10 +14976,14 @@ fn overlays(app: &SolveApp, painter: &egui::Painter, proj: &Proj) {
             // A virtual sharp corner: an open square, it is not on any drawn curve. A construction
             // point (#18448) is one too: it is reference geometry, not a point to use.
             painter.rect_stroke(Rect::from_center_size(sp, vec2(6.0, 6.0)), 0.0, Stroke::new(1.2, c), egui::StrokeKind::Middle);
+        } else if selected.contains(&i) {
+            // PureCAD: points are small round dots as other CAD tools draw them, filled white and
+            // ringed in their state's colour; a selected one fills blue.
+            painter.circle(sp, 4.0, t.sel_edge, Stroke::new(1.2, t.body_edge));
         } else {
-            painter.rect_filled(Rect::from_center_size(sp, vec2(5.0, 5.0)), 0.0, c);
+            painter.circle(sp, 3.5, Color32::WHITE, Stroke::new(1.3, c));
         }
-        if selected.contains(&i) {
+        if selected.contains(&i) && (i == 0 || virtual_corners.binary_search(&i).is_ok() || p.construction) {
             painter.circle_stroke(sp, 6.0, Stroke::new(2.0, t.sel_edge));
         }
     }
@@ -15136,15 +15156,9 @@ fn loose_end_markers(
     proj: &Proj,
     t: &Tokens,
 ) {
-    let screen = |i: usize| sk.point(i).and_then(|p| proj.to_screen(plane.to_world(p)));
-    for sp in ends.open.iter().filter_map(|&i| screen(i)) {
-        painter.circle_stroke(sp, 7.0, Stroke::new(1.8, t.warning));
-    }
-    for sp in ends.untied.iter().filter_map(|u| screen(u.point)) {
-        let r = 7.5;
-        let diamond = vec![pos2(sp.x, sp.y - r), pos2(sp.x + r, sp.y), pos2(sp.x, sp.y + r), pos2(sp.x - r, sp.y)];
-        painter.add(egui::Shape::closed_line(diamond, Stroke::new(1.8, t.warning)));
-    }
+    // PureCAD: neither open ends nor untied ones are marked (other CAD tools show neither); the
+    // profile check still reports them.
+    let _ = (sk, ends, plane, painter, proj, t);
 }
 
 /// The colours of a headless picture of the model (`ui.render`, the agent's view image) in the

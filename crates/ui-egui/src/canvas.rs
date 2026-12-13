@@ -826,7 +826,7 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj
         {
             let tk = solidcraft_theme::Tokens::get();
             let text = if axis == 0 { rx } else { ry }.replace(" deg", "°");
-            let galley = painter.layout_no_wrap(text, egui::FontId::monospace(tk.font_small), tk.text);
+            let galley = painter.layout_no_wrap(text, egui::FontId::proportional(tk.font_small), tk.text);
             let rect = egui::Rect::from_min_size(p + vec2(18.0, -18.0 - galley.size().y), galley.size()).expand(4.0);
             painter.rect_filled(rect, 4.0, tk.panel);
             painter.galley(rect.min + vec2(4.0, 4.0), galley, tk.text);

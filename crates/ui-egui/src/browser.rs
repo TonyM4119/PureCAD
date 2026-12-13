@@ -4720,6 +4720,11 @@ fn entry_row(
             secondary: &appearance.name,
             count: &appearance.count,
             icon_ink: ink,
+            // PureCAD: a fully constrained sketch carries a small red lock on its icon.
+            icon_badge: (sketch_state == Some(crate::sketch_state::SketchState::Full)).then(|| {
+                let t = Tokens::get();
+                crate::ui_kit::IconBadge { glyph: "lock", fill: t.panel, ink: t.error, outlined: false }
+            }),
             tip: state_tip.as_deref(),
             badges,
             mark,

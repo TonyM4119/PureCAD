@@ -137,6 +137,66 @@ fn lerp(a: P, b: P, t: f64) -> P {
     pt(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
 }
 
+/// `line` split into the parts outside the axis-aligned box `min`..`max` (a dimension's value,
+/// which has no backing, so its lines break around it); a part shorter than half a unit is dropped.
+pub fn outside_rect(line: &[P], min: P, max: P) -> Vec<Vec<P>> {
+    let mut out: Vec<Vec<P>> = Vec::new();
+    let mut cur: Vec<P> = Vec::new();
+    let flush = |cur: &mut Vec<P>, out: &mut Vec<Vec<P>>| {
+        let long = cur
+            .windows(2)
+            .map(|w| {
+                let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+                (dx * dx + dy * dy).sqrt()
+            })
+            .sum::<f64>()
+            >= 0.5;
+        if cur.len() >= 2 && long {
+            out.push(std::mem::take(cur));
+        } else {
+            cur.clear();
+        }
+    };
+    let at = |a: P, d: P, t: f64| [a[0] + d[0] * t, a[1] + d[1] * t];
+    for w in line.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let d = [b[0] - a[0], b[1] - a[1]];
+        // Liang-Barsky: the part of a→b inside the box, as t0..t1.
+        let (mut t0, mut t1, mut hits) = (0.0_f64, 1.0_f64, true);
+        for (pq, q) in [(-d[0], a[0] - min[0]), (d[0], max[0] - a[0]), (-d[1], a[1] - min[1]), (d[1], max[1] - a[1])] {
+            if pq == 0.0 {
+                hits &= q >= 0.0;
+            } else if pq < 0.0 {
+                t0 = t0.max(q / pq);
+            } else {
+                t1 = t1.min(q / pq);
+            }
+        }
+        let start = |cur: &mut Vec<P>, out: &mut Vec<Vec<P>>| {
+            if cur.last() != Some(&a) {
+                flush(cur, out);
+                cur.push(a);
+            }
+        };
+        if !hits || t0 >= t1 {
+            start(&mut cur, &mut out);
+            cur.push(b);
+            continue;
+        }
+        if t0 > 0.0 {
+            start(&mut cur, &mut out);
+            cur.push(at(a, d, t0));
+        }
+        flush(&mut cur, &mut out);
+        if t1 < 1.0 {
+            cur.push(at(a, d, t1));
+            cur.push(b);
+        }
+    }
+    flush(&mut cur, &mut out);
+    out
+}
+
 #[cfg(test)]
 #[path = "dimension_gap_tests.rs"]
 mod tests;

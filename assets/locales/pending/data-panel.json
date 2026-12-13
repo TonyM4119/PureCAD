@@ -1,0 +1,27 @@
+{
+  "en": {
+    "data_panel.bad_name": "A name can't be empty or hold / \\ : * ? \" < > |.",
+    "data_panel.cards": "Cards",
+    "data_panel.choose_folder": "Choose the data folder…",
+    "data_panel.create": "Create",
+    "data_panel.design_name": "New design's name",
+    "data_panel.empty": "Nothing here yet. Make a design or upload files.",
+    "data_panel.folder_name": "New folder's name",
+    "data_panel.hide": "Hide Data Panel",
+    "data_panel.list": "List",
+    "data_panel.new_design": "New design",
+    "data_panel.new_folder": "New folder",
+    "data_panel.new_project": "New project…",
+    "data_panel.no_folder": "There's no Documents folder here to keep designs in. Choose a data folder from the panel's menu.",
+    "data_panel.open_now": "Open now",
+    "data_panel.project_name": "New project's name",
+    "data_panel.projects": "Projects",
+    "data_panel.reading": "Reading the folder…",
+    "data_panel.reveal": "Show in folder",
+    "data_panel.search": "Search this folder",
+    "data_panel.show": "Show Data Panel",
+    "data_panel.title": "Data",
+    "data_panel.upload": "Upload",
+    "data_panel.uploaded": "Copied {n} file(s) into the folder."
+  }
+}

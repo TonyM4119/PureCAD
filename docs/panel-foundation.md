@@ -53,7 +53,8 @@ Each section contains ordered tabs. Inactive tabs still constrain composite size
 limits. Registrations declare allowed zones, PinOuter, Content/Fill height policy,
 text-heavy content, surface preference, header actions and independent
 `closable`/`hot_closable` flags, and `collapse_keeps_bottom` (a collapsed floating panel shows its
-header at its expanded bottom edge). No generic host branches on product panel names.
+header at its expanded bottom edge) and `collapse_to_strip` (a collapsed side column of such
+panels narrows to a full-height strip with a button per tab). No generic host branches on product panel names.
 History and Shots allow Bottom. Synthetic kinds can allow all zones. Quick close is an affordance, not the close capability itself.
 
 Layout is application/workspace preference data. It never enters CAD files,

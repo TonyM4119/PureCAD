@@ -2598,7 +2598,8 @@ pub(crate) fn paint_sketch(
     budget: &mut solidcraft_engine::render::SamplingBudget,
     place: Option<&crate::dialogs_insert_drawing::Place>,
 ) -> usize {
-    let stroke = egui::Stroke::new(2.5, Tokens::get().preview_sketch);
+    // PureCAD: sketch previews (offset, pattern, mirror in a sketch) in red, as Extend previews.
+    let stroke = egui::Stroke::new(2.5, Tokens::get().error);
     let sketch = &preview.sketch;
     // An Insert SVG/DXF drawing's preview is imported at the sketch's origin and put down where
     // the window has it, so its curves and its points move together and stay what OK adds.

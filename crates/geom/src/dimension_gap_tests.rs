@@ -45,3 +45,12 @@ fn hostile_input_never_panics() {
     let _ = clear_runs(&nan, &[p(0.0, 0.0), p(f64::NAN, 5.0)], GAP);
     let _ = clear_runs(&[], &[p(0.0, 0.0), p(1e300, -1e300)], f64::NAN);
 }
+
+#[test]
+fn a_line_breaks_around_a_box_it_crosses_and_keeps_clear_of_one_it_misses() {
+    let runs = super::outside_rect(&[[0.0, 5.0], [20.0, 5.0]], [8.0, 0.0], [12.0, 10.0]);
+    assert_eq!(runs, vec![vec![[0.0, 5.0], [8.0, 5.0]], vec![[12.0, 5.0], [20.0, 5.0]]]);
+    let runs = super::outside_rect(&[[0.0, 20.0], [20.0, 20.0]], [8.0, 0.0], [12.0, 10.0]);
+    assert_eq!(runs, vec![vec![[0.0, 20.0], [20.0, 20.0]]]);
+    assert!(super::outside_rect(&[[9.0, 5.0], [11.0, 5.0]], [8.0, 0.0], [12.0, 10.0]).is_empty());
+}

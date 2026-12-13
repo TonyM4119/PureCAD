@@ -446,7 +446,7 @@ mod feed {
 
     const FEED: &str = "https://updates.example.org/solidcraft/latest.json";
     const HOME: &str = "https://updates.example.org/solidcraft/1.2.3/";
-    const NAME: &str = "solidcraft-linux-x86_64.AppImage";
+    const NAME: &str = "purecad-linux-x86_64.AppImage";
 
     fn feed_json(with_sums: bool) -> Vec<u8> {
         let mut assets = vec![serde_json::json!({"name": NAME, "browser_download_url": format!("{HOME}{NAME}"), "size": 3})];

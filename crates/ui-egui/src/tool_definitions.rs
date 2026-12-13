@@ -214,11 +214,23 @@ pub(super) fn fields(d: &mut Dialog) -> Option<Vec<Field<'_>>> {
     })
 }
 
-/// Arrange, as Fusion's: an Objects page and an Envelopes page. The Objects page keeps a row for
-/// each picked body, named for it, in pick order.
+/// Arrange, as Fusion's: Objects and Envelopes tabs. Objects: the solver with the parts' pick box
+/// under it, the global turns, copies and quantity, a table row for each picked body (named for
+/// it, in pick order: quantity, turns, priority, filler), the picked faces' side and part-in-part.
+/// Envelopes: what to arrange on (picked faces and sketch profiles, or sheets of a size on a plane)
+/// with its pick box, then partial arranging, clearance, flip, grain and the spacing.
 fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
-    let Dialog { kind, inputs, .. } = d;
-    let names: Vec<String> = inputs.first().map(|i| super::arrange_picks(&i.items).into_iter().map(|(b, _)| b).collect()).unwrap_or_default();
+    use solidcraft_ui_intent::form::Cell;
+    let Dialog { kind, inputs, extra, preview_enabled, .. } = d;
+    // A component's row is named for its placement (`dialogs_dense` writes the names).
+    let labels = extra.get("arrange_labels").cloned().unwrap_or_default();
+    let names: Vec<String> = inputs
+        .first()
+        .map(|i| super::arrange_keys(&i.items))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|key| labels.get(&key).and_then(|v| v.as_str()).map(str::to_string).unwrap_or(key))
+        .collect();
     let Kind::Arrange {
         page,
         solver,
@@ -228,6 +240,7 @@ fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
         quantity,
         rows,
         face,
+        on,
         width,
         length,
         sheets,
@@ -237,57 +250,146 @@ fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
         grain,
         frame,
         spacing,
+        height,
+        tip,
+        auto_preview,
+        previewed,
+        preview_clicked,
+        on_face,
+        on_plane,
+        clear_parts,
+        clear_envelopes,
+        envelope_rows,
     } = kind
     else {
         return Vec::new();
     };
+    // Auto Preview off: Preview shows the arrangement for the settings it was pressed with, and a
+    // change takes it away again, as Fusion's does.
+    // The lists' clear-all buttons, pressed last frame.
+    if std::mem::take(clear_parts)
+        && let Some(input) = inputs.first_mut()
+    {
+        input.items.clear();
+        rows.clear();
+    }
+    if std::mem::take(clear_envelopes)
+        && let Some(input) = inputs.get_mut(2)
+    {
+        input.items.clear();
+        envelope_rows.clear();
+    }
+    let fingerprint = format!(
+        "{solver} {part_in_part} {turns} {copies} {quantity} {rows:?} {face} {on} {height} {tip} {width} {length} {sheets} {partial} \
+         {clearance} {flip} {grain} {frame} {spacing} {:?}",
+        inputs.iter().map(|input| &input.items).collect::<Vec<_>>()
+    );
+    if *preview_clicked {
+        *preview_clicked = false;
+        *previewed = Some(fingerprint.clone());
+    }
+    *preview_enabled = *auto_preview || previewed.as_deref() == Some(fingerprint.as_str());
+    // A round button pressed picks its choice; pressing the chosen one keeps it.
+    if *on == 0 && *on_plane {
+        *on = 1;
+    } else if *on == 1 && *on_face {
+        *on = 0;
+    }
+    (*on_face, *on_plane) = (*on == 0, *on == 1);
     rows.resize_with(names.len(), Default::default);
     for (k, (row, name)) in rows.iter_mut().zip(names).enumerate() {
         row.id = format!("arrange_row_{k}");
         row.body = name;
     }
     let objects = *page == 0;
-    // The pages, as Fusion's tabs, with the page's pick box right under them.
-    let reveal: &'static [&'static str] = if objects { &[super::ARRANGE_OBJECTS] } else { &[super::ARRANGE_ON] };
-    let mut out = vec![Field::segments("arrange_page", "", page, &super::ARRANGE_PAGES, &[]).reveals(reveal)];
+    let true_shape = matches!(*solver, 1 | 3);
+    // The 3D solver fills a volume on a plane, so its Envelopes tab has no faces to pick.
+    let three_d = *solver >= 2;
+    let boxes_3d = *solver == 2;
+    let mut out = vec![Field::segments("arrange_page", "", page, &super::ARRANGE_PAGES, &["arrange_tab_objects", "arrange_tab_envelopes"]).as_tabs()];
     if objects {
-        out.push(Field::choice("arrange_solver", "Solver Type", solver, &super::ARRANGE_SOLVERS));
-        out.push(Field::hint("arrange_solver_hint", "2D True Shape and 3D Arrange are coming."));
+        out.push(Field::choice("arrange_solver", "Solver Type", solver, &super::ARRANGE_SOLVERS).reveals(&[super::ARRANGE_OBJECTS]));
         out.push(Field::choice("arrange_turns", "Global Rotation", turns, &super::ARRANGE_TURNS));
-        out.push(Field::toggle("arrange_copies", "Create Copies", copies));
+        out.push(Field::toggle("arrange_copies", "Create Copies", copies).with_help(tr!("arrange.copies_tip")));
         out.push(Field::text("arrange_quantity", "Global Quantity", quantity, "1"));
-        for row in rows.iter_mut() {
-            let ArrangeRowFields { id, body, quantity, turns, priority } = row.fields();
-            out.push(Field::reference_card(
-                id,
-                body,
-                "body",
-                false,
-                vec![
-                    Field::text("quantity", "Quantity", quantity, "Global"),
-                    Field::choice("turns", "Rotation", turns, &super::ARRANGE_ROW_TURNS),
-                    Field::text("priority", "Priority", priority, "0"),
-                ],
-            ));
+        let table_rows = rows
+            .iter_mut()
+            .map(|row| {
+                let super::ArrangeRow { id, body, quantity, turns, priority, filler } = row;
+                (
+                    id.clone(),
+                    vec![
+                        Cell::Label(body.as_str()),
+                        Cell::Text { value: quantity, placeholder: "Global" },
+                        Cell::Choice { selected: turns, options: &super::ARRANGE_ROW_TURNS },
+                        Cell::Text { value: priority, placeholder: "0" },
+                        Cell::Check(filler),
+                    ],
+                )
+            })
+            .collect();
+        out.push(Field::table("arrange_parts", &super::ARRANGE_COLUMNS, table_rows, "Pick the parts to arrange").with_clear(clear_parts));
+        out.push(Field::control(
+            "arrange_face",
+            solidcraft_ui_intent::form::Control::Icons {
+                leading: None,
+                label: "Objects Selected by Face",
+                labels: &super::ARRANGE_FACE,
+                icons: &super::ARRANGE_FACE_ICONS,
+                selected: face,
+            },
+        ));
+        out.push(
+            Field::toggle("arrange_part_in_part", "Allow Part-in-Part", part_in_part).enabled(true_shape).with_help(tr!("arrange.part_in_part_tip")),
+        );
+        if boxes_3d {
+            out.push(Field::toggle("arrange_tip", "Rotate About X and Y", tip).with_help(tr!("arrange.tip_tip")));
         }
-        out.push(Field::choice("arrange_face", "Objects Selected by Face", face, &super::ARRANGE_FACE));
-        out.push(Field::toggle("arrange_part_in_part", "Allow Part-in-Part", part_in_part).enabled(false));
-        out.push(Field::hint("arrange_part_in_part_hint", "Part-in-Part comes with 2D True Shape."));
     } else {
-        out.push(Field::section(
-            "arrange_on",
-            "Arrange On",
-            true,
-            vec![
+        let plane = three_d || *on == 1;
+        // Fusion's two round buttons, the pick box under them.
+        let mut arrange_on = vec![
+            Field::toggle("arrange_on_faces", "Sketch/Face", on_face).enabled(!three_d).with_help(tr!("arrange.on_faces_tip")),
+            Field::toggle("arrange_on_plane", "Plane", on_plane).enabled(!three_d).with_help(tr!("arrange.on_plane_tip")).reveals(if plane {
+                &[super::ARRANGE_ON]
+            } else {
+                &[super::ARRANGE_ENVELOPES]
+            }),
+        ];
+        // The picked faces and profiles listed under their pick box, as Fusion lists them.
+        if !plane {
+            let listed = envelope_rows
+                .iter()
+                .enumerate()
+                .map(|(k, name)| (format!("arrange_envelope_{k}"), vec![solidcraft_ui_intent::form::Cell::Label(name.as_str())]))
+                .collect();
+            arrange_on.push(
+                Field::table("arrange_envelopes", &super::ARRANGE_ENVELOPE_COLUMNS, listed, "Pick faces or sketch profiles")
+                    .with_clear(clear_envelopes),
+            );
+        }
+        if plane {
+            arrange_on.extend([
                 Field::positive("width", "Width", width, "").with_quantity(Quantity::Length),
                 Field::positive("length", "Length", length, "").with_quantity(Quantity::Length),
                 Field::text("sheets", "Envelopes", sheets, "1"),
-                Field::toggle("partial", "Allow Partial Arrange", partial),
-                Field::expr("clearance", "Placement Clearance", clearance, "").with_quantity(Quantity::Length),
-                Field::toggle("flip", "Flip Envelope(s)", flip),
-                Field::expr("grain", "Grain Direction", grain, "").with_quantity(Quantity::Angle),
-            ],
-        ));
+            ]);
+        }
+        if three_d {
+            arrange_on.push(Field::positive("height", "Height", height, "").with_quantity(Quantity::Length));
+        }
+        arrange_on.extend([
+            Field::toggle("partial", "Allow Partial Arrange", partial).with_help(tr!("arrange.partial_tip")),
+            Field::expr("clearance", "Placement Clearance", clearance, "").with_quantity(Quantity::Length),
+            // Fusion's flip arrow: a button that stays pressed while the envelopes are flipped.
+            Field::control(
+                "flip",
+                solidcraft_ui_intent::form::Control::Toggles { label: "Flip Envelope(s)", items: vec![("Flip Envelope(s)", "arrange_flip", flip)] },
+            )
+            .with_help(tr!("arrange.flip_tip")),
+            Field::expr("grain", "Grain Direction", grain, "").with_quantity(Quantity::Angle),
+        ]);
+        out.push(Field::section("arrange_on_section", "Arrange On", true, arrange_on));
         out.push(Field::section(
             "arrange_spacing",
             "Spacing",
@@ -298,20 +400,11 @@ fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
             ],
         ));
     }
-    out
-}
-
-/// A row's fields, borrowed apart.
-struct ArrangeRowFields<'a> {
-    id: &'a str,
-    body: &'a str,
-    quantity: &'a mut String,
-    turns: &'a mut usize,
-    priority: &'a mut String,
-}
-
-impl super::ArrangeRow {
-    fn fields(&mut self) -> ArrangeRowFields<'_> {
-        ArrangeRowFields { id: &self.id, body: &self.body, quantity: &mut self.quantity, turns: &mut self.turns, priority: &mut self.priority }
+    // At the foot of both pages, as Fusion's: Auto Preview, and Preview while it is off.
+    let manual = !*auto_preview;
+    out.push(Field::toggle("arrange_auto_preview", "Auto Preview", auto_preview).with_help(tr!("arrange.auto_preview_tip")));
+    if manual {
+        out.push(Field::action("arrange_preview", "Preview", true, preview_clicked));
     }
+    out
 }

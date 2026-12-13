@@ -1833,6 +1833,7 @@ pub fn tab_icon(tab: &str) -> &'static str {
     match tab {
         "MODEL" => "extrude",
         "SURFACE" => "surface_extrude",
+        "MESH" => "mesh_reduce",
         "ASSEMBLE" => "joint",
         "INSERT" => "import",
         "INSPECT" => "measure",

@@ -316,6 +316,9 @@ fn render(root: &Path, crates: &[Crate]) -> String {
          - CraftUI-KR.otf (assets/fonts/craft-ui-kr/CraftUI-KR.otf)\n  \
            Copyright 2014-2021 Adobe / Google Inc. (Noto Sans KR subset for SolidCraft web ko)\n  \
            Source: https://github.com/notofonts/noto-cjk (Sans SubsetOTF/KR)\n\n\
+         - InterVariable.ttf (crates/look/fonts/inter/InterVariable.ttf)\n  \
+           Copyright (c) 2016 The Inter Project Authors\n  \
+           Source: https://github.com/rsms/inter\n\n\
          - IBMPlexSans-Variable.ttf (crates/look/fonts/ibm-plex-sans/IBMPlexSans-Variable.ttf)\n  \
            Copyright 2017 IBM Corp. with Reserved Font Name \"Plex\"\n  \
            Source: https://github.com/IBM/plex\n\n\

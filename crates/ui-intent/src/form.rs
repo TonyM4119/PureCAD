@@ -18,6 +18,8 @@ pub struct Field<'a> {
     /// The geometry picks this control shows, by their labels (Extent Type shows To Object). The
     /// host presents each one right under the control, not among the tool's other picks.
     pub reveals: &'a [&'a str],
+    /// An unlabelled choice drawn as a dialog's page tabs (Arrange's Objects and Envelopes).
+    pub tabs: bool,
 }
 
 /// The dimension of a bound expression. Hosts use the same label, value and unit semantics.
@@ -110,6 +112,28 @@ pub enum Element<'a> {
     Numeric(Numeric<'a>),
     Content(Content<'a>),
     Control(Control<'a>),
+    /// Rows edited in place under a header (Arrange's parts): `columns` heads the cells, each row
+    /// is its key (stable for automation) and one cell per column. `empty` shows when there are
+    /// no rows. The list keeps room for a few rows, as Fusion's does, and `clear` (when given)
+    /// is its clear-all button.
+    Table {
+        columns: &'a [&'a str],
+        rows: Vec<(String, Vec<Cell<'a>>)>,
+        empty: &'a str,
+        clear: Option<&'a mut bool>,
+    },
+}
+
+/// One cell of a [`Element::Table`] row.
+pub enum Cell<'a> {
+    /// Text that is not edited (a row's name).
+    Label(&'a str),
+    /// Typed text; `placeholder` shows while it is empty.
+    Text { value: &'a mut String, placeholder: &'a str },
+    /// One of `options`.
+    Choice { selected: &'a mut usize, options: &'a [&'a str] },
+    /// On or off.
+    Check(&'a mut bool),
 }
 
 pub struct CardDelete<'a> {
@@ -127,7 +151,23 @@ impl<'a> Field<'a> {
         Self::new(id, Element::Content(value))
     }
     fn new(id: &'a str, element: Element<'a>) -> Self {
-        Self { id, element, enabled: true, help: None, target: None, reveals: &[] }
+        Self { id, element, enabled: true, help: None, target: None, reveals: &[], tabs: false }
+    }
+    /// Draw this choice as the dialog's page tabs (see [`Field::tabs`]).
+    pub fn as_tabs(mut self) -> Self {
+        self.tabs = true;
+        self
+    }
+    /// Rows edited in place under a header (see [`Element::Table`]).
+    pub fn table(id: &'a str, columns: &'a [&'a str], rows: Vec<(String, Vec<Cell<'a>>)>, empty: &'a str) -> Self {
+        Self::new(id, Element::Table { columns, rows, empty, clear: None })
+    }
+    /// A table's clear-all button, which sets `clicked` when pressed.
+    pub fn with_clear(mut self, clicked: &'a mut bool) -> Self {
+        if let Element::Table { clear, .. } = &mut self.element {
+            *clear = Some(clicked);
+        }
+        self
     }
     /// The geometry picks this control shows (see [`Field::reveals`]).
     pub fn reveals(mut self, picks: &'a [&'a str]) -> Self {

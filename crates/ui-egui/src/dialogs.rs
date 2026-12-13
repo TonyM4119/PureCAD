@@ -192,11 +192,28 @@ pub(crate) const ARRANGE_ROW_TURNS: [&str; 5] = ["Global", "All Rotations", "Non
 pub(crate) const ARRANGE_PAGES: [&str; 2] = ["Objects", "Envelopes"];
 /// What a face a body was picked by does.
 pub(crate) const ARRANGE_FACE: [&str; 2] = ["Face Up", "Face Down"];
-/// Arrange's solvers: 2D Rectangular is the one there is yet.
-pub(crate) const ARRANGE_SOLVERS: [&str; 1] = ["2D Rectangular"];
+pub(crate) const ARRANGE_ENVELOPE_COLUMNS: [&str; 1] = ["Sketch/Face"];
+pub(crate) const ARRANGE_FACE_ICONS: [&str; 2] = ["arrange_face_up", "arrange_face_down"];
+/// Arrange's solvers: by the parts' boxes or by their outlines.
+pub(crate) const ARRANGE_SOLVERS: [&str; 4] = ["2D Rectangular", "2D True Shape", "3D Arrange", "3D True Shape"];
+
+/// Arrange's solver as its command names it, by its place in [`ARRANGE_SOLVERS`].
+pub(crate) fn arrange_solver_key(solver: usize) -> &'static str {
+    match solver {
+        1 => "true_shape",
+        2 => "3d",
+        3 => "true_shape_3d",
+        _ => "rectangular",
+    }
+}
 /// Arrange's pick boxes, each shown on its own page.
-pub(crate) const ARRANGE_OBJECTS: &str = "Objects";
+pub(crate) const ARRANGE_OBJECTS: &str = "Components";
 pub(crate) const ARRANGE_ON: &str = "Arrange On";
+/// The envelopes' pick box: flat faces and sketch profiles.
+pub(crate) const ARRANGE_ENVELOPES: &str = "Sketch/Face";
+/// What Arrange packs onto: picked faces and sketch profiles, or sheets of a size on a plane.
+/// The parts table's columns.
+pub(crate) const ARRANGE_COLUMNS: [&str; 5] = ["Component", "Quantity", "Rotation", "Priority", "Filler"];
 
 /// One picked body's row in Arrange: its own quantity (empty: the global one), turns (0: the
 /// global ones) and priority. `id` names the row's card, `body` the body it is for.
@@ -207,6 +224,8 @@ pub struct ArrangeRow {
     pub quantity: String,
     pub turns: usize,
     pub priority: String,
+    /// Fills the room the others leave with as many as fit.
+    pub filler: bool,
 }
 
 /// Each picked body once, in pick order, with the point of the face it was picked by, if any.
@@ -220,6 +239,23 @@ pub(crate) fn arrange_picks(items: &[Sel]) -> Vec<(String, Option<Vec3>)> {
         };
         if !out.iter().any(|(b, _)| *b == body) {
             out.push((body, at));
+        }
+    }
+    out
+}
+/// Each picked part once, in pick order, as the parts table keys its rows: a body by its name, a
+/// component placement as `occ:` and its path.
+pub(crate) fn arrange_keys(items: &[Sel]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for item in items {
+        let key = match item {
+            Sel::Body { name } => name.clone(),
+            Sel::Face { body, .. } => body.clone(),
+            Sel::Occurrence { path } if !path.is_empty() => format!("occ:{}", path.iter().map(u64::to_string).collect::<Vec<_>>().join("/")),
+            _ => continue,
+        };
+        if !out.contains(&key) {
+            out.push(key);
         }
     }
     out
@@ -511,6 +547,12 @@ crate::dialog_descriptor::dialog_descriptors! {
                 quantity: String,
                 rows: Vec<ArrangeRow>,
                 face: usize,
+                /// What to arrange on: 0 picked faces and sketch profiles, 1 sheets on a plane.
+                on: usize,
+                /// The 3D solver's volume height.
+                height: String,
+                /// With the 3D solver, parts may lie on their sides.
+                tip: bool,
                 width: String,
                 length: String,
                 sheets: String,
@@ -520,6 +562,20 @@ crate::dialog_descriptor::dialog_descriptors! {
                 grain: String,
                 frame: String,
                 spacing: String,
+                /// Auto Preview: the arrangement shows as it is changed. Off, it shows when
+                /// Preview is pressed (`preview_clicked`), for the settings it was pressed with
+                /// (`previewed`, their fingerprint), until one changes.
+                auto_preview: bool,
+                previewed: Option<String>,
+                preview_clicked: bool,
+                /// Arrange On's two choices as Fusion's round buttons, kept in step with `on`.
+                on_face: bool,
+                on_plane: bool,
+                /// The clear-all buttons of the parts list and the envelopes list, and the
+                /// envelopes' names (`dialogs_dense` writes them each frame).
+                clear_parts: bool,
+                clear_envelopes: bool,
+                envelope_rows: Vec<String>,
             },
             /// A construction axis, point or plane made from picks alone (#2474): input `i` is the
             /// command's parameter `keys[i]` (a list parameter takes everything picked into it),
@@ -1738,6 +1794,9 @@ impl Dialog {
                         quantity: "1".into(),
                         rows: Vec::new(),
                         face: 1,
+                        on: 0,
+                        height: length_default(s, w),
+                        tip: false,
                         width: length_default(s, w),
                         length: length_default(s, l),
                         sheets: "1".into(),
@@ -1747,11 +1806,20 @@ impl Dialog {
                         grain: "0 deg".into(),
                         frame: length_default(s, fr),
                         spacing: length_default(s, sp),
+                        auto_preview: true,
+                        previewed: None,
+                        preview_clicked: false,
+                        on_face: true,
+                        on_plane: false,
+                        clear_parts: false,
+                        clear_envelopes: false,
+                        envelope_rows: Vec::new(),
                     },
                     // Each box shows on its own page (`tool_definitions::arrange_fields`).
                     vec![
-                        SelInput::new(ARRANGE_OBJECTS, BODIES | FACES, true).follows_control(),
+                        SelInput::new(ARRANGE_OBJECTS, BODIES | FACES | selection::OCCURRENCES, true).follows_control(),
                         SelInput::new(ARRANGE_ON, PLANES | PLANAR_FACES, false).follows_control(),
+                        SelInput::new(ARRANGE_ENVELOPES, PLANAR_FACES | PROFILES, true).follows_control(),
                     ],
                 )
             }
@@ -2476,6 +2544,9 @@ impl Dialog {
             | Kind::TabSlot(_) => return true,
             Kind::Part(_) | Kind::PartSize(_) | Kind::InsertDrawing(_) | Kind::InsertAirfoil(_) => return true,
             Kind::Pulley(_) => return true,
+            // Shown while Auto Preview is on, or after Preview (`tool_definitions::arrange_fields`
+            // turns `preview_enabled` on and off).
+            Kind::Arrange { .. } => return true,
             // Web previews run synchronously; a modelled thread can take seconds.
             Kind::Thread { .. } => return !cfg!(target_arch = "wasm32") && self.extra.get("modeled").and_then(Value::as_bool).unwrap_or(false),
             // A spline of many teeth takes seconds too: its preview is for the desktop, where it is worked out
@@ -7159,6 +7230,10 @@ const TOOL_LIBRARY_SIZE: crate::card_resize::CardSize =
 const CAM_FORM_SIZE: crate::card_resize::CardSize =
     crate::card_resize::CardSize { width: "sc_cam_form_width", height: "sc_cam_form_height", handle: "cam_form" };
 
+/// Where PureCAD's Arrange card keeps the size it was dragged to.
+const ARRANGE_SIZE: crate::card_resize::CardSize =
+    crate::card_resize::CardSize { width: "sc_arrange_width", height: "sc_arrange_height", handle: "arrange" };
+
 /// PureCAD's setup and operation cards: tabbed, so wider than a card, and resizable.
 /// Where a PureCAD CAM card keeps the place it was moved to: the setup's, the operations' (one
 /// for all of them) and the Tool Library's.
@@ -7187,6 +7262,9 @@ pub(crate) fn card_width(d: &Dialog) -> f32 {
     } else if cam_form(d) {
         // The Setup, Stock and Post Process tabs (an operation's five) whole on one row.
         t.form_card_width * 1.4
+    } else if matches!(d.kind, Kind::Arrange { .. }) {
+        // PureCAD: Arrange as wide as Fusion's, the parts table's five columns readable.
+        t.form_card_width * 1.9
     } else if matches!(d.kind, Kind::Weld(_)) {
         t.form_card_width + 2.0 * (t.space_24 + t.space_16)
     } else if matches!(d.kind, Kind::Frame(_)) {
@@ -7450,6 +7528,8 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
         Some(TOOL_LIBRARY_SIZE)
     } else if cam_form(&d) {
         Some(CAM_FORM_SIZE)
+    } else if matches!(d.kind, Kind::Arrange { .. }) {
+        Some(ARRANGE_SIZE)
     } else {
         matches!(d.kind, Kind::Motion(crate::dialogs_motion::Mo::Configurations { .. })).then_some(CONFIGURATIONS_SIZE)
     };
@@ -7595,10 +7675,16 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
                     apply_again = false;
                 }
                 Some(crate::ui_kit::Action::Cancel) => cancel = true,
+                // PureCAD: Apply from the view's right-click menu, as the footer's Apply does.
+                Some(crate::ui_kit::Action::Apply) if ok_enabled && repeatable => {
+                    ok = true;
+                    apply_again = true;
+                }
                 _ => {}
             }
         }
         app.viewport.corner_ok = ok_enabled;
+        app.viewport.dialog_can_apply = ok_enabled && repeatable;
     }
     if let Some(r) = app.viewport.dialog_rect {
         crate::scenario::publish_rect("dialog:outer", r);
@@ -11072,8 +11158,78 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             need(0, "bodies")?;
             ("solid.remove", json!({"bodies": sels(d, 0).body_names()}))
         }
-        Kind::Arrange { turns, copies, quantity, rows, face, width, length, sheets, partial, clearance, flip, grain, frame, spacing, .. } => {
+        Kind::Arrange {
+            turns,
+            copies,
+            quantity,
+            rows,
+            face,
+            on,
+            width,
+            length,
+            sheets,
+            partial,
+            clearance,
+            flip,
+            grain,
+            frame,
+            spacing,
+            solver,
+            part_in_part,
+            height,
+            tip,
+            ..
+        } => {
             need(0, "objects")?;
+            // Components picked: their placements are arranged whole (Arrange Components).
+            let placements: Vec<Vec<u64>> = sels(d, 0)
+                .iter()
+                .filter_map(|x| match x {
+                    Sel::Occurrence { path } if !path.is_empty() => Some(path.clone()),
+                    _ => None,
+                })
+                .collect();
+            if !placements.is_empty() {
+                if placements.len() != sels(d, 0).len() {
+                    return Err("arrange either components or bodies, not both".into());
+                }
+                let count = |t: &str, what: &str| -> Result<Option<u32>, String> {
+                    let t = t.trim();
+                    if t.is_empty() {
+                        return Ok(None);
+                    }
+                    t.parse::<u32>().ok().filter(|n| (1..=1000).contains(n)).map(Some).ok_or_else(|| format!("enter a {what} of 1 to 1000"))
+                };
+                let (mut body_quantity, mut body_turns, mut priority) = (Vec::new(), Vec::new(), Vec::new());
+                for k in 0..placements.len() {
+                    let row = rows.get(k);
+                    body_quantity.push(json!(match row {
+                        Some(r) => count(&r.quantity, "quantity")?,
+                        None => None,
+                    }));
+                    body_turns.push(json!(row.and_then(|r| r.turns.checked_sub(1)).and_then(|t| ARRANGE_TURN_KEYS.get(t).copied())));
+                    let p = row
+                        .map(|r| r.priority.trim())
+                        .filter(|t| !t.is_empty())
+                        .map(|t| t.parse::<u32>().map_err(|_| "enter a priority of 0 or more"))
+                        .transpose()?;
+                    priority.push(p.unwrap_or(0));
+                }
+                let mut p = json!({
+                    "paths": placements, "width": width, "length": length, "frame": frame, "spacing": spacing,
+                    "body_quantity": body_quantity, "body_turns": body_turns, "priority": priority,
+                    "quantity": count(quantity, "quantity")?.unwrap_or(1),
+                    "turns": ARRANGE_TURN_KEYS.get(*turns).copied().unwrap_or("all"),
+                    "solver": arrange_solver_key(*solver), "part_in_part": part_in_part, "tip": *solver == 2 && *tip,
+                });
+                if *solver >= 2 && !height.trim().is_empty() {
+                    p["height"] = json!(height);
+                }
+                if let Some(plane) = sels(d, 1).first() {
+                    p["plane"] = plane_arg(app, Some(plane))?;
+                }
+                return Ok(vec![("occurrence.arrange".into(), p)]);
+            }
             let picks = arrange_picks(sels(d, 0));
             let count = |t: &str, what: &str| -> Result<Option<u32>, String> {
                 let t = t.trim();
@@ -11087,6 +11243,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             let mut body_quantity = Vec::new();
             let mut body_turns = Vec::new();
             let mut priority = Vec::new();
+            let mut filler = Vec::new();
             for (k, _) in picks.iter().enumerate() {
                 let row = rows.get(k);
                 body_quantity.push(json!(match row {
@@ -11100,23 +11257,50 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                     .map(|t| t.parse::<u32>().map_err(|_| "enter a priority of 0 or more"))
                     .transpose()?;
                 priority.push(p.unwrap_or(0));
+                filler.push(row.is_some_and(|r| r.filler));
             }
             let mut p = json!({
                 "bodies": picks.iter().map(|(b, _)| b.clone()).collect::<Vec<_>>(),
                 "down": picks.iter().map(|(_, at)| at.map(|v| json!([v.x, v.y, v.z]))).collect::<Vec<_>>(),
-                "body_quantity": body_quantity, "body_turns": body_turns, "priority": priority,
+                "body_quantity": body_quantity, "body_turns": body_turns, "priority": priority, "filler": filler,
                 "width": width, "length": length, "frame": frame, "spacing": spacing,
                 "turns": ARRANGE_TURN_KEYS.get(*turns).copied().unwrap_or("all"),
                 "sheets": sheets, "quantity": quantity, "copies": copies, "face_up": *face == 0,
                 "flip": flip, "partial": partial,
+                "solver": arrange_solver_key(*solver), "part_in_part": part_in_part, "tip": *solver == 2 && *tip,
             });
+            let three_d = *solver >= 2;
+            if three_d && !height.trim().is_empty() {
+                p["height"] = json!(height);
+            }
             if !clearance.trim().is_empty() {
                 p["clearance"] = json!(clearance);
             }
             if !grain.trim().is_empty() {
                 p["grain"] = json!(grain);
             }
-            if let Some(plane) = sels(d, 1).first() {
+            if *on == 0 && !three_d {
+                // Picked flat faces and sketch profiles, each an envelope.
+                let mut envelopes = Vec::new();
+                let mut profiles: Vec<(u64, Vec<usize>)> = Vec::new();
+                for item in sels(d, 2) {
+                    match item {
+                        Sel::Face { point, .. } => envelopes.push(json!({"face": [point.x, point.y, point.z]})),
+                        Sel::Profile { sketch, index } => match profiles.iter_mut().find(|(s, _)| s == sketch) {
+                            Some((_, list)) => list.push(*index),
+                            None => profiles.push((*sketch, vec![*index])),
+                        },
+                        _ => {}
+                    }
+                }
+                for (sketch, indices) in profiles {
+                    envelopes.push(json!({"sketch": sketch, "profiles": indices}));
+                }
+                if envelopes.is_empty() {
+                    return Err("pick the faces or sketch profiles to arrange on".into());
+                }
+                p["envelopes"] = json!(envelopes);
+            } else if let Some(plane) = sels(d, 1).first() {
                 p["plane"] = plane_arg(app, Some(plane))?;
             }
             ("solid.arrange", p)
@@ -11842,8 +12026,9 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             if cmd == "solid.pattern.rectangular" && !pattern_extra_applies(d, k) {
                 continue;
             }
-            // The coil's size choice and height are put in the parameters by the command's own rows.
-            if k == "size_by" || k == "coil_height" || k == "height_measure" {
+            // The coil's size choice and height are put in the parameters by the command's own rows;
+            // Arrange's component names are for its parts table only.
+            if k == "size_by" || k == "coil_height" || k == "height_measure" || k == "arrange_labels" {
                 continue;
             }
             // The Component name goes with New Component only (`dialogs_new_component::apply`).
@@ -15127,6 +15312,11 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             flip: fl,
             grain: g,
             partial: pa,
+            envelopes: env,
+            solver: so,
+            part_in_part: pp,
+            height: hi,
+            tip: ti,
             ..
         } => {
             let mut d = start("solid.arrange")?;
@@ -15145,10 +15335,64 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                     })
                     .collect();
             }
+            let state = s.model.state();
+            let mut picked = Vec::new();
+            for e in env {
+                match e {
+                    solidcraft_engine::doc::ArrangeEnvelope::Face { face } => {
+                        if let Some((body, index)) = state
+                            .bodies
+                            .iter()
+                            .find_map(|mb| solidcraft_engine::doc::appearance::face_index_at(mb, face.0).map(|i| (mb.name.to_string(), i)))
+                        {
+                            picked.push(Sel::Face { body, index, point: face.0 });
+                        }
+                    }
+                    solidcraft_engine::doc::ArrangeEnvelope::Profiles { sketch, profiles } => {
+                        if let solidcraft_engine::doc::ProfileSel::Indices { indices } = profiles {
+                            picked.extend(indices.iter().map(|&index| Sel::Profile { sketch: sketch.0, index }));
+                        }
+                    }
+                }
+            }
+            if let Some(inp) = d.inputs.get_mut(2) {
+                inp.items = picked;
+            }
             if let Kind::Arrange {
-                turns, copies, quantity, rows, face, width, length, sheets, partial, clearance, flip, grain, frame, spacing, ..
+                turns,
+                copies,
+                quantity,
+                rows,
+                face,
+                on,
+                width,
+                length,
+                sheets,
+                partial,
+                clearance,
+                flip,
+                grain,
+                frame,
+                spacing,
+                solver,
+                part_in_part,
+                height,
+                tip,
+                ..
             } = &mut d.kind
             {
+                *tip = *ti;
+                if let Some(h) = hi {
+                    *height = h.to_string();
+                }
+                *on = usize::from(env.is_empty());
+                *solver = match so {
+                    solidcraft_engine::doc::ArrangeSolver::Rectangular => 0,
+                    solidcraft_engine::doc::ArrangeSolver::TrueShape => 1,
+                    solidcraft_engine::doc::ArrangeSolver::Box3d => 2,
+                    solidcraft_engine::doc::ArrangeSolver::TrueShape3d => 3,
+                };
+                *part_in_part = *pp;
                 (*width, *length, *frame, *spacing) = (w.to_string(), l.to_string(), fr.to_string(), sp.to_string());
                 *clearance = cl.as_ref().map(ToString::to_string).unwrap_or_default();
                 *grain = g.as_ref().map(ToString::to_string).unwrap_or_default();
@@ -15166,6 +15410,64 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                         quantity: it.quantity.map(|q| q.to_string()).unwrap_or_default(),
                         turns: it.turns.as_ref().map_or(0, |t| turn_index(t) + 1),
                         priority: if it.priority == 0 { String::new() } else { it.priority.to_string() },
+                        filler: it.filler,
+                    })
+                    .collect();
+            }
+            d
+        }
+        FeatureKind::ArrangeComponents {
+            paths,
+            width: w,
+            length: l,
+            frame: fr,
+            spacing: sp,
+            height: hi,
+            turns: t,
+            own_turns,
+            priorities,
+            solver: so,
+            part_in_part: pp,
+            sheets: n,
+            tip: ti,
+            ..
+        } => {
+            // The same Arrange window, its parts the placements it arranges.
+            let mut d = start("solid.arrange")?;
+            let turn_index = |t: &solidcraft_engine::doc::ArrangeTurns| match t {
+                solidcraft_engine::doc::ArrangeTurns::All => 0,
+                solidcraft_engine::doc::ArrangeTurns::None => 1,
+                solidcraft_engine::doc::ArrangeTurns::HalfOnly => 2,
+                solidcraft_engine::doc::ArrangeTurns::QuarterOnly => 3,
+            };
+            if let Some(inp) = d.inputs.first_mut() {
+                inp.items = paths.iter().map(|path| Sel::Occurrence { path: path.clone() }).collect();
+            }
+            if let Kind::Arrange { turns, rows, on, width, length, sheets, frame, spacing, solver, part_in_part, height, tip, .. } = &mut d.kind {
+                (*width, *length, *frame, *spacing) = (w.to_string(), l.to_string(), fr.to_string(), sp.to_string());
+                if let Some(h) = hi {
+                    *height = h.to_string();
+                }
+                *sheets = n.to_string();
+                *on = 1;
+                *turns = turn_index(t);
+                *solver = match so {
+                    solidcraft_engine::doc::ArrangeSolver::Rectangular => 0,
+                    solidcraft_engine::doc::ArrangeSolver::TrueShape => 1,
+                    solidcraft_engine::doc::ArrangeSolver::Box3d => 2,
+                    solidcraft_engine::doc::ArrangeSolver::TrueShape3d => 3,
+                };
+                (*part_in_part, *tip) = (*pp, *ti);
+                *rows = paths
+                    .iter()
+                    .enumerate()
+                    .map(|(k, _)| ArrangeRow {
+                        id: format!("arrange_row_{k}"),
+                        body: String::new(),
+                        quantity: String::new(),
+                        turns: own_turns.get(k).copied().flatten().as_ref().map_or(0, |t| turn_index(t) + 1),
+                        priority: priorities.get(k).filter(|p| **p > 0).map(ToString::to_string).unwrap_or_default(),
+                        filler: false,
                     })
                     .collect();
             }

@@ -244,7 +244,7 @@ fn app_bar_default_dividers_migrate_once_and_removal_survives_loading() {
     use crate::app_bar_items::{Layout, Placement, Preset, Zone};
     let defaults = Layout::default();
     let ids: Vec<_> = defaults.items.iter().filter(|p| p.zone == Zone::Start).map(|p| p.id.as_str()).collect();
-    assert_eq!(ids, ["documents", "home", "separator:1", "file", "save", "undo", "redo", "separator:2"]);
+    assert_eq!(ids, ["home", "documents", "separator:1", "file", "save", "undo", "redo", "separator:2"]);
     let mut old = defaults.to_value();
     old.as_object_mut().unwrap().remove("version");
     old["items"].as_array_mut().unwrap().retain(|p| !p["id"].as_str().unwrap().starts_with("separator:"));
@@ -683,7 +683,7 @@ fn app_bar_file_migrates_moves_but_never_disappears() {
     let defaults = Layout::default();
     assert_eq!(
         defaults.items.iter().take(7).map(|p| p.id.as_str()).collect::<Vec<_>>(),
-        ["documents", "home", "separator:1", "file", "save", "undo", "redo"]
+        ["home", "documents", "separator:1", "file", "save", "undo", "redo"]
     );
     let mut legacy = defaults.clone();
     legacy.items.retain(|p| p.id != "file");
@@ -728,7 +728,7 @@ fn app_bar_edit_moves_before_after_and_between_zones() {
     assert!(layout.move_before("redo", Zone::Start, Some("save"), &defaults));
     assert_eq!(
         layout.items.iter().filter(|p| p.zone == Zone::Start).map(|p| p.id.as_str()).collect::<Vec<_>>(),
-        ["documents", "home", "separator:1", "file", "redo", "save", "undo", "quick:solid.box", "separator:2"]
+        ["home", "documents", "separator:1", "file", "redo", "save", "undo", "quick:solid.box", "separator:2"]
     );
     assert!(layout.move_after("redo", "undo", &defaults));
     assert!(layout.move_before("save", Zone::End, Some("settings"), &defaults));
@@ -2887,8 +2887,8 @@ fn app_bar_measured_groups_project_their_controls() {
     let placed = layout(&spec);
     let g = placed.application.as_ref().unwrap();
     assert_eq!(spec.gap, GAP);
-    assert_eq!(g.leading, Some(Span { left: 84.0, right: 110.0 }));
-    assert_eq!(g.home, Span { left: 114.0, right: 140.0 });
+    assert_eq!(g.home, Span { left: 84.0, right: 110.0 });
+    assert_eq!(g.leading, Some(Span { left: 114.0, right: 140.0 }));
     assert_eq!(g.file, Span { left: 149.0, right: 189.0 });
     assert_eq!(g.actions, [Some(206.0), Some(236.0), Some(266.0)]);
     assert_eq!(g.quick, Some((296.0, 30.0)));
@@ -3126,7 +3126,7 @@ mod app_bar_items {
         let ids = |zone| layout.items.iter().filter(|p| p.zone == zone).map(|p| p.id.as_str()).collect::<Vec<_>>();
         assert_eq!(
             ids(Zone::Start),
-            ["documents", "home", "separator:1", "file", "save", "undo", "redo", "quick:solid.box", "quick:solid.fillet", "separator:2"]
+            ["home", "documents", "separator:1", "file", "save", "undo", "redo", "quick:solid.box", "quick:solid.fillet", "separator:2"]
         );
         assert_eq!(ids(Zone::End), ["donate", "discord", "assistant", "search", "settings", "help", "report", "version"]);
         assert!(layout.items.iter().all(|p| p.shown));

@@ -186,6 +186,10 @@ pub struct PanelFeatures {
     /// instead of where its top edge is. Expanding grows it upward again.
     #[serde(default)]
     pub collapse_keeps_bottom: bool,
+    /// Collapsed while docked at a side, a column holding only such panels narrows to a strip
+    /// the full height of the side, with a button for each tab, instead of keeping a header row.
+    #[serde(default)]
+    pub collapse_to_strip: bool,
 }
 
 impl Default for PanelFeatures {
@@ -198,6 +202,7 @@ impl Default for PanelFeatures {
             tabbable: true,
             multi_instance: false,
             collapse_keeps_bottom: false,
+            collapse_to_strip: false,
         }
     }
 }
@@ -990,6 +995,19 @@ pub fn tab_bounds(layout: &Layout, registry: &PanelRegistry, section: &Section) 
         return Err(error(Rule::IncompatibleTabs, "tab size constraints have no intersection"));
     }
     Ok((min, max))
+}
+
+/// Whether a collapsed side section shows as a narrow strip: every tab asks for it.
+pub fn section_strips(layout: &Layout, registry: &PanelRegistry, section: &Section) -> PanelResult<bool> {
+    if !section.collapsed || !section.location.zone().side() {
+        return Ok(false);
+    }
+    for id in &section.tabs {
+        if !registry.get(&layout.instance(id)?.kind)?.features.collapse_to_strip {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 pub fn section_collapsible(layout: &Layout, registry: &PanelRegistry, section: &Section) -> PanelResult<bool> {

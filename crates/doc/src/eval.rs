@@ -11296,11 +11296,11 @@ impl CaptureStepper {
             let moved_occs = if has_active_joints && !has_base_joints {
                 d.features
                     .iter()
-                    .filter_map(|f| match &f.kind {
-                        FeatureKind::CapturePosition { moves, .. } => Some(moves.iter().map(|m| m.occurrence)),
-                        _ => None,
+                    .flat_map(|f| match &f.kind {
+                        FeatureKind::CapturePosition { moves, .. } => moves.iter().map(|m| m.occurrence).collect::<Vec<_>>(),
+                        FeatureKind::ArrangeComponents { paths, .. } => paths.iter().filter_map(|p| p.last().copied()).collect(),
+                        _ => Vec::new(),
                     })
-                    .flatten()
                     .collect()
             } else {
                 std::collections::BTreeSet::new()
@@ -11432,7 +11432,15 @@ impl CaptureStepper {
         before: &ModelState,
         state: &ModelState,
     ) {
-        if let FeatureKind::CapturePosition { moves, joints } = &f.kind {
+        if matches!(f.kind, FeatureKind::ArrangeComponents { .. }) {
+            self.flush(before);
+            self.start_late_joints(f.id);
+            // An Arrange that cannot be worked out leaves the placements where they are.
+            let _ = more::arrange_components_step(&mut self.doc, vals, before, &f.kind);
+            if self.has_active_joints {
+                self.joints_dirty = true;
+            }
+        } else if let FeatureKind::CapturePosition { moves, joints } = &f.kind {
             // `apply_capture_position_step` composes deltas onto `doc.occurrences`, so any
             // pending joint solve from earlier geometry must land before applying the capture.
             self.flush(before);
@@ -11588,6 +11596,7 @@ impl CaptureStepper {
         match &f.kind {
             FeatureKind::Align { .. }
             | FeatureKind::Arrange { .. }
+            | FeatureKind::ArrangeComponents { .. }
             | FeatureKind::Revolve { axis: AxisRef::Model { .. }, .. }
             | FeatureKind::SurfaceRevolve { axis: AxisRef::Model { .. }, .. }
             | FeatureKind::SheetConvert { .. }
@@ -12744,6 +12753,7 @@ fn track_altered_sheets(before: &ModelState, after: &mut ModelState, f: &Feature
             // (a cosmetic thread only marks faces, unless it chamfers its ends)
             | FeatureKind::Thread { modeled: false, tip: crate::thread_forms::ThreadTip::None, .. }
             | FeatureKind::CapturePosition { .. }
+            | FeatureKind::ArrangeComponents { .. }
     ) {
         return;
     }
@@ -27595,6 +27605,7 @@ mod model_cache;
 mod more;
 pub use cable_body::{installation_now, solved_shape, swept_cable_body};
 pub use model_cache::{PendingChecks, SavedModel};
+pub use more::{ArrangeGroups, arrange_groups};
 #[path = "eval_ancestry.rs"]
 mod ancestry;
 #[path = "eval_cell_grid.rs"]
@@ -29894,6 +29905,8 @@ fn eval_feature_kind(
             }
             Ok(())
         }
+        // It moves placements, which the capture stepper does (`more::arrange_components_step`).
+        FeatureKind::ArrangeComponents { .. } => Ok(()),
         FeatureKind::BodyTransfer { bodies, from, to, transform } => {
             crate::body_transfer::evaluate(doc, st, &crate::plain(bodies), *from, *to, *transform)
         }

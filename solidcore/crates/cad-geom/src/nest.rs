@@ -48,7 +48,7 @@ pub enum Turns {
 
 impl Turns {
     /// The quarter turns allowed, in the order they are tried.
-    fn quarters(self) -> &'static [u8] {
+    pub(crate) fn quarters(self) -> &'static [u8] {
         match self {
             Turns::All => &[0, 1, 2, 3],
             Turns::None => &[0],

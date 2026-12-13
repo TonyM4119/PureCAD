@@ -1,0 +1,9 @@
+{
+  "en": {
+    "prefs.constraint_glyph_style": "Constraint glyph style",
+    "prefs.constraint_glyph_style.flat": "Flat",
+    "prefs.constraint_glyph_style.outlined": "Outlined",
+    "prefs.constraint_glyph_style.tile": "Tile",
+    "prefs.constraint_glyph_style_note": "How the constraint glyphs in a sketch are drawn: one flat colour, a white glyph with a dark outline, or on a small white tile."
+  }
+}
