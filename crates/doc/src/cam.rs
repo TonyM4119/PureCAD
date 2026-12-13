@@ -771,6 +771,56 @@ pub struct CamToolExtra {
     pub length_offset: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diameter_offset: Option<u32>,
+    /// Fusion's presets: named feeds and speeds (one material or job each) an operation can pick.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub presets: Vec<CamToolPreset>,
+    /// The holder the tool sits in, `length_below_holder` above the tip: checked for running into
+    /// the stock and the fixtures.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holder: Option<CamHolder>,
+}
+
+/// A tool preset: its feeds and speeds under a name (Fusion's Preset).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CamToolPreset {
+    pub name: String,
+    pub spindle_rpm: f64,
+    /// Cutting feed (mm/min).
+    pub feed: f64,
+    /// Plunge feed (mm/min).
+    pub plunge_feed: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ramp_feed: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead_in_feed: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead_out_feed: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition_feed: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stepover: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stepdown: Option<f64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub coolant: String,
+}
+
+/// A tool holder, as a cylinder over the tool (mm).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CamHolder {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    pub diameter: f64,
+    pub length: f64,
+}
+
+impl CamTool {
+    /// How far the tool sticks out of its holder (mm): its length below the holder, else its
+    /// shoulder or flute length and a little more.
+    pub fn stick_out(&self) -> f64 {
+        let e = &self.extra;
+        e.length_below_holder.unwrap_or_else(|| e.shoulder_length.unwrap_or(self.flute_length) + self.diameter.max(3.0))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

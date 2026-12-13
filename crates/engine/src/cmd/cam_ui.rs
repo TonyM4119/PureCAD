@@ -43,7 +43,6 @@ pub static COMMANDS: &[CommandSpec] = &[
     cam_planned!("cam.3d.deburr", "Deburr").at(MILLING, "3D").icon("cam_deburr"),
     cam_planned!("cam.3d.geodesic", "Geodesic").at(MILLING, "3D").icon("cam_geodesic"),
     // DRILLING
-    cam_planned!("cam.drill.recognize", "Hole Recognition").at(MILLING, "DRILLING").icon("cam_hole_recognition"),
     // MULTI-AXIS
     cam_planned!("cam.multi_axis.rotary_pocket", "Rotary Offset Roughing (Pocket)").at(MILLING, "MULTI-AXIS").icon("cam_rotary_pocket"),
     cam_planned!("cam.multi_axis.roughing", "Multi-Axis Roughing").at(MILLING, "MULTI-AXIS").icon("cam_multi_axis_roughing"),
@@ -66,7 +65,6 @@ pub static COMMANDS: &[CommandSpec] = &[
     cam_planned!("cam.solid_holder", "Solid Holder").at(MILLING, "MANAGE").icon("cam_solid_holder"),
     cam_planned!("cam.stock_materials", "Stock Materials Library").at(MILLING, "MANAGE").icon("cam_stock_materials"),
     cam_planned!("cam.machines", "Machine Library").at(MILLING, "MANAGE").icon("cam_machine_library"),
-    cam_planned!("cam.posts", "Post Library").at(MILLING, "MANAGE").icon("cam_post_library"),
     cam_planned!("cam.templates", "Template Library").at(MILLING, "MANAGE").icon("cam_template_library"),
     cam_planned!("cam.tasks", "Task Manager").at(MILLING, "MANAGE").icon("cam_task_manager"),
     cam_planned!("cam.defaults.export", "Export Defaults").at(MILLING, "MANAGE").icon("cam_export_defaults"),

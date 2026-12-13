@@ -1065,6 +1065,30 @@ fn hole_selection_finds_the_models_holes_and_drills_every_one_of_a_size() {
 }
 
 #[test]
+fn hole_recognition_makes_a_drill_for_each_size_of_hole() {
+    let (mut s, _) = plate();
+    run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 0}));
+    // No holes yet: refused, nothing made.
+    assert!(s.execute("cam.drill.recognize", &json!({})).is_err());
+    assert!(s.doc.cam.setups[0].operations.is_empty());
+    run(&mut s, "solid.hole", json!({"position": [60, 10, 10], "diameter": 4, "depth": 5}));
+    run(&mut s, "solid.hole", json!({"position": [60, 50, 10], "diameter": 4, "depth": 5}));
+    run(&mut s, "solid.hole", json!({"position": [10, 30, 10], "diameter": 8, "depth": 10}));
+    let made = run(&mut s, "cam.drill.recognize", json!({}));
+    let ops = made["operations"].as_array().unwrap();
+    assert_eq!(ops.len(), 2, "{made}");
+    assert_eq!(ops[0]["count"], 2, "{made}");
+    let kinds: Vec<_> = s.doc.cam.setups[0].operations.iter().map(|o| (o.tool.diameter, o.kind.clone())).collect();
+    assert!(
+        matches!(kinds[0], (d, solidcraft_doc::cam::CamOperationKind::Drill { hole_diameter: Some(h), .. }) if (d - 4.0).abs() < 1e-9 && (h - 4.0).abs() < 1e-9)
+    );
+    assert!(
+        matches!(kinds[1], (d, solidcraft_doc::cam::CamOperationKind::Drill { hole_diameter: Some(h), .. }) if (d - 8.0).abs() < 1e-9 && (h - 8.0).abs() < 1e-9)
+    );
+    assert!(run(&mut s, "cam.generate", json!({}))["operations"].as_array().unwrap().iter().all(|o| o["ok"] == true));
+}
+
+#[test]
 fn a_pattern_posts_its_operations_again_at_each_copy() {
     let (mut s, sketch) = plate();
     run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 1, "dialect": "grbl"}));
@@ -1135,4 +1159,33 @@ fn sort_by_tool_saves_a_tool_change_without_moving_past_what_an_operation_needs(
     assert_eq!(sorted["order"], json!([a, c, b]), "{sorted}");
     assert!(sorted["tool_changes"].as_u64() < sorted["tool_changes_before"].as_u64(), "{sorted}");
     assert_eq!(s.doc.cam.setups[0].operations.iter().map(|o| o.id).collect::<Vec<_>>(), [a, c, b]);
+}
+
+#[test]
+fn a_tool_keeps_its_presets_and_its_holder_is_checked() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 0}));
+    let tool = json!({"number": 30, "diameter": 6, "flute_length": 20, "spindle_rpm": 12000, "feed": 1000, "plunge_feed": 300,
+        "length_below_holder": 3, "holder": {"name": "ER20", "diameter": 32, "length": 40},
+        "presets": [{"name": "Aluminium", "spindle_rpm": 18000, "feed": 2400, "plunge_feed": 600, "coolant": "mist"}]});
+    run(&mut s, "cam.tool.put", json!({"tool": tool}));
+    let kept = s.doc.cam.tool(30).unwrap();
+    assert_eq!(kept.extra.presets.len(), 1);
+    assert_eq!(kept.extra.presets[0].feed, 2400.0);
+    assert_eq!(kept.extra.holder.as_ref().map(|h| h.diameter), Some(32.0));
+    // A preset without a name or with a feed of zero is refused.
+    let mut bad = tool.clone();
+    bad["number"] = json!(31);
+    bad["presets"][0]["feed"] = json!(0);
+    assert!(s.execute("cam.tool.put", &json!({"tool": bad})).is_err());
+    let mut bad = tool.clone();
+    bad["number"] = json!(32);
+    bad["holder"]["diameter"] = json!(-1);
+    assert!(s.execute("cam.tool.put", &json!({"tool": bad})).is_err());
+    // 4 mm deep with the tool 3 mm out of a holder wider than it: the holder runs into the stock.
+    let profile = rect_profile(&s, sketch);
+    run(&mut s, "cam.2d.contour", json!({"sketch": sketch, "profiles": [profile], "depth": 4, "library_tool": 30, "step_down": 1}));
+    let g = run(&mut s, "cam.generate", json!({}));
+    let warning = g["operations"][0]["warning"].as_str().unwrap_or_default();
+    assert!(warning.contains("holder"), "{g}");
 }

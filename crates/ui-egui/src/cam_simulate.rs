@@ -26,6 +26,8 @@ pub struct SimOp {
     pub id: u64,
     pub name: String,
     pub tool: Tool,
+    /// The tool's holder: its radius and how far above the tip its bottom is (mm).
+    pub holder: Option<(f64, f64)>,
     pub moves: Vec<Move>,
     /// The time each move ends at (seconds from the program's start).
     pub times: Vec<f64>,
@@ -165,6 +167,7 @@ impl Sim {
                 id: op["id"].as_u64().unwrap_or_default(),
                 name: op["name"].as_str().unwrap_or_default().to_string(),
                 tool,
+                holder: op["holder"]["diameter"].as_f64().zip(op["holder"]["stick_out"].as_f64()).map(|(d, s)| (d / 2.0, s)),
                 moves,
                 times,
                 samples,
@@ -309,13 +312,22 @@ impl Sim {
         // is a hit.
         let tip = m.to();
         let shaft = at.is_some() && self.highest_within(tip, radius) > tip[2] + flutes + 1e-3;
+        // The holder, wider than the tool, from its stick-out up: stock there before the move is
+        // a hit.
+        let holder = at.is_some() && op.holder.is_some_and(|(hr, reach)| self.highest_within(tip, hr) > tip[2] + reach + 1e-3);
         let removals = self.map.cut_move(&cutter, from, m);
         if let Some((mi, when)) = at
             && !self.reported.contains(&(oi, mi))
         {
             let rapid = matches!(m, Move::Rapid { .. }) && removals.iter().any(|r| r.cut(cam::stock::RAPID_TOLERANCE));
-            if rapid || shaft {
-                let what = if rapid { "a rapid move goes into the stock" } else { "the shaft or holder meets the stock" };
+            if rapid || shaft || holder {
+                let what = if rapid {
+                    "a rapid move goes into the stock"
+                } else if holder {
+                    "the tool's holder meets the stock"
+                } else {
+                    "the shaft or holder meets the stock"
+                };
                 self.reported.insert((oi, mi));
                 self.collisions.push((when, format!("{name}: {}", solidcraft_ui_text::tr_label(what))));
             }
@@ -1163,6 +1175,18 @@ mod tests {
         assert!((sim.collisions[0].0 - 3.0).abs() < 1e-9);
         assert!(sim.removed() > 0.0);
         assert_eq!(sim.stats[0].moves, 3);
+    }
+
+    /// A holder wider than the tool, 1 mm above its tip, meets the stock when the tool goes in
+    /// 2 mm.
+    #[test]
+    fn a_holder_that_reaches_the_stock_is_a_collision() {
+        let mut r = reply();
+        r["operations"][0]["holder"] = serde_json::json!({ "diameter": 20.0, "length": 30.0, "stick_out": 1.0 });
+        let mut sim = Sim::from_reply(&r).unwrap();
+        sim.time = sim.total;
+        sim.cut_to_playhead();
+        assert!(sim.collisions.iter().any(|(_, what)| what.contains("holder")), "{:?}", sim.collisions);
     }
 
     /// Halfway along the cut, the tool's tip is halfway and only the first half is cut.

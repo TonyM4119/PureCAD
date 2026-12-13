@@ -67,6 +67,8 @@ pub struct State {
     pub picked_op: Option<u64>,
     /// The NC Program window, while Post Process has it open.
     pub post: Option<crate::cam_post_window::PostWindow>,
+    /// The Post Library window, while open.
+    pub post_library: Option<crate::cam_post_library::PostLibrary>,
 }
 
 /// Whether the toolpath of operation `op` in setup `setup` is shown: it still exists, its
@@ -183,6 +185,25 @@ pub fn start_action(app: &mut SolveApp, id: &str) -> bool {
             let name = setup.and_then(|id| app.session.doc.cam.setup(id)).map_or_else(|| "Setup".to_string(), |s| s.name.clone());
             let params = setup.map_or_else(|| serde_json::json!({}), |id| serde_json::json!({ "setup": id }));
             app.pick_save_command(&format!("{name} setup sheet.html"), &["html"], "cam.setup_sheet", params);
+            true
+        }
+        "cam.posts" => {
+            crate::cam_post_library::open(app);
+            true
+        }
+        "cam.drill.recognize" => {
+            // Fusion's Hole Recognition: a Drill for each size of hole, in the setup picked in
+            // the browser (none: the last).
+            let setup = app.manufacture.picked.as_ref().map(|(id, _)| *id);
+            let params = setup.map_or_else(|| serde_json::json!({}), |id| serde_json::json!({ "setup": id }));
+            match app.run("cam.drill.recognize", params) {
+                Ok(reply) => {
+                    let ops = reply["operations"].as_array().map(Vec::as_slice).unwrap_or_default();
+                    let holes: u64 = ops.iter().filter_map(|o| o["count"].as_u64()).sum();
+                    app.set_status(tr!(app, "manufacture.holes_recognized", count = &ops.len().to_string(), holes = &holes.to_string()), false);
+                }
+                Err(why) => app.set_status(why, true),
+            }
             true
         }
         "cam.post" | "cam.nc_program.new" => {
@@ -829,6 +850,8 @@ mod tests {
             "cam.simulate",
             "cam.post",
             "cam.nc_program.new",
+            "cam.drill.recognize",
+            "cam.posts",
             "cam.setup_sheet",
             "cam.machining_time",
             "cam.tools",

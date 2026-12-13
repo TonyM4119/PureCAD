@@ -294,6 +294,21 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("cam_drill")
         .contract(&OPERATION)
         .params(OP_PARAMS),
+    CommandSpec::new("cam.posts", "Post Library", crate::checked!("cam.posts", posts_list))
+        .at(MILLING, "MANAGE")
+        .icon("cam_post_library")
+        .contract(&SETUP_REF)
+        .noundo()
+        .read_only()
+        .params("→ posts: [{id, label, extension, arcs, tool_length_offset}] (the post processors; the window sets each one's defaults)"),
+    CommandSpec::new("cam.drill.recognize", "Hole Recognition", crate::checked!("cam.drill.recognize", hole_recognition))
+        .at(MILLING, "DRILLING")
+        .icon("cam_hole_recognition")
+        .contract(&HOLES)
+        .params(
+            "setup?: id → setup, operations: [{operation: id, diameter, count}] (a Drill for each size of hole in the setup's \
+             model, every hole of that size, as deep as the deepest)",
+        ),
     CommandSpec::new("cam.operation.heights", "Operation Heights", crate::checked!("cam.operation.heights", operation_heights))
         .icon("cam_2d_contour")
         .contract(&OPERATION)
@@ -810,6 +825,27 @@ fn check_tool(cmd: &str, t: &CamTool) -> Result<()> {
     if [&t.name, &e.vendor, &e.product_id, &e.comment].iter().any(|s| s.chars().count() > 200) {
         return Err(bad(cmd, format!("tool {n}: a name, vendor, product id or comment is longer than 200 characters")));
     }
+    if e.presets.len() > 100 {
+        return Err(bad(cmd, format!("tool {n}: at most 100 presets")));
+    }
+    for p in &e.presets {
+        let what = format!("tool {n}, preset {}", p.name);
+        if p.name.trim().is_empty() || p.name.chars().count() > 120 {
+            return Err(bad(cmd, format!("tool {n}: a preset needs a name of at most 120 characters")));
+        }
+        if !positive(p.spindle_rpm, 200_000.0) || !positive(p.feed, 1_000_000.0) || !positive(p.plunge_feed, 1_000_000.0) {
+            return Err(bad(cmd, format!("{what}: the spindle speed or a feed is out of range")));
+        }
+        let more = [p.ramp_feed, p.lead_in_feed, p.lead_out_feed, p.transition_feed, p.stepover, p.stepdown];
+        if more.iter().flatten().any(|v| !positive(*v, 1_000_000.0)) || p.coolant.chars().count() > 40 {
+            return Err(bad(cmd, format!("{what}: a feed, stepover or stepdown must be more than zero")));
+        }
+    }
+    if let Some(h) = &e.holder
+        && (!positive(h.diameter, 1000.0) || !positive(h.length, 2000.0) || h.name.chars().count() > 120)
+    {
+        return Err(bad(cmd, format!("tool {n}: the holder's diameter and length must be more than zero")));
+    }
     Ok(())
 }
 
@@ -1239,6 +1275,38 @@ fn pocket_new(s: &mut Session, p: &Value) -> Result<Value> {
 fn adaptive_new(s: &mut Session, p: &Value) -> Result<Value> {
     operation_new(s, p, "cam.2d.adaptive", Kind::Adaptive)
 }
+/// The post processors, for the Post Library.
+fn posts_list(_s: &mut Session, p: &Value) -> Result<Value> {
+    let _: SetupRef = crate::schema::read("cam.posts", p)?;
+    let posts: Vec<Value> = cam::dialects()
+        .iter()
+        .map(|d| {
+            json!({ "id": d.id(), "label": d.label(), "extension": d.extension(), "arcs": d.supports_arcs(), "tool_length_offset": d.tool_length_offset() })
+        })
+        .collect();
+    Ok(json!({ "posts": posts }))
+}
+
+/// Fusion's Hole Recognition: the setup's model's holes, a Drill for each size, its tool that
+/// size, in order from the smallest.
+fn hole_recognition(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.drill.recognize";
+    let r: HolesParams = crate::schema::read(CMD, p)?;
+    let id = setup_id(s, CMD, r.setup)?;
+    let found = holes_found(s, &json!({ "setup": id })).map_err(|e| bad(CMD, e.to_string()))?;
+    let groups = found["groups"].as_array().cloned().unwrap_or_default();
+    if groups.is_empty() {
+        return Err(bad(CMD, "no holes were found in the setup's model"));
+    }
+    let mut made = Vec::with_capacity(groups.len());
+    for g in groups {
+        let d = g["diameter"].as_f64().unwrap_or_default();
+        let v = operation_new(s, &json!({ "setup": id, "hole_diameter": d, "tool_diameter": d }), "cam.drill", Kind::Drill)?;
+        made.push(json!({ "operation": v["operation"], "diameter": d, "count": g["count"] }));
+    }
+    Ok(json!({ "setup": id, "operations": made }))
+}
+
 fn drill_new(s: &mut Session, p: &Value) -> Result<Value> {
     operation_new(s, p, "cam.drill", Kind::Drill)
 }
@@ -4067,10 +4135,9 @@ fn generate(s: &mut Session, p: &Value) -> Result<Value> {
                 }
                 let fixture =
                     fixture_hit(&setup, &frame, op, &points).map(|name| format!("{} comes within the clearance of fixture {name}", op.name));
-                let warning = match (fixture, deeper_than_flutes(s, &setup, &frame, op)) {
-                    (Some(a), Some(b)) => Some(format!("{a}; {b}")),
-                    (a, b) => a.or(b),
-                };
+                let holder = holder_hit(s, &setup, &frame, op, &points);
+                let warning = [fixture, deeper_than_flutes(s, &setup, &frame, op), holder].into_iter().flatten().collect::<Vec<_>>();
+                let warning = (!warning.is_empty()).then(|| warning.join("; "));
                 json!({
                     "id": op.id, "name": op.name, "ok": true, "moves": path.moves.len(),
                     "cut_length": path.cut_length(), "time": path.duration(RAPID) * 60.0, "points": points, "rapid": rapid,
@@ -4110,6 +4177,32 @@ fn deeper_than_flutes(s: &Session, setup: &CamSetup, frame: &Frame, op: &CamOper
             "{}: one pass {depth:.3} mm deep is deeper than the tool's flutes are long ({:.3} mm); turn on Multiple Depths to cut it in steps",
             op.name, op.tool.flute_length
         )
+    })
+}
+
+/// Whether the tool's holder runs into the stock or a fixture: cut deeper than the tool sticks
+/// out of it (into stock as wide as the holder), or the holder's cylinder, `stick_out` above the
+/// tip, through a fixture's box grown by the setup's clearances.
+fn holder_hit(s: &Session, setup: &CamSetup, frame: &Frame, op: &CamOperation, points: &[[f64; 3]]) -> Option<String> {
+    let holder = op.tool.extra.holder.as_ref()?;
+    let reach = op.tool.stick_out();
+    let (_, top, bottom, _) = resolve_heights(s, "cam.generate", setup, frame, op).ok()?;
+    if top - bottom > reach + 1e-9 && holder.diameter > op.tool.diameter {
+        return Some(format!(
+            "{}: it cuts {:.3} mm deep but the tool sticks out of its holder only {reach:.3} mm: the holder would run into the stock",
+            op.name,
+            top - bottom
+        ));
+    }
+    let grow = setup.fixture_radial + holder.diameter / 2.0;
+    frame.fixtures.iter().find_map(|(name, (lo, hi))| {
+        let lo = [lo[0] - grow, lo[1] - grow, lo[2] - holder.length];
+        let hi = [hi[0] + grow, hi[1] + grow, hi[2] + setup.fixture_axial];
+        let up = |p: [f64; 3]| [p[0], p[1], p[2] + reach];
+        points
+            .windows(2)
+            .any(|w| segment_meets_box(up(w[0]), up(w[1]), lo, hi))
+            .then(|| format!("{}: the tool's holder comes within the clearance of fixture {name}", op.name))
     })
 }
 
@@ -4188,6 +4281,8 @@ fn simulate(s: &mut Session, p: &Value) -> Result<Value> {
                 }
                 ops.push(json!({
                     "id": op.id, "name": op.name, "ok": true, "tool": op.tool.as_cam(), "moves": path.moves, "times": times,
+                    // The holder, `stick_out` above the tip, for Simulate's collisions.
+                    "holder": op.tool.extra.holder.as_ref().map(|h| json!({ "diameter": h.diameter, "length": h.length, "stick_out": op.tool.stick_out() })),
                 }));
             }
             Err(e) => ops.push(json!({ "id": op.id, "name": op.name, "ok": false, "error": e.to_string() })),

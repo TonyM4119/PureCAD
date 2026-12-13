@@ -16,3 +16,9 @@
 //! `straight_line`, `shortest_path` or `smooth`) and `linking.extend_before_retract`, used by a
 //! face. A face without a transition (every older design) links its rows as before: straight
 //! across, staying down. The last release ignores both.
+//!
+//! And a CAM tool's `presets` (named feeds and speeds: `name`, `spindle_rpm`, `feed`,
+//! `plunge_feed`, and optionally `ramp_feed`, `lead_in_feed`, `lead_out_feed`, `transition_feed`,
+//! `stepover`, `stepdown` and `coolant`) and `holder` (`name`, `diameter`, `length`), in the
+//! design's tools and its operations' tools. Older designs have none. The last release ignores
+//! them and drops them on save.
