@@ -43,14 +43,22 @@ pub use roughing::{Roughing3dOp, roughing};
 pub use surface::{Contact, Surface, SurfaceCutter};
 pub use waterline::{WaterlineOp, waterline};
 
+// More 3D finishing: radial, spiral, horizontal, steep and shallow (PureCAD's
+// CAM roadmap, phase 2).
+pub mod finish3d;
+
+pub use finish3d::{RoundFinishOp, SteepShallowOp, horizontal, radial, spiral, steep_and_shallow};
+
 // Round features, slots and traces, chamfers and engraving (PureCAD's CAM
 // roadmap, phase 1).
 pub mod chamfer;
 pub mod circular;
+pub mod profile_cut;
 pub mod trace;
 
 pub use chamfer::{ChamferOp, chamfer, chamfer_placement};
 pub use circular::{BoreOp, Circle, CircularOp, ThreadOp, bore, circular, thread_mill};
+pub use profile_cut::{Cut, ProfileCutOp, profile_cut, profile_cuts};
 pub use trace::{SlotOp, TraceOp, TraceSide, slot, slot_center, trace};
 
 /// The depths an operation cuts between: from `top` down to `bottom` in

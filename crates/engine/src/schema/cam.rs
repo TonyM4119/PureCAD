@@ -217,7 +217,8 @@ pub struct OperationParams {
     /// sketch may be left out, or 0 for none.
     #[serde(default)]
     pub chains: Option<Vec<ChainParams>>,
-    /// Contour: outside (default), inside or on the outline.
+    /// Contour: outside (default), inside or on the outline; chamfer: outside or inside; trace:
+    /// center (default), left or right of the way the outline runs.
     #[serde(default)]
     pub side: Option<String>,
     /// How deep under the stock's top (mm). Face: default down to the bodies' top.
@@ -229,6 +230,31 @@ pub struct OperationParams {
     /// Drill: peck (retract to clear chips) instead of one plunge.
     #[serde(default)]
     pub peck: Option<bool>,
+    /// Drill: what the tool does in each hole: drill (default), dwell (a pause at the bottom,
+    /// G82), tap (G84; G74 with `left_hand`) or bore (fed in and out, G85; G89 with a dwell).
+    #[serde(default)]
+    pub cycle: Option<String>,
+    /// Drill: the pause at the bottom of each hole (seconds) of a dwell or bore cycle.
+    #[serde(default)]
+    pub dwell: Option<f64>,
+    /// A tap's or a thread's pitch, or how far a bore's helix goes down in a turn (mm).
+    #[serde(default)]
+    pub pitch: Option<f64>,
+    /// A left-hand tap or thread.
+    #[serde(default)]
+    pub left_hand: Option<bool>,
+    /// Thread: on studs rather than inside holes.
+    #[serde(default)]
+    pub external: Option<bool>,
+    /// Circular: the circles are bosses that stay, not pockets.
+    #[serde(default)]
+    pub boss: Option<bool>,
+    /// Chamfer: its width across the top (mm).
+    #[serde(default)]
+    pub width: Option<f64>,
+    /// Chamfer: how far the tip goes below the chamfer (mm).
+    #[serde(default)]
+    pub tip_offset: Option<f64>,
     /// Contour: holding tabs, their count; 0 or none: no tabs.
     #[serde(default)]
     pub tabs: Option<u32>,

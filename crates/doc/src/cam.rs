@@ -1075,7 +1075,108 @@ pub enum CamOperationKind {
         depth: f64,
         #[serde(default)]
         peck: bool,
+        /// What the tool does in each hole; drilling when left out.
+        #[serde(default, skip_serializing_if = "CamHoleCycle::is_drill")]
+        cycle: CamHoleCycle,
     },
+    /// Bore holes larger than the tool down a helix (PureCAD's CAM roadmap, phase 1).
+    Bore {
+        /// The sketch whose circles are bored, each at its own diameter.
+        sketch: u64,
+        depth: f64,
+        /// How far the helix goes down in a turn (mm); none: a quarter of the tool's diameter.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pitch: Option<f64>,
+    },
+    /// Circular pockets, or bosses, cut by whole circles level by level.
+    Circular {
+        sketch: u64,
+        depth: f64,
+        /// The circles are bosses that stay, not pockets.
+        #[serde(default, skip_serializing_if = "is_false")]
+        boss: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stepover: Option<f64>,
+    },
+    /// Mill threads at a sketch's circles: inside holes, or on studs when `external`.
+    Thread {
+        sketch: u64,
+        /// The thread's length down from the top (mm).
+        depth: f64,
+        pitch: f64,
+        #[serde(default, skip_serializing_if = "is_false")]
+        external: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        left_hand: bool,
+    },
+    /// Cut slots down their middle: their outlines (two sides and two round ends) or center lines.
+    Slot { geometry: CamProfiles, depth: f64 },
+    /// Run the tool along outlines, on them or beside them; with a V-bit, engraving.
+    Trace {
+        geometry: CamProfiles,
+        depth: f64,
+        #[serde(default, skip_serializing_if = "TraceSide::is_center")]
+        side: TraceSide,
+    },
+    /// Chamfer the top edges of outlines with a V-bit or chamfer mill.
+    Chamfer {
+        geometry: CamProfiles,
+        #[serde(default)]
+        side: ContourSide,
+        /// The chamfer's width across the top (mm).
+        width: f64,
+        /// How far the tip goes below the chamfer (mm).
+        #[serde(default)]
+        tip_offset: f64,
+    },
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// What a drilling operation does in each hole.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CamHoleCycle {
+    /// Drilling, in one go or pecking.
+    #[default]
+    Drill,
+    /// In one go and a pause at the bottom (seconds): spot drills, counterbores.
+    Dwell { seconds: f64 },
+    /// Tapping at the speed times the pitch (mm), right- or left-hand.
+    Tap {
+        pitch: f64,
+        #[serde(default)]
+        left_hand: bool,
+    },
+    /// Boring or reaming, fed in and out, with a pause at the bottom (seconds; 0 none).
+    Bore {
+        #[serde(default)]
+        dwell: f64,
+    },
+}
+
+impl CamHoleCycle {
+    pub fn is_drill(&self) -> bool {
+        *self == CamHoleCycle::Drill
+    }
+}
+
+/// Where a trace's tool runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TraceSide {
+    #[default]
+    Center,
+    Left,
+    Right,
+}
+
+impl TraceSide {
+    pub fn is_center(&self) -> bool {
+        *self == TraceSide::Center
+    }
 }
 
 impl CamOperationKind {
@@ -1086,6 +1187,74 @@ impl CamOperationKind {
             CamOperationKind::Pocket { .. } => "pocket",
             CamOperationKind::Adaptive { .. } => "adaptive",
             CamOperationKind::Drill { .. } => "drill",
+            CamOperationKind::Bore { .. } => "bore",
+            CamOperationKind::Circular { .. } => "circular",
+            CamOperationKind::Thread { .. } => "thread",
+            CamOperationKind::Slot { .. } => "slot",
+            CamOperationKind::Trace { .. } => "trace",
+            CamOperationKind::Chamfer { .. } => "chamfer",
+        }
+    }
+
+    /// The outlines it cuts, for the kinds that cut a sketch's profiles and chains.
+    pub fn geometry(&self) -> Option<&CamProfiles> {
+        match self {
+            CamOperationKind::Contour { geometry, .. }
+            | CamOperationKind::Pocket { geometry, .. }
+            | CamOperationKind::Adaptive { geometry, .. }
+            | CamOperationKind::Slot { geometry, .. }
+            | CamOperationKind::Trace { geometry, .. }
+            | CamOperationKind::Chamfer { geometry, .. } => Some(geometry),
+            _ => None,
+        }
+    }
+
+    pub fn geometry_mut(&mut self) -> Option<&mut CamProfiles> {
+        match self {
+            CamOperationKind::Contour { geometry, .. }
+            | CamOperationKind::Pocket { geometry, .. }
+            | CamOperationKind::Adaptive { geometry, .. }
+            | CamOperationKind::Slot { geometry, .. }
+            | CamOperationKind::Trace { geometry, .. }
+            | CamOperationKind::Chamfer { geometry, .. } => Some(geometry),
+            _ => None,
+        }
+    }
+
+    /// The sketch whose circles it works at, for the kinds that work at circles.
+    pub fn circles_sketch(&self) -> Option<u64> {
+        match self {
+            CamOperationKind::Drill { sketch, .. }
+            | CamOperationKind::Bore { sketch, .. }
+            | CamOperationKind::Circular { sketch, .. }
+            | CamOperationKind::Thread { sketch, .. } => Some(*sketch),
+            _ => None,
+        }
+    }
+
+    pub fn circles_sketch_mut(&mut self) -> Option<&mut u64> {
+        match self {
+            CamOperationKind::Drill { sketch, .. }
+            | CamOperationKind::Bore { sketch, .. }
+            | CamOperationKind::Circular { sketch, .. }
+            | CamOperationKind::Thread { sketch, .. } => Some(sketch),
+            _ => None,
+        }
+    }
+
+    /// How deep under the stock's top it cuts (mm), for the kinds that have a depth.
+    pub fn depth_mut(&mut self) -> Option<&mut f64> {
+        match self {
+            CamOperationKind::Contour { depth, .. }
+            | CamOperationKind::Pocket { depth, .. }
+            | CamOperationKind::Adaptive { depth, .. }
+            | CamOperationKind::Drill { depth, .. }
+            | CamOperationKind::Bore { depth, .. }
+            | CamOperationKind::Circular { depth, .. }
+            | CamOperationKind::Thread { depth, .. }
+            | CamOperationKind::Slot { depth, .. }
+            | CamOperationKind::Trace { depth, .. } => Some(depth),
+            CamOperationKind::Face { .. } | CamOperationKind::Chamfer { .. } => None,
         }
     }
 }

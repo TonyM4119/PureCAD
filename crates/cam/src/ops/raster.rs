@@ -75,25 +75,30 @@ impl RasterOp {
 /// A point of a profile: how far along it, where, the tip's height and
 /// whether it is cut (the surface flat enough).
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Point {
-    u: f64,
-    xy: [f64; 2],
-    z: f64,
-    keep: bool,
+pub(crate) struct Point {
+    pub(crate) u: f64,
+    pub(crate) xy: [f64; 2],
+    pub(crate) z: f64,
+    pub(crate) keep: bool,
 }
 
 /// The tool dropped along straight lines.
-struct Probe<'a> {
-    surface: &'a Surface,
-    cutter: SurfaceCutter,
-    lift: f64,
-    floor: f64,
-    max_slope: Option<f64>,
-    tolerance: f64,
-    spacing: f64,
+pub(crate) struct Probe<'a> {
+    pub(crate) surface: &'a Surface,
+    pub(crate) cutter: SurfaceCutter,
+    pub(crate) lift: f64,
+    pub(crate) floor: f64,
+    pub(crate) max_slope: Option<f64>,
+    pub(crate) tolerance: f64,
+    pub(crate) spacing: f64,
 }
 
 impl Probe<'_> {
+    /// The tool dropped at `xy`, `u` along whatever path it is on.
+    pub(crate) fn at(&self, xy: [f64; 2], u: f64) -> Point {
+        self.point(xy, [0.0, 0.0], 0.0).with_u(u)
+    }
+
     fn point(&self, a: [f64; 2], d: [f64; 2], u: f64) -> Point {
         let xy = [a[0] + d[0] * u, a[1] + d[1] * u];
         let (z, slope) = match self.surface.drop_cutter(&self.cutter, xy) {
@@ -105,7 +110,7 @@ impl Probe<'_> {
 
     /// The points of the line from `a` to `b` (see the module
     /// documentation), its ends included.
-    fn profile(&self, a: [f64; 2], b: [f64; 2]) -> Vec<Point> {
+    pub(crate) fn profile(&self, a: [f64; 2], b: [f64; 2]) -> Vec<Point> {
         let len = (b[0] - a[0]).hypot(b[1] - a[1]);
         let d = if len > 0.0 { [(b[0] - a[0]) / len, (b[1] - a[1]) / len] } else { [0.0, 0.0] };
         let n = ((len / self.spacing - 1e-9).ceil() as usize).max(1);
@@ -134,9 +139,15 @@ impl Probe<'_> {
     }
 }
 
+impl Point {
+    fn with_u(self, u: f64) -> Point {
+        Point { u, ..self }
+    }
+}
+
 /// The stretches of a profile that are cut, each drawn within the
 /// tolerance.
-fn runs(points: &[Point], tolerance: f64) -> Vec<Vec<Point>> {
+pub(crate) fn runs(points: &[Point], tolerance: f64) -> Vec<Vec<Point>> {
     let mut out = Vec::new();
     let mut k = 0;
     while k < points.len() {

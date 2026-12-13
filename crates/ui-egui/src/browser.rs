@@ -2288,6 +2288,13 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
                 K::Pocket { .. } => "cam_2d_pocket",
                 K::Adaptive { .. } => "cam_2d_adaptive",
                 K::Drill { .. } => "cam_drill",
+                K::Bore { .. } => "cam_bore",
+                K::Circular { .. } => "cam_circular",
+                K::Thread { .. } => "cam_thread",
+                K::Slot { .. } => "cam_slot",
+                K::Trace { .. } if o.tool.shape == Shape::VBit => "cam_engrave",
+                K::Trace { .. } => "cam_trace",
+                K::Chamfer { .. } => "cam_2d_chamfer",
             };
             let shape = match o.tool.shape {
                 Shape::FlatEndMill => "flat",

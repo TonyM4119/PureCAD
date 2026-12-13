@@ -31,14 +31,6 @@ pub static COMMANDS: &[CommandSpec] = &[
     cam_planned!("cam.probe_wcs", "Probe WCS").at(MILLING, "SETUP").icon("cam_probe_wcs"),
     cam_planned!("cam.data.insert", "Insert Manufacturing Data").at(MILLING, "SETUP").icon("cam_insert_data"),
     cam_planned!("cam.model.new", "Create Manufacturing Model").at(MILLING, "SETUP").icon("cam_manufacturing_model"),
-    // 2D
-    cam_planned!("cam.2d.slot", "Slot").at(MILLING, "2D").icon("cam_slot"),
-    cam_planned!("cam.2d.trace", "Trace").at(MILLING, "2D").icon("cam_trace"),
-    cam_planned!("cam.2d.thread", "Thread").at(MILLING, "2D").icon("cam_thread"),
-    cam_planned!("cam.2d.bore", "Bore").at(MILLING, "2D").icon("cam_bore"),
-    cam_planned!("cam.2d.circular", "Circular").at(MILLING, "2D").icon("cam_circular"),
-    cam_planned!("cam.2d.engrave", "Engrave").at(MILLING, "2D").icon("cam_engrave"),
-    cam_planned!("cam.2d.chamfer", "2D Chamfer").at(MILLING, "2D").icon("cam_2d_chamfer"),
     // 3D
     cam_planned!("cam.3d.adaptive", "3D Adaptive Roughing").at(MILLING, "3D").icon("cam_3d_adaptive"),
     cam_planned!("cam.3d.pocket", "3D Offset Roughing (Pocket)").at(MILLING, "3D").icon("cam_3d_pocket"),

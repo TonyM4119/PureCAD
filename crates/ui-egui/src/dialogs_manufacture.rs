@@ -8,6 +8,7 @@ use solidcraft_engine::doc::cam::{
     AxisDir, CamEntry, CamLead, CamLeadOut, CamOperation, CamOperationKind, CamSetup, CamTool, CamToolShape, Compensation, ContourSide, CutDirection,
     Height, HeightFrom, Orientation, OriginOn, StockMode, StockOffsetMode, StockPoint, StockPosition, WcsMode,
 };
+use solidcraft_engine::doc::cam::{CamHoleCycle, TraceSide};
 use solidcraft_engine::doc::construct::GeoRef;
 
 use crate::dialogs_tool_library::{ToolFields, shown_feed, shown_len, tool_fields};
@@ -165,9 +166,32 @@ pub enum Op {
     Pocket,
     Adaptive,
     Drill,
+    Slot,
+    Trace,
+    Thread,
+    Bore,
+    Circular,
+    Engrave,
+    Chamfer,
 }
 
 impl Op {
+    /// Every operation the dialog makes.
+    pub const ALL: [Op; 12] = [
+        Op::Face,
+        Op::Contour,
+        Op::Pocket,
+        Op::Adaptive,
+        Op::Drill,
+        Op::Slot,
+        Op::Trace,
+        Op::Thread,
+        Op::Bore,
+        Op::Circular,
+        Op::Engrave,
+        Op::Chamfer,
+    ];
+
     /// The kind `cam.operation.heights` takes for a new operation.
     fn kind_id(self) -> &'static str {
         match self {
@@ -176,6 +200,13 @@ impl Op {
             Op::Pocket => "pocket",
             Op::Adaptive => "adaptive",
             Op::Drill => "drill",
+            Op::Slot => "slot",
+            Op::Trace => "trace",
+            Op::Thread => "thread",
+            Op::Bore => "bore",
+            Op::Circular => "circular",
+            Op::Engrave => "engrave",
+            Op::Chamfer => "chamfer",
         }
     }
     fn command(self) -> &'static str {
@@ -185,6 +216,13 @@ impl Op {
             Op::Pocket => "cam.2d.pocket",
             Op::Adaptive => "cam.2d.adaptive",
             Op::Drill => "cam.drill",
+            Op::Slot => "cam.2d.slot",
+            Op::Trace => "cam.2d.trace",
+            Op::Thread => "cam.2d.thread",
+            Op::Bore => "cam.2d.bore",
+            Op::Circular => "cam.2d.circular",
+            Op::Engrave => "cam.2d.engrave",
+            Op::Chamfer => "cam.2d.chamfer",
         }
     }
     fn label(self) -> &'static str {
@@ -194,16 +232,35 @@ impl Op {
             Op::Pocket => "2D Offset Roughing (Pocket)",
             Op::Adaptive => "2D Adaptive Roughing",
             Op::Drill => "Drill",
+            Op::Slot => "Slot",
+            Op::Trace => "Trace",
+            Op::Thread => "Thread",
+            Op::Bore => "Bore",
+            Op::Circular => "Circular",
+            Op::Engrave => "Engrave",
+            Op::Chamfer => "2D Chamfer",
         }
     }
-    fn of(kind: &CamOperationKind) -> Op {
+    fn of(kind: &CamOperationKind, tool: &CamTool) -> Op {
         match kind {
             CamOperationKind::Face { .. } => Op::Face,
             CamOperationKind::Contour { .. } => Op::Contour,
             CamOperationKind::Pocket { .. } => Op::Pocket,
             CamOperationKind::Adaptive { .. } => Op::Adaptive,
             CamOperationKind::Drill { .. } => Op::Drill,
+            CamOperationKind::Slot { .. } => Op::Slot,
+            // A trace with a V-bit is an engraving.
+            CamOperationKind::Trace { .. } if tool.shape == CamToolShape::VBit => Op::Engrave,
+            CamOperationKind::Trace { .. } => Op::Trace,
+            CamOperationKind::Thread { .. } => Op::Thread,
+            CamOperationKind::Bore { .. } => Op::Bore,
+            CamOperationKind::Circular { .. } => Op::Circular,
+            CamOperationKind::Chamfer { .. } => Op::Chamfer,
         }
+    }
+    /// Whether it works at a sketch's circles (picked as profiles) rather than outlines.
+    fn at_circles(self) -> bool {
+        matches!(self, Op::Drill | Op::Thread | Op::Bore | Op::Circular)
     }
 }
 
@@ -235,8 +292,21 @@ pub struct OperationForm {
     /// Contour: 0 outside, 1 inside, 2 on.
     pub side: usize,
     pub tabs: String,
-    /// Drill: 0 one plunge, 1 peck.
+    /// Drill's cycle: 0 one plunge, 1 peck, 2 a dwell at the bottom, 3 tapping, 4 boring.
     pub peck: usize,
+    /// A tap's or a thread's pitch, or a bore's helix pitch (as typed).
+    pub pitch: String,
+    /// The dwell of a drill's dwell or boring cycle (seconds, as typed).
+    pub dwell: String,
+    /// A left-hand tap or thread.
+    pub left_hand: bool,
+    /// A thread on studs.
+    pub external: bool,
+    /// Circular bosses.
+    pub boss: bool,
+    /// A chamfer's width and tip offset (as typed).
+    pub width: String,
+    pub tip_offset: String,
     pub clearance: HeightField,
     pub retract: HeightField,
     pub feed: HeightField,
@@ -932,7 +1002,7 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
         "cam.2d.pocket" => Op::Pocket,
         "cam.2d.adaptive" => Op::Adaptive,
         "cam.drill" => Op::Drill,
-        _ => return None,
+        other => *Op::ALL.iter().find(|o| o.command() == other)?,
     };
     Some((Kind::Cam(Cam::Operation(Box::new(operation_form(app, op, None)))), inputs(op)))
 }
@@ -947,7 +1017,7 @@ fn inputs(op: Op) -> Vec<SelInput> {
     };
     match op {
         Op::Face => Vec::new(),
-        Op::Drill => vec![SelInput::new("ui.cam.circles", PROFILES, true)],
+        op if op.at_circles() => vec![SelInput::new("ui.cam.circles", PROFILES, true)],
         _ => std::iter::once(SelInput::new("ui.cam.geometry", PROFILES | EDGES | FACES, true)).chain(positions()).collect(),
     }
 }
@@ -1135,7 +1205,16 @@ fn height_field(app: &SolveApp, h: Option<Height>, default: Height) -> HeightFie
 }
 
 fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> OperationForm {
-    let default_tool = if op == Op::Drill { CamTool::drill(1, 5.0) } else { CamTool::end_mill(1, 6.0) };
+    let default_tool = match op {
+        Op::Drill => CamTool::drill(1, 5.0),
+        Op::Engrave | Op::Chamfer => {
+            let mut t = CamTool::end_mill(1, 6.0);
+            t.shape = CamToolShape::VBit;
+            t.extra.tip_angle = Some(90.0);
+            t
+        }
+        _ => CamTool::end_mill(1, 6.0),
+    };
     let tool = existing.map_or(&default_tool, |o| &o.tool);
     let (depth, stepover, side, tabs, peck) = match existing.map(|o| &o.kind) {
         Some(CamOperationKind::Face { depth, stepover }) => (*depth, *stepover, 0, 0, false),
@@ -1154,7 +1233,59 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
             (Some(*depth), *stepover, 0, 0, false)
         }
         Some(CamOperationKind::Drill { depth, peck, .. }) => (Some(*depth), None, 0, 0, *peck),
-        None => (if op == Op::Face { None } else { Some(if op == Op::Drill { 5.0 } else { 3.0 }) }, None, 0, 0, false),
+        Some(
+            CamOperationKind::Bore { depth, .. }
+            | CamOperationKind::Thread { depth, .. }
+            | CamOperationKind::Slot { depth, .. }
+            | CamOperationKind::Trace { side: TraceSide::Center, depth, .. },
+        ) => (Some(*depth), None, 0, 0, false),
+        Some(CamOperationKind::Trace { depth, side, .. }) => (Some(*depth), None, if *side == TraceSide::Left { 1 } else { 2 }, 0, false),
+        Some(CamOperationKind::Circular { depth, stepover, .. }) => (Some(*depth), *stepover, 0, 0, false),
+        Some(CamOperationKind::Chamfer { side, .. }) => (None, None, usize::from(*side == ContourSide::Inside), 0, false),
+        None => (
+            match op {
+                Op::Face | Op::Chamfer => None,
+                Op::Drill | Op::Bore | Op::Circular => Some(5.0),
+                Op::Thread => Some(10.0),
+                Op::Trace => Some(1.0),
+                Op::Engrave => Some(0.5),
+                _ => Some(3.0),
+            },
+            None,
+            0,
+            0,
+            false,
+        ),
+    };
+    // The new kinds' own fields.
+    let kind = existing.map(|o| &o.kind);
+    let cycle = match kind {
+        Some(CamOperationKind::Drill { cycle: CamHoleCycle::Dwell { .. }, .. }) => 2,
+        Some(CamOperationKind::Drill { cycle: CamHoleCycle::Tap { .. }, .. }) => 3,
+        Some(CamOperationKind::Drill { cycle: CamHoleCycle::Bore { .. }, .. }) => 4,
+        _ => usize::from(peck),
+    };
+    let pitch = match kind {
+        Some(CamOperationKind::Drill { cycle: CamHoleCycle::Tap { pitch, .. }, .. } | CamOperationKind::Thread { pitch, .. }) => *pitch,
+        Some(CamOperationKind::Bore { pitch: Some(p), .. }) => *p,
+        Some(CamOperationKind::Bore { pitch: None, .. }) => tool.diameter / 4.0,
+        _ if op == Op::Bore => tool.diameter / 4.0,
+        _ => 1.0,
+    };
+    let dwell = match kind {
+        Some(CamOperationKind::Drill { cycle: CamHoleCycle::Dwell { seconds }, .. }) => *seconds,
+        Some(CamOperationKind::Drill { cycle: CamHoleCycle::Bore { dwell }, .. }) => *dwell,
+        _ => 0.5,
+    };
+    let left_hand = matches!(
+        kind,
+        Some(CamOperationKind::Drill { cycle: CamHoleCycle::Tap { left_hand: true, .. }, .. } | CamOperationKind::Thread { left_hand: true, .. })
+    );
+    let external = matches!(kind, Some(CamOperationKind::Thread { external: true, .. }));
+    let boss = matches!(kind, Some(CamOperationKind::Circular { boss: true, .. }));
+    let (width, tip_offset) = match kind {
+        Some(CamOperationKind::Chamfer { width, tip_offset, .. }) => (*width, *tip_offset),
+        _ => (0.5, 0.1),
     };
     let heights = existing.map(|o| o.heights).unwrap_or_default();
     // What a height the operation leaves out comes to, said as Fusion says it; a new operation
@@ -1169,6 +1300,8 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
     let h = |from: HeightFrom, offset: f64| Height { from, offset };
     let bottom_default = match (existing, op, depth) {
         (None, Op::Contour | Op::Pocket | Op::Adaptive, _) => h(HeightFrom::Sketch, 0.0),
+        // A chamfer's depth comes from its width and the tool.
+        (_, Op::Chamfer, _) => h(HeightFrom::StockTop, 0.0),
         (_, Op::Face, None) => h(HeightFrom::ModelTop, 0.0),
         (_, _, d) => h(HeightFrom::StockTop, -d.unwrap_or(3.0)),
     };
@@ -1241,7 +1374,14 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         stock_to_leave: existing.map(|o| shown_len(app, o.stock_to_leave)).unwrap_or_else(|| shown_len(app, 0.0)),
         side,
         tabs: tabs.to_string(),
-        peck: usize::from(peck),
+        peck: cycle,
+        pitch: shown_len(app, pitch),
+        dwell: format!("{dwell}"),
+        left_hand,
+        external,
+        boss,
+        width: shown_len(app, width),
+        tip_offset: shown_len(app, tip_offset),
         clearance: height_field(app, heights.clearance, h(HeightFrom::Retract, clearance_mm - retract_mm)),
         retract: height_field(app, heights.retract, h(HeightFrom::StockTop, retract_mm)),
         feed: height_field(app, heights.feed, feed_default),
@@ -1290,7 +1430,7 @@ pub fn for_setup(app: &SolveApp, id: u64) -> Option<Dialog> {
 /// The dialog for an existing operation (the browser's Edit).
 pub fn for_operation(app: &SolveApp, id: u64) -> Option<Dialog> {
     let op = app.session.doc.cam.setups.iter().flat_map(|s| &s.operations).find(|o| o.id == id)?;
-    let kind = Op::of(&op.kind);
+    let kind = Op::of(&op.kind, &op.tool);
     let mut picks = inputs(kind);
     // The positions picked on the Linking tab, shown again.
     if picks.len() == 4 {
@@ -1864,7 +2004,8 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
         OpTab::Geometry => {
             // The picks are drawn above (see `shown_picks`); below them, how they group into
             // chains, as Fusion's contour selection.
-            if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive)
+            if f.op != Op::Face
+                && !f.op.at_circles()
                 && let Some(input) = inputs.first_mut()
             {
                 crate::dialogs_cam_chains::sync(app, &mut f.chains, input);
@@ -1922,14 +2063,47 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                     enter |= expr_row(ui, "Tangential Extension Distance", &mut m.tangential_extension);
                     check(ui, "Preserve Order", &mut m.preserve_order);
                     check(ui, "Both Ways", &mut m.both_ways);
-                } else if f.op != Op::Drill {
+                } else if !matches!(f.op, Op::Drill | Op::Thread) {
                     choice_row(ui, "Direction", "cam_direction", &mut f.direction, &[app.tr_label("Climb"), app.tr_label("Conventional")]);
                 }
-                if matches!(f.op, Op::Face | Op::Pocket | Op::Adaptive) {
+                if matches!(f.op, Op::Face | Op::Pocket | Op::Adaptive | Op::Circular) {
                     enter |= expr_row(ui, "Stepover", &mut f.stepover);
                 }
-                if f.op == Op::Drill {
-                    choice_row(ui, "Cycle", "cam_cycle", &mut f.peck, &[app.tr_label("Drilling"), app.tr_label("Peck drilling")]);
+                match f.op {
+                    Op::Drill => {
+                        let cycles = [
+                            app.tr_label("Drilling"),
+                            app.tr_label("Peck drilling"),
+                            app.tr_label("Spot drilling (dwell)"),
+                            app.tr_label("Tapping"),
+                            app.tr_label("Boring and reaming"),
+                        ];
+                        choice_row(ui, "Cycle", "cam_cycle", &mut f.peck, &cycles);
+                        if matches!(f.peck, 2 | 4) {
+                            enter |= text_row(ui, "Dwell (s)", &mut f.dwell, "0.5").0;
+                        }
+                        if f.peck == 3 {
+                            enter |= expr_row(ui, "Pitch", &mut f.pitch);
+                            check(ui, "Left-hand", &mut f.left_hand);
+                        }
+                    }
+                    Op::Thread => {
+                        enter |= expr_row(ui, "Pitch", &mut f.pitch);
+                        check(ui, "Left-hand", &mut f.left_hand);
+                        check(ui, "External thread", &mut f.external);
+                    }
+                    Op::Bore => enter |= expr_row(ui, "Helix Pitch", &mut f.pitch),
+                    Op::Circular => check(ui, "Boss", &mut f.boss),
+                    Op::Trace => {
+                        choice_row(ui, "Side", "cam_trace_side", &mut f.side, &[app.tr_label("On"), app.tr_label("Left"), app.tr_label("Right")]);
+                    }
+                    Op::Chamfer => {
+                        f.side = f.side.min(1);
+                        choice_row(ui, "Side", "cam_chamfer_side", &mut f.side, &[app.tr_label("Outside"), app.tr_label("Inside")]);
+                        enter |= expr_row(ui, "Chamfer Width", &mut f.width);
+                        enter |= expr_row(ui, "Tip Offset", &mut f.tip_offset);
+                    }
+                    _ => {}
                 }
             });
             if contour {
@@ -1940,7 +2114,7 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                     enter |= text_row(ui, "Number of Stepovers", &mut f.roughing_count, "1").0;
                 }
             }
-            if f.op != Op::Drill {
+            if !matches!(f.op, Op::Drill | Op::Bore | Op::Thread | Op::Chamfer) {
                 switched(ui, "Multiple Depths", &mut f.multiple_depths);
                 if f.multiple_depths {
                     enter |= expr_row(ui, "Maximum Roughing Stepdown", &mut f.step_down);
@@ -1968,6 +2142,12 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                         }
                         check(ui, "Use Thin Wall", &mut m.thin_wall);
                     }
+                }
+            }
+            if matches!(f.op, Op::Bore | Op::Circular | Op::Slot) {
+                switched(ui, "Stock to Leave", &mut m.stock_to_leave);
+                if m.stock_to_leave {
+                    enter |= expr_row(ui, "Radial Stock to Leave", &mut f.stock_to_leave);
                 }
             }
             if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive) {
@@ -2035,7 +2215,7 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                     }
                 });
             }
-            if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive) {
+            if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive | Op::Slot | Op::Trace | Op::Engrave) {
                 // Fusion's Ramp: a switched section; off, the tool plunges.
                 let mut ramp = f.entry > 0;
                 ui.add_space(4.0);
@@ -2384,13 +2564,13 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
             if h.offset.trim().is_empty() { 0.0 } else { mm(app, &h.offset).ok_or_else(|| format!("{}: {}", app.tr_label(label), h.offset))? };
         args.insert(key.into(), json!({ "from": h.from.id(), "offset": offset }));
     }
-    if f.op != Op::Drill && f.multiple_depths {
+    if !matches!(f.op, Op::Drill | Op::Bore | Op::Thread | Op::Chamfer) && f.multiple_depths {
         length_arg(app, &mut args, "step_down", "Maximum Step Down", &f.step_down)?;
     }
-    if matches!(f.op, Op::Face | Op::Pocket | Op::Adaptive) {
+    if matches!(f.op, Op::Face | Op::Pocket | Op::Adaptive | Op::Circular) {
         length_arg(app, &mut args, "stepover", "Stepover", &f.stepover)?;
     }
-    if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive) {
+    if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive | Op::Bore | Op::Circular | Op::Slot) {
         if f.more.stock_to_leave {
             length_arg(app, &mut args, "stock_to_leave", "Radial Stock to Leave", &f.stock_to_leave)?;
         } else {
@@ -2404,10 +2584,39 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
     }
     if f.op == Op::Drill {
         args.insert("peck".into(), json!(f.peck == 1));
-    } else {
+        let cycle = ["drill", "drill", "dwell", "tap", "bore"].get(f.peck).copied().unwrap_or("drill");
+        args.insert("cycle".into(), json!(cycle));
+        if matches!(f.peck, 2 | 4) {
+            number_arg::<f64>(app, &mut args, "dwell", "Dwell (s)", f.dwell.trim().trim_end_matches('s').trim())?;
+        }
+        if f.peck == 3 {
+            length_arg(app, &mut args, "pitch", "Pitch", &f.pitch)?;
+            args.insert("left_hand".into(), json!(f.left_hand));
+        }
+    } else if f.op != Op::Thread {
         args.insert("direction".into(), json!(if f.direction == 1 { "conventional" } else { "climb" }));
     }
-    if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive) {
+    match f.op {
+        Op::Thread => {
+            length_arg(app, &mut args, "pitch", "Pitch", &f.pitch)?;
+            args.insert("left_hand".into(), json!(f.left_hand));
+            args.insert("external".into(), json!(f.external));
+        }
+        Op::Bore => length_arg(app, &mut args, "pitch", "Helix Pitch", &f.pitch)?,
+        Op::Circular => {
+            args.insert("boss".into(), json!(f.boss));
+        }
+        Op::Trace => {
+            args.insert("side".into(), json!(["on", "left", "right"].get(f.side).copied().unwrap_or("on")));
+        }
+        Op::Chamfer => {
+            args.insert("side".into(), json!(if f.side == 1 { "inside" } else { "outside" }));
+            length_arg(app, &mut args, "width", "Chamfer Width", &f.width)?;
+            length_arg(app, &mut args, "tip_offset", "Tip Offset", &f.tip_offset)?;
+        }
+        _ => {}
+    }
+    if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive | Op::Slot | Op::Trace | Op::Engrave) {
         args.insert("entry".into(), json!(["plunge", "ramp", "helix"].get(f.entry).copied().unwrap_or("plunge")));
         if f.entry > 0 {
             number_arg::<f64>(app, &mut args, "ramp_angle", "Ramp Angle (degrees)", &f.ramp_angle)?;
@@ -2538,7 +2747,7 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
             .collect();
         // The chains picked on the model (contour, pocket, adaptive), grouped as the dialog
         // shows them.
-        let chains = if f.op == Op::Drill {
+        let chains = if f.op.at_circles() {
             Vec::new()
         } else {
             let mut grouped = f.chains.clone();
@@ -2548,7 +2757,7 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
             crate::dialogs_cam_chains::args(app, &grouped)?
         };
         let editing = extra.contains_key("operation");
-        if f.op != Op::Drill && (editing || !chains.is_empty()) {
+        if !f.op.at_circles() && (editing || !chains.is_empty()) {
             args.insert("chains".into(), json!(chains));
         }
         match picked.first() {
@@ -2557,7 +2766,7 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
                     return Err(app.tr_by_id("ui.cam.one_sketch").to_string());
                 }
                 args.insert("sketch".into(), json!(sketch));
-                if f.op != Op::Drill {
+                if !f.op.at_circles() {
                     args.insert("profiles".into(), json!(picked.iter().map(|(_, i)| *i).collect::<Vec<_>>()));
                 }
             }
@@ -2565,7 +2774,7 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
             // picked again it keeps them).
             None if !chains.is_empty() => {}
             None if editing => {}
-            None => return Err(app.tr_by_id(if f.op == Op::Drill { "ui.cam.pick_circles" } else { "ui.cam.pick_geometry" }).to_string()),
+            None => return Err(app.tr_by_id(if f.op.at_circles() { "ui.cam.pick_circles" } else { "ui.cam.pick_geometry" }).to_string()),
         }
     }
     let cmd = match extra.get("operation") {
@@ -2595,7 +2804,7 @@ mod field_menu_tests {
     #[test]
     fn every_menu_parameter_names_a_field_that_resets_to_its_default() {
         let h = Harness::new();
-        for op in [Op::Face, Op::Contour, Op::Pocket, Op::Adaptive, Op::Drill] {
+        for op in Op::ALL {
             let mut f = operation_form(&h.app, op, None);
             for (label, param) in OP_PARAMS {
                 assert_eq!(op_param(label), Some(*param));
