@@ -1814,7 +1814,7 @@ mod tests {
         h.step(&json!({"click": {"handle": "data:toggle"}})).unwrap();
         h.frames(4);
         assert!(h.app.preferences.data_open, "shown");
-        let (zone, card) = placed(&h, "data-panel").expect("the Data Panel's section");
+        let (zone, card) = placed(&h, "data").expect("the Data Panel's section");
         assert_eq!(zone, solidcraft_engine::panels::Zone::Left);
         assert!(toggle.bottom() <= card.top(), "under the app bar");
         assert!(h.widget("Hide Data Panel").is_some());

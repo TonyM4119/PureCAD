@@ -161,6 +161,51 @@ pub fn part_row(ui: &mut Ui, name: &str, icon: &str, badge: Option<&str>, select
     response.on_hover_text(name)
 }
 
+/// A Data Panel row: a wide tile with the item's picture (a design's preview, or a folder) on the
+/// left and its name, bold, beside it, with a dim second line (`detail`). Tokens: card fill,
+/// hover, the picture tile's ground and border; a selection in the host's `accent`.
+pub fn data_row(ui: &mut Ui, name: &str, detail: &str, face: PartFace<'_>, selected: bool, accent: TabAccent) -> Response {
+    let t = Tokens::get();
+    let width = super::metrics::dimension(ui.available_width());
+    let height = t.space_24 * 3.0;
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click_and_drag());
+    let painter = ui.painter_at(rect.expand(1.0));
+    let fill = if selected {
+        accent.soft
+    } else if response.hovered() {
+        t.hover
+    } else {
+        t.card_fill
+    };
+    let edge = if selected { t.primary_border(accent.color) } else { t.control_border_stroke(t.control_border) };
+    painter.rect(rect, t.radius_md, fill, edge, egui::StrokeKind::Inside);
+    let side = height - t.space_8 * 2.0;
+    let picture = egui::Rect::from_min_size(rect.min + vec2(t.space_8, t.space_8), vec2(side * 1.4, side));
+    match face {
+        PartFace::Part { picture: art, badge } => {
+            crate::file_preview(ui, response.id.with("preview"), picture, art, response.hovered(), 1.0);
+            if let Some(badge) = badge {
+                pill(&painter, picture.left_top() + vec2(t.space_4, t.space_4), badge, accent.color);
+            }
+        }
+        PartFace::Folder { .. } | PartFace::Placeholder => {
+            painter.rect_filled(picture, t.radius_sm, t.dialog_footer);
+            let icon = egui::Rect::from_center_size(picture.center(), vec2(side * 0.7, side * 0.7));
+            crate::icons::paint_ink(&painter, icon, "folder", t.form_dim);
+        }
+    }
+    let text_left = picture.right() + t.space_12;
+    let name_rect = egui::Rect::from_min_max(egui::pos2(text_left, rect.top() + t.space_8), egui::pos2(rect.right() - t.space_8, rect.center().y));
+    super::text::paint_text(ui, name_rect, name, crate::type_face::semibold(t.font_label), t.form_ink, false);
+    if !detail.is_empty() {
+        let detail_rect =
+            egui::Rect::from_min_max(egui::pos2(text_left, rect.center().y), egui::pos2(rect.right() - t.space_8, rect.bottom() - t.space_8));
+        super::text::paint_text(ui, detail_rect, detail, egui::FontId::proportional(t.font_small), t.text_dim, false);
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    response
+}
+
 /// The breadcrumb's first segment: the folder's icon, its name (cut short) and a chevron; it
 /// opens the choose-folder action. Tokens: control fill, border and radius; the icon in the host's `accent`.
 pub fn folder_button(ui: &mut Ui, name: &str, max_width: f32, accent: TabAccent) -> Response {

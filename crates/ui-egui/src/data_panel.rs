@@ -1,22 +1,22 @@
-//! The Data Panel: the designs on this computer, by project. The app bar's `|||` button shows and
-//! hides it, as a tab beside the Browser. Its folder is Documents/PureCAD unless another is chosen;
-//! each folder in it is a project, picked from the list at the top. Inside a project it browses
-//! folders, shows each design's picture, opens a design with a double click, makes a new project,
-//! folder or design, and copies files in (Upload). Files the Parts library lists (designs, STEP
-//! and mesh files) are what it shows. Built from kit pieces only.
+//! The Data Panel: the designs on this computer, by project, laid out as Fusion's. The app bar's
+//! `|||` button shows and hides it, in a column of its own at the window's left edge, the full
+//! height, beside the Browser. Its folder is Documents/PureCAD unless another is chosen; it opens
+//! on the list of projects (each folder in it), and a project opens in place: its folders and
+//! designs, each with its picture, a double click opening a design. Upload copies files in; New
+//! folder makes a folder (a project, on the projects list); New design makes and saves one. Files
+//! the Parts library lists (designs, STEP and mesh files) are what it shows. Built from kit pieces.
 
 use std::path::{Path, PathBuf};
 
 use crate::SolveApp;
 use crate::parts_library::{Entry, Kind, LibraryState};
-use crate::ui_kit::{PartCard, PartCardSize, PartFace};
+use crate::ui_kit::PartFace;
 use solidcraft_theme::Tokens;
 
 /// A folder's listing is read again after this long (ms), so files saved from elsewhere show up.
 const RESCAN_MS: f64 = 15_000.0;
 /// The project made in an empty data folder, so there is always one to save into.
 const FIRST_PROJECT: &str = "My Project";
-const SCROLL_BAR: f32 = 14.0;
 
 /// What a listing brings back: the folder it read, its entries, and the projects.
 type Listing = (PathBuf, Result<Vec<Entry>, String>, Vec<String>);
@@ -64,20 +64,17 @@ fn plain(name: &str) -> bool {
         && !name.chars().any(|c| matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control())
 }
 
-/// The project shown: the remembered one while it is listed, else the first.
+/// The project open, if one is: none shows the projects list.
 fn project(app: &SolveApp) -> Option<String> {
-    let state = &app.data_panel;
     let remembered = app.preferences.data_project.trim();
-    if state.projects.iter().any(|p| p == remembered) {
-        Some(remembered.to_string())
-    } else {
-        state.projects.first().cloned().or_else(|| plain(remembered).then(|| remembered.to_string()))
-    }
+    plain(remembered).then(|| remembered.to_string())
 }
 
-/// The folder shown: the project, and the folder browsed into inside it.
+/// The folder shown: the data folder (the projects), or a project and the folder browsed into.
 fn current(app: &SolveApp) -> Option<PathBuf> {
-    let project = root(app)?.join(project(app)?);
+    let root = root(app)?;
+    let Some(project) = project(app) else { return Some(root) };
+    let project = root.join(project);
     let sub = app.preferences.data_subfolder.trim();
     let inside = Path::new(sub).components().all(|c| matches!(c, std::path::Component::Normal(_)));
     Some(if !sub.is_empty() && inside { project.join(sub) } else { project })
@@ -100,9 +97,10 @@ fn read(root: &Path, project: Option<String>, sub: &str) -> Listing {
         projects.push(FIRST_PROJECT.to_string());
     }
     projects.sort_by_key(|name| name.to_lowercase());
-    let project = project.filter(|p| projects.contains(p)).or_else(|| projects.first().cloned());
+    // No project open: the projects, as folders.
     let Some(project) = project else {
-        return (root.to_path_buf(), Err(format!("{}: no project", root.display())), projects);
+        let listing = crate::parts_library::list(root).map(|entries| entries.into_iter().filter(|e| e.kind == Kind::Folder).collect());
+        return (root.to_path_buf(), listing, projects);
     };
     let inside = Path::new(sub).components().all(|c| matches!(c, std::path::Component::Normal(_)));
     let dir = if !sub.is_empty() && inside { root.join(&project).join(sub) } else { root.join(&project) };
@@ -138,13 +136,7 @@ fn refresh(app: &mut SolveApp, ctx: &egui::Context, force: bool) {
 
 fn take_listing(app: &mut SolveApp, (dir, listing, projects): Listing) {
     app.data_panel.projects = projects;
-    if app.preferences.data_project.is_empty()
-        && let Some(first) = app.data_panel.projects.first()
-    {
-        app.preferences.data_project = first.clone();
-    }
-    // Moved on to another folder while this one was read: read that one. With no project at all
-    // (the data folder can't be read), the error shows and waits for the next scheduled read.
+    // Moved on to another folder while this one was read: read that one.
     let shown = current(app);
     if shown.is_some() && shown.as_deref() != Some(dir.as_path()) {
         app.data_panel.listed = None;
@@ -158,6 +150,11 @@ fn take_listing(app: &mut SolveApp, (dir, listing, projects): Listing) {
         Err(_) if !app.preferences.data_subfolder.is_empty() => {
             // The folder browsed into is gone: the project instead.
             app.preferences.data_subfolder.clear();
+            app.data_panel.listed = None;
+        }
+        Err(_) if !app.preferences.data_project.is_empty() => {
+            // The project is gone: the projects list instead.
+            app.preferences.data_project.clear();
             app.data_panel.listed = None;
         }
         Err(e) => {
@@ -191,6 +188,7 @@ fn enter(app: &mut SolveApp, ctx: &egui::Context, dir: &Path) {
     refresh(app, ctx, true);
 }
 
+/// Open project `name`, or the projects list when it is empty.
 fn switch_project(app: &mut SolveApp, ctx: &egui::Context, name: &str) {
     app.preferences.data_project = name.to_string();
     app.preferences.data_subfolder.clear();
@@ -398,8 +396,9 @@ fn make(app: &mut SolveApp, ctx: &egui::Context, naming: Naming, name: &str) {
     }
 }
 
-/// The body: the project, Upload and New folder, a name being typed, the search, where in the
-/// project, the cards and the folder's path. Returns its natural height.
+/// The body, as Fusion's Data panel: Upload and New folder, a name being typed, where we are
+/// (Projects › a project › its folders), the search, the rows and the folder's path. Returns its
+/// natural height.
 fn contents(app: &mut SolveApp, ui: &mut egui::Ui, acts: &mut Acts) -> f32 {
     let t = Tokens::get();
     let top = ui.cursor().top();
@@ -407,30 +406,36 @@ fn contents(app: &mut SolveApp, ui: &mut egui::Ui, acts: &mut Acts) -> f32 {
         ui.label(egui::RichText::new(tr!("data_panel.no_folder")).size(t.font_small).color(t.text_dim));
         return ui.cursor().top() - top;
     };
-    project_row(app, ui, acts);
+    let in_project = project(app).is_some();
     ui.horizontal(|ui| {
-        let upload = crate::ui_kit::button(ui, tr!("data_panel.upload"), crate::ui_kit::Button::Normal);
+        let upload = crate::ui_kit::button(
+            ui,
+            tr!("data_panel.upload"),
+            if in_project { crate::ui_kit::Button::Primary } else { crate::ui_kit::Button::Enabled(false) },
+        );
         crate::scenario::publish_handle("data:upload", upload.rect.center());
         if upload.clicked() {
             acts.upload = true;
         }
-        let folder = crate::ui_kit::button(ui, tr!("data_panel.new_folder"), crate::ui_kit::Button::Normal);
+        // On the projects list, a new folder is a new project.
+        let label = if in_project { tr!("data_panel.new_folder") } else { tr!("data_panel.new_project") };
+        let folder = crate::ui_kit::button(ui, label, crate::ui_kit::Button::Normal);
         crate::scenario::publish_handle("data:new_folder", folder.rect.center());
         if folder.clicked() {
-            app.data_panel.naming = Some((Naming::Folder, String::new()));
+            app.data_panel.naming = Some((if in_project { Naming::Folder } else { Naming::Project }, String::new()));
         }
-        let design = crate::ui_kit::button(ui, tr!("data_panel.new_design"), crate::ui_kit::Button::Normal);
-        crate::scenario::publish_handle("data:new_design", design.rect.center());
-        if design.clicked() {
-            app.data_panel.naming = Some((Naming::Design, String::new()));
+        if in_project {
+            let design = crate::ui_kit::button(ui, tr!("data_panel.new_design"), crate::ui_kit::Button::Normal);
+            crate::scenario::publish_handle("data:new_design", design.rect.center());
+            if design.clicked() {
+                app.data_panel.naming = Some((Naming::Design, String::new()));
+            }
         }
     });
     naming_row(app, ui, acts);
+    let here = current(app).unwrap_or_else(|| root.clone());
+    breadcrumb(app, ui, &root, &here, acts);
     crate::ui_kit::search_field(ui, egui::Id::unique("data_panel_search"), &mut app.data_panel.filter, tr!("data_panel.search"));
-    let project = current(app);
-    if let Some(here) = &project {
-        breadcrumb(app, ui, &root, here, acts);
-    }
     let room = ui.available_height() - t.control_height - t.space_8;
     let mut hidden = 0.0;
     if let Some(error) = app.data_panel.error.clone() {
@@ -447,38 +452,17 @@ fn contents(app: &mut SolveApp, ui: &mut egui::Ui, acts: &mut Acts) -> f32 {
             .id_salt("data_panel_list")
             .max_height(room.max(t.control_height * 3.0))
             .auto_shrink([false, true])
-            .show(ui, |ui| cards(app, ui, acts, &entries));
+            .show(ui, |ui| rows(app, ui, acts, &entries, in_project));
         hidden = (out.content_size.y - out.inner_rect.height()).max(0.0);
     }
-    if let Some(here) = project {
-        let shown = here.to_string_lossy().to_string();
-        let r = ui
-            .add(egui::Label::new(egui::RichText::new(&shown).size(t.font_small).color(t.text_dim)).truncate().sense(egui::Sense::click()))
-            .on_hover_text(format!("{shown}\n{}", tr!("data_panel.reveal")));
-        if r.clicked() {
-            acts.reveal = true;
-        }
+    let shown = here.to_string_lossy().to_string();
+    let r = ui
+        .add(egui::Label::new(egui::RichText::new(&shown).size(t.font_small).color(t.text_dim)).truncate().sense(egui::Sense::click()))
+        .on_hover_text(format!("{shown}\n{}", tr!("data_panel.reveal")));
+    if r.clicked() {
+        acts.reveal = true;
     }
     ui.cursor().top() - top + hidden
-}
-
-/// The project list, with New project at its end.
-fn project_row(app: &mut SolveApp, ui: &mut egui::Ui, acts: &mut Acts) {
-    let projects = app.data_panel.projects.clone();
-    let shown = project(app);
-    let mut options: Vec<&str> = projects.iter().map(String::as_str).collect();
-    let new_project = tr!("data_panel.new_project");
-    options.push(new_project);
-    let mut selected = shown.as_ref().and_then(|s| projects.iter().position(|p| p == s)).unwrap_or(0);
-    let before = selected;
-    crate::ui_kit::dropdown(ui, "data_panel_project", &mut selected, &options);
-    if selected != before {
-        if selected == projects.len() {
-            app.data_panel.naming = Some((Naming::Project, String::new()));
-        } else if let Some(name) = projects.get(selected) {
-            acts.project = Some(name.clone());
-        }
-    }
 }
 
 /// The name of a new project, folder or design, with OK and Cancel; Enter is OK, Esc Cancel.
@@ -511,110 +495,102 @@ fn naming_row(app: &mut SolveApp, ui: &mut egui::Ui, acts: &mut Acts) {
     }
 }
 
-/// Up a level, then the project and the folders below it, and List or Cards on the right.
+/// Where we are, as Fusion shows it: Projects (the list of projects), then the project and the
+/// folders below it, each a step back up.
 fn breadcrumb(app: &mut SolveApp, ui: &mut egui::Ui, root: &Path, here: &Path, acts: &mut Acts) {
     let t = Tokens::get();
-    let Some(project) = project(app) else { return };
-    let top = root.join(&project);
-    let levels: Vec<String> =
-        here.strip_prefix(&top).map(|r| r.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect()).unwrap_or_default();
-    let mut list = app.preferences.data_list;
+    let project = project(app);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = t.space_4;
-        if here != top {
-            let up = crate::ui_kit::compact_button(ui, crate::ui_kit::MOVE_UP, tr!("parts_library.up"), true, false)
-                .on_hover_text(tr!("parts_library.up"));
-            crate::scenario::publish_handle("data:up", up.rect.center());
-            if up.clicked() {
-                acts.enter = here.parent().map(Path::to_path_buf).filter(|p| p.starts_with(&top)).or_else(|| Some(top.clone()));
-            }
+        let link = |ui: &mut egui::Ui, text: &str, last: bool| {
+            let rich = if last {
+                egui::RichText::new(text).size(t.font_small).color(t.form_ink).strong()
+            } else {
+                egui::RichText::new(text).size(t.font_small).color(t.text_dim)
+            };
+            ui.add(egui::Label::new(rich).sense(egui::Sense::click()))
+        };
+        let projects = link(ui, tr!("data_panel.projects"), project.is_none());
+        crate::scenario::publish_handle("data:projects", projects.rect.center());
+        if projects.clicked() {
+            acts.project = Some(String::new());
         }
-        let dim = |s: &str| egui::RichText::new(s).size(t.font_small).color(t.text_dim);
-        if ui.add(egui::Label::new(dim(&project)).sense(egui::Sense::click())).clicked() {
+        let Some(project) = project else { return };
+        let top = root.join(&project);
+        let levels: Vec<String> =
+            here.strip_prefix(&top).map(|r| r.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect()).unwrap_or_default();
+        ui.label(egui::RichText::new("›").size(t.font_small).color(t.text_dim));
+        if link(ui, &project, levels.is_empty()).clicked() {
             acts.enter = Some(top.clone());
         }
-        for level in &levels {
-            ui.label(dim("/"));
-            ui.label(egui::RichText::new(level).size(t.font_small).color(t.form_ink));
+        let mut at = top.clone();
+        for (k, level) in levels.iter().enumerate() {
+            at = at.join(level);
+            ui.label(egui::RichText::new("›").size(t.font_small).color(t.text_dim));
+            if link(ui, level, k + 1 == levels.len()).clicked() {
+                acts.enter = Some(at.clone());
+            }
         }
     });
-    let mut view = usize::from(list);
-    if crate::ui_kit::segmented(
-        ui,
-        &mut view,
-        &[tr!("data_panel.cards"), tr!("data_panel.list")],
-        crate::ui_kit::Segments { targets: &["data:cards", "data:list"], ..Default::default() },
-    ) {
-        list = view == 1;
-    }
-    app.preferences.data_list = list;
 }
 
-/// The folder's cards (or rows), the open design marked.
-fn cards(app: &mut SolveApp, ui: &mut egui::Ui, acts: &mut Acts, entries: &[Entry]) {
+/// The folder's rows, as Fusion's: a wide tile per project, folder or design with its picture,
+/// the open design marked. A project or folder opens with a click, a design with a double click.
+fn rows(app: &mut SolveApp, ui: &mut egui::Ui, acts: &mut Acts, entries: &[Entry], in_project: bool) {
     let t = Tokens::get();
     let accent = crate::workspace::tab_accent(&t, "MODEL");
     let open = app.session.path.clone().map(PathBuf::from);
-    let room = ui.available_width() - SCROLL_BAR;
-    let size = PartCardSize::Medium;
-    let columns = if app.preferences.data_list { 1 } else { size.columns_in(room) };
-    let width = ((room - PartCardSize::gap() * (columns - 1) as f32) / columns as f32).max(t.space_24);
-    for row in entries.chunks(columns) {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = PartCardSize::gap();
-            for e in row {
-                let badge = match e.kind {
-                    Kind::Step => Some("STEP"),
-                    Kind::Mesh => Some("MESH"),
-                    _ => None,
-                };
-                let selected = app.data_panel.selected.as_ref() == Some(&e.path) || open.as_ref() == Some(&e.path);
-                let r = if app.preferences.data_list {
-                    let icon = match e.kind {
-                        Kind::Folder => "folder",
-                        Kind::Mesh => "mesh_body",
-                        _ => "body",
-                    };
-                    ui.set_width(room);
-                    crate::ui_kit::part_row(ui, &e.name, icon, badge, selected, accent)
+    for e in entries {
+        let badge = match e.kind {
+            Kind::Step => Some("STEP"),
+            Kind::Mesh => Some("MESH"),
+            _ => None,
+        };
+        let selected = app.data_panel.selected.as_ref() == Some(&e.path) || open.as_ref() == Some(&e.path);
+        let id = if e.count == 1 { "parts_library.folder_parts_one" } else { "parts_library.folder_parts" };
+        let detail = if e.kind == Kind::Folder {
+            solidcraft_ui_text::format(id, &[("n", &e.count.to_string())])
+        } else if open.as_ref() == Some(&e.path) {
+            tr!("data_panel.open_now").to_string()
+        } else {
+            String::new()
+        };
+        let face = if e.kind == Kind::Folder {
+            PartFace::Folder { count: "" }
+        } else {
+            let key = e.path.to_string_lossy().to_string();
+            PartFace::Part { picture: crate::parts_library::thumb(&mut app.data_panel.pictures, &key, e.stamp()), badge }
+        };
+        let r = crate::ui_kit::data_row(ui, &e.name, &detail, face, selected, accent);
+        crate::scenario::publish_handle(&format!("data:{}", e.name), r.rect.center());
+        if e.kind == Kind::Folder {
+            if r.clicked() {
+                if in_project {
+                    acts.enter = Some(e.path.clone());
                 } else {
-                    let id = if e.count == 1 { "parts_library.folder_parts_one" } else { "parts_library.folder_parts" };
-                    let parts = solidcraft_ui_text::format(id, &[("n", &e.count.to_string())]);
-                    let face = if e.kind == Kind::Folder {
-                        PartFace::Folder { count: &parts }
-                    } else {
-                        let key = e.path.to_string_lossy().to_string();
-                        PartFace::Part { picture: crate::parts_library::thumb(&mut app.data_panel.pictures, &key, e.stamp()), badge }
-                    };
-                    crate::ui_kit::part_card(ui, PartCard { name: &e.name, face, size, width, selected, dragging: false, accent })
-                };
-                crate::scenario::publish_handle(&format!("data:{}", e.name), r.rect.center());
-                if e.kind == Kind::Folder {
-                    if r.clicked() {
-                        acts.enter = Some(e.path.clone());
-                    }
-                    continue;
-                }
-                if r.clicked() {
-                    acts.select = Some(e.path.clone());
-                }
-                if r.double_clicked() {
-                    acts.open = Some(e.path.clone());
-                }
-                let mut open_item = crate::ui_kit::Item::action("data:menu_open", tr!("parts_library.open"), "");
-                open_item.aliases.push("data:menu_open".into());
-                let insert = if e.kind == Kind::Design { tr!("parts_library.insert") } else { tr!("parts_library.import") };
-                let mut insert_item = crate::ui_kit::Item::action("data:menu_insert", insert, "");
-                insert_item.aliases.push("data:menu_insert".into());
-                if let Some(picked) = crate::ui_kit::Menu::context_items(&r, &[open_item, insert_item]) {
-                    match picked.id.as_str() {
-                        "data:menu_open" => acts.open = Some(e.path.clone()),
-                        "data:menu_insert" => acts.insert = Some(e.path.clone()),
-                        _ => {}
-                    }
+                    acts.project = Some(e.name.clone());
                 }
             }
-        });
+            continue;
+        }
+        if r.clicked() {
+            acts.select = Some(e.path.clone());
+        }
+        if r.double_clicked() {
+            acts.open = Some(e.path.clone());
+        }
+        let mut open_item = crate::ui_kit::Item::action("data:menu_open", tr!("parts_library.open"), "");
+        open_item.aliases.push("data:menu_open".into());
+        let insert = if e.kind == Kind::Design { tr!("parts_library.insert") } else { tr!("parts_library.import") };
+        let mut insert_item = crate::ui_kit::Item::action("data:menu_insert", insert, "");
+        insert_item.aliases.push("data:menu_insert".into());
+        if let Some(picked) = crate::ui_kit::Menu::context_items(&r, &[open_item, insert_item]) {
+            match picked.id.as_str() {
+                "data:menu_open" => acts.open = Some(e.path.clone()),
+                "data:menu_insert" => acts.insert = Some(e.path.clone()),
+                _ => {}
+            }
+        }
     }
 }
 
@@ -649,7 +625,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let (shown, listing, projects) = read(&dir, None, "");
         assert_eq!(projects, vec![FIRST_PROJECT.to_string()]);
-        assert_eq!(shown, dir.join(FIRST_PROJECT));
+        assert_eq!(shown, dir, "it opens on the projects list");
+        let listed = listing.unwrap();
+        assert_eq!(listed.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), vec![FIRST_PROJECT]);
+        let (inside, listing, _) = read(&dir, Some(FIRST_PROJECT.to_string()), "");
+        assert_eq!(inside, dir.join(FIRST_PROJECT));
         assert!(listing.unwrap().is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }

@@ -134,7 +134,8 @@ impl Product {
             Self::DrawingInspector => "drawing-inspector",
             Self::Timeline2d => "timeline-2d",
             Self::PartsLibrary => "parts-library",
-            Self::DataPanel => "data-panel",
+            // Its own column at the window's edge (a layout saved with the old tab id keeps that aside).
+            Self::DataPanel => "data",
         }
     }
     fn kind(self) -> &'static str {
@@ -152,7 +153,7 @@ impl Product {
             Self::DrawingInspector => "solidcraft.drawing_inspector",
             Self::Timeline2d => "solidcraft.timeline_2d",
             Self::PartsLibrary => "solidcraft.parts_library",
-            Self::DataPanel => "solidcraft.data_panel",
+            Self::DataPanel => "solidcraft.data",
         }
     }
     fn title_key(self) -> &'static str {
@@ -1083,7 +1084,8 @@ pub(crate) fn sync_production_visibility(app: &mut crate::SolveApp) -> PanelResu
                 .or_else(|| layout.sections.iter().find(|section| section.location.zone() == zone));
             // The parts library takes its own column at the window's outer edge, inside a pinned
             // Assistant.
-            let outer = (product == Product::PartsLibrary)
+            // The Data Panel takes its own column at the window's outer edge, as Fusion's does.
+            let outer = matches!(product, Product::PartsLibrary | Product::DataPanel)
                 .then(|| {
                     layout.sections.iter().find(|section| {
                         section.location.zone() == zone
@@ -1093,7 +1095,7 @@ pub(crate) fn sync_production_visibility(app: &mut crate::SolveApp) -> PanelResu
                 })
                 .flatten();
             // The parts library joins the Browser as a tab when the Browser docks on that side.
-            let beside_browser = matches!(product, Product::PartsLibrary | Product::DataPanel)
+            let beside_browser = (product == Product::PartsLibrary)
                 .then(|| layout.containing(&InstanceId::new(Product::Browser.id()).ok()?).ok().filter(|section| section.location.zone() == zone))
                 .flatten();
             let destination = if let Some(browser) = beside_browser {
@@ -1482,7 +1484,11 @@ fn registry() -> PanelResult<PanelRegistry> {
                 ..Default::default()
             },
             // The Browser runs the full height of its side, as the Assistant does.
-            side_height_policy: if assistant || product == Product::Browser { SideHeightPolicy::Fill } else { SideHeightPolicy::Content },
+            side_height_policy: if assistant || matches!(product, Product::Browser | Product::DataPanel) {
+                SideHeightPolicy::Fill
+            } else {
+                SideHeightPolicy::Content
+            },
             fixed_bottom_height: shots.then_some(bottom_height),
             bottom_always_open: history,
             header_actions: product.header_actions(),
@@ -1547,7 +1553,7 @@ fn default_layout(
         };
         let size = Size { width, height: spec.default_size.height };
         // The parts library opens as a tab beside the Browser when they share a side.
-        let host = (matches!(product, Product::PartsLibrary | Product::DataPanel) && requested_open)
+        let host = (product == Product::PartsLibrary && requested_open)
             .then(|| layout.sections.iter().position(|section| section.id.0 == "panel-browser" && section.location.zone() == zone))
             .flatten();
         if let Some(index) = host
@@ -1642,9 +1648,14 @@ fn default_layout(
     }
     // A pinned Assistant precedes ordinary columns on its chosen logical side; the parts library
     // comes next, at the window's edge outside the Browser.
-    layout
-        .columns
-        .sort_by_key(|column| (column.zone != Zone::Left, column.id.0 != "panel-column-assistant", column.id.0 != "panel-column-parts-library"));
+    layout.columns.sort_by_key(|column| {
+        (
+            column.zone != Zone::Left,
+            column.id.0 != "panel-column-assistant",
+            column.id.0 != "panel-column-data",
+            column.id.0 != "panel-column-parts-library",
+        )
+    });
     layout.sections.sort_by_key(|section| {
         section.column.as_ref().and_then(|id| layout.columns.iter().position(|column| column.id == *id)).unwrap_or(MAX_SECTIONS)
     });
