@@ -1,6 +1,6 @@
 //! Shared opt-in workspace renderer. The only mutation path is the retained
 //! runtime action sink; resolved geometry and drag previews are observational.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{self as ui_kit, BackingTooltipExt as _, HostChrome};
 use solidcraft_panel_layout::*;
@@ -1120,6 +1120,7 @@ impl WorkspacePanelHost {
         let mut metadata = BTreeMap::new();
         let mut owners = BTreeMap::new();
         let mut header_icons = BTreeMap::new();
+        let mut strips = BTreeSet::new();
         for instance in &runtime.layout().layout().instances {
             if let Ok(value) = runtime.instance_presentation(&instance.id) {
                 metadata.insert(instance.id.clone(), value);
@@ -1129,6 +1130,9 @@ impl WorkspacePanelHost {
             }
             for action in &runtime.layout().registry().get(&instance.kind)?.header_actions {
                 header_icons.insert((instance.id.clone(), action.id.clone()), action.icon.clone());
+            }
+            if runtime.layout().registry().get(&instance.kind)?.features.collapse_to_strip {
+                strips.insert(instance.id.clone());
             }
         }
         let t = solidcraft_theme::Tokens::get();
@@ -1271,6 +1275,7 @@ impl WorkspacePanelHost {
             controls: &mut frame.controls,
             metadata: &metadata,
             header_icons: &header_icons,
+            strips: &strips,
             scope: &scope,
             window: &window,
             owned_focus: &mut self.owned_focus,
@@ -2644,6 +2649,8 @@ struct WorkspaceContentHost<'a> {
     controls: &'a mut Vec<HostFrameControl>,
     metadata: &'a BTreeMap<InstanceId, PanelPresentation>,
     header_icons: &'a BTreeMap<(InstanceId, ControlId), String>,
+    /// Panels that collapse to a strip at their side's edge (their collapse chevron points sideways).
+    strips: &'a BTreeSet<InstanceId>,
     scope: &'a LocalScope,
     window: &'a HostId,
     owned_focus: &'a mut Option<egui::Id>,
@@ -2860,6 +2867,12 @@ impl PanelHost for WorkspaceContentHost<'_> {
                             self.layout.direction == Direction::Rtl,
                             if self.move_source == Some(instance) { 0.5 } else { 1.0 },
                         )
+                    } else if matches!(target, HostPointerTarget::Collapse { .. })
+                        && paint_section.zone.side()
+                        && self.strips.contains(&section.instance)
+                    {
+                        let left = (paint_section.zone == Zone::Left) == (self.layout.direction == Direction::Ltr);
+                        ui_kit::panel_host_side_disclosure(target_ui, control.id, bounds, label, control.enabled, section.collapsed, left)
                     } else if matches!(target, HostPointerTarget::Collapse { .. }) {
                         ui_kit::panel_host_disclosure(
                             target_ui,

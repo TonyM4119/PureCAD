@@ -33,6 +33,7 @@
     "border": "#cfd2d6",
     "box_crossing": "#39a75b",
     "box_window": "#1f6fd1",
+    "card_fill": "#ffffff",
     "chip": "#1f6fd1",
     "construction_geom": "#a06f28",
     "construction_plane": "#efd3a146",

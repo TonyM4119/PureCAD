@@ -161,6 +161,10 @@ pub fn segmented(ui: &mut Ui, selected: &mut usize, options: &[&str], config: Se
             ne: if index + 1 == options.len() { t.control_radius } else { 0 },
             se: if index + 1 == options.len() { t.control_radius } else { 0 },
         };
+        // A page tab not shown lights up under the pointer, as every other control does.
+        if page_switch && !on && response.hovered() && ui.is_enabled() {
+            ui.painter().rect_filled(segment.shrink(t.space_2), t.radius_lg, t.hover);
+        }
         if !page_switch && (on || response.hovered()) {
             ui.painter().rect_filled(
                 segment,

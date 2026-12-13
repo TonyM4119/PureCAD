@@ -96,8 +96,8 @@ pub static COMMANDS: &[CommandSpec] = &[
         .output(output_schema_for::<FeatureResult>)
         .params("bodies: [names] (removed from here on in the timeline)"),
     // PureCAD: Fusion's Arrange of components: their placements moved, each component whole.
+    // Not in a menu: Arrange takes components too and runs this for them.
     CommandSpec::new("occurrence.arrange", "Arrange Components", crate::checked!("occurrence.arrange", arrange_occurrences)).begins_edit()
-        .at("SOLID", "MODIFY")
         .icon("drawing_align_views")
         .contract(&ARRANGE_OCCURRENCES_CONTRACT)
         .output(output_schema_for::<ArrangeOccurrencesResult>)

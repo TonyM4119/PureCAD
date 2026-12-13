@@ -943,7 +943,13 @@ impl HostLayout {
             for tab in &section.tabs {
                 valid_id(&tab.instance.0)?;
                 tab.bounds.validate()?;
-                if !section.tab_strip.is_some_and(|strip| strip.contains_rect(tab.bounds)) {
+                // A collapsed strip stacks its tabs' buttons down the strip itself.
+                let inside = if section.side_strip && section.collapsed {
+                    section.outer.contains_rect(tab.bounds)
+                } else {
+                    section.tab_strip.is_some_and(|strip| strip.contains_rect(tab.bounds))
+                };
+                if !inside {
                     return Err(error(Rule::Bounds, "tab outside strip"));
                 }
             }

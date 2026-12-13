@@ -1804,6 +1804,8 @@ pub fn selection_field(ui: &mut Ui, text: &str, options: Selection) -> Response 
         ui.painter().rect_filled(rect, t.control_radius, t.selected_bg);
     }
     let (fill, border) = match (active, filled) {
+        // Hovered, a box lights up as the other controls do.
+        (false, _) if response.hovered() && ui.is_enabled() => (t.hover, t.control_border),
         (true, _) if inverted => (t.selected_bg, t.form_primary),
         (false, _) if inverted => (t.control_fill, t.control_border),
         (true, true) => (t.selected_bg, t.form_primary),

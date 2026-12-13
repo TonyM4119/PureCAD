@@ -61,6 +61,10 @@ fn scope_inner<R>(ui: &mut Ui, grow: Option<egui::Id>, add: impl FnOnce(&mut Ui)
             state.expansion = 0.0;
             state.fg_stroke.color = t.form_ink;
         }
+        // PureCAD: every control lights up under the pointer (dropdowns and buttons too), as
+        // Fusion's do.
+        visuals.widgets.hovered.bg_fill = t.hover;
+        visuals.widgets.hovered.weak_bg_fill = t.hover;
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
         add(ui)
     })
