@@ -1165,7 +1165,7 @@ fn sort_by_tool_saves_a_tool_change_without_moving_past_what_an_operation_needs(
 fn a_tool_keeps_its_presets_and_its_holder_is_checked() {
     let (mut s, sketch) = plate();
     run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 0}));
-    let tool = json!({"number": 30, "diameter": 6, "flute_length": 20, "spindle_rpm": 12000, "feed": 1000, "plunge_feed": 300,
+    let tool = json!({"number": 30, "diameter": 6, "flute_length": 3, "spindle_rpm": 12000, "feed": 1000, "plunge_feed": 300,
         "length_below_holder": 3, "holder": {"name": "ER20", "diameter": 32, "length": 40},
         "presets": [{"name": "Aluminium", "spindle_rpm": 18000, "feed": 2400, "plunge_feed": 600, "coolant": "mist"}]});
     run(&mut s, "cam.tool.put", json!({"tool": tool}));
@@ -1182,7 +1182,8 @@ fn a_tool_keeps_its_presets_and_its_holder_is_checked() {
     bad["number"] = json!(32);
     bad["holder"]["diameter"] = json!(-1);
     assert!(s.execute("cam.tool.put", &json!({"tool": bad})).is_err());
-    // 4 mm deep with the tool 3 mm out of a holder wider than it: the holder runs into the stock.
+    // 4 mm deep with the tool (3 mm of flutes) 3 mm out of a holder wider than it: the holder
+    // runs into the stock.
     let profile = rect_profile(&s, sketch);
     run(&mut s, "cam.2d.contour", json!({"sketch": sketch, "profiles": [profile], "depth": 4, "library_tool": 30, "step_down": 1}));
     let g = run(&mut s, "cam.generate", json!({}));
