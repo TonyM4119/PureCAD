@@ -192,6 +192,8 @@ pub(crate) const ARRANGE_ROW_TURNS: [&str; 5] = ["Global", "All Rotations", "Non
 pub(crate) const ARRANGE_PAGES: [&str; 2] = ["Objects", "Envelopes"];
 /// What a face a body was picked by does.
 pub(crate) const ARRANGE_FACE: [&str; 2] = ["Face Up", "Face Down"];
+pub(crate) const ARRANGE_ENVELOPE_COLUMNS: [&str; 1] = ["Sketch/Face"];
+pub(crate) const ARRANGE_FACE_ICONS: [&str; 2] = ["arrange_face_up", "arrange_face_down"];
 /// Arrange's solvers: by the parts' boxes or by their outlines.
 pub(crate) const ARRANGE_SOLVERS: [&str; 4] = ["2D Rectangular", "2D True Shape", "3D Arrange", "3D True Shape"];
 
@@ -205,12 +207,11 @@ pub(crate) fn arrange_solver_key(solver: usize) -> &'static str {
     }
 }
 /// Arrange's pick boxes, each shown on its own page.
-pub(crate) const ARRANGE_OBJECTS: &str = "Objects";
+pub(crate) const ARRANGE_OBJECTS: &str = "Components";
 pub(crate) const ARRANGE_ON: &str = "Arrange On";
 /// The envelopes' pick box: flat faces and sketch profiles.
 pub(crate) const ARRANGE_ENVELOPES: &str = "Sketch/Face";
 /// What Arrange packs onto: picked faces and sketch profiles, or sheets of a size on a plane.
-pub(crate) const ARRANGE_ON_CHOICES: [&str; 2] = ["Sketch/Face", "Plane"];
 /// The parts table's columns.
 pub(crate) const ARRANGE_COLUMNS: [&str; 5] = ["Component", "Quantity", "Rotation", "Priority", "Filler"];
 
@@ -561,6 +562,20 @@ crate::dialog_descriptor::dialog_descriptors! {
                 grain: String,
                 frame: String,
                 spacing: String,
+                /// Auto Preview: the arrangement shows as it is changed. Off, it shows when
+                /// Preview is pressed (`preview_clicked`), for the settings it was pressed with
+                /// (`previewed`, their fingerprint), until one changes.
+                auto_preview: bool,
+                previewed: Option<String>,
+                preview_clicked: bool,
+                /// Arrange On's two choices as Fusion's round buttons, kept in step with `on`.
+                on_face: bool,
+                on_plane: bool,
+                /// The clear-all buttons of the parts list and the envelopes list, and the
+                /// envelopes' names (`dialogs_dense` writes them each frame).
+                clear_parts: bool,
+                clear_envelopes: bool,
+                envelope_rows: Vec<String>,
             },
             /// A construction axis, point or plane made from picks alone (#2474): input `i` is the
             /// command's parameter `keys[i]` (a list parameter takes everything picked into it),
@@ -1791,6 +1806,14 @@ impl Dialog {
                         grain: "0 deg".into(),
                         frame: length_default(s, fr),
                         spacing: length_default(s, sp),
+                        auto_preview: true,
+                        previewed: None,
+                        preview_clicked: false,
+                        on_face: true,
+                        on_plane: false,
+                        clear_parts: false,
+                        clear_envelopes: false,
+                        envelope_rows: Vec::new(),
                     },
                     // Each box shows on its own page (`tool_definitions::arrange_fields`).
                     vec![
@@ -2521,6 +2544,9 @@ impl Dialog {
             | Kind::TabSlot(_) => return true,
             Kind::Part(_) | Kind::PartSize(_) | Kind::InsertDrawing(_) | Kind::InsertAirfoil(_) => return true,
             Kind::Pulley(_) => return true,
+            // Shown while Auto Preview is on, or after Preview (`tool_definitions::arrange_fields`
+            // turns `preview_enabled` on and off).
+            Kind::Arrange { .. } => return true,
             // Web previews run synchronously; a modelled thread can take seconds.
             Kind::Thread { .. } => return !cfg!(target_arch = "wasm32") && self.extra.get("modeled").and_then(Value::as_bool).unwrap_or(false),
             // A spline of many teeth takes seconds too: its preview is for the desktop, where it is worked out

@@ -165,8 +165,8 @@ fn show(
             *control_rect = Some(response.response.rect);
             false
         }
-        Element::Table { columns, rows, empty } => {
-            table(ui, id, columns, rows, empty);
+        Element::Table { columns, rows, empty, clear } => {
+            table(ui, id, columns, rows, empty, clear);
             false
         }
         Element::Expression { label, value, hint, positive, .. } => match (positive, hint.is_empty()) {
@@ -310,8 +310,17 @@ fn show(
 
 /// An [`Element::Table`]: the kit's fitted table, a header per column and each row's cells edited
 /// in place (a name, a text box, a dropdown or a check box).
-fn table(ui: &mut egui::Ui, id: &str, columns: &[&str], rows: Vec<(String, Vec<solidcraft_ui_intent::form::Cell<'_>>)>, empty: &str) {
+fn table(
+    ui: &mut egui::Ui,
+    id: &str,
+    columns: &[&str],
+    rows: Vec<(String, Vec<solidcraft_ui_intent::form::Cell<'_>>)>,
+    empty: &str,
+    clear: Option<&mut bool>,
+) {
     use solidcraft_ui_intent::form::Cell;
+    let t = solidcraft_theme::Tokens::get();
+    let count = rows.len();
     let cols: Vec<kit::Column<'_>> =
         columns.iter().enumerate().map(|(k, label)| kit::Column::new(label, if k == 0 { 2.0 } else { 1.0 }).flex()).collect();
     kit::table_fitted(ui, id, &cols, empty, |ui, table| {
@@ -340,5 +349,19 @@ fn table(ui: &mut egui::Ui, id: &str, columns: &[&str], rows: Vec<(String, Vec<s
                 }
             });
         }
+        // Room for a few rows, as Fusion's list keeps, then its clear-all button at the foot.
+        let wanted = TABLE_ROWS.saturating_sub(count) as f32 * t.control_height;
+        if wanted > 0.0 {
+            ui.add_space(wanted);
+        }
+        if let Some(clicked) = clear {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(t.control_height, t.control_height), egui::Sense::hover());
+            let response = kit::icon_button_at(ui, rect, "close", solidcraft_ui_text::tr_by_id("ui.clear"));
+            visible_target(ui, &format!("dialog:clear:{id}"), response.rect);
+            *clicked = response.clicked() && count > 0;
+        }
     });
 }
+
+/// How many rows' room a form table keeps when it holds fewer.
+const TABLE_ROWS: usize = 4;

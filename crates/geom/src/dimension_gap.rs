@@ -143,7 +143,14 @@ pub fn outside_rect(line: &[P], min: P, max: P) -> Vec<Vec<P>> {
     let mut out: Vec<Vec<P>> = Vec::new();
     let mut cur: Vec<P> = Vec::new();
     let flush = |cur: &mut Vec<P>, out: &mut Vec<Vec<P>>| {
-        let long = cur.windows(2).map(|w| ((w[1][0] - w[0][0]).powi(2) + (w[1][1] - w[0][1]).powi(2)).sqrt()).sum::<f64>() >= 0.5;
+        let long = cur
+            .windows(2)
+            .map(|w| {
+                let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+                (dx * dx + dy * dy).sqrt()
+            })
+            .sum::<f64>()
+            >= 0.5;
         if cur.len() >= 2 && long {
             out.push(std::mem::take(cur));
         } else {

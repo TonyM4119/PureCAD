@@ -70,6 +70,7 @@ mod control_joint_pose;
 mod control_params;
 pub mod control_switch;
 pub mod crash_ui;
+pub mod data_panel;
 pub mod deferred;
 pub mod delete;
 pub mod design_properties;
@@ -1421,6 +1422,8 @@ pub struct SolveApp {
     pub flat_view: dialogs_sheet::FlatView,
     /// The start page.
     pub home: home::HomeState,
+    /// The Data Panel's projects, folder listing and pictures.
+    pub data_panel: data_panel::DataState,
     /// The parts library panel's folder listing and pictures.
     pub parts_library: parts_library::LibraryState,
     /// The 3D mouse: which device, its reading, and the calibration window.
@@ -1781,6 +1784,7 @@ impl SolveApp {
             embedded: false,
             embed_editor: false,
             home: home::HomeState::default(),
+            data_panel: data_panel::DataState::default(),
             parts_library: parts_library::LibraryState::default(),
             space_mouse: Default::default(),
             pen_offer: Default::default(),
@@ -5842,6 +5846,7 @@ impl SolveApp {
         render_workspace::sync_backend(self);
         render_workspace::tick(self, ctx);
         parts_library::tick(self, ctx);
+        data_panel::tick(self, ctx);
         file_load::tick(self, ctx);
         dialogs_insert_drawing::tick(self);
         save_job::tick(self, false);

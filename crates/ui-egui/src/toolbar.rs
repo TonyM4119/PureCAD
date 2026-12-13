@@ -315,7 +315,7 @@ pub fn app_bar(app: &mut SolveApp, ui: &mut egui::Ui) {
                 quick_ids: &quick_ids,
                 mark: &|painter, at| solidcraft_look::glyphs::brand_mark(painter, at),
                 name: solidcraft_ui_text::BRAND_NAME,
-                leading: crate::parts_library::available(app).then_some(vec2(app_bar::ITEM_HEIGHT, app_bar::ITEM_HEIGHT)),
+                leading: crate::data_panel::available(app).then_some(vec2(app_bar::ITEM_HEIGHT, app_bar::ITEM_HEIGHT)),
                 home: app_bar::BarButton { id: "home", icon: "home", tip: tr!(app, "ui.start_page"), enabled: idle, narrow: false, wide_only: false },
                 file: tr!(app, "ui.file"),
                 file_open,
@@ -368,12 +368,12 @@ pub fn app_bar(app: &mut SolveApp, ui: &mut egui::Ui) {
                 if customizing {
                     let response = ui.interact(rect, ui.scope_id().with("documents_preview"), egui::Sense::hover());
                     app_bar::paint_item(ui, rect, app_bar::Control::Documents, &response, app_bar::item_opacity(ui.ctx(), "documents"), "documents");
-                    crate::scenario::publish_target("library:toggle", rect);
+                    crate::scenario::publish_target("data:toggle", rect);
                 } else {
-                    // Keep the parts library button's own interaction, tooltip and focus, while the
+                    // Keep the Data Panel button's own interaction, tooltip and focus, while the
                     // shared bar renderer owns the same shape in the bar and tray.
-                    let id = ui.scope_id().with("document_browser_toggle");
-                    let available = app_bar::interaction_only(ui, |ui| crate::parts_library::app_bar_toggle(app, ui, rect));
+                    let id = ui.scope_id().with("data_panel_toggle");
+                    let available = app_bar::interaction_only(ui, |ui| crate::data_panel::app_bar_toggle(app, ui, rect));
                     if available && let Some(response) = ui.ctx().read_response(id) {
                         app_bar::paint_item(ui, rect, app_bar::Control::Documents, &response, 1.0, "documents");
                     }
@@ -549,7 +549,7 @@ fn fill_overflow_rows(app: &SolveApp, rows: &mut [app_bar::OverflowItem], shown:
                 row.icon = "zoom".to_string();
             }
             "leading" => {
-                row.label = crate::parts_library::toggle_label(app).to_string();
+                row.label = crate::data_panel::toggle_label(app).to_string();
                 row.icon = "document_browser".to_string();
             }
             _ => {
@@ -579,7 +579,7 @@ fn run_overflow_control(app: &mut SolveApp, id: &str) {
         "managed" => crate::prefs::open_at(app, 0),
         "assistant" => crate::agent_chat::toggle(app),
         "search" => app.start("ui.palette"),
-        "leading" => crate::parts_library::toggle(app),
+        "leading" => crate::data_panel::toggle(app),
         _ => {
             if let Some(command) = id
                 .strip_prefix("quick:")
@@ -5121,7 +5121,7 @@ mod header_report_tests {
             assert_eq!(rect(name).size(), vec2(app_bar::ITEM_HEIGHT, app_bar::ITEM_HEIGHT));
             assert!(rect(name).top() >= 0.0 && rect(name).bottom() <= APP_BAR_HEIGHT);
         }
-        if let Some(documents) = crate::scenario::rect_of("library:toggle") {
+        if let Some(documents) = crate::scenario::rect_of("data:toggle") {
             assert_eq!(documents.size(), vec2(app_bar::ITEM_HEIGHT, app_bar::ITEM_HEIGHT));
         }
         assert!(at("titlebar:preferences") < at("appbar:help") && (at("appbar:help") as f64) < report);

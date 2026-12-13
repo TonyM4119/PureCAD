@@ -114,11 +114,13 @@ pub enum Element<'a> {
     Control(Control<'a>),
     /// Rows edited in place under a header (Arrange's parts): `columns` heads the cells, each row
     /// is its key (stable for automation) and one cell per column. `empty` shows when there are
-    /// no rows.
+    /// no rows. The list keeps room for a few rows, as Fusion's does, and `clear` (when given)
+    /// is its clear-all button.
     Table {
         columns: &'a [&'a str],
         rows: Vec<(String, Vec<Cell<'a>>)>,
         empty: &'a str,
+        clear: Option<&'a mut bool>,
     },
 }
 
@@ -158,7 +160,14 @@ impl<'a> Field<'a> {
     }
     /// Rows edited in place under a header (see [`Element::Table`]).
     pub fn table(id: &'a str, columns: &'a [&'a str], rows: Vec<(String, Vec<Cell<'a>>)>, empty: &'a str) -> Self {
-        Self::new(id, Element::Table { columns, rows, empty })
+        Self::new(id, Element::Table { columns, rows, empty, clear: None })
+    }
+    /// A table's clear-all button, which sets `clicked` when pressed.
+    pub fn with_clear(mut self, clicked: &'a mut bool) -> Self {
+        if let Element::Table { clear, .. } = &mut self.element {
+            *clear = Some(clicked);
+        }
+        self
     }
     /// The geometry picks this control shows (see [`Field::reveals`]).
     pub fn reveals(mut self, picks: &'a [&'a str]) -> Self {

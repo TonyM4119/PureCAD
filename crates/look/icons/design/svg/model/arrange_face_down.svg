@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Arrange Face Down</title>
+  <path d="M6.72 21.08L24.91 31.58L24.91 52.58L6.72 42.08Z" fill="#b8c3cf"/>
+  <path d="M43.1 21.08L24.91 31.58L24.91 52.58L43.1 42.08Z" fill="#8e9faf"/>
+  <path d="M24.91 10.58L43.1 21.08L24.91 31.58L6.72 21.08Z" fill="#e2e8ef"/>
+  <path d="M24.91 10.58L43.1 21.08L43.1 42.08L24.91 52.58L6.72 42.08L6.72 21.08Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M6.72 21.08L24.91 31.58L43.1 21.08" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M24.91 31.58L24.91 52.58" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M6.72 42.08L24.91 31.58L43.1 42.08" fill="none" stroke="#236ead" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="3 4"/>
+  <path d="M6.72 42.08L24.91 52.58L43.1 42.08" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M54.91 13.58L54.91 37.58" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M54.91 45.58L50.41 36.58L59.41 36.58Z" fill="#236ead"/>
+</svg>

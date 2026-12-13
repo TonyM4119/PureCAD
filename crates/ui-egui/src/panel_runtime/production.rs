@@ -35,6 +35,7 @@ pub(super) enum Product {
     DrawingInspector,
     Timeline2d,
     PartsLibrary,
+    DataPanel,
 }
 impl Product {
     const ALL: &[Self] = &[
@@ -51,6 +52,7 @@ impl Product {
         Self::DrawingInspector,
         Self::Timeline2d,
         Self::PartsLibrary,
+        Self::DataPanel,
     ];
     const NEW_RENDER: [Self; 3] = [Self::RenderLibrary, Self::RenderInspector, Self::RenderShots];
 
@@ -74,6 +76,7 @@ impl Product {
             Self::DrawingInspector => 10,
             Self::Timeline2d => 11,
             Self::PartsLibrary => 12,
+            Self::DataPanel => 13,
         }
     }
     fn visible(self, app: &crate::SolveApp) -> bool {
@@ -91,6 +94,7 @@ impl Product {
             Self::DrawingSheets => crate::drawing_workspace::sheets_visible(app),
             Self::DrawingInspector => crate::drawing_workspace::inspector_visible(app),
             Self::PartsLibrary => app.preferences.library_open,
+            Self::DataPanel => app.preferences.data_open,
         }
     }
     fn set_visible(self, app: &mut crate::SolveApp, open: bool) {
@@ -110,6 +114,7 @@ impl Product {
             Self::DrawingInspector => {}
             Self::Bom if !open => app.bom = None,
             Self::PartsLibrary => app.preferences.library_open = open,
+            Self::DataPanel => app.preferences.data_open = open,
             Self::Bom | Self::SketchOptions => {}
         }
     }
@@ -129,6 +134,7 @@ impl Product {
             Self::DrawingInspector => "drawing-inspector",
             Self::Timeline2d => "timeline-2d",
             Self::PartsLibrary => "parts-library",
+            Self::DataPanel => "data-panel",
         }
     }
     fn kind(self) -> &'static str {
@@ -146,6 +152,7 @@ impl Product {
             Self::DrawingInspector => "solidcraft.drawing_inspector",
             Self::Timeline2d => "solidcraft.timeline_2d",
             Self::PartsLibrary => "solidcraft.parts_library",
+            Self::DataPanel => "solidcraft.data_panel",
         }
     }
     fn title_key(self) -> &'static str {
@@ -162,6 +169,7 @@ impl Product {
             Self::DrawingSheets => "ui.drawing_sheets.title",
             Self::DrawingInspector => "ui.drawing_sheets.settings",
             Self::PartsLibrary => "parts_library.title",
+            Self::DataPanel => "data_panel.title",
         }
     }
     fn icon(self) -> &'static str {
@@ -171,6 +179,7 @@ impl Product {
             Self::DrawingSheets => "ws_drawing",
             Self::DrawingInspector => "settings",
             Self::PartsLibrary => "folder",
+            Self::DataPanel => "document_browser",
             _ => "list",
         }
     }
@@ -200,6 +209,7 @@ impl Product {
             }
             Self::DrawingInspector => crate::drawing_workspace::inspector_visible(app),
             Self::PartsLibrary => !render && !crate::render_ui::focused(app),
+            Self::DataPanel => !render && !crate::render_ui::focused(app) && crate::data_panel::available(app),
         }
     }
     fn default_zone(self, placement: &crate::prefs::Prefs) -> Zone {
@@ -267,6 +277,11 @@ impl Product {
                 ("sort", "parts_library.sort", "sort_by"),
                 ("choose-folder", "parts_library.choose_another", "folder"),
                 ("design-folder", "parts_library.design_folder", "open"),
+            ],
+            Self::DataPanel => vec![
+                ("refresh", "parts_library.refresh", "update"),
+                ("choose-folder", "data_panel.choose_folder", "folder"),
+                ("reveal", "data_panel.reveal", "open"),
             ],
             Self::RenderShots | Self::SketchOptions | Self::Bom | Self::DrawingInspector => Vec::new(),
         };
@@ -442,6 +457,19 @@ impl Product {
                             disabled_reason: (!enabled).then(|| tr!("parts_library.design_folder").into()),
                             pressed: None,
                         }
+                    })
+                    .collect()
+            }
+            Self::DataPanel => {
+                presentation.status = crate::data_panel::status(app);
+                self.header_actions()
+                    .into_iter()
+                    .map(|action| RuntimeAction {
+                        id: action.id,
+                        label: solidcraft_ui_text::tr_by_id(&action.label_key).into(),
+                        enabled: true,
+                        disabled_reason: None,
+                        pressed: None,
                     })
                     .collect()
             }
@@ -772,6 +800,7 @@ pub(crate) fn drain_production_actions(app: &mut crate::SolveApp) -> PanelResult
             }
             Product::Browser => crate::browser::menu_action(app, &action.action.0).map_err(|reason| error(Rule::Availability, reason))?,
             Product::PartsLibrary => crate::parts_library::header_action(app, &action.action.0),
+            Product::DataPanel => crate::data_panel::header_action(app, &action.action.0),
             Product::RenderShots | Product::SketchOptions | Product::Bom | Product::DrawingInspector => {}
         }
     }
@@ -1026,7 +1055,10 @@ pub(crate) fn sync_production_visibility(app: &mut crate::SolveApp) -> PanelResu
         let instance = layout.instance(&id).ok();
         if instance.is_none()
             && (Product::NEW_RENDER.contains(&product)
-                || matches!(product, Product::DrawingSheets | Product::DrawingInspector | Product::Timeline2d | Product::PartsLibrary))
+                || matches!(
+                    product,
+                    Product::DrawingSheets | Product::DrawingInspector | Product::Timeline2d | Product::PartsLibrary | Product::DataPanel
+                ))
             && visible
             && product.available(app)
             && adding.is_none()
@@ -1061,7 +1093,7 @@ pub(crate) fn sync_production_visibility(app: &mut crate::SolveApp) -> PanelResu
                 })
                 .flatten();
             // The parts library joins the Browser as a tab when the Browser docks on that side.
-            let beside_browser = (product == Product::PartsLibrary)
+            let beside_browser = matches!(product, Product::PartsLibrary | Product::DataPanel)
                 .then(|| layout.containing(&InstanceId::new(Product::Browser.id()).ok()?).ok().filter(|section| section.location.zone() == zone))
                 .flatten();
             let destination = if let Some(browser) = beside_browser {
@@ -1074,7 +1106,7 @@ pub(crate) fn sync_production_visibility(app: &mut crate::SolveApp) -> PanelResu
                     new_column: Some(next_column_id_with_reservations(layout, &integration.placement_reservations()?.columns)?),
                     size,
                 }
-            } else if let Some(anchor) = anchor.filter(|_| zone.side() && product != Product::PartsLibrary) {
+            } else if let Some(anchor) = anchor.filter(|_| zone.side() && !matches!(product, Product::PartsLibrary | Product::DataPanel)) {
                 Destination::Relative {
                     section: anchor.id.clone(),
                     placement: if product == Product::DrawingSheets { RelativePlacement::Above } else { RelativePlacement::Below },
@@ -1389,7 +1421,7 @@ fn registry() -> PanelResult<PanelRegistry> {
         let assistant = product == Product::Assistant;
         let sketch = product == Product::SketchOptions;
         let bom = product == Product::Bom;
-        let library = product == Product::PartsLibrary;
+        let library = matches!(product, Product::PartsLibrary | Product::DataPanel);
         let mut allowed_zones = [Zone::Left, Zone::Right, Zone::Floating].into_iter().collect::<std::collections::BTreeSet<_>>();
         let shots = product == Product::RenderShots;
         let two_d = product == Product::Timeline2d;
@@ -1416,7 +1448,7 @@ fn registry() -> PanelResult<PanelRegistry> {
                 height: match product {
                     Product::RenderLibrary => 180.0,
                     Product::Bom => 200.0,
-                    Product::PartsLibrary => 180.0,
+                    Product::PartsLibrary | Product::DataPanel => 180.0,
                     Product::SketchOptions => 150.0,
                     Product::RenderInspector => 160.0,
                     Product::Assistant => 120.0,
@@ -1426,7 +1458,7 @@ fn registry() -> PanelResult<PanelRegistry> {
                 },
             },
             default_size: Size {
-                width: if product == Product::PartsLibrary { crate::parts_library::CARD_WIDTH } else { crate::prefs::DEFAULT_BROWSER_WIDTH },
+                width: if library { crate::parts_library::CARD_WIDTH } else { crate::prefs::DEFAULT_BROWSER_WIDTH },
                 height: if two_d {
                     DOCK_TOTAL_HEIGHT + chrome_2d
                 } else if history || shots {
@@ -1504,7 +1536,7 @@ fn default_layout(
             Product::RenderBrowser | Product::RenderLibrary => placement.render_browser_width,
             Product::RenderInspector => placement.render_inspector_width,
             Product::RenderShots => spec.default_size.width,
-            Product::PartsLibrary => crate::parts_library::CARD_WIDTH,
+            Product::PartsLibrary | Product::DataPanel => crate::parts_library::CARD_WIDTH,
             _ => spec.default_size.width,
         };
         let width = if (1.0..=1200.0).contains(&width) { width.max(spec.min_size.width) } else { spec.default_size.width };
@@ -1515,7 +1547,7 @@ fn default_layout(
         };
         let size = Size { width, height: spec.default_size.height };
         // The parts library opens as a tab beside the Browser when they share a side.
-        let host = (product == Product::PartsLibrary && requested_open)
+        let host = (matches!(product, Product::PartsLibrary | Product::DataPanel) && requested_open)
             .then(|| layout.sections.iter().position(|section| section.id.0 == "panel-browser" && section.location.zone() == zone))
             .flatten();
         if let Some(index) = host
@@ -1562,7 +1594,7 @@ fn default_layout(
             _ => 1.0,
         };
         // The Assistant and the parts library return at the window's outer edge.
-        let outer = matches!(product, Product::Assistant | Product::PartsLibrary);
+        let outer = matches!(product, Product::Assistant | Product::PartsLibrary | Product::DataPanel);
         let section_index = if product == Product::DrawingSheets || (outer && !requested_open) { 0 } else { layout.sections.len() };
         if requested_open {
             layout.sections.push(Section {
@@ -2020,6 +2052,7 @@ impl FramePanelContent for ProductionFrame<'_> {
             Product::SketchOptions => crate::sketch_palette::shared_body(self.app, ui),
             Product::Bom => crate::bom_panel::shared_content(self.app, ui),
             Product::PartsLibrary => crate::parts_library::shared_content(self.app, ui),
+            Product::DataPanel => crate::data_panel::shared_content(self.app, ui),
             Product::RenderLibrary => crate::render_workspace::library::shared_library(self.app, ui),
             Product::RenderInspector => crate::render_workspace::inspector_panel::shared_body(self.app, ui),
             Product::RenderShots => crate::render_workspace::shots::shared_shots(self.app, ui, context.flow, slot == ContentSlot::Inline),

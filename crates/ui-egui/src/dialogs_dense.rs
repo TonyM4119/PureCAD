@@ -1832,6 +1832,16 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
             })
             .collect();
         d.extra.insert("arrange_labels".into(), serde_json::Value::Object(labels));
+        // The picked faces and sketch profiles, named for the envelopes list.
+        let names = app.preferences.origin_plane_names;
+        let envelopes: Vec<String> = d
+            .inputs
+            .get(2)
+            .map(|input| input.items.iter().map(|item| super::selection_label(&app.session, names, d, input, item)).collect())
+            .unwrap_or_default();
+        if let Kind::Arrange { envelope_rows, .. } = &mut d.kind {
+            *envelope_rows = envelopes;
+        }
     }
     if let Kind::Arrange { page, on, solver, .. } = &d.kind {
         // The 3D solver fills a volume on a plane: no envelopes to pick.
