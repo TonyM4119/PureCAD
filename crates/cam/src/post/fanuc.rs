@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: MIT
+//! Fanuc (a generic 0i/30i-style mill) and Haas mills, written from their
+//! makers' public programming manuals (PureCAD's CAM roadmap, phase 5).
+//!
+//! - The program sits between `%` lines and starts with its number, `O`
+//!   with four digits on Fanuc and five on Haas, then the name as a
+//!   comment. A program named by a number in range takes that number;
+//!   any other name takes 1.
+//! - The safe start: G17 G40 G49 G80 G90 G94 (G0 first on Haas), the
+//!   units (G20 or G21) on a line of their own, then the work offset.
+//! - `T M6` changes the tool (both controls send Z home first), followed
+//!   by the tool length offset from the offset table (G43 H).
+//! - Every length and feed has a decimal point (`X10.`): without one a
+//!   Fanuc control reads the number in its least input increment
+//!   (X10 is 0.01 mm) unless its decimal point parameter is set, and
+//!   Haas reads it the same way for some words.
+//! - Arcs take I and J from the start point, the controls' default.
+//! - A dwell is `G4 P` in whole milliseconds: a P without a decimal point
+//!   is milliseconds on both (on Haas a point makes it seconds).
+//! - The end sends Z home (G91 G28 Z0, then G90) and stops with M30.
+//! - The canned drilling cycles G81, G83 and G73 with G98 and G80.
+
+use super::{CycleStyle, Job, Output, PostProcessor, ToolChange};
+use crate::CamError;
+
+pub struct Fanuc;
+pub struct Haas;
+
+/// The program number: the program's name when it is a number from 1 to
+/// `max`, else 1.
+pub(crate) fn program_number(name: &str, max: u32) -> u32 {
+    name.trim().parse::<u32>().ok().filter(|n| (1..=max).contains(n)).unwrap_or(1)
+}
+
+fn end(out: &mut Output) {
+    out.line("G91 G28 Z0");
+    out.line("G90");
+    out.line("M30");
+    out.raw("%");
+}
+
+impl PostProcessor for Fanuc {
+    fn id(&self) -> &'static str {
+        "fanuc"
+    }
+    fn label(&self) -> &'static str {
+        "Fanuc (mill)"
+    }
+    fn canned_cycles(&self) -> CycleStyle {
+        CycleStyle::Modal
+    }
+    fn tool_length_offset(&self) -> bool {
+        true
+    }
+    fn decimal_point(&self) -> bool {
+        true
+    }
+    fn start(&self, out: &mut Output) {
+        out.raw("%");
+    }
+    fn program_start(&self, out: &mut Output, job: &Job) {
+        out.raw(format!("O{:04}", program_number(&job.program.name, 9999)));
+    }
+    fn header(&self, out: &mut Output, job: &Job) -> Result<(), CamError> {
+        out.line("G17 G40 G49 G80 G90 G94");
+        let units = out.units_code();
+        out.line(units);
+        out.line(super::grbl::work_offset(job.program.work_offset));
+        Ok(())
+    }
+    fn footer(&self, out: &mut Output, _job: &Job) {
+        end(out);
+    }
+    fn tool_change(&self, out: &mut Output, change: &ToolChange) -> Result<(), CamError> {
+        out.line(format!("T{} M6", change.tool.number));
+        Ok(())
+    }
+    fn dwell(&self, out: &mut Output, seconds: f64) {
+        out.line(format!("G4 P{}", out.milliseconds(seconds)));
+    }
+}
+
+impl PostProcessor for Haas {
+    fn id(&self) -> &'static str {
+        "haas"
+    }
+    fn label(&self) -> &'static str {
+        "Haas (mill)"
+    }
+    fn canned_cycles(&self) -> CycleStyle {
+        CycleStyle::Modal
+    }
+    fn tool_length_offset(&self) -> bool {
+        true
+    }
+    fn decimal_point(&self) -> bool {
+        true
+    }
+    fn start(&self, out: &mut Output) {
+        out.raw("%");
+    }
+    fn program_start(&self, out: &mut Output, job: &Job) {
+        out.raw(format!("O{:05}", program_number(&job.program.name, 99999)));
+    }
+    fn header(&self, out: &mut Output, job: &Job) -> Result<(), CamError> {
+        out.line("G0 G17 G40 G49 G80 G90 G94");
+        let units = out.units_code();
+        out.line(units);
+        out.line(super::grbl::work_offset(job.program.work_offset));
+        Ok(())
+    }
+    fn footer(&self, out: &mut Output, _job: &Job) {
+        end(out);
+    }
+    fn tool_change(&self, out: &mut Output, change: &ToolChange) -> Result<(), CamError> {
+        out.line(format!("T{} M6", change.tool.number));
+        Ok(())
+    }
+    fn dwell(&self, out: &mut Output, seconds: f64) {
+        out.line(format!("G4 P{}", out.milliseconds(seconds)));
+    }
+}

@@ -96,8 +96,27 @@ fn program_for(id: &str) -> Program {
 #[test]
 fn every_dialect_is_listed_once_by_its_id() {
     let ids: Vec<&str> = dialects().iter().map(|d| d.id()).collect();
-    assert_eq!(ids, vec!["grbl", "grblhal", "reprapfirmware", "millenniumos", "mach3", "mach4", "linuxcnc", "carvera", "carvera_air", "techno_hds"]);
-    assert!(dialect("fanuc").is_none());
+    assert_eq!(
+        ids,
+        vec![
+            "grbl",
+            "grblhal",
+            "reprapfirmware",
+            "millenniumos",
+            "mach3",
+            "mach4",
+            "linuxcnc",
+            "carvera",
+            "carvera_air",
+            "techno_hds",
+            "fanuc",
+            "haas",
+            "centroid",
+            "masso",
+            "uccnc"
+        ]
+    );
+    assert!(dialect("heidenhain").is_none());
 }
 
 #[test]
@@ -441,6 +460,11 @@ fn every_program_starts_with_the_notice_that_cam_is_experimental() {
             let settings = PostSettings { comments, line_numbers: true, ..PostSettings::default() };
             let g = post(&program_for(d.id()), d.as_ref(), &settings, None).unwrap();
             let body = g.strip_prefix("%\n").unwrap_or(&g);
+            // Fanuc's and Haas's program number comes first.
+            let body = match body.split_once('\n') {
+                Some((first, rest)) if first.starts_with('O') && first[1..].bytes().all(|b| b.is_ascii_digit()) => rest,
+                _ => body,
+            };
             let notice = match d.comment_style() {
                 CommentStyle::Parentheses => NOTICE,
                 CommentStyle::Semicolon => NOTICE_SEMICOLON,
@@ -614,6 +638,11 @@ fn golden(id: &str) -> (&'static str, &'static str) {
         "carvera" => (include_str!("golden/carvera-inch.cnc"), include_str!("golden/carvera-peck.cnc")),
         "carvera_air" => (include_str!("golden/carvera_air-inch.cnc"), include_str!("golden/carvera_air-peck.cnc")),
         "techno_hds" => (include_str!("golden/techno_hds-inch.nc"), include_str!("golden/techno_hds-peck.nc")),
+        "fanuc" => (include_str!("golden/fanuc-inch.nc"), include_str!("golden/fanuc-peck.nc")),
+        "haas" => (include_str!("golden/haas-inch.nc"), include_str!("golden/haas-peck.nc")),
+        "centroid" => (include_str!("golden/centroid-inch.nc"), include_str!("golden/centroid-peck.nc")),
+        "masso" => (include_str!("golden/masso-inch.nc"), include_str!("golden/masso-peck.nc")),
+        "uccnc" => (include_str!("golden/uccnc-inch.nc"), include_str!("golden/uccnc-peck.nc")),
         _ => panic!("no golden files for {id}"),
     }
 }
@@ -892,4 +921,27 @@ fn techno_hds_parks_at_the_end_when_asked_and_no_other_post_reads_it() {
     );
     let bad = PostSettings { techno: crate::TechnoSettings { park: [f64::NAN, 0.0, 0.0], ..park }, ..PostSettings::default() };
     assert!(post(&p, &TechnoHds, &bad, None).is_err());
+}
+
+#[test]
+fn the_industrial_dialects_write_their_makers_dwell_and_program_number() {
+    // A 2.5 s spindle spin-up: Fanuc, Haas, MASSO and UCCNC take G4 P in
+    // whole milliseconds, Centroid in seconds.
+    let mut machine = machine(ToolChanger::Manual);
+    machine.spindle.spin_up_seconds = 2.5;
+    for (id, dwell) in [("fanuc", "G4 P2500"), ("haas", "G4 P2500"), ("masso", "G4 P2500"), ("uccnc", "G4 P2500"), ("centroid", "G4 P2.5")] {
+        let d = dialect(id).unwrap();
+        let g = post(&holes(false, false), d.as_ref(), &PostSettings::default(), Some(&machine)).unwrap();
+        assert!(g.lines().any(|l| l == dwell), "{id}: {g}");
+    }
+    // A program named by a number takes it; any other name takes 1.
+    let mut p = holes(false, false);
+    p.name = "1234".into();
+    assert!(post(&p, &Fanuc, &PostSettings::default(), None).unwrap().starts_with("%\nO1234\n"));
+    assert!(post(&p, &Haas, &PostSettings::default(), None).unwrap().starts_with("%\nO01234\n"));
+    p.name = "123456".into();
+    assert!(post(&p, &Fanuc, &PostSettings::default(), None).unwrap().starts_with("%\nO0001\n"));
+    // Fanuc and Haas write every length and feed with a decimal point.
+    let g = post(&holes(false, false), &Fanuc, &PostSettings::default(), None).unwrap();
+    assert!(g.contains("\nG1 Z-9. F150.\n"), "{g}");
 }

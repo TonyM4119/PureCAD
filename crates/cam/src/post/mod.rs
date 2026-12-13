@@ -13,11 +13,15 @@
 //! also leaves out words that have not changed (modal values).
 
 mod carvera;
+mod centroid;
+mod fanuc;
 mod grbl;
 mod linuxcnc;
 mod mach;
+mod masso;
 mod reprap;
 mod techno;
+mod uccnc;
 
 #[cfg(test)]
 mod tests;
@@ -34,11 +38,15 @@ use crate::tool::Tool;
 use crate::toolpath::{CycleKind, DrillCycle, Move, P3, arc_sweep, move_points};
 
 pub use carvera::{Carvera, CarveraAir};
+pub use centroid::Centroid;
+pub use fanuc::{Fanuc, Haas};
 pub use grbl::{Grbl, GrblHal};
 pub use linuxcnc::LinuxCnc;
 pub use mach::{Mach3, Mach4};
+pub use masso::Masso;
 pub use reprap::{MillenniumOs, RepRapFirmware};
 pub use techno::TechnoHds;
+pub use uccnc::Uccnc;
 
 /// The units of the program's numbers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -224,6 +232,15 @@ pub trait PostProcessor {
     }
     /// Lines before everything else (a tape mark).
     fn start(&self, _out: &mut Output) {}
+    /// Whether every length and feed is written with a decimal point
+    /// (`X10.`): Fanuc reads a number without one in its least input
+    /// increment (X10 as 0.01 mm) unless a parameter says otherwise.
+    fn decimal_point(&self) -> bool {
+        false
+    }
+    /// Lines right after [`PostProcessor::start`], before the notice: a
+    /// program number (Fanuc's and Haas's `O` word).
+    fn program_start(&self, _out: &mut Output, _job: &Job) {}
     /// The line that changes to work offset `n` (1 to 6) between operations.
     fn work_offset_change(&self, n: u8) -> String {
         grbl::work_offset(n)
@@ -299,6 +316,13 @@ pub fn dialects() -> Vec<Box<dyn PostProcessor>> {
         Box::new(CarveraAir),
         // Techno CNC routers with the HDS controller (PureCAD).
         Box::new(TechnoHds),
+        // Industrial and hobby controllers written from their makers'
+        // public manuals (PureCAD's CAM roadmap, phase 5).
+        Box::new(Fanuc),
+        Box::new(Haas),
+        Box::new(Centroid),
+        Box::new(Masso),
+        Box::new(Uccnc),
     ]
 }
 
@@ -333,6 +357,7 @@ pub struct Output {
     stream_commands: &'static str,
     comment_commands: &'static [&'static str],
     absolute_centres: bool,
+    points: bool,
     next_number: u32,
     words: [Option<String>; 3],
     feed: Option<String>,
@@ -360,6 +385,7 @@ impl Output {
             stream_commands: "",
             comment_commands: &[],
             absolute_centres: false,
+            points: false,
             next_number: 10,
             words: [None, None, None],
             feed: None,
@@ -405,6 +431,15 @@ impl Output {
         self.absolute_centres = absolute;
     }
 
+    /// Lengths and feeds with a decimal point always ([`PostProcessor::decimal_point`]).
+    pub fn set_decimal_point(&mut self, points: bool) {
+        self.points = points;
+    }
+
+    fn pointed(&self, s: String) -> String {
+        if self.points && !s.contains('.') { s + "." } else { s }
+    }
+
     /// Text the controller reads as it is, for a comment or a name in a
     /// line: parentheses in a parenthesis comment become brackets, what is
     /// not printable ASCII becomes `?`, and the characters the controller
@@ -446,12 +481,12 @@ impl Output {
 
     /// A length (mm) in the program's units.
     pub fn len(&self, mm: f64) -> String {
-        if self.inches { number(mm / 25.4, 4) } else { number(mm, 3) }
+        self.pointed(if self.inches { number(mm / 25.4, 4) } else { number(mm, 3) })
     }
 
     /// A feed (mm/min) in the program's units.
     pub fn feed(&self, mm_per_min: f64) -> String {
-        if self.inches { number(mm_per_min / 25.4, 2) } else { number(mm_per_min, 1) }
+        self.pointed(if self.inches { number(mm_per_min / 25.4, 2) } else { number(mm_per_min, 1) })
     }
 
     pub fn rpm(&self, rpm: f64) -> String {
@@ -460,6 +495,13 @@ impl Output {
 
     pub fn seconds(&self, s: f64) -> String {
         number(s, 3)
+    }
+
+    /// A time in whole milliseconds, without a decimal point (the dwell of
+    /// the controllers that read `G4 P` as milliseconds: a point would make
+    /// it seconds on some of them).
+    pub fn milliseconds(&self, s: f64) -> String {
+        number((s * 1000.0).round().max(0.0), 0)
     }
 
     /// G21 or G20.
@@ -815,7 +857,9 @@ fn write(program: &Program, dialect: &dyn PostProcessor, settings: &PostSettings
     out.set_stream_commands(dialect.stream_commands());
     out.set_comment_commands(dialect.comment_commands());
     out.set_absolute_arc_centres(dialect.absolute_arc_centres());
+    out.set_decimal_point(dialect.decimal_point());
     dialect.start(&mut out);
+    dialect.program_start(&mut out, &job);
     for line in EXPERIMENTAL_NOTICE {
         out.notice(line);
     }
