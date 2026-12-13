@@ -39,6 +39,47 @@ pub struct DrillOp {
     /// `chip_break`), a dwell at the bottom, tapping or boring.
     #[serde(default)]
     pub cycle: HoleCycle,
+    /// With `peck` (MitCad H2a): each peck after the first this much
+    /// shorter, down to `min_peck`. The pecks then differ, which a canned
+    /// cycle's one peck depth can't say: the moves are written.
+    #[serde(default)]
+    pub peck_reduction: f64,
+    #[serde(default)]
+    pub min_peck: f64,
+}
+
+/// The shortest peck there is (mm), whatever the minimum asked.
+pub const SHORTEST_PECK: f64 = 0.05;
+
+/// The depths each peck goes to with a reduction (MitCad H2a): the first
+/// `step_down` below the top, each next `reduction` shorter but no shorter
+/// than `min_peck` (nor [`SHORTEST_PECK`]), the last at the bottom.
+pub fn reduced_levels(depths: &Depths, reduction: f64, min_peck: f64) -> Result<Vec<f64>, CamError> {
+    if !(depths.step_down.is_finite() && depths.step_down > 0.0) {
+        return Err(CamError::new("The peck depth must be more than zero."));
+    }
+    if !(reduction.is_finite() && reduction >= 0.0 && min_peck.is_finite() && min_peck >= 0.0) {
+        return Err(CamError::new("The pecking depth reduction and the minimum pecking depth must be zero or more."));
+    }
+    if depths.bottom >= depths.top {
+        return Err(CamError::new("The bottom must be below the top."));
+    }
+    let shortest = min_peck.max(SHORTEST_PECK);
+    if (depths.top - depths.bottom) / shortest > 100_000.0 {
+        return Err(CamError::new("The minimum pecking depth is too small for the hole's depth."));
+    }
+    let mut peck = depths.step_down.max(shortest);
+    let mut z = depths.top;
+    let mut levels = Vec::new();
+    loop {
+        z -= peck;
+        if z <= depths.bottom + 1e-9 {
+            levels.push(depths.bottom);
+            return Ok(levels);
+        }
+        levels.push(z);
+        peck = (peck - reduction).max(shortest);
+    }
 }
 
 /// What a hole operation does in each hole.
@@ -110,7 +151,10 @@ pub fn drill(op: &DrillOp, tool: &Tool) -> Result<Toolpath, CamError> {
     if !matches!(op.cycle, HoleCycle::Drill) {
         return holes(op);
     }
-    let levels = if op.peck {
+    let reduced = op.peck && op.peck_reduction > 0.0;
+    let levels = if reduced {
+        reduced_levels(&op.depths, op.peck_reduction, op.min_peck)?
+    } else if op.peck {
         op.depths.levels()?
     } else {
         if op.depths.bottom >= op.depths.top {
@@ -164,7 +208,8 @@ pub fn drill(op: &DrillOp, tool: &Tool) -> Result<Toolpath, CamError> {
     let end = b.at().unwrap_or_default();
     b.rapid([end[0], end[1], op.heights.clearance]);
     let mut path = b.finish();
-    if op.canned_cycle {
+    // Pecks of differing depths have no canned cycle (MitCad H2a).
+    if op.canned_cycle && !reduced {
         // Everything after the first rapid (to above the first hole at the
         // clearance height) is the cycle.
         let kind = match (op.peck, chip_break) {
@@ -280,6 +325,8 @@ mod tests {
             canned_cycle: true,
             cutting: Cutting { spindle_rpm: 3000.0, feed: 200.0, plunge_feed: 150.0 },
             cycle: HoleCycle::Drill,
+            peck_reduction: 0.0,
+            min_peck: 0.0,
         }
     }
 
@@ -424,5 +471,19 @@ mod tests {
         assert_eq!(drill(&o, &tool()).unwrap().cycles[0].kind, CycleKind::BoreDwell);
         o.cycle = HoleCycle::Dwell { seconds: 0.0 };
         assert!(drill(&o, &tool()).is_err());
+    }
+}
+
+#[cfg(test)]
+mod reduced_tests {
+    use super::*;
+
+    #[test]
+    fn pecks_get_shorter_by_the_reduction_down_to_the_minimum() {
+        // 3 mm first, 1 mm shorter each time, never under 1 mm, to 10 mm deep.
+        let d = Depths { top: 0.0, bottom: -10.0, step_down: 3.0 };
+        assert_eq!(reduced_levels(&d, 1.0, 1.0).unwrap(), vec![-3.0, -5.0, -6.0, -7.0, -8.0, -9.0, -10.0]);
+        assert!(reduced_levels(&d, -1.0, 1.0).is_err());
+        assert!(reduced_levels(&Depths { top: 0.0, bottom: -10_000.0, step_down: 1.0 }, 1.0, 0.0).is_err());
     }
 }

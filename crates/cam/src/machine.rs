@@ -259,6 +259,7 @@ mod tests {
             spindle: SpindleDirection::Cw,
             coolant: Coolant::Off,
             toolpath: Toolpath { moves, ..Toolpath::default() },
+            copy: None,
         });
         p
     }

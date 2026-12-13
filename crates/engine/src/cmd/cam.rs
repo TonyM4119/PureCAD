@@ -25,8 +25,8 @@ use super::CommandSpec;
 use crate::params::bad;
 use crate::schema::TypedContract;
 use crate::schema::cam::{
-    HeightParams, LibraryCopy, LibraryRef, LibraryTool, OperationParams, OperationRef, PostParams, SetupParams, SetupRef, SetupSheetParams,
-    SimulateParams, ToolFile, ToolParams, ToolPut, ToolRef,
+    HeightParams, HolesParams, LibraryCopy, LibraryRef, LibraryTool, OperationParams, OperationRef, PostParams, SetupParams, SetupRef,
+    SetupSheetParams, SimulateParams, ToolFile, ToolParams, ToolPut, ToolRef,
 };
 use crate::{Result, Session};
 
@@ -42,6 +42,7 @@ const SIMULATE: TypedContract<SimulateParams> = TypedContract::new();
 const OPERATION_REF: TypedContract<OperationRef> = TypedContract::new();
 const POST: TypedContract<PostParams> = TypedContract::new();
 const SHEET: TypedContract<SetupSheetParams> = TypedContract::new();
+const HOLES: TypedContract<HolesParams> = TypedContract::new();
 const TOOL: TypedContract<ToolParams> = TypedContract::new();
 const TOOL_REF: TypedContract<ToolRef> = TypedContract::new();
 const TOOL_FILE: TypedContract<ToolFile> = TypedContract::new();
@@ -61,7 +62,7 @@ const OP_PARAMS: &str = "setup?: id (default the last setup); name?; tool_diamet
                          count; tab_width?; tab_height?; suppressed?; library_tool?: number (copy the library's tool); tool_shape?: flat_end_mill | \
                          ball_end_mill | drill; tool_name?; clearance_height?, retract_height?, top_height?, bottom_height?: {from: stock_top | \
                          stock_bottom | model_top | model_bottom | sketch | origin | retract | default, offset: mm}; cycle?: drill | chip_break | \
-                         dwell | tap | bore (drill); dwell?: s; pitch?: mm (tap, thread, bore's helix); left_hand?; external? (thread); boss? (circular); \
+                         dwell | tap | bore (drill); hole_diameter?: mm (drill: every hole of that size in the model, see cam.holes); dwell?: s; pitch?: mm (tap, thread, bore's helix); left_hand?; external? (thread); boss? (circular); \
                          side?: center | left | right (trace), outside | inside (chamfer); width?, tip_offset?: mm (chamfer) → operation: id";
 
 const SETUP_PARAMS: &str = "name?; bodies?: [name] (default every shown body); stock_mode?: relative_box | fixed_box | cylinder | tube | \
@@ -293,6 +294,14 @@ pub static COMMANDS: &[CommandSpec] = &[
         .noundo()
         .read_only()
         .params("setup?: id → seconds, operations: [{id, name, seconds}]"),
+    CommandSpec::new("cam.holes", "Find Holes", crate::checked!("cam.holes", holes_found))
+        .contract(&HOLES)
+        .noundo()
+        .read_only()
+        .params(
+            "setup?: id → holes: [{center: [x, y] work mm, diameter, top, bottom, depth (below the stock's top), through, steps}], \
+             groups: [{diameter, count, deepest}] (for cam.drill's hole_diameter)",
+        ),
     CommandSpec::new("cam.setup_sheet", "Setup Sheet", crate::checked!("cam.setup_sheet", setup_sheet))
         .at(MILLING, "ACTIONS")
         .icon("cam_setup_sheet")
@@ -1216,7 +1225,20 @@ fn new_operation(s: &mut Session, cmd: &str, kind: Kind, r: &OperationParams, pr
         Kind::Contour => CamOperationKind::Contour { geometry: geometry(s)?, side: ContourSide::Outside, depth: depth(3.0)?, tabs: None },
         Kind::Pocket => CamOperationKind::Pocket { geometry: geometry(s)?, depth: depth(3.0)?, stepover: None },
         Kind::Adaptive => CamOperationKind::Adaptive { geometry: geometry(s)?, depth: depth(3.0)?, stepover: None },
-        Kind::Drill => CamOperationKind::Drill { sketch: sketch()?, depth: depth(5.0)?, peck: false, cycle: CamHoleCycle::Drill },
+        Kind::Drill => match r.hole_diameter {
+            // Hole selection: as deep as the deepest such hole goes below the stock's top, and
+            // past a through hole's bottom by the drill's point.
+            Some(d) => {
+                let d = length(cmd, "hole_diameter", d, 0.01, 1000.0)?;
+                let frame = frame(s, cmd, &setup)?;
+                let found = picked_holes(s, cmd, &setup, &frame, d)?;
+                let deepest = found.iter().map(|h| frame.stock_top() - h.bottom).fold(0.0, f64::max);
+                let through = found.iter().any(|h| (h.bottom - frame.model.0[2]).abs() < 1e-3);
+                let auto = deepest + if through { 0.3 * diameter } else { 0.0 };
+                CamOperationKind::Drill { sketch: 0, depth: depth(auto)?, peck: false, cycle: CamHoleCycle::Drill, hole_diameter: Some(d) }
+            }
+            None => CamOperationKind::Drill { sketch: sketch()?, depth: depth(5.0)?, peck: false, cycle: CamHoleCycle::Drill, hole_diameter: None },
+        },
         Kind::Slot => CamOperationKind::Slot { geometry: geometry(s)?, depth: depth(3.0)? },
         Kind::Trace => CamOperationKind::Trace { geometry: geometry(s)?, depth: depth(1.0)?, side: TraceSide::Center },
         Kind::Engrave => CamOperationKind::Trace { geometry: geometry(s)?, depth: depth(0.5)?, side: TraceSide::Center },
@@ -1300,6 +1322,10 @@ fn edited_operation(s: &Session, cmd: &str, r: &OperationParams) -> Result<(u64,
             geometry.chains = chains;
         } else if let Some(slot) = op.kind.circles_sketch_mut() {
             *slot = sketch;
+            // A sketch's circles in place of hole selection.
+            if let CamOperationKind::Drill { hole_diameter, .. } = &mut op.kind {
+                *hole_diameter = None;
+            }
         } else {
             return Err(bad(cmd, "a face operation cuts no sketch"));
         }
@@ -1701,6 +1727,12 @@ fn apply_operation(s: &Session, cmd: &str, op: &mut CamOperation, r: &OperationP
 /// The new operations' own settings: a drill's cycle, a thread's, a bore's or a tap's pitch, a
 /// circular boss, a chamfer's width and tip offset.
 fn apply_round_and_edge(cmd: &str, op: &mut CamOperation, r: &OperationParams) -> Result<()> {
+    if let Some(d) = r.hole_diameter {
+        let CamOperationKind::Drill { hole_diameter, .. } = &mut op.kind else {
+            return Err(bad(cmd, "`hole_diameter` is for drilling"));
+        };
+        *hole_diameter = Some(length(cmd, "hole_diameter", d, 0.01, 1000.0)?);
+    }
     let seconds = |v: f64| -> Result<f64> {
         if v.is_finite() && (0.0..=300.0).contains(&v) { Ok(v) } else { Err(bad(cmd, "`dwell` must be 0 to 300 seconds")) }
     };
@@ -2778,6 +2810,86 @@ pub(super) fn contour_in<S: Seg2Geom + Seg2ArcFit>(plane: &Plane, frame: &Frame,
 }
 
 /// The centres of `sketch`'s circles (profiles that are one full circle), in work X and Y.
+/// The holes of a setup's model (MitCad's hole selection, `cad_geom::cam_holes`): the
+/// cylindrical faces of its bodies whose axis lies along the work Z and whose material is
+/// outside them, coaxial walls that meet end to end one hole. Exact faces, never a mesh.
+fn setup_holes(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame) -> Result<Vec<cad_geom::cam_holes::Hole>> {
+    use cad_geom::cam_holes as ch;
+    let _ = cmd;
+    let st = s.world_state()?;
+    let wf = ch::WorkFrame { origin: frame.origin, axes: frame.axes };
+    let stock_body = if setup.stock.mode.from_body() { setup.stock.body.as_str() } else { "" };
+    let mut walls = Vec::new();
+    for body in &st.bodies {
+        let is_stock = !stock_body.is_empty() && body.name == stock_body;
+        let in_model = !is_stock
+            && !setup.fixtures.contains(&body.name)
+            && if setup.bodies.is_empty() { s.body_visible(&body.name) } else { setup.bodies.contains(&body.name) };
+        if !in_model {
+            continue;
+        }
+        let Some(boxes) = body.body.face_boxes() else { continue };
+        for (f, bounds) in boxes.iter().enumerate() {
+            if walls.len() >= 100_000 {
+                break;
+            }
+            let surface = solidcraft_kernel::guard("cam hole face", || Ok(solidcraft_kernel::face_surface(&body.body, f))).ok().flatten();
+            let Some(solidcraft_kernel::FaceSurface::Cylinder { origin, axis, radius }) = surface else { continue };
+            let face = ch::CylinderFace { origin, axis, radius, bounds: *bounds };
+            let Some(wall) = ch::wall(&wf, &face) else { continue };
+            let Some((at, out)) = ch::probe(&face) else { continue };
+            if let Ok(Some(normal)) = body.body.face_normal_at(f, at)
+                && ch::is_hole(out, normal)
+            {
+                walls.push(wall);
+            }
+        }
+    }
+    Ok(ch::holes(&walls))
+}
+
+/// The model's holes of `diameter` (mm, within a thousandth).
+fn picked_holes(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, diameter: f64) -> Result<Vec<cad_geom::cam_holes::Hole>> {
+    let found: Vec<_> =
+        setup_holes(s, cmd, setup, frame)?.into_iter().filter(|h| (h.diameter - diameter).abs() <= cad_geom::cam_holes::SAME).collect();
+    if found.is_empty() {
+        return Err(bad(cmd, format!("the setup's model has no hole {diameter} mm across")));
+    }
+    Ok(found)
+}
+
+/// `cam.holes`: the holes hole selection finds, and their groups by diameter.
+fn holes_found(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.holes";
+    let r: HolesParams = crate::schema::read(CMD, p)?;
+    let id = setup_id(s, CMD, r.setup)?;
+    let setup = s.doc.cam.setup(id).cloned().ok_or_else(|| bad(CMD, format!("no setup {id}")))?;
+    let frame = frame(s, CMD, &setup)?;
+    let holes = setup_holes(s, CMD, &setup, &frame)?;
+    let bottom = frame.model.0[2];
+    let mut groups: Vec<(f64, usize, f64)> = Vec::new();
+    let list: Vec<Value> = holes
+        .iter()
+        .map(|h| {
+            let depth = frame.stock_top() - h.bottom;
+            match groups.iter_mut().find(|g| (g.0 - h.diameter).abs() <= cad_geom::cam_holes::SAME) {
+                Some(g) => {
+                    g.1 += 1;
+                    g.2 = g.2.max(depth);
+                }
+                None => groups.push((h.diameter, 1, depth)),
+            }
+            json!({
+                "center": h.center, "diameter": h.diameter, "top": h.top, "bottom": h.bottom, "depth": depth,
+                "through": (h.bottom - bottom).abs() < 1e-3, "steps": h.steps,
+            })
+        })
+        .collect();
+    groups.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let groups: Vec<Value> = groups.iter().map(|g| json!({ "diameter": g.0, "count": g.1, "deepest": g.2 })).collect();
+    Ok(json!({ "holes": list, "groups": groups }))
+}
+
 /// A sketch's circles in work X and Y, each with its diameter: the profiles that are one whole
 /// circle.
 fn circles_of(s: &Session, cmd: &str, frame: &Frame, sketch: u64) -> Result<Vec<cam::ops::Circle>> {
@@ -3396,9 +3508,13 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
             }
             Ok(out)
         }
-        CamOperationKind::Drill { sketch, peck, cycle, .. } => {
+        CamOperationKind::Drill { sketch, peck, cycle, hole_diameter, .. } => {
+            let points = match hole_diameter {
+                Some(d) => picked_holes(s, cmd, setup, frame, *d)?.iter().map(|h| h.center).collect(),
+                None => circle_centres(s, cmd, frame, *sketch)?,
+            };
             let drill = cam::ops::DrillOp {
-                points: circle_centres(s, cmd, frame, *sketch)?,
+                points,
                 depths: depths()?,
                 heights,
                 peck: *peck || *cycle == CamHoleCycle::ChipBreak,
@@ -3411,6 +3527,8 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
                     CamHoleCycle::Tap { pitch, left_hand } => cam::ops::HoleCycle::Tap { pitch, left_hand },
                     CamHoleCycle::Bore { dwell } => cam::ops::HoleCycle::Bore { dwell },
                 },
+                peck_reduction: 0.0,
+                min_peck: 0.0,
             };
             cam::ops::drill(&drill, &tool).map_err(fail)
         }
@@ -3866,6 +3984,7 @@ fn post(s: &mut Session, p: &Value) -> Result<Value> {
                 _ => cam::Coolant::Off,
             },
             toolpath,
+            copy: None,
         });
     }
     if operations.is_empty() {
@@ -3896,7 +4015,7 @@ fn post(s: &mut Session, p: &Value) -> Result<Value> {
         };
         (pairs.iter().map(|(_, op)| (*op).clone()).collect(), pairs.iter().map(|(n, _)| *n).collect())
     };
-    let program = cam::Program { name, work_offset: first, safe_z: frame.stock_top() + setup.clearance, operations, op_offsets };
+    let program = cam::Program { name, work_offset: first, safe_z: frame.stock_top() + setup.clearance, operations, op_offsets, manual: Vec::new() };
     let gcode = cam::post(&program, dialect.as_ref(), &settings, None).map_err(|e| bad(CMD, e.to_string()))?;
     let mut reply = json!({ "gcode": gcode, "lines": gcode.lines().count(), "dialect": dialect_id });
     if let Some(path) = r.path {

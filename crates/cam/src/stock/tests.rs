@@ -28,6 +28,7 @@ fn program(ops: Vec<(&str, Tool, Toolpath)>) -> Program {
             spindle: SpindleDirection::Cw,
             coolant: Coolant::Off,
             toolpath,
+            copy: None,
         });
     }
     p

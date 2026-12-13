@@ -8,7 +8,7 @@ use crate::toolpath::Toolpath;
 
 /// Two operations: a circle cut with tool 1 and a hole with tool 2 under
 /// flood coolant.
-fn program() -> Program {
+pub(super) fn program() -> Program {
     let mut p = Program::new("Bracket", 15.0);
     p.operations.push(ProgramOp {
         name: "Contour 1".into(),
@@ -27,6 +27,7 @@ fn program() -> Program {
             ],
             ..Toolpath::default()
         },
+        copy: None,
     });
     p.operations.push(ProgramOp {
         name: "Drill".into(),
@@ -43,6 +44,7 @@ fn program() -> Program {
             ],
             ..Toolpath::default()
         },
+        copy: None,
     });
     p
 }
@@ -684,6 +686,8 @@ fn holes(peck: bool, chip_break: bool) -> Program {
         canned_cycle: true,
         cutting: crate::tool::Cutting { spindle_rpm: 3000.0, feed: 200.0, plunge_feed: 150.0 },
         cycle: Default::default(),
+        peck_reduction: 0.0,
+        min_peck: 0.0,
     };
     let mut p = Program::new("Holes", 15.0);
     p.operations.push(ProgramOp {
@@ -693,6 +697,7 @@ fn holes(peck: bool, chip_break: bool) -> Program {
         spindle: SpindleDirection::Cw,
         coolant: Coolant::Off,
         toolpath: crate::ops::drill(&op, &drill_tool()).unwrap(),
+        copy: None,
     });
     p
 }
@@ -830,6 +835,7 @@ fn short_arcs() -> Program {
             ],
             ..Toolpath::default()
         },
+        copy: None,
     });
     p
 }
@@ -959,6 +965,8 @@ fn holes_with(cycle: crate::ops::HoleCycle) -> Program {
         canned_cycle: true,
         cutting: crate::tool::Cutting { spindle_rpm: 500.0, feed: 200.0, plunge_feed: 150.0 },
         cycle,
+        peck_reduction: 0.0,
+        min_peck: 0.0,
     };
     p.operations[0].spindle_rpm = 500.0;
     p.operations[0].toolpath = crate::ops::drill(&op, &drill_tool()).unwrap();

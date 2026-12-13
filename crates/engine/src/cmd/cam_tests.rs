@@ -1027,3 +1027,36 @@ fn a_setup_sheet_lists_the_stock_tools_and_operations() {
     assert!(html.contains("2D Pocket1") && html.contains("Drill1"));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), html);
 }
+
+#[test]
+fn hole_selection_finds_the_models_holes_and_drills_every_one_of_a_size() {
+    let (mut s, _) = plate();
+    // Two 4 mm holes 5 mm deep and one 8 mm hole through the 10 mm plate.
+    run(&mut s, "solid.hole", json!({"position": [60, 10, 10], "diameter": 4, "depth": 5}));
+    run(&mut s, "solid.hole", json!({"position": [60, 50, 10], "diameter": 4, "depth": 5}));
+    run(&mut s, "solid.hole", json!({"position": [10, 30, 10], "diameter": 8, "depth": 10}));
+    run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 0}));
+    let found = run(&mut s, "cam.holes", json!({}));
+    let groups = found["groups"].as_array().unwrap();
+    assert_eq!(groups.len(), 2, "{found}");
+    assert!((groups[0]["diameter"].as_f64().unwrap() - 4.0).abs() < 1e-6 && groups[0]["count"] == 2, "{found}");
+    assert!((groups[0]["deepest"].as_f64().unwrap() - 5.0).abs() < 1e-3, "{found}");
+    assert!((groups[1]["diameter"].as_f64().unwrap() - 8.0).abs() < 1e-6 && groups[1]["count"] == 1, "{found}");
+    let through: Vec<bool> = found["holes"].as_array().unwrap().iter().map(|h| h["through"].as_bool().unwrap()).collect();
+    assert_eq!(through.iter().filter(|t| **t).count(), 1, "{found}");
+    // Drill every 4 mm hole: as deep as they go, at their centres.
+    run(&mut s, "cam.drill", json!({"hole_diameter": 4, "tool_diameter": 4}));
+    let op = &s.doc.cam.setups[0].operations[0];
+    assert!(matches!(op.kind, CamOperationKind::Drill { hole_diameter: Some(d), depth, .. } if (d - 4.0).abs() < 1e-9 && (depth - 5.0).abs() < 1e-3));
+    let g = run(&mut s, "cam.generate", json!({}));
+    let bottoms: Vec<[f64; 3]> = points_of(&g, "Drill1").into_iter().filter(|p| p[2] < -4.9).collect();
+    assert!(bottoms.iter().any(|p| (p[0] - 60.0).abs() < 1e-6 && (p[1] - 10.0).abs() < 1e-6), "{bottoms:?}");
+    assert!(bottoms.iter().any(|p| (p[0] - 60.0).abs() < 1e-6 && (p[1] - 50.0).abs() < 1e-6), "{bottoms:?}");
+    assert!(bottoms.iter().all(|p| (p[0] - 60.0).abs() < 1e-6));
+    // A through hole: past its bottom by the drill's point.
+    run(&mut s, "cam.drill", json!({"hole_diameter": 8, "tool_diameter": 8}));
+    let op = &s.doc.cam.setups[0].operations[1];
+    assert!(matches!(op.kind, CamOperationKind::Drill { depth, .. } if (depth - 12.4).abs() < 1e-3), "{:?}", op.kind);
+    // No hole of that size: refused.
+    assert!(s.execute("cam.drill", &json!({"hole_diameter": 5})).is_err());
+}

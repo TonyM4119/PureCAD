@@ -21,10 +21,19 @@
 
 pub mod geom;
 pub mod machine;
+pub mod manual;
 pub mod ops;
+// Toolpath patterns (MitCad PT1).
+pub mod pattern;
+#[cfg(test)]
+mod pattern_tests;
 pub mod plane;
 pub mod post;
 pub mod program;
+// Sort by tool (MitCad PT3).
+pub mod sort;
+#[cfg(test)]
+mod sort_tests;
 pub mod tool;
 pub mod toolpath;
 pub mod vec3;
@@ -127,6 +136,7 @@ mod tests {
                 spindle: SpindleDirection::Cw,
                 coolant: Coolant::Off,
                 toolpath: path,
+                copy: None,
             });
         }
         let machine = Machine {

@@ -1078,6 +1078,10 @@ pub enum CamOperationKind {
         /// What the tool does in each hole; drilling when left out.
         #[serde(default, skip_serializing_if = "CamHoleCycle::is_drill")]
         cycle: CamHoleCycle,
+        /// Hole selection: every hole of this diameter (mm) in the setup's model, found from its
+        /// cylindrical faces each time, rather than a sketch's circles.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hole_diameter: Option<f64>,
     },
     /// Bore holes larger than the tool down a helix (PureCAD's CAM roadmap, phase 1).
     Bore {

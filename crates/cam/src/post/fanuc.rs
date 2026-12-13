@@ -48,6 +48,11 @@ impl PostProcessor for Fanuc {
     fn label(&self) -> &'static str {
         "Fanuc (mill)"
     }
+    /// Manual G-code (MitCad PT4): the header holds only the modes and the
+    /// work offset, written again after a block.
+    fn manual_control(&self) -> Option<crate::manual::Control> {
+        Some(crate::manual::Control::Fanuc)
+    }
     fn canned_cycles(&self) -> CycleStyle {
         CycleStyle::Modal
     }
@@ -91,6 +96,11 @@ impl PostProcessor for Haas {
     }
     fn label(&self) -> &'static str {
         "Haas (mill)"
+    }
+    /// Manual G-code (MitCad PT4): the header holds only the modes and the
+    /// work offset, written again after a block.
+    fn manual_control(&self) -> Option<crate::manual::Control> {
+        Some(crate::manual::Control::Fanuc)
     }
     fn canned_cycles(&self) -> CycleStyle {
         CycleStyle::Modal

@@ -264,6 +264,7 @@ fn operation(name: &str, tool: Tool, moves: Vec<Move>) -> ProgramOp {
         spindle: crate::program::SpindleDirection::Cw,
         coolant: crate::program::Coolant::Off,
         toolpath: crate::toolpath::Toolpath { moves, cycles: vec![], dwells: Vec::new() },
+        copy: None,
     }
 }
 

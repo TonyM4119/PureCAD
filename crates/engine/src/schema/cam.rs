@@ -235,6 +235,10 @@ pub struct OperationParams {
     /// G82), tap (G84; G74 with `left_hand`) or bore (fed in and out, G85; G89 with a dwell).
     #[serde(default)]
     pub cycle: Option<String>,
+    /// Drill: hole selection, every hole of this diameter (mm) in the setup's model (its
+    /// cylindrical faces along the setup's Z), in place of a sketch's circles.
+    #[serde(default)]
+    pub hole_diameter: Option<f64>,
     /// Drill: the pause at the bottom of each hole (seconds) of a dwell or bore cycle.
     #[serde(default)]
     pub dwell: Option<f64>,
@@ -546,6 +550,15 @@ pub struct SimulateParams {
 #[schemars(deny_unknown_fields)]
 pub struct OperationRef {
     pub operation: u64,
+}
+
+/// The holes of a setup's model.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct HolesParams {
+    #[serde(default)]
+    pub setup: Option<u64>,
 }
 
 /// A setup's setup sheet: a page of its stock, tools and operations for the operator.

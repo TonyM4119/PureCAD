@@ -1091,6 +1091,7 @@ pub fn simulate_live(part: &TurnPart, program: &TurningProgram, z_min: f64, step
                 spindle: op.direction,
                 coolant: op.coolant,
                 toolpath: live.path.clone(),
+                copy: None,
             });
         }
         let mut simulation = simulate(&milling, initial.clone(), None, |_, _| {});
