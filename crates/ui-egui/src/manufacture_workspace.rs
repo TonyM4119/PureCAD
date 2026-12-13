@@ -818,6 +818,7 @@ mod tests {
             "cam.pattern.new",
             "cam.manual_nc",
             "cam.generate",
+            "cam.simulate",
             "cam.post",
             "cam.setup_sheet",
             "cam.machining_time",
