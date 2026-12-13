@@ -101,7 +101,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("drawing_align_views")
         .contract(&ARRANGE_OCCURRENCES_CONTRACT)
         .output(output_schema_for::<ArrangeOccurrencesResult>)
-        .params("occurrences?: [id or name] (top-level placements) | paths?: [[occurrence ids]] (exact placements); width, length: each sheet's size along the plane's x and y (expr); plane?: as solid.arrange (default XY); frame?, spacing?: expr (default 0); turns?: all|none|half_only|quarter_only (default all); sheets?: 1..1000 (default 1); solver?: rectangular|true_shape|3d|true_shape_3d (default rectangular); height?: expr (3d: the volume's height, default the width); tip?: bool (3d: components may also lie on their sides); part_in_part?: bool (true shape, default true). Each component's bodies move as one and keep their turn to the plane; their placements are moved (occurrence.move), so the layout is not kept as a feature. priority?: [u32], body_turns?: [turns or null], body_quantity?: [1..1000 or null] one per picked placement, quantity?: 1..1000 (more than one places copies of it, occurrence.copy, laid out too). Replies {moved: [ids], left: [ids]}"),
+        .params("occurrences?: [id or name] (top-level placements) | paths?: [[occurrence ids]] (exact placements); width, length: each sheet's size along the plane's x and y (expr); plane?: as solid.arrange (default XY); frame?, spacing?: expr (default 0); turns?: all|none|half_only|quarter_only (default all); sheets?: 1..1000 (default 1); solver?: rectangular|true_shape|3d|true_shape_3d (default rectangular); height?: expr (3d: the volume's height, default the width); tip?: bool (3d: components may also lie on their sides); part_in_part?: bool (true shape, default true). Each component's bodies move as one and keep their turn to the plane; a timeline step (arrange_components) moves their placements and lays them out again whenever the design is evaluated. priority?: [u32], body_turns?: [turns or null], body_quantity?: [1..1000 or null] one per picked placement, quantity?: 1..1000 (more than one places copies of it, occurrence.copy, laid out too). Replies the feature, with {moved: [ids], left: [ids]}"),
     // PureCAD: Fusion's Arrange, 2D rectangular.
     CommandSpec::new("solid.arrange", "Arrange", crate::checked!("solid.arrange", arrange)).begins_edit()
         .at("SOLID", "MODIFY")
@@ -1471,18 +1471,32 @@ fn arrange_occurrences(s: &mut Session, p: &Value) -> Result<Value> {
         priorities,
         tip: bool_(p, "tip").unwrap_or(false),
     };
+    // Laid out once here to report what fits; the timeline step lays them out again whenever the
+    // design is evaluated (`FeatureKind::ArrangeComponents`).
     let moves = solidcraft_doc::arrange_groups(&s.doc, &groups, &settings).map_err(|e| bad(cmd, e.to_string()))?;
     let (mut moved, mut left) = (Vec::new(), Vec::new());
-    for (path, m) in paths.iter().zip(moves) {
+    for (path, m) in paths.iter().zip(&moves) {
         let Some(&id) = path.last() else { continue };
-        let Some(m) = m else {
-            left.push(id);
-            continue;
-        };
-        // The move as a row-major 3 by 4 matrix (the document's matrices hold their columns).
-        let flat: Vec<f64> = (0..3).flat_map(|i| (0..4).map(move |j| m.get(j).and_then(|c| c.get(i)).copied().unwrap_or(0.0))).collect();
-        super::component::move_occurrence(s, &serde_json::json!({"occurrence": id, "path": path, "space": "world", "matrix": flat}))?;
-        moved.push(id);
+        if m.is_some() { moved.push(id) } else { left.push(id) }
     }
-    Ok(serde_json::json!({ "moved": moved, "left": left }))
+    let kind = FeatureKind::ArrangeComponents {
+        paths: paths.clone(),
+        plane: plane.clone(),
+        width: width.clone(),
+        length: length.clone(),
+        frame: frame.clone(),
+        spacing: spacing.clone(),
+        height: height.clone(),
+        turns,
+        own_turns: settings.group_turns.clone(),
+        priorities: settings.priorities.iter().map(|&p| u32::try_from(p).unwrap_or(0)).collect(),
+        solver,
+        part_in_part: settings.part_in_part,
+        sheets,
+        tip: settings.tip,
+    };
+    let mut out = add_feature(s, p, kind)?;
+    out["moved"] = serde_json::json!(moved);
+    out["left"] = serde_json::json!(left);
+    Ok(out)
 }

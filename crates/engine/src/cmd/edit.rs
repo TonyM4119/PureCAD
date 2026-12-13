@@ -2044,6 +2044,7 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
         FeatureKind::Extrude { .. }
             | FeatureKind::FrameMember { .. }
             | FeatureKind::CapturePosition { .. }
+            | FeatureKind::ArrangeComponents { .. }
             | FeatureKind::Pattern { .. }
             | FeatureKind::Mirror { .. }
             | FeatureKind::Move { .. }

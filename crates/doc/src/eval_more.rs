@@ -866,6 +866,77 @@ pub fn arrange_groups(doc: &Document, groups: &[Vec<Body>], a: &ArrangeGroups) -
     Ok(out)
 }
 
+/// An Arrange of components as the capture stepper applies it to `doc`'s placements: each
+/// placement's bodies in `state` placed where `doc` has them now, laid out as one group
+/// ([`arrange_groups`]), and the placement's own transform moved by what puts its group there.
+pub(super) fn arrange_components_step(doc: &mut Document, _vals: &BTreeMap<String, Value>, state: &ModelState, kind: &FeatureKind) -> Result<()> {
+    let FeatureKind::ArrangeComponents {
+        paths,
+        plane,
+        width,
+        length,
+        frame,
+        spacing,
+        height,
+        turns,
+        own_turns,
+        priorities,
+        solver,
+        part_in_part,
+        sheets,
+        tip,
+    } = kind
+    else {
+        return Ok(());
+    };
+    let owners = doc.model_body_components(state);
+    let placements = doc.placements();
+    let world_of = |path: &[u64]| -> crate::Mat { placements.iter().find(|(_, p, _)| p.as_slice() == path).map_or(crate::IDENTITY, |(_, _, m)| *m) };
+    let mut groups = Vec::with_capacity(paths.len());
+    for path in paths {
+        let mut bodies = Vec::new();
+        for (comp, p, m) in &placements {
+            if !p.starts_with(path) {
+                continue;
+            }
+            for (b, owner) in state.bodies.iter().zip(&owners) {
+                if owner == comp {
+                    bodies.push(kernel::transform_matrix(&b.body, doc.placed_body_frame(b, m))?);
+                }
+            }
+        }
+        groups.push(bodies);
+    }
+    let settings = ArrangeGroups {
+        plane,
+        width,
+        length,
+        frame,
+        spacing,
+        height: height.as_ref(),
+        turns: *turns,
+        solver: *solver,
+        part_in_part: *part_in_part,
+        sheets: *sheets,
+        group_turns: own_turns.clone(),
+        priorities: priorities.iter().map(|&p| i32::try_from(p).unwrap_or(i32::MAX)).collect(),
+        tip: *tip,
+    };
+    let moves = arrange_groups(doc, &groups, &settings)?;
+    for (path, m) in paths.iter().zip(moves) {
+        let (Some(m), Some((&id, prefix))) = (m, path.split_last()) else { continue };
+        // The placement's new own transform: its parent's world, undone, after the move.
+        let parent = world_of(prefix);
+        let Some(undo) = crate::mat_inverse(&parent) else { continue };
+        let next = crate::mat_mul(&undo, &crate::mat_mul(&m, &world_of(path)));
+        let parent_component = prefix.last().and_then(|p| doc.occurrences.iter().find(|o| o.id == *p)).map_or(0, |o| o.component);
+        if let Some(o) = doc.occurrences.iter_mut().find(|o| o.id == id && o.parent == parent_component) {
+            o.transform = next;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn rib_tools(vals: &BTreeMap<String, Value>, st: &ModelState, f: &Feature, at: Option<&crate::Mat>) -> Result<Vec<Traced>> {
     let FeatureKind::Rib { sketch, curves, thickness, depth, flip, web, normal, extend, whole_curves, symmetric } = &f.kind else {
         return Err(DocError::Invalid(format!("{} is not a rib", f.name)));

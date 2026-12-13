@@ -15390,6 +15390,63 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             }
             d
         }
+        FeatureKind::ArrangeComponents {
+            paths,
+            width: w,
+            length: l,
+            frame: fr,
+            spacing: sp,
+            height: hi,
+            turns: t,
+            own_turns,
+            priorities,
+            solver: so,
+            part_in_part: pp,
+            sheets: n,
+            tip: ti,
+            ..
+        } => {
+            // The same Arrange window, its parts the placements it arranges.
+            let mut d = start("solid.arrange")?;
+            let turn_index = |t: &solidcraft_engine::doc::ArrangeTurns| match t {
+                solidcraft_engine::doc::ArrangeTurns::All => 0,
+                solidcraft_engine::doc::ArrangeTurns::None => 1,
+                solidcraft_engine::doc::ArrangeTurns::HalfOnly => 2,
+                solidcraft_engine::doc::ArrangeTurns::QuarterOnly => 3,
+            };
+            if let Some(inp) = d.inputs.first_mut() {
+                inp.items = paths.iter().map(|path| Sel::Occurrence { path: path.clone() }).collect();
+            }
+            if let Kind::Arrange { turns, rows, on, width, length, sheets, frame, spacing, solver, part_in_part, height, tip, .. } = &mut d.kind {
+                (*width, *length, *frame, *spacing) = (w.to_string(), l.to_string(), fr.to_string(), sp.to_string());
+                if let Some(h) = hi {
+                    *height = h.to_string();
+                }
+                *sheets = n.to_string();
+                *on = 1;
+                *turns = turn_index(t);
+                *solver = match so {
+                    solidcraft_engine::doc::ArrangeSolver::Rectangular => 0,
+                    solidcraft_engine::doc::ArrangeSolver::TrueShape => 1,
+                    solidcraft_engine::doc::ArrangeSolver::Box3d => 2,
+                    solidcraft_engine::doc::ArrangeSolver::TrueShape3d => 3,
+                };
+                (*part_in_part, *tip) = (*pp, *ti);
+                *rows = paths
+                    .iter()
+                    .enumerate()
+                    .map(|(k, _)| ArrangeRow {
+                        id: format!("arrange_row_{k}"),
+                        body: String::new(),
+                        quantity: String::new(),
+                        turns: own_turns.get(k).copied().flatten().as_ref().map_or(0, |t| turn_index(t) + 1),
+                        priority: priorities.get(k).filter(|p| **p > 0).map(ToString::to_string).unwrap_or_default(),
+                        filler: false,
+                    })
+                    .collect();
+            }
+            d
+        }
         kind @ FeatureKind::Move { bodies, copy_frames, .. } => {
             let mut d = start("solid.move")?;
             // Move stores distances in the first body's frame, which can differ from the

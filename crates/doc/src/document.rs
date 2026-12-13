@@ -2784,6 +2784,42 @@ pub enum FeatureKind {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         tip: bool,
     },
+    /// PureCAD's Arrange of components: the placements at `paths` laid out as Arrange lays out
+    /// bodies (each component's bodies as one, keeping its turn to the plane), on sheets on `plane`
+    /// or in a volume on it. Worked out again from the components' bodies whenever the design is
+    /// evaluated, as a Capture Position step: it moves the placements, not the bodies.
+    ArrangeComponents {
+        /// Each placement, a path of occurrence ids from the top.
+        paths: Vec<Vec<u64>>,
+        plane: PlaneRef,
+        #[walk(length = "Sheet width")]
+        width: Expr,
+        #[walk(length = "Sheet length")]
+        length: Expr,
+        #[walk(length = "Frame width")]
+        frame: Expr,
+        #[walk(length = "Object spacing")]
+        spacing: Expr,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[walk(length = "Volume height")]
+        height: Option<Expr>,
+        #[serde(default, skip_serializing_if = "ArrangeTurns::is_default")]
+        turns: ArrangeTurns,
+        /// Each placement's own turns (none: `turns`).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        own_turns: Vec<Option<ArrangeTurns>>,
+        /// Each placement's priority (higher goes first).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        priorities: Vec<u32>,
+        #[serde(default, skip_serializing_if = "ArrangeSolver::is_default")]
+        solver: ArrangeSolver,
+        #[serde(default = "yes", skip_serializing_if = "is_yes")]
+        part_in_part: bool,
+        #[serde(default = "one_sheet", skip_serializing_if = "is_one_sheet")]
+        sheets: u32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        tip: bool,
+    },
     /// A cell grid (#14044): the cells of one shape that fill the closed profiles of a sketch (an
     /// outer loop is the field, a loop inside it a keep-out), cut from the targets `depth` deep
     /// (or through all) along the sketch normal, or with `mode: raised` standing `depth` high
@@ -5783,6 +5819,7 @@ impl FeatureKind {
             FeatureKind::ReplaceFace { .. } => "ReplaceFaceFeature",
             FeatureKind::Align { .. } => "AlignFeature",
             FeatureKind::Arrange { .. } => "ArrangeFeature",
+            FeatureKind::ArrangeComponents { .. } => "ArrangeComponentsFeature",
             FeatureKind::Remove { .. } => "RemoveFeature",
             FeatureKind::Patch { .. } => "PatchFeature",
             FeatureKind::SurfaceExtrude { .. } => "SurfaceExtrudeFeature",
@@ -5868,6 +5905,7 @@ impl FeatureKind {
             FeatureKind::ReplaceFace { .. } => "replace_face",
             FeatureKind::Align { .. } => "align",
             FeatureKind::Arrange { .. } => "arrange",
+            FeatureKind::ArrangeComponents { .. } => "arrange_components",
             FeatureKind::Coil { .. } => "coil",
             FeatureKind::CellGrid { .. } => "cell_grid",
             FeatureKind::TabSlot { .. } => "tab_slot",
@@ -6132,7 +6170,7 @@ impl FeatureKind {
             FeatureKind::Rib { .. } => DefaultFeatureKind::Web,
             FeatureKind::ReplaceFace { .. } => DefaultFeatureKind::ReplaceFace,
             FeatureKind::Align { .. } => DefaultFeatureKind::Align,
-            FeatureKind::Arrange { .. } => DefaultFeatureKind::Arrange,
+            FeatureKind::Arrange { .. } | FeatureKind::ArrangeComponents { .. } => DefaultFeatureKind::Arrange,
             FeatureKind::Remove { .. } => DefaultFeatureKind::Remove,
             FeatureKind::Patch { .. } => DefaultFeatureKind::Patch,
             FeatureKind::SurfaceExtrude { .. } => DefaultFeatureKind::SurfaceExtrude,

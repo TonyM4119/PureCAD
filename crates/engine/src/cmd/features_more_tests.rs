@@ -8209,8 +8209,8 @@ fn arrange_3d_stacks_parts_in_a_volume() {
     }
 }
 
-/// Arrange Components moves whole components: each one's placement goes onto the sheet, its body
-/// standing on the plane inside the frame, the two apart.
+/// Arrange Components moves whole components through a timeline step: each one's placement goes
+/// onto the sheet, its body standing on the plane inside the frame, the two apart.
 #[test]
 fn arrange_components_moves_their_placements_onto_the_sheet() {
     let mut s = Session::default();
@@ -8223,6 +8223,10 @@ fn arrange_components_moves_their_placements_onto_the_sheet() {
     }
     let out = run(&mut s, "occurrence.arrange", json!({"occurrences": occ, "width": 100, "length": 80, "frame": 5, "spacing": 3, "turns": "none"}));
     assert_eq!(out["moved"].as_array().map(Vec::len), Some(2), "{out}");
+    assert!(
+        s.doc.features.iter().any(|f| matches!(f.kind, solidcraft_doc::FeatureKind::ArrangeComponents { .. })),
+        "the arrangement is a timeline step, worked out again on every evaluation"
+    );
     let world = s.world_state().unwrap();
     let boxes: Vec<_> = occ
         .iter()

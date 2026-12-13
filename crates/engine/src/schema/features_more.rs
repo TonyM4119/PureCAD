@@ -545,6 +545,9 @@ pub struct ArrangeOccurrencesParams {
 /// What Arrange Components returns.
 #[derive(Debug, serde::Serialize, JsonSchema)]
 pub struct ArrangeOccurrencesResult {
+    /// The new Arrange step, as a feature command replies.
+    #[serde(flatten)]
+    pub feature: crate::schema::features::FeatureResult,
     /// The occurrences moved.
     pub moved: Vec<u64>,
     /// The occurrences that fit nowhere and stayed where they are.

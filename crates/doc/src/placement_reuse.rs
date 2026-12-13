@@ -1011,7 +1011,7 @@ pub(super) fn placement_local_feature(doc: &Document, f: &Feature, before: &Mode
         // Holds what a newer version wrote; this one cannot tell what it reads.
         FeatureKind::NewerFileFeature { .. } => false,
         // Records the occurrences' placements: it reads them by definition.
-        FeatureKind::CapturePosition { .. } => false,
+        FeatureKind::CapturePosition { .. } | FeatureKind::ArrangeComponents { .. } => false,
         // Not classified yet: their inputs have not been checked against the rule above. Give a kind
         // its own arm, with a test, once every input it reads is known to be in its component. There
         // is no catch-all on purpose: a new kind cannot compile until it is placed in one of these.
