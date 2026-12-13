@@ -27976,8 +27976,8 @@ mod model_cache;
 mod more;
 pub use cable_body::{installation_now, solved_shape, swept_cable_body};
 pub use model_cache::{PendingChecks, SavedModel};
-pub use more::{ArrangeGroups, arrange_groups};
 pub use more::align_motion;
+pub use more::{ArrangeGroups, arrange_groups};
 #[path = "eval_ancestry.rs"]
 mod ancestry;
 #[path = "eval_cell_grid.rs"]
