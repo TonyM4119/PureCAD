@@ -101,14 +101,14 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("drawing_align_views")
         .contract(&ARRANGE_OCCURRENCES_CONTRACT)
         .output(output_schema_for::<ArrangeOccurrencesResult>)
-        .params("occurrences?: [id or name] (top-level placements) | paths?: [[occurrence ids]] (exact placements); width, length: each sheet's size along the plane's x and y (expr); plane?: as solid.arrange (default XY); frame?, spacing?: expr (default 0); turns?: all|none|half_only|quarter_only (default all); sheets?: 1..1000 (default 1); solver?: rectangular|true_shape|3d (default rectangular); height?: expr (3d: the volume's height, default the width); part_in_part?: bool (true shape, default true). Each component's bodies move as one and keep their turn to the plane; their placements are moved (occurrence.move), so the layout is not kept as a feature. Replies {moved: [ids], left: [ids]}"),
+        .params("occurrences?: [id or name] (top-level placements) | paths?: [[occurrence ids]] (exact placements); width, length: each sheet's size along the plane's x and y (expr); plane?: as solid.arrange (default XY); frame?, spacing?: expr (default 0); turns?: all|none|half_only|quarter_only (default all); sheets?: 1..1000 (default 1); solver?: rectangular|true_shape|3d|true_shape_3d (default rectangular); height?: expr (3d: the volume's height, default the width); tip?: bool (3d: components may also lie on their sides); part_in_part?: bool (true shape, default true). Each component's bodies move as one and keep their turn to the plane; their placements are moved (occurrence.move), so the layout is not kept as a feature. priority?: [u32], body_turns?: [turns or null], body_quantity?: [1..1000 or null] one per picked placement, quantity?: 1..1000 (more than one places copies of it, occurrence.copy, laid out too). Replies {moved: [ids], left: [ids]}"),
     // PureCAD: Fusion's Arrange, 2D rectangular.
     CommandSpec::new("solid.arrange", "Arrange", crate::checked!("solid.arrange", arrange)).begins_edit()
         .at("SOLID", "MODIFY")
         .icon("drawing_align_views")
         .contract(&ARRANGE_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params("bodies: [names]; width, length: the sheet's size along the plane's x and y (expr); plane?: XY|XZ|YZ|construction plane|{origin, normal} (default XY); frame?: expr (clear round each sheet's edge, default 0); spacing?: expr (clear between parts, default 0); clearance?: expr (height above the plane, default 0); turns?: all|none|half_only|quarter_only (default all); sheets?: 1..1000 (default 1; more sheets lie side by side along the plane's x); down?: [[x,y,z] on the flat face that lies on the plane, or null to keep the body's turn], one per body; priority?: [u32] one per body (higher first); body_turns?: [turns or null] one per body; quantity?: 1..1000 (how many of each body, default 1); body_quantity?: [1..1000 or null] one per body; filler?: [bool] one per body (a filler fills the room left with as many as fit; its quantity is ignored); envelopes?: [{face: [x,y,z]} | {sketch, profiles?}] (flat faces or closed sketch profiles to pack onto, in order, in place of the plane's sheets); solver?: rectangular|true_shape|3d (default rectangular: parts packed by their boxes; true_shape: by their outlines; 3d: boxes stacked in a volume width by length by height on the plane); height?: expr (3d: the volume's height, default the width); part_in_part?: bool (true shape: a part may sit in another's hole, default true); copies?: bool (leave the bodies and lay out copies); face_up?: bool (a body's `down` face faces up instead); flip?: bool (sheets on the plane's other side); grain?: angle expr (the sheets' x turned about the normal); partial?: bool (default true: what fits no sheet stays where it is, with a warning; false: fail)."),
+        .params("bodies: [names]; width, length: the sheet's size along the plane's x and y (expr); plane?: XY|XZ|YZ|construction plane|{origin, normal} (default XY); frame?: expr (clear round each sheet's edge, default 0); spacing?: expr (clear between parts, default 0); clearance?: expr (height above the plane, default 0); turns?: all|none|half_only|quarter_only (default all); sheets?: 1..1000 (default 1; more sheets lie side by side along the plane's x); down?: [[x,y,z] on the flat face that lies on the plane, or null to keep the body's turn], one per body; priority?: [u32] one per body (higher first); body_turns?: [turns or null] one per body; quantity?: 1..1000 (how many of each body, default 1); body_quantity?: [1..1000 or null] one per body; filler?: [bool] one per body (a filler fills the room left with as many as fit; its quantity is ignored); envelopes?: [{face: [x,y,z]} | {sketch, profiles?}] (flat faces or closed sketch profiles to pack onto, in order, in place of the plane's sheets); solver?: rectangular|true_shape|3d|true_shape_3d (default rectangular: parts packed by their boxes; true_shape: by their outlines; 3d: boxes stacked in a volume width by length by height on the plane; true_shape_3d: outlines in plan stacked by height in that volume); height?: expr (3d: the volume's height, default the width); tip?: bool (3d: parts may also lie on their sides); part_in_part?: bool (true shape: a part may sit in another's hole, default true); copies?: bool (leave the bodies and lay out copies); face_up?: bool (a body's `down` face faces up instead); flip?: bool (sheets on the plane's other side); grain?: angle expr (the sheets' x turned about the normal); partial?: bool (default true: what fits no sheet stays where it is, with a warning; false: fail)."),
 ];
 
 fn coil(s: &mut Session, p: &Value) -> Result<Value> {
@@ -963,7 +963,8 @@ fn arrange(s: &mut Session, p: &Value) -> Result<Value> {
         None | Some("rectangular") => solidcraft_doc::ArrangeSolver::Rectangular,
         Some("true_shape") => solidcraft_doc::ArrangeSolver::TrueShape,
         Some("3d") => solidcraft_doc::ArrangeSolver::Box3d,
-        Some(_) => return Err(bad(cmd, "`solver` must be rectangular, true_shape or 3d")),
+        Some("true_shape_3d") => solidcraft_doc::ArrangeSolver::TrueShape3d,
+        Some(_) => return Err(bad(cmd, "`solver` must be rectangular, true_shape, 3d or true_shape_3d")),
     };
     let quantity = match p.get("quantity") {
         None | Some(Value::Null) => 1,
@@ -1041,6 +1042,7 @@ fn arrange(s: &mut Session, p: &Value) -> Result<Value> {
             solver,
             part_in_part: flag("part_in_part", true),
             height,
+            tip: flag("tip", false),
         },
     )
 }
@@ -1382,6 +1384,37 @@ fn arrange_occurrences(s: &mut Session, p: &Value) -> Result<Value> {
     if paths.len() > 1000 {
         return Err(bad(cmd, "at most 1000 components"));
     }
+    // Per picked placement: its priority, turns and how many (the rest are copies of it).
+    let n = paths.len();
+    let priority: Vec<u32> = per_body(cmd, p, "priority", n, 0, |v| v.as_u64().and_then(|x| u32::try_from(x).ok()))?;
+    let own_turns: Vec<Option<solidcraft_doc::ArrangeTurns>> = per_body(cmd, p, "body_turns", n, None, |v| arrange_turns(v).map(Some))?;
+    let count = |v: &Value| v.as_u64().and_then(|x| u32::try_from(x).ok()).filter(|x| (1..=1000).contains(x));
+    let own_quantity: Vec<Option<u32>> = per_body(cmd, p, "body_quantity", n, None, |v| count(v).map(Some))?;
+    let quantity = match p.get("quantity") {
+        None | Some(Value::Null) => 1,
+        Some(v) => count(v).ok_or_else(|| bad(cmd, "`quantity` must be 1 to 1000"))?,
+    };
+    let mut group_turns = own_turns.clone();
+    let mut priorities: Vec<i32> = priority.iter().map(|&x| i32::try_from(x).unwrap_or(i32::MAX)).collect();
+    for k in 0..n {
+        let Some(path) = paths.get(k).cloned() else { continue };
+        let Some(&id) = path.last() else { continue };
+        let wanted = own_quantity.get(k).copied().flatten().unwrap_or(quantity);
+        for _ in 1..wanted {
+            let copy = super::component::copy_occurrence(s, &serde_json::json!({"occurrence": id, "path": path}))?;
+            let Some(new) = copy.get("occurrence").and_then(Value::as_u64) else { continue };
+            let mut copied = path.clone();
+            if let Some(last) = copied.last_mut() {
+                *last = new;
+            }
+            paths.push(copied);
+            group_turns.push(own_turns.get(k).copied().flatten());
+            priorities.push(priorities.get(k).copied().unwrap_or(0));
+        }
+    }
+    if paths.len() > 1000 {
+        return Err(bad(cmd, "at most 1000 components, copies included"));
+    }
     let world = s.world_state()?;
     let mut groups = Vec::with_capacity(paths.len());
     for path in &paths {
@@ -1414,7 +1447,8 @@ fn arrange_occurrences(s: &mut Session, p: &Value) -> Result<Value> {
         None | Some("rectangular") => solidcraft_doc::ArrangeSolver::Rectangular,
         Some("true_shape") => solidcraft_doc::ArrangeSolver::TrueShape,
         Some("3d") => solidcraft_doc::ArrangeSolver::Box3d,
-        Some(_) => return Err(bad(cmd, "`solver` must be rectangular, true_shape or 3d")),
+        Some("true_shape_3d") => solidcraft_doc::ArrangeSolver::TrueShape3d,
+        Some(_) => return Err(bad(cmd, "`solver` must be rectangular, true_shape, 3d or true_shape_3d")),
     };
     let sheets = match p.get("sheets") {
         None | Some(Value::Null) => 1,
@@ -1433,6 +1467,9 @@ fn arrange_occurrences(s: &mut Session, p: &Value) -> Result<Value> {
         solver,
         part_in_part: bool_(p, "part_in_part").unwrap_or(true),
         sheets,
+        group_turns,
+        priorities,
+        tip: bool_(p, "tip").unwrap_or(false),
     };
     let moves = solidcraft_doc::arrange_groups(&s.doc, &groups, &settings).map_err(|e| bad(cmd, e.to_string()))?;
     let (mut moved, mut left) = (Vec::new(), Vec::new());

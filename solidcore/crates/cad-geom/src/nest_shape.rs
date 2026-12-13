@@ -464,6 +464,184 @@ pub fn nest_shapes(parts: &[ShapePart], sheet: &ShapeSheet) -> Result<Nest, Inva
     Ok(nest)
 }
 
+/// The 3D true-shape arrangement: parts packed in a volume by their outline in plan and their
+/// height, stacked where they fit (each part fills its outline from its base to its top). A
+/// placement goes at the lowest height where its outline fits clear of every part it would share
+/// heights with (the spacing kept in height too), then lowest and leftmost on the floor plan.
+/// Returns the placements as [`nest_shapes`] does, with each one's height above the floor.
+pub fn nest_shapes_3d(
+    parts: &[ShapePart],
+    heights: &[f64],
+    sheet: &ShapeSheet,
+    height: f64,
+) -> Result<crate::nest_box::BoxNest, Invalid> {
+    if heights.len() != parts.len() || !heights.iter().all(|h| h.is_finite() && *h > 0.0) {
+        return Err(Invalid("every part needs a positive height"));
+    }
+    if !(height.is_finite() && height > 0.0) {
+        return Err(Invalid("the volume's height must be finite and positive"));
+    }
+    // The sheet is checked as the flat solver checks it.
+    nest_shapes(&[], sheet)?;
+    let (lo, hi) = bounds(sheet.rings.iter()).ok_or(Invalid("the sheet has no outline"))?;
+    let (sw, sh) = (hi[0] - lo[0], hi[1] - lo[1]);
+    let long = sw.max(sh);
+    let smallest = parts
+        .iter()
+        .filter_map(|p| bounds(p.regions.iter().flatten()))
+        .map(|(a, b)| (b[0] - a[0]).max(b[1] - a[1]))
+        .filter(|d| *d > 0.0)
+        .fold(f64::INFINITY, f64::min);
+    // Coarser than the flat solver: the volume is searched at every height a part could rest at.
+    let c = (long / (MIN_CELLS / 2.0))
+        .min(smallest / 6.0)
+        .max(long / (MAX_CELLS / 2.0));
+    let (gw, gh) = ((sw / c).floor() as usize, (sh / c).floor() as usize);
+    if gw == 0 || gh == 0 {
+        return Err(Invalid("the sheet is too small"));
+    }
+    let blank = {
+        let mut inside = Grid::new(gw, gh);
+        fill(&mut inside, &sheet.rings, lo, c);
+        let mut blocked = Grid::new(gw, gh);
+        draw_edges(&mut blocked, &sheet.rings, lo, c);
+        for j in 0..gh {
+            for i in 0..gw {
+                if !inside.get(i, j) {
+                    blocked.set(i, j);
+                }
+            }
+        }
+        let frame = (sheet.frame / c).ceil() as usize;
+        let mut grown = Grid::new(gw, gh);
+        grown.stamp(&blocked.grown(frame), -(frame as isize), -(frame as isize));
+        grown
+    };
+    let gap = (sheet.spacing / c).ceil() as usize;
+    let masks: Vec<Vec<Mask>> = parts
+        .iter()
+        .map(|p| {
+            p.turns
+                .quarters()
+                .iter()
+                .filter_map(|&q| mask(p, q, c, gap, sheet.part_in_part))
+                .collect()
+        })
+        .collect();
+    let flat_masks: Vec<&Mask> = masks.iter().flatten().collect();
+    let volume = |p: (usize, &ShapePart)| {
+        p.1.regions
+            .iter()
+            .map(|r| r.iter().map(|ring| area2(ring)).sum::<f64>().abs())
+            .sum::<f64>()
+            * heights.get(p.0).copied().unwrap_or(0.0)
+    };
+    let mut order: Vec<usize> = (0..parts.len()).collect();
+    order.sort_by(|&a, &b| {
+        let key = |i: usize| {
+            parts
+                .get(i)
+                .map_or((i32::MIN, 0.0), |p| (p.priority, volume((i, p))))
+        };
+        let (ka, kb) = (key(a), key(b));
+        kb.0.cmp(&ka.0).then(kb.1.total_cmp(&ka.1)).then(a.cmp(&b))
+    });
+    // Each volume: its placed parts as (bottom, top, block mask, cell x, cell y).
+    type Placed = (f64, f64, usize, usize, usize);
+    let mut volumes: Vec<Vec<Placed>> = Vec::new();
+    let mut nest = crate::nest_box::BoxNest::default();
+    let (floor, ceiling) = (sheet.frame, height - sheet.frame);
+    for k in order {
+        let (Some(options), Some(&ph)) = (masks.get(k), heights.get(k)) else {
+            continue;
+        };
+        // The lowest place in a volume: candidate heights are the floor and every part's top.
+        let place = |placed: &[Placed]| -> Option<(f64, usize, usize, usize)> {
+            let mut zs: Vec<f64> = std::iter::once(floor)
+                .chain(placed.iter().map(|p| p.1 + sheet.spacing))
+                .filter(|z| *z + ph <= ceiling + 1e-9)
+                .collect();
+            zs.sort_by(f64::total_cmp);
+            zs.dedup();
+            for z in zs {
+                // The floor plan at this height: the sheet's blocked cells and every part whose
+                // heights come within the spacing of this one's.
+                let mut g = blank.clone();
+                for &(b, t, m, px, py) in placed {
+                    if b < z + ph + sheet.spacing - 1e-9 && z < t + sheet.spacing - 1e-9 {
+                        if let Some(mk) = flat_masks.get(m) {
+                            let pad = (mk.block.w - mk.cover.w) / 2;
+                            g.stamp(
+                                &mk.block,
+                                px as isize - pad as isize,
+                                py as isize - pad as isize,
+                            );
+                        }
+                    }
+                }
+                let mut best: Option<(usize, usize, usize)> = None;
+                for (t, m) in options.iter().enumerate() {
+                    if m.cover.w > g.w || m.cover.h > g.h {
+                        continue;
+                    }
+                    'rows: for py in 0..=g.h - m.cover.h {
+                        if best.is_some_and(|(by, _, _)| py > by) {
+                            break;
+                        }
+                        for px in 0..=g.w - m.cover.w {
+                            if best.is_some_and(|(by, bx, _)| py == by && px >= bx) {
+                                break 'rows;
+                            }
+                            if g.fits(&m.cover, px, py) {
+                                best = Some((py, px, t));
+                                break 'rows;
+                            }
+                        }
+                    }
+                }
+                if let Some((py, px, t)) = best {
+                    return Some((z, py, px, t));
+                }
+            }
+            None
+        };
+        let mut spot = volumes
+            .iter()
+            .enumerate()
+            .find_map(|(n, v)| place(v).map(|s| (n, s)));
+        if spot.is_none() && volumes.len() < sheet.max_sheets {
+            if let Some(s) = place(&[]) {
+                volumes.push(Vec::new());
+                spot = Some((volumes.len() - 1, s));
+            }
+        }
+        let Some((n, (z, py, px, t))) = spot else {
+            nest.left.push(k);
+            continue;
+        };
+        let Some(m) = options.get(t) else { continue };
+        // The mask's index over every part's masks, in order, for the stamp above.
+        let flat: usize = masks.iter().take(k).map(Vec::len).sum::<usize>() + t;
+        if let Some(v) = volumes.get_mut(n) {
+            v.push((z, z + ph, flat, px, py));
+        }
+        nest.placed.push(crate::nest_box::BoxPlacement {
+            at: Placement {
+                part: k,
+                sheet: n,
+                x: lo[0] + px as f64 * c - m.corner[0],
+                y: lo[1] + py as f64 * c - m.corner[1],
+                quarters: m.quarters,
+            },
+            z,
+            tip: 0,
+        });
+    }
+    nest.left.sort_unstable();
+    nest.volumes = volumes.len();
+    Ok(nest)
+}
+
 /// The convex hull of `points`, counter-clockwise (an outline for a part's curved face, which
 /// covers wherever the face reaches between its edges). Fewer than three distinct points give
 /// those points.

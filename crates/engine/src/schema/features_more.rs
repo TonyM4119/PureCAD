@@ -519,9 +519,27 @@ pub struct ArrangeOccurrencesParams {
     #[serde(default)]
     #[schemars(with = "Option<LengthExpr>")]
     pub height: Option<Value>,
+    /// With the 3D solver, parts may also lie on their sides. Default false.
+    #[serde(default)]
+    pub tip: Option<bool>,
     /// With the true-shape solver, a component may sit in another's hole. Default true.
     #[serde(default)]
     pub part_in_part: Option<bool>,
+    /// For each picked placement, its priority (higher first). Default: all 0.
+    #[serde(default)]
+    #[schemars(with = "Option<Vec<u32>>")]
+    pub priority: Option<Value>,
+    /// For each picked placement, its own turns, or null for `turns`.
+    #[serde(default)]
+    #[schemars(with = "Option<Vec<Option<ArrangeTurnsParam>>>")]
+    pub body_turns: Option<Value>,
+    /// For each picked placement, how many (the rest are copies), or null for `quantity`.
+    #[serde(default)]
+    #[schemars(with = "Option<Vec<Option<u32>>>")]
+    pub body_quantity: Option<Value>,
+    /// How many of each, 1 to 1000. Default 1.
+    #[serde(default)]
+    pub quantity: Option<u32>,
 }
 
 /// What Arrange Components returns.
@@ -610,6 +628,9 @@ pub struct ArrangeParams {
     #[serde(default)]
     #[schemars(with = "Option<LengthExpr>")]
     pub height: Option<Value>,
+    /// With the 3D solver, parts may also lie on their sides. Default false.
+    #[serde(default)]
+    pub tip: Option<bool>,
     /// With the true-shape solver, a part may sit in another part's hole. Default true.
     #[serde(default)]
     pub part_in_part: Option<bool>,

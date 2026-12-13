@@ -193,7 +193,17 @@ pub(crate) const ARRANGE_PAGES: [&str; 2] = ["Objects", "Envelopes"];
 /// What a face a body was picked by does.
 pub(crate) const ARRANGE_FACE: [&str; 2] = ["Face Up", "Face Down"];
 /// Arrange's solvers: by the parts' boxes or by their outlines.
-pub(crate) const ARRANGE_SOLVERS: [&str; 3] = ["2D Rectangular", "2D True Shape", "3D Arrange"];
+pub(crate) const ARRANGE_SOLVERS: [&str; 4] = ["2D Rectangular", "2D True Shape", "3D Arrange", "3D True Shape"];
+
+/// Arrange's solver as its command names it, by its place in [`ARRANGE_SOLVERS`].
+pub(crate) fn arrange_solver_key(solver: usize) -> &'static str {
+    match solver {
+        1 => "true_shape",
+        2 => "3d",
+        3 => "true_shape_3d",
+        _ => "rectangular",
+    }
+}
 /// Arrange's pick boxes, each shown on its own page.
 pub(crate) const ARRANGE_OBJECTS: &str = "Objects";
 pub(crate) const ARRANGE_ON: &str = "Arrange On";
@@ -228,6 +238,23 @@ pub(crate) fn arrange_picks(items: &[Sel]) -> Vec<(String, Option<Vec3>)> {
         };
         if !out.iter().any(|(b, _)| *b == body) {
             out.push((body, at));
+        }
+    }
+    out
+}
+/// Each picked part once, in pick order, as the parts table keys its rows: a body by its name, a
+/// component placement as `occ:` and its path.
+pub(crate) fn arrange_keys(items: &[Sel]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for item in items {
+        let key = match item {
+            Sel::Body { name } => name.clone(),
+            Sel::Face { body, .. } => body.clone(),
+            Sel::Occurrence { path } if !path.is_empty() => format!("occ:{}", path.iter().map(u64::to_string).collect::<Vec<_>>().join("/")),
+            _ => continue,
+        };
+        if !out.contains(&key) {
+            out.push(key);
         }
     }
     out
@@ -523,6 +550,8 @@ crate::dialog_descriptor::dialog_descriptors! {
                 on: usize,
                 /// The 3D solver's volume height.
                 height: String,
+                /// With the 3D solver, parts may lie on their sides.
+                tip: bool,
                 width: String,
                 length: String,
                 sheets: String,
@@ -1752,6 +1781,7 @@ impl Dialog {
                         face: 1,
                         on: 0,
                         height: length_default(s, w),
+                        tip: false,
                         width: length_default(s, w),
                         length: length_default(s, l),
                         sheets: "1".into(),
@@ -7174,6 +7204,10 @@ const TOOL_LIBRARY_SIZE: crate::card_resize::CardSize =
 const CAM_FORM_SIZE: crate::card_resize::CardSize =
     crate::card_resize::CardSize { width: "sc_cam_form_width", height: "sc_cam_form_height", handle: "cam_form" };
 
+/// Where PureCAD's Arrange card keeps the size it was dragged to.
+const ARRANGE_SIZE: crate::card_resize::CardSize =
+    crate::card_resize::CardSize { width: "sc_arrange_width", height: "sc_arrange_height", handle: "arrange" };
+
 /// PureCAD's setup and operation cards: tabbed, so wider than a card, and resizable.
 /// Where a PureCAD CAM card keeps the place it was moved to: the setup's, the operations' (one
 /// for all of them) and the Tool Library's.
@@ -7202,6 +7236,9 @@ pub(crate) fn card_width(d: &Dialog) -> f32 {
     } else if cam_form(d) {
         // The Setup, Stock and Post Process tabs (an operation's five) whole on one row.
         t.form_card_width * 1.4
+    } else if matches!(d.kind, Kind::Arrange { .. }) {
+        // PureCAD: Arrange as wide as Fusion's, the parts table's five columns readable.
+        t.form_card_width * 1.9
     } else if matches!(d.kind, Kind::Weld(_)) {
         t.form_card_width + 2.0 * (t.space_24 + t.space_16)
     } else if matches!(d.kind, Kind::Frame(_)) {
@@ -7465,6 +7502,8 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
         Some(TOOL_LIBRARY_SIZE)
     } else if cam_form(&d) {
         Some(CAM_FORM_SIZE)
+    } else if matches!(d.kind, Kind::Arrange { .. }) {
+        Some(ARRANGE_SIZE)
     } else {
         matches!(d.kind, Kind::Motion(crate::dialogs_motion::Mo::Configurations { .. })).then_some(CONFIGURATIONS_SIZE)
     };
@@ -11112,6 +11151,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             solver,
             part_in_part,
             height,
+            tip,
             ..
         } => {
             need(0, "objects")?;
@@ -11127,12 +11167,36 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                 if placements.len() != sels(d, 0).len() {
                     return Err("arrange either components or bodies, not both".into());
                 }
+                let count = |t: &str, what: &str| -> Result<Option<u32>, String> {
+                    let t = t.trim();
+                    if t.is_empty() {
+                        return Ok(None);
+                    }
+                    t.parse::<u32>().ok().filter(|n| (1..=1000).contains(n)).map(Some).ok_or_else(|| format!("enter a {what} of 1 to 1000"))
+                };
+                let (mut body_quantity, mut body_turns, mut priority) = (Vec::new(), Vec::new(), Vec::new());
+                for k in 0..placements.len() {
+                    let row = rows.get(k);
+                    body_quantity.push(json!(match row {
+                        Some(r) => count(&r.quantity, "quantity")?,
+                        None => None,
+                    }));
+                    body_turns.push(json!(row.and_then(|r| r.turns.checked_sub(1)).and_then(|t| ARRANGE_TURN_KEYS.get(t).copied())));
+                    let p = row
+                        .map(|r| r.priority.trim())
+                        .filter(|t| !t.is_empty())
+                        .map(|t| t.parse::<u32>().map_err(|_| "enter a priority of 0 or more"))
+                        .transpose()?;
+                    priority.push(p.unwrap_or(0));
+                }
                 let mut p = json!({
                     "paths": placements, "width": width, "length": length, "frame": frame, "spacing": spacing,
+                    "body_quantity": body_quantity, "body_turns": body_turns, "priority": priority,
+                    "quantity": count(quantity, "quantity")?.unwrap_or(1),
                     "turns": ARRANGE_TURN_KEYS.get(*turns).copied().unwrap_or("all"),
-                    "solver": match *solver { 1 => "true_shape", 2 => "3d", _ => "rectangular" }, "part_in_part": part_in_part,
+                    "solver": arrange_solver_key(*solver), "part_in_part": part_in_part, "tip": *solver == 2 && *tip,
                 });
-                if *solver == 2 && !height.trim().is_empty() {
+                if *solver >= 2 && !height.trim().is_empty() {
                     p["height"] = json!(height);
                 }
                 if let Some(plane) = sels(d, 1).first() {
@@ -11177,9 +11241,9 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
                 "turns": ARRANGE_TURN_KEYS.get(*turns).copied().unwrap_or("all"),
                 "sheets": sheets, "quantity": quantity, "copies": copies, "face_up": *face == 0,
                 "flip": flip, "partial": partial,
-                "solver": match *solver { 1 => "true_shape", 2 => "3d", _ => "rectangular" }, "part_in_part": part_in_part,
+                "solver": arrange_solver_key(*solver), "part_in_part": part_in_part, "tip": *solver == 2 && *tip,
             });
-            let three_d = *solver == 2;
+            let three_d = *solver >= 2;
             if three_d && !height.trim().is_empty() {
                 p["height"] = json!(height);
             }
@@ -11936,8 +12000,9 @@ fn feature_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, 
             if cmd == "solid.pattern.rectangular" && !pattern_extra_applies(d, k) {
                 continue;
             }
-            // The coil's size choice and height are put in the parameters by the command's own rows.
-            if k == "size_by" || k == "coil_height" || k == "height_measure" {
+            // The coil's size choice and height are put in the parameters by the command's own rows;
+            // Arrange's component names are for its parts table only.
+            if k == "size_by" || k == "coil_height" || k == "height_measure" || k == "arrange_labels" {
                 continue;
             }
             // The Component name goes with New Component only (`dialogs_new_component::apply`).
@@ -15225,6 +15290,7 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
             solver: so,
             part_in_part: pp,
             height: hi,
+            tip: ti,
             ..
         } => {
             let mut d = start("solid.arrange")?;
@@ -15285,9 +15351,11 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                 solver,
                 part_in_part,
                 height,
+                tip,
                 ..
             } = &mut d.kind
             {
+                *tip = *ti;
                 if let Some(h) = hi {
                     *height = h.to_string();
                 }
@@ -15296,6 +15364,7 @@ pub fn for_feature(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<Dia
                     solidcraft_engine::doc::ArrangeSolver::Rectangular => 0,
                     solidcraft_engine::doc::ArrangeSolver::TrueShape => 1,
                     solidcraft_engine::doc::ArrangeSolver::Box3d => 2,
+                    solidcraft_engine::doc::ArrangeSolver::TrueShape3d => 3,
                 };
                 *part_in_part = *pp;
                 (*width, *length, *frame, *spacing) = (w.to_string(), l.to_string(), fr.to_string(), sp.to_string());

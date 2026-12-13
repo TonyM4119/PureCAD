@@ -1817,9 +1817,25 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
     }
     let mut enter = false;
     // Arrange's pages: the other page's pick box stays out of sight.
+    if matches!(d.kind, Kind::Arrange { .. }) {
+        // The picked components' names, for their rows in the parts table.
+        let labels: serde_json::Map<String, serde_json::Value> = d
+            .inputs
+            .first()
+            .map(|i| super::arrange_keys(&i.items))
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|key| {
+                let id = key.strip_prefix("occ:")?.rsplit('/').next()?.parse::<u64>().ok()?;
+                let name = app.session.doc.occurrences.iter().find(|o| o.id == id)?.name.clone();
+                Some((key, serde_json::Value::String(name)))
+            })
+            .collect();
+        d.extra.insert("arrange_labels".into(), serde_json::Value::Object(labels));
+    }
     if let Kind::Arrange { page, on, solver, .. } = &d.kind {
         // The 3D solver fills a volume on a plane: no envelopes to pick.
-        let on = if *solver == 2 { 1 } else { *on };
+        let on = if *solver >= 2 { 1 } else { *on };
         host.hide_picks(match (*page, on) {
             (0, _) => &[super::ARRANGE_ON, super::ARRANGE_ENVELOPES],
             (_, 0) => &[super::ARRANGE_OBJECTS, super::ARRANGE_ON],

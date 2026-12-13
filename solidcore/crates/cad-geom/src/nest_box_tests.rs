@@ -7,6 +7,7 @@ fn part(w: f64, l: f64, h: f64) -> BoxPart {
         height: h,
         turns: Turns::None,
         priority: 0,
+        tip: false,
     }
 }
 
@@ -22,14 +23,19 @@ fn volume(w: f64, l: f64, h: f64, frame: f64, spacing: f64) -> Volume {
 }
 
 fn cell(p: &BoxPart, at: &BoxPlacement) -> Cell {
+    let [w, l, h] = match at.tip {
+        1 => [p.width, p.height, p.length],
+        2 => [p.height, p.length, p.width],
+        _ => [p.width, p.length, p.height],
+    };
     let (w, l) = if at.at.quarters % 2 == 1 {
-        (p.length, p.width)
+        (l, w)
     } else {
-        (p.width, p.length)
+        (w, l)
     };
     Cell {
         lo: [at.at.x, at.at.y, at.z],
-        hi: [at.at.x + w, at.at.y + l, at.z + p.height],
+        hi: [at.at.x + w, at.at.y + l, at.z + h],
     }
 }
 
@@ -115,4 +121,21 @@ fn a_quarter_turn_lets_a_long_part_in() {
     let nest = nest_boxes(&[long], &volume(20.0, 80.0, 20.0, 0.0, 0.0)).unwrap();
     assert_eq!(nest.placed.len(), 1);
     assert_eq!(nest.placed[0].at.quarters % 2, 1);
+}
+
+#[test]
+fn a_tall_part_lies_down_when_it_may_tip() {
+    // 10 by 10 by 80 in a 100 by 100 by 20 volume: it fits only on its side.
+    let tall = part(10.0, 10.0, 80.0);
+    let room = volume(100.0, 100.0, 20.0, 0.0, 0.0);
+    assert_eq!(
+        nest_boxes(&[tall], &room).unwrap().left,
+        vec![0],
+        "upright it does not fit"
+    );
+    let tipping = BoxPart { tip: true, ..tall };
+    let nest = nest_boxes(&[tipping], &room).unwrap();
+    assert_eq!(nest.placed.len(), 1);
+    let c = cell(&tipping, &nest.placed[0]);
+    assert!(c.hi[2] - c.lo[2] <= 20.0 + 1e-9, "lying down: {c:?}");
 }

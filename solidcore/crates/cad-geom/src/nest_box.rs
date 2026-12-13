@@ -26,6 +26,9 @@ pub struct BoxPart {
     pub turns: Turns,
     /// Higher goes first.
     pub priority: i32,
+    /// It may also be laid on its side: a quarter turn about x or y before the turn about the
+    /// vertical.
+    pub tip: bool,
 }
 
 /// The volumes parts go in: all the same size.
@@ -52,6 +55,9 @@ pub struct BoxPlacement {
     pub at: Placement,
     /// The height of its least corner above the volume's floor.
     pub z: f64,
+    /// How it was laid before its turn about the vertical: 0 as it stands, 1 a quarter turn about
+    /// x (its length and height swap), 2 a quarter turn about y (its width and height swap).
+    pub tip: u8,
 }
 
 /// The arrangement in volumes.
@@ -147,30 +153,36 @@ pub fn nest_boxes(parts: &[BoxPart], volume: &Volume) -> Result<BoxNest, Invalid
     for k in order {
         let Some(p) = parts.get(k) else { continue };
         // The best corner in a space: lowest, then front, then left, over the turns.
-        let place = |sp: &Space| -> Option<([f64; 3], u8, [f64; 3])> {
-            let mut best: Option<([f64; 3], u8, [f64; 3])> = None;
-            for &q in p.turns.quarters() {
-                let size = if q % 2 == 1 {
-                    [p.length, p.width, p.height]
-                } else {
-                    [p.width, p.length, p.height]
-                };
-                for at in &sp.points {
-                    let hi = [at[0] + size[0], at[1] + size[1], at[2] + size[2]];
-                    if (0..3).any(|i| {
-                        hi.get(i)
-                            .zip(top.get(i))
-                            .is_some_and(|(h, t)| *h > t + 1e-9)
-                    }) {
-                        continue;
-                    }
-                    let cell = Cell { lo: *at, hi };
-                    if sp.cells.iter().any(|c| c.clashes(&cell, volume.spacing)) {
-                        continue;
-                    }
-                    let key = [at[2], at[1], at[0]];
-                    if best.is_none_or(|(b, _, _)| key < [b[2], b[1], b[0]]) {
-                        best = Some((*at, q, size));
+        let place = |sp: &Space| -> Option<([f64; 3], u8, [f64; 3], u8)> {
+            let mut best: Option<([f64; 3], u8, [f64; 3], u8)> = None;
+            // A tip about x swaps its length and height; about y, its width and height.
+            let upright = [(0_u8, [p.width, p.length, p.height])];
+            let tipped = [
+                (0_u8, [p.width, p.length, p.height]),
+                (1, [p.width, p.height, p.length]),
+                (2, [p.height, p.length, p.width]),
+            ];
+            let tips: &[(u8, [f64; 3])] = if p.tip { &tipped } else { &upright };
+            for &(tip, [w, l, h]) in tips {
+                for &q in p.turns.quarters() {
+                    let size = if q % 2 == 1 { [l, w, h] } else { [w, l, h] };
+                    for at in &sp.points {
+                        let hi = [at[0] + size[0], at[1] + size[1], at[2] + size[2]];
+                        if (0..3).any(|i| {
+                            hi.get(i)
+                                .zip(top.get(i))
+                                .is_some_and(|(h, t)| *h > t + 1e-9)
+                        }) {
+                            continue;
+                        }
+                        let cell = Cell { lo: *at, hi };
+                        if sp.cells.iter().any(|c| c.clashes(&cell, volume.spacing)) {
+                            continue;
+                        }
+                        let key = [at[2], at[1], at[0]];
+                        if best.is_none_or(|(b, _, _, _)| key < [b[2], b[1], b[0]]) {
+                            best = Some((*at, q, size, tip));
+                        }
                     }
                 }
             }
@@ -187,7 +199,7 @@ pub fn nest_boxes(parts: &[BoxPart], volume: &Volume) -> Result<BoxNest, Invalid
                 spot = Some((spaces.len() - 1, s));
             }
         }
-        let Some((n, (at, quarters, size))) = spot else {
+        let Some((n, (at, quarters, size, tip))) = spot else {
             nest.left.push(k);
             continue;
         };
@@ -214,6 +226,7 @@ pub fn nest_boxes(parts: &[BoxPart], volume: &Volume) -> Result<BoxNest, Invalid
                 quarters,
             },
             z: at[2],
+            tip,
         });
     }
     nest.left.sort_unstable();

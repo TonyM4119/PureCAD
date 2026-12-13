@@ -189,3 +189,52 @@ fn the_hull_wraps_the_points() {
     );
     assert_eq!(hull(&[[1.0, 1.0], [1.0, 1.0]]), vec![[1.0, 1.0]]);
 }
+
+#[test]
+fn true_shape_3d_stacks_and_nests_by_outline() {
+    // Two 40 by 40 plates 10 high in a 45 by 45 by 30 volume: one on the other.
+    let plate = part(vec![rect(0.0, 0.0, 40.0, 40.0)]);
+    let nest = nest_shapes_3d(
+        &[plate.clone(), plate],
+        &[10.0, 10.0],
+        &sheet(45.0, 45.0, 0.0, 1.0, true),
+        30.0,
+    )
+    .unwrap();
+    assert!(nest.left.is_empty(), "{nest:?}");
+    let mut zs: Vec<f64> = nest.placed.iter().map(|p| p.z).collect();
+    zs.sort_by(f64::total_cmp);
+    assert!(
+        zs[0].abs() < 1e-9 && (zs[1] - 11.0).abs() < 1e-9,
+        "stacked a spacing up: {zs:?}"
+    );
+    // A frame and a block sit side by side on the floor: the block in the hole.
+    let ring = part(vec![
+        rect(0.0, 0.0, 60.0, 60.0),
+        rect(10.0, 10.0, 50.0, 50.0),
+    ]);
+    let small = ShapePart {
+        priority: -1,
+        ..part(vec![rect(0.0, 0.0, 20.0, 20.0)])
+    };
+    let nest = nest_shapes_3d(
+        &[ring, small],
+        &[5.0, 5.0],
+        &sheet(64.0, 64.0, 0.0, 1.0, true),
+        5.0,
+    )
+    .unwrap();
+    assert!(
+        nest.left.is_empty(),
+        "the block goes in the hole on the floor: {nest:?}"
+    );
+    assert!(
+        nest_shapes_3d(
+            &[part(vec![rect(0.0, 0.0, 1.0, 1.0)])],
+            &[],
+            &sheet(10.0, 10.0, 0.0, 0.0, true),
+            10.0
+        )
+        .is_err()
+    );
+}

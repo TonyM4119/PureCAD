@@ -237,6 +237,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             solver,
             part_in_part,
             height,
+            tip,
         } => arrange(
             doc,
             vals,
@@ -260,9 +261,10 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                 grain,
                 partial: *partial,
                 envelopes,
-                true_shape: *solver == crate::ArrangeSolver::TrueShape,
+                true_shape: matches!(solver, crate::ArrangeSolver::TrueShape | crate::ArrangeSolver::TrueShape3d),
                 part_in_part: *part_in_part,
-                volume: (*solver == crate::ArrangeSolver::Box3d).then_some(height),
+                volume: matches!(solver, crate::ArrangeSolver::Box3d | crate::ArrangeSolver::TrueShape3d).then_some(height),
+                tip: *tip && *solver == crate::ArrangeSolver::Box3d,
             },
         ),
         FeatureKind::Remove { bodies } => {
@@ -306,6 +308,8 @@ struct ArrangeInput<'a> {
     part_in_part: bool,
     /// The 3D solver, with the volume's height (none: as tall as it is wide).
     volume: Option<&'a Option<Expr>>,
+    /// 3D boxes may be laid on their sides.
+    tip: bool,
 }
 
 /// The nesting's turns for an Arrange's.
@@ -335,6 +339,31 @@ struct ArrangeFrame {
 /// A body laid down in a frame: its transform into the frame, its box there, and (true shape) its
 /// outline there.
 type Laid = (crate::Mat, Aabb3, Vec<Vec<Vec<[f64; 2]>>>);
+
+/// A placed part's turn: a quarter turn about x (`tip` 1) or y (`tip` 2) to lay it on its side,
+/// then `quarters` quarter turns about the vertical.
+fn placed_turn(quarters: u8, tip: u8) -> crate::Mat {
+    let laid = match tip {
+        1 => rotation(Vec3::ZERO, Vec3::X, std::f64::consts::FRAC_PI_2),
+        2 => rotation(Vec3::ZERO, Vec3::Y, std::f64::consts::FRAC_PI_2),
+        _ => translation(Vec3::ZERO),
+    };
+    crate::mat_mul(&rotation(Vec3::ZERO, Vec3::Z, f64::from(quarters) * std::f64::consts::FRAC_PI_2), &laid)
+}
+
+/// The least corner of the box `lo`..`hi` turned by `turn`, from its eight corners.
+fn least_corner(turn: &crate::Mat, lo: Vec3, hi: Vec3) -> Vec3 {
+    let mut least = Vec3::new(f64::INFINITY, f64::INFINITY, f64::INFINITY);
+    for x in [lo.x, hi.x] {
+        for y in [lo.y, hi.y] {
+            for z in [lo.z, hi.z] {
+                let c = crate::apply_point(turn, Vec3::new(x, y, z));
+                least = Vec3::new(least.x.min(c.x), least.y.min(c.y), least.z.min(c.z));
+            }
+        }
+    }
+    least
+}
 
 /// A to-world matrix from a frame's axes and origin.
 fn frame_matrix(x: Vec3, y: Vec3, n: Vec3, o: Vec3) -> crate::Mat {
@@ -591,7 +620,22 @@ fn arrange(
             .collect();
         let sheet = cad_geom::nest::Sheet { width: fr.width, length: fr.length, frame, spacing, max_sheets: fr.max_sheets };
         let mut heights: Vec<f64> = Vec::new();
-        let nest = if let Some(height) = volume_height {
+        let mut tips: Vec<u8> = Vec::new();
+        let part_heights: Vec<f64> =
+            remaining.iter().filter_map(|&g| owners.get(g)).filter_map(|&(k, _)| laid.get(k)).map(|(_, bbox, _)| bbox.max.z - bbox.min.z).collect();
+        let nest = if let (Some(height), true) = (volume_height, a.true_shape) {
+            let shapes: Vec<cad_geom::nest_shape::ShapePart> = parts
+                .iter()
+                .map(|(p, outline)| cad_geom::nest_shape::ShapePart { regions: (*outline).clone(), turns: p.turns, priority: p.priority })
+                .collect();
+            let rings =
+                if fr.rings.is_empty() { vec![vec![[0.0, 0.0], [fr.width, 0.0], [fr.width, fr.length], [0.0, fr.length]]] } else { fr.rings.clone() };
+            let shape_sheet = cad_geom::nest_shape::ShapeSheet { rings, frame, spacing, max_sheets: fr.max_sheets, part_in_part: a.part_in_part };
+            cad_geom::nest_shape::nest_shapes_3d(&shapes, &part_heights, &shape_sheet, height).map(|b| {
+                heights = b.placed.iter().map(|p| p.z).collect();
+                cad_geom::nest::Nest { placed: b.placed.iter().map(|p| p.at).collect(), left: b.left, sheets: b.volumes }
+            })
+        } else if let Some(height) = volume_height {
             let boxes: Vec<cad_geom::nest_box::BoxPart> = parts
                 .iter()
                 .zip(remaining.iter().filter_map(|&g| owners.get(g)).filter_map(|&(k, _)| laid.get(k)))
@@ -601,11 +645,13 @@ fn arrange(
                     height: bbox.max.z - bbox.min.z,
                     turns: p.turns,
                     priority: p.priority,
+                    tip: a.tip,
                 })
                 .collect();
             let vol = cad_geom::nest_box::Volume { width: fr.width, length: fr.length, height, frame, spacing, max_volumes: fr.max_sheets };
             cad_geom::nest_box::nest_boxes(&boxes, &vol).map(|b| {
                 heights = b.placed.iter().map(|p| p.z).collect();
+                tips = b.placed.iter().map(|p| p.tip).collect();
                 cad_geom::nest::Nest { placed: b.placed.iter().map(|p| p.at).collect(), left: b.left, sheets: b.volumes }
             })
         } else if a.true_shape {
@@ -628,18 +674,12 @@ fn arrange(
             let Some(&g) = remaining.get(p.part) else { continue };
             let Some(&(k, copy)) = owners.get(g) else { continue };
             let (Some(mb), Some((local, bbox, _))) = (bodies.get(k), laid.get(k)) else { continue };
-            let turn = rotation(Vec3::ZERO, Vec3::Z, f64::from(p.quarters) * std::f64::consts::FRAC_PI_2);
-            // A true-shape placement moves the turned part; a rectangular one puts the turned box's
-            // least corner (from its four corners on the plane) at the place.
-            let mut least = Vec3::ZERO;
-            if !a.true_shape {
-                least = Vec3::new(f64::INFINITY, f64::INFINITY, 0.0);
-                for (cx, cy) in [(bbox.min.x, bbox.min.y), (bbox.max.x, bbox.min.y), (bbox.min.x, bbox.max.y), (bbox.max.x, bbox.max.y)] {
-                    let c = crate::apply_point(&turn, Vec3::new(cx, cy, 0.0));
-                    least = Vec3::new(least.x.min(c.x), least.y.min(c.y), 0.0);
-                }
-            }
-            let shift = Vec3::new(p.x + pitch * f64::from(u32::try_from(p.sheet).unwrap_or(0)) - least.x, p.y - least.y, up + lift - bbox.min.z);
+            let turn = placed_turn(p.quarters, tips.get(n).copied().unwrap_or(0));
+            // A true-shape placement moves the turned part; a box placement puts the turned box's
+            // least corner at the place. Either way the part stands at its height.
+            let corner = least_corner(&turn, bbox.min, bbox.max);
+            let least = if a.true_shape { Vec3::new(0.0, 0.0, corner.z) } else { corner };
+            let shift = Vec3::new(p.x + pitch * f64::from(u32::try_from(p.sheet).unwrap_or(0)) - least.x, p.y - least.y, up + lift - least.z);
             let m = crate::mat_mul(&fr.to_world, &crate::mat_mul(&translation(shift), &crate::mat_mul(&turn, local)));
             let moved = kernel::transform_matrix(&mb.body, m)?;
             // A rigid move keeps each face's identity, as Align's does; a copy traces back to its body.
@@ -695,6 +735,12 @@ pub struct ArrangeGroups<'a> {
     pub solver: crate::ArrangeSolver,
     pub part_in_part: bool,
     pub sheets: u32,
+    /// Each group's own turns (none: `turns`) and priority (higher first); shorter lists leave the
+    /// rest at `turns` and 0.
+    pub group_turns: Vec<Option<crate::ArrangeTurns>>,
+    pub priorities: Vec<i32>,
+    /// 3D boxes may be laid on their sides.
+    pub tip: bool,
 }
 
 /// Arrange for groups of bodies that move as one (a component's bodies, in world coordinates):
@@ -712,7 +758,7 @@ pub fn arrange_groups(doc: &Document, groups: &[Vec<Body>], a: &ArrangeGroups) -
     let to_plane = crate::mat_inverse(&to_world).ok_or_else(|| DocError::Invalid("the Arrange plane has no frame".into()))?;
     let (width, length) = (len(a.width, "sheet width")?, len(a.length, "sheet length")?);
     let (frame, spacing) = (len(a.frame, "frame width")?, len(a.spacing, "object spacing")?);
-    let true_shape = a.solver == crate::ArrangeSolver::TrueShape;
+    let true_shape = matches!(a.solver, crate::ArrangeSolver::TrueShape | crate::ArrangeSolver::TrueShape3d);
     // Each group brought into the plane's frame: its box there and (true shape) its outline.
     let mut laid: Vec<(Vec3, Vec3, Vec<Vec<Vec<[f64; 2]>>>)> = Vec::with_capacity(groups.len());
     for g in groups {
@@ -733,37 +779,71 @@ pub fn arrange_groups(doc: &Document, groups: &[Vec<Body>], a: &ArrangeGroups) -
         }
         laid.push((lo, hi, outline));
     }
-    let turns = nest_turns(a.turns);
     let max_sheets = usize::try_from(a.sheets.max(1)).unwrap_or(1);
-    let boxes: Vec<cad_geom::nest::Part> =
-        laid.iter().map(|(lo, hi, _)| cad_geom::nest::Part { width: hi.x - lo.x, length: hi.y - lo.y, turns, priority: 0 }).collect();
+    let turns_of = |k: usize| nest_turns(a.group_turns.get(k).copied().flatten().unwrap_or(a.turns));
+    let priority_of = |k: usize| a.priorities.get(k).copied().unwrap_or(0);
+    let boxes: Vec<cad_geom::nest::Part> = laid
+        .iter()
+        .enumerate()
+        .map(|(k, (lo, hi, _))| cad_geom::nest::Part { width: hi.x - lo.x, length: hi.y - lo.y, turns: turns_of(k), priority: priority_of(k) })
+        .collect();
     let mut heights: Vec<f64> = Vec::new();
+    let mut tips: Vec<u8> = Vec::new();
+    let volume_height = || -> Result<f64> {
+        match a.height {
+            Some(e) => len(e, "volume height"),
+            None => Ok(width),
+        }
+    };
     let nest = match a.solver {
         crate::ArrangeSolver::Rectangular => {
             cad_geom::nest::nest_rectangles(&boxes, &cad_geom::nest::Sheet { width, length, frame, spacing, max_sheets })
         }
         crate::ArrangeSolver::TrueShape => {
-            let shapes: Vec<cad_geom::nest_shape::ShapePart> =
-                laid.iter().map(|(_, _, o)| cad_geom::nest_shape::ShapePart { regions: o.clone(), turns, priority: 0 }).collect();
+            let shapes: Vec<cad_geom::nest_shape::ShapePart> = laid
+                .iter()
+                .enumerate()
+                .map(|(k, (_, _, o))| cad_geom::nest_shape::ShapePart { regions: o.clone(), turns: turns_of(k), priority: priority_of(k) })
+                .collect();
             let rings = vec![vec![[0.0, 0.0], [width, 0.0], [width, length], [0.0, length]]];
             cad_geom::nest_shape::nest_shapes(
                 &shapes,
                 &cad_geom::nest_shape::ShapeSheet { rings, frame, spacing, max_sheets, part_in_part: a.part_in_part },
             )
         }
+        crate::ArrangeSolver::TrueShape3d => {
+            let height = volume_height()?;
+            let shapes: Vec<cad_geom::nest_shape::ShapePart> = laid
+                .iter()
+                .enumerate()
+                .map(|(k, (_, _, o))| cad_geom::nest_shape::ShapePart { regions: o.clone(), turns: turns_of(k), priority: priority_of(k) })
+                .collect();
+            let tall: Vec<f64> = laid.iter().map(|(lo, hi, _)| hi.z - lo.z).collect();
+            let rings = vec![vec![[0.0, 0.0], [width, 0.0], [width, length], [0.0, length]]];
+            let sheet = cad_geom::nest_shape::ShapeSheet { rings, frame, spacing, max_sheets, part_in_part: a.part_in_part };
+            cad_geom::nest_shape::nest_shapes_3d(&shapes, &tall, &sheet, height).map(|b| {
+                heights = b.placed.iter().map(|p| p.z).collect();
+                cad_geom::nest::Nest { placed: b.placed.iter().map(|p| p.at).collect(), left: b.left, sheets: b.volumes }
+            })
+        }
         crate::ArrangeSolver::Box3d => {
-            let height = match a.height {
-                Some(e) => len(e, "volume height")?,
-                None => width,
-            };
+            let height = volume_height()?;
             let parts: Vec<cad_geom::nest_box::BoxPart> = boxes
                 .iter()
                 .zip(&laid)
-                .map(|(p, (lo, hi, _))| cad_geom::nest_box::BoxPart { width: p.width, length: p.length, height: hi.z - lo.z, turns, priority: 0 })
+                .map(|(p, (lo, hi, _))| cad_geom::nest_box::BoxPart {
+                    width: p.width,
+                    length: p.length,
+                    height: hi.z - lo.z,
+                    turns: p.turns,
+                    priority: p.priority,
+                    tip: a.tip,
+                })
                 .collect();
             cad_geom::nest_box::nest_boxes(&parts, &cad_geom::nest_box::Volume { width, length, height, frame, spacing, max_volumes: max_sheets })
                 .map(|b| {
                     heights = b.placed.iter().map(|p| p.z).collect();
+                    tips = b.placed.iter().map(|p| p.tip).collect();
                     cad_geom::nest::Nest { placed: b.placed.iter().map(|p| p.at).collect(), left: b.left, sheets: b.volumes }
                 })
         }
@@ -773,17 +853,11 @@ pub fn arrange_groups(doc: &Document, groups: &[Vec<Body>], a: &ArrangeGroups) -
     let mut out = vec![None; groups.len()];
     for (n, p) in nest.placed.iter().enumerate() {
         let Some((lo, hi, _)) = laid.get(p.part) else { continue };
-        let turn = rotation(Vec3::ZERO, Vec3::Z, f64::from(p.quarters) * std::f64::consts::FRAC_PI_2);
-        let mut least = Vec3::ZERO;
-        if !true_shape {
-            least = Vec3::new(f64::INFINITY, f64::INFINITY, 0.0);
-            for (cx, cy) in [(lo.x, lo.y), (hi.x, lo.y), (lo.x, hi.y), (hi.x, hi.y)] {
-                let c = crate::apply_point(&turn, Vec3::new(cx, cy, 0.0));
-                least = Vec3::new(least.x.min(c.x), least.y.min(c.y), 0.0);
-            }
-        }
+        let turn = placed_turn(p.quarters, tips.get(n).copied().unwrap_or(0));
+        let corner = least_corner(&turn, *lo, *hi);
+        let least = if true_shape { Vec3::new(0.0, 0.0, corner.z) } else { corner };
         let up = heights.get(n).copied().unwrap_or(0.0);
-        let shift = Vec3::new(p.x + pitch * f64::from(u32::try_from(p.sheet).unwrap_or(0)) - least.x, p.y - least.y, up - lo.z);
+        let shift = Vec3::new(p.x + pitch * f64::from(u32::try_from(p.sheet).unwrap_or(0)) - least.x, p.y - least.y, up - least.z);
         let m = crate::mat_mul(&to_world, &crate::mat_mul(&translation(shift), &crate::mat_mul(&turn, &to_plane)));
         if let Some(slot) = out.get_mut(p.part) {
             *slot = Some(m);

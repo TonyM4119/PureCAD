@@ -496,6 +496,9 @@ pub enum ArrangeSolver {
     /// plane, stacked as well as side by side (a 3D printer's build volume).
     #[serde(rename = "3d")]
     Box3d,
+    /// 3D True Shape: each part's outline in plan and its height, packed and stacked in the volume
+    /// (parts nest into each other's corners and, with `part_in_part`, holes).
+    TrueShape3d,
 }
 
 impl ArrangeSolver {
@@ -2777,6 +2780,9 @@ pub enum FeatureKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[walk(length = "Volume height")]
         height: Option<Expr>,
+        /// With the 3D solver, a part may also be laid on its side (a quarter turn about x or y).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        tip: bool,
     },
     /// A cell grid (#14044): the cells of one shape that fill the closed profiles of a sketch (an
     /// outer loop is the field, a loop inside it a keep-out), cut from the targets `depth` deep

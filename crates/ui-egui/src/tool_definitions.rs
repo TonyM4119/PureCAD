@@ -221,8 +221,16 @@ pub(super) fn fields(d: &mut Dialog) -> Option<Vec<Field<'_>>> {
 /// with its pick box, then partial arranging, clearance, flip, grain and the spacing.
 fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
     use solidcraft_ui_intent::form::Cell;
-    let Dialog { kind, inputs, .. } = d;
-    let names: Vec<String> = inputs.first().map(|i| super::arrange_picks(&i.items).into_iter().map(|(b, _)| b).collect()).unwrap_or_default();
+    let Dialog { kind, inputs, extra, .. } = d;
+    // A component's row is named for its placement (`dialogs_dense` writes the names).
+    let labels = extra.get("arrange_labels").cloned().unwrap_or_default();
+    let names: Vec<String> = inputs
+        .first()
+        .map(|i| super::arrange_keys(&i.items))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|key| labels.get(&key).and_then(|v| v.as_str()).map(str::to_string).unwrap_or(key))
+        .collect();
     let Kind::Arrange {
         page,
         solver,
@@ -243,6 +251,7 @@ fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
         frame,
         spacing,
         height,
+        tip,
     } = kind
     else {
         return Vec::new();
@@ -253,9 +262,10 @@ fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
         row.body = name;
     }
     let objects = *page == 0;
-    let true_shape = *solver == 1;
+    let true_shape = matches!(*solver, 1 | 3);
     // The 3D solver fills a volume on a plane, so its Envelopes tab has no faces to pick.
-    let three_d = *solver == 2;
+    let three_d = *solver >= 2;
+    let boxes_3d = *solver == 2;
     let mut out = vec![Field::segments("arrange_page", "", page, &super::ARRANGE_PAGES, &["arrange_tab_objects", "arrange_tab_envelopes"]).as_tabs()];
     if objects {
         out.push(Field::choice("arrange_solver", "Solver Type", solver, &super::ARRANGE_SOLVERS).reveals(&[super::ARRANGE_OBJECTS]));
@@ -281,6 +291,9 @@ fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
         out.push(Field::table("arrange_parts", &super::ARRANGE_COLUMNS, table_rows, "Pick the parts to arrange"));
         out.push(Field::choice("arrange_face", "Objects Selected by Face", face, &super::ARRANGE_FACE));
         out.push(Field::toggle("arrange_part_in_part", "Allow Part-in-Part", part_in_part).enabled(true_shape));
+        if boxes_3d {
+            out.push(Field::toggle("arrange_tip", "Rotate About X and Y", tip));
+        }
     } else {
         let plane = three_d || *on == 1;
         let mut arrange_on = vec![
