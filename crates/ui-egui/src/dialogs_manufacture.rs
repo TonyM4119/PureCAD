@@ -935,9 +935,9 @@ impl OpTab {
     }
     fn icon(self) -> &'static str {
         match self {
-            OpTab::Tool => "cam_tool_library",
+            OpTab::Tool => "cam_form_mill",
             OpTab::Geometry => "cam_2d_contour",
-            OpTab::Heights => "cam_setup",
+            OpTab::Heights => "cam_horizontal",
             OpTab::Passes => "cam_2d_pocket",
             OpTab::Linking => "cam_leads_links",
         }

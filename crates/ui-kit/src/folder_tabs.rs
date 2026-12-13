@@ -15,9 +15,9 @@ pub struct FolderTab<'a> {
 }
 
 /// Draws the tabs and switches `selected` on a click. `words`: the word beside each icon (else
-/// icons only, the word on hover). Returns whether `selected` changed. Tokens: `control_height,
-/// form_icon_size, space_4/8/12, dialog_rule, dialog_bg, form_ink, form_dim, accent, font_label,
-/// hover, radius_sm`.
+/// icons only, the word on hover). Icons are drawn in their own colours. Returns whether
+/// `selected` changed. Tokens: `control_height, form_icon_size, space_4/8/12, dialog_rule,
+/// dialog_bg, form_ink, form_dim, font_label, hover, radius_sm`.
 pub fn folder_tabs(ui: &mut Ui, selected: &mut usize, tabs: &[FolderTab<'_>], words: bool) -> bool {
     let t = Tokens::get();
     let height = t.control_height + t.space_8;
@@ -53,9 +53,9 @@ pub fn folder_tabs(ui: &mut Ui, selected: &mut usize, tabs: &[FolderTab<'_>], wo
         } else if response.hovered() {
             ui.painter().rect_filled(rect.shrink(1.0), t.radius_sm, t.hover);
         }
-        let ink = if on { t.accent } else { t.form_ink };
+        // In their own colours, as the ribbon draws them, so each page is told by its picture.
         let icon_rect = egui::Rect::from_center_size(egui::pos2(rect.left() + t.space_12 + icon / 2.0, rect.center().y), vec2(icon, icon));
-        crate::icons::paint_ink(ui.painter(), icon_rect, tab.icon, ink);
+        crate::icons::paint_icon(ui.painter(), icon_rect, tab.icon, 1.0);
         if words {
             let text_rect = egui::Rect::from_min_max(egui::pos2(icon_rect.right() + t.space_8, rect.top()), rect.max);
             crate::text::paint_text(ui, text_rect, label, font.clone(), if on { t.form_ink } else { t.form_dim }, false);
