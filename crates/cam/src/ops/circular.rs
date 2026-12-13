@@ -93,6 +93,10 @@ pub struct BoreOp {
     pub cutting: Cutting,
 }
 
+/// The most whole turns a helix or a set of passes may take (a hostile pitch or stepover must not
+/// make millions of moves).
+const MAX_TURNS: f64 = 100_000.0;
+
 /// The tool center's radius in a hole of `diameter`.
 fn inside_radius(diameter: f64, tool: &Tool, stock_to_leave: f64) -> Result<f64, CamError> {
     let r = diameter / 2.0 - tool.radius() - stock_to_leave;
@@ -117,7 +121,11 @@ pub fn bore(op: &BoreOp, tool: &Tool) -> Result<Toolpath, CamError> {
     if bottom >= top {
         return Err(CamError::new("The bottom must be below the top."));
     }
-    let n = (((top - bottom) / op.pitch) - 1e-9).ceil().max(1.0) as usize;
+    let turns_down = ((top - bottom) / op.pitch - 1e-9).ceil().max(1.0);
+    if turns_down > MAX_TURNS {
+        return Err(CamError::new("The helix pitch is too small for the hole's depth."));
+    }
+    let n = turns_down as usize;
     let ccw = op.direction == Direction::Climb;
     let feed = op.cutting.feed;
     let mut b = PathBuilder::new();
@@ -186,6 +194,10 @@ pub fn circular(op: &CircularOp, tool: &Tool) -> Result<Toolpath, CamError> {
         return Err(CamError::new("The stepover must be more than zero and at most the tool's diameter."));
     }
     let levels = op.depths.levels()?;
+    let widest = op.circles.iter().map(|c| c.diameter).fold(0.0, f64::max) + op.stock_diameter.unwrap_or(0.0);
+    if (widest / step).ceil() * levels.len() as f64 * op.circles.len() as f64 > MAX_TURNS * 10.0 {
+        return Err(CamError::new("The stepover and step down are too small for the circles: too many passes."));
+    }
     let feed = op.cutting.feed;
     let plunge = op.cutting.plunge_feed;
     let rt = tool.radius();
@@ -291,7 +303,11 @@ pub fn thread_mill(op: &ThreadOp, tool: &Tool) -> Result<Toolpath, CamError> {
     if top - bottom > tool.length + 1e-9 {
         return Err(CamError::new("The thread is deeper than the tool sticks out of its holder."));
     }
-    let n = (((top - bottom) / op.pitch) - 1e-9).ceil().max(1.0) as usize;
+    let turns_up = ((top - bottom) / op.pitch - 1e-9).ceil().max(1.0);
+    if turns_up * op.threads.len() as f64 > MAX_TURNS {
+        return Err(CamError::new("The thread is too long for its pitch: too many turns."));
+    }
+    let n = turns_up as usize;
     let feed = op.cutting.feed;
     let rt = tool.radius();
     let mut b = PathBuilder::new();
@@ -349,6 +365,35 @@ mod tests {
     /// below `z`.
     fn radii_below(p: &Toolpath, c: [f64; 2], z: f64) -> Vec<f64> {
         p.moves.iter().map(Move::to).filter(|t| t[2] < z).map(|t| (t[0] - c[0]).hypot(t[1] - c[1])).collect()
+    }
+
+    #[test]
+    fn a_pitch_or_stepover_too_small_for_the_depth_is_refused() {
+        let op = BoreOp {
+            holes: vec![Circle { center: [0.0, 0.0], diameter: 20.0 }],
+            depths: Depths { top: 0.0, bottom: -1000.0, step_down: 1.0 },
+            pitch: 0.001,
+            heights: heights(),
+            stock_to_leave: 0.0,
+            direction: Direction::Climb,
+            cutting: cutting(),
+        };
+        let mut long = Tool::flat_end_mill(1, 6.0);
+        long.flute_length = 1100.0;
+        long.length = 1200.0;
+        assert!(bore(&op, &long).is_err());
+        let c = CircularOp {
+            circles: vec![Circle { center: [0.0, 0.0], diameter: 2000.0 }],
+            boss: false,
+            stock_diameter: None,
+            depths: Depths { top: 0.0, bottom: -1000.0, step_down: 0.01 },
+            stepover: Some(0.01),
+            heights: heights(),
+            stock_to_leave: 0.0,
+            direction: Direction::Climb,
+            cutting: cutting(),
+        };
+        assert!(circular(&c, &long).is_err());
     }
 
     #[test]
