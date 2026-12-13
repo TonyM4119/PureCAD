@@ -22,8 +22,9 @@
 use cavalier_contours::polyline::PlineSource;
 use serde::{Deserialize, Serialize};
 
+use super::path::{Path, dist2};
 use crate::CamError;
-use crate::geom::{Contour, Region, Segment};
+use crate::geom::{Contour, Region};
 use crate::toolpath::{Dwell, PathBuilder, Toolpath};
 
 /// A profile cutting operation.
@@ -105,47 +106,18 @@ fn offset(c: &Contour, d: f64) -> Option<Contour> {
         .map(Contour::from_pline)
 }
 
-/// The unit direction a segment leaves its start in.
-fn tangent(s: &Segment) -> [f64; 2] {
-    let t = match s.arc {
-        // Square to the radius, the way the arc turns.
-        Some((c, ccw)) => {
-            let r = [s.start[0] - c[0], s.start[1] - c[1]];
-            if ccw { [-r[1], r[0]] } else { [r[1], -r[0]] }
-        }
-        None => [s.end[0] - s.start[0], s.end[1] - s.start[1]],
-    };
-    let n = t[0].hypot(t[1]);
-    if n > 0.0 { [t[0] / n, t[1] / n] } else { [1.0, 0.0] }
-}
-
-/// The unit direction a segment arrives at its end in.
-fn tangent_at_end(s: &Segment) -> [f64; 2] {
-    let reversed = Segment { start: s.end, end: s.start, arc: s.arc.map(|(c, ccw)| (c, !ccw)) };
-    let t = tangent(&reversed);
-    [-t[0], -t[1]]
-}
-
 /// The middle of the outline's longest piece.
 fn middle_of_longest(c: &Contour) -> [f64; 2] {
-    let mut best = (0.0, c.vertices.first().map_or([0.0, 0.0], |v| v.pos()));
-    for s in c.segments() {
-        let len = super::path::seg_length(&s);
+    let p = Path::of(c);
+    let mut along = 0.0;
+    let mut best = (0.0, 0.0);
+    for &len in &p.lens {
         if len > best.0 {
-            let mid = match s.arc {
-                Some((center, ccw)) => {
-                    let a0 = (s.start[1] - center[1]).atan2(s.start[0] - center[0]);
-                    let sweep = crate::toolpath::arc_sweep(s.start, s.end, center, ccw);
-                    let r = (s.start[0] - center[0]).hypot(s.start[1] - center[1]);
-                    let a = a0 + sweep / 2.0;
-                    [center[0] + r * a.cos(), center[1] + r * a.sin()]
-                }
-                None => [(s.start[0] + s.end[0]) / 2.0, (s.start[1] + s.end[1]) / 2.0],
-            };
-            best = (len, mid);
+            best = (len, along + len / 2.0);
         }
+        along += len;
     }
-    best.1
+    p.point_at(best.1).or_else(|| p.start()).unwrap_or([0.0, 0.0])
 }
 
 /// A cut along `path` (already on the beam's side and running the right
@@ -153,20 +125,16 @@ fn middle_of_longest(c: &Contour) -> [f64; 2] {
 /// lead is pierced.
 fn cut_of(path: Contour, op: &ProfileCutOp, hole: bool, center: [f64; 2]) -> Cut {
     let path = path.started_near(middle_of_longest(&path));
-    let segs = path.segments();
-    let (first, last) = (segs.first().copied(), segs.last().copied());
+    let along = Path::of(&path);
     let start = path.vertices.first().map_or([0.0, 0.0], |v| v.pos());
+    // The waste is on the left of the travel.
     let left = |t: [f64; 2]| [-t[1], t[0]];
-    let pierce = first.map_or(start, |s| {
-        let n = left(tangent(&s));
-        [start[0] + op.lead_in * n[0], start[1] + op.lead_in * n[1]]
-    });
+    let n = left(along.tangent_at(0.0));
+    let pierce = [start[0] + op.lead_in * n[0], start[1] + op.lead_in * n[1]];
     // A hole: the pierce must stay inside it, clear of the far side.
     let pierce = if hole && !path.contains(pierce) && op.lead_in > 0.0 { center } else { pierce };
-    let exit = last.map_or(start, |s| {
-        let n = left(tangent_at_end(&s));
-        [start[0] + op.lead_out * n[0], start[1] + op.lead_out * n[1]]
-    });
+    let n = left(along.tangent_at(along.length()));
+    let exit = [start[0] + op.lead_out * n[0], start[1] + op.lead_out * n[1]];
     let exit = if hole && !path.contains(exit) && op.lead_out > 0.0 { center } else { exit };
     Cut { path, pierce, exit, hole }
 }
@@ -194,8 +162,8 @@ pub fn profile_cuts(op: &ProfileCutOp) -> Result<Vec<Cut>, CamError> {
         while !holes.is_empty() {
             let i = (0..holes.len())
                 .min_by(|&a, &b| {
-                    let da = (holes[a].pierce[0] - at[0]).hypot(holes[a].pierce[1] - at[1]);
-                    let db = (holes[b].pierce[0] - at[0]).hypot(holes[b].pierce[1] - at[1]);
+                    let da = dist2(holes[a].pierce, at);
+                    let db = dist2(holes[b].pierce, at);
                     da.total_cmp(&db)
                 })
                 .unwrap_or_default();

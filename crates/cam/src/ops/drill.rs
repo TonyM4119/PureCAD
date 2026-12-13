@@ -197,8 +197,8 @@ fn nearest_first(points: &[[f64; 2]]) -> Vec<[f64; 2]> {
     while !left.is_empty() {
         let i = (0..left.len())
             .min_by(|&a, &c| {
-                let da = (left[a][0] - at[0]).hypot(left[a][1] - at[1]);
-                let dc = (left[c][0] - at[0]).hypot(left[c][1] - at[1]);
+                let da = super::path::dist2(left[a], at);
+                let dc = super::path::dist2(left[c], at);
                 da.total_cmp(&dc)
             })
             .unwrap_or_default();

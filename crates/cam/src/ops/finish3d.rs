@@ -20,6 +20,7 @@ use std::f64::consts::{PI, TAU};
 
 use serde::{Deserialize, Serialize};
 
+use super::path::dist2;
 use super::raster::{Point, Probe, RasterOp, raster, runs};
 use super::surface::{Surface, SurfaceCutter};
 use super::waterline::{WaterlineOp, waterline};
@@ -91,7 +92,7 @@ fn round<'a>(op: &RoundFinishOp, surface: &'a Surface, tool: &Tool) -> Result<Ro
         return Err(CamError::new("The center must be numbers."));
     }
     let corners = [[min[0], min[1]], [max[0], min[1]], [max[0], max[1]], [min[0], max[1]]];
-    let far = corners.iter().map(|c| (c[0] - center[0]).hypot(c[1] - center[1])).fold(0.0, f64::max);
+    let far = corners.iter().map(|c| dist2(*c, center)).fold(0.0, f64::max);
     let outer = op.outer_radius.unwrap_or(far);
     let inner = op.inner_radius;
     if !(inner.is_finite() && inner >= 0.0 && outer.is_finite() && outer > inner) {
@@ -173,7 +174,7 @@ pub fn spiral(op: &RoundFinishOp, surface: &Surface, tool: &Tool) -> Result<Tool
         let radius = r.inner + r.stepover * angle / TAU;
         let xy = [r.center[0] + radius * angle.cos(), r.center[1] + radius * angle.sin()];
         if let Some(p) = prev {
-            along += (xy[0] - p[0]).hypot(xy[1] - p[1]);
+            along += dist2(xy, p);
         }
         prev = Some(xy);
         points.push(r.probe.at(xy, along));

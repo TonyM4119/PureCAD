@@ -177,7 +177,7 @@ pub enum Op {
 
 impl Op {
     /// Every operation the dialog makes.
-    pub const ALL: [Op; 12] = [
+    pub const ALL: &[Op] = &[
         Op::Face,
         Op::Contour,
         Op::Pocket,
@@ -2804,7 +2804,7 @@ mod field_menu_tests {
     #[test]
     fn every_menu_parameter_names_a_field_that_resets_to_its_default() {
         let h = Harness::new();
-        for op in Op::ALL {
+        for &op in Op::ALL {
             let mut f = operation_form(&h.app, op, None);
             for (label, param) in OP_PARAMS {
                 assert_eq!(op_param(label), Some(*param));

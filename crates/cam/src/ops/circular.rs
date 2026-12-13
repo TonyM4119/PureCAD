@@ -10,6 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::path::dist2;
 use super::{Depths, Direction, Heights, check_mill};
 use crate::CamError;
 use crate::tool::{Cutting, Tool};
@@ -43,8 +44,8 @@ fn nearest_first(circles: &[Circle]) -> Vec<Circle> {
     while !left.is_empty() {
         let i = (0..left.len())
             .min_by(|&a, &b| {
-                let da = (left[a].center[0] - at[0]).hypot(left[a].center[1] - at[1]);
-                let db = (left[b].center[0] - at[0]).hypot(left[b].center[1] - at[1]);
+                let da = dist2(left[a].center, at);
+                let db = dist2(left[b].center, at);
                 da.total_cmp(&db)
             })
             .unwrap_or_default();

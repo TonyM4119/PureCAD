@@ -141,8 +141,8 @@ pub fn slot_center(outline: &Contour) -> Result<(Contour, f64), CamError> {
     let (Some((cb, _)), Some((ca, _))) = (end_b.arc, end_a.arc) else {
         return Err(not_a_slot());
     };
-    let rb = (end_b.start[0] - cb[0]).hypot(end_b.start[1] - cb[1]);
-    let ra = (end_a.start[0] - ca[0]).hypot(end_a.start[1] - ca[1]);
+    let rb = super::path::dist2(end_b.start, cb);
+    let ra = super::path::dist2(end_a.start, ca);
     if (ra - rb).abs() > 1e-6 * ra.max(1.0) {
         return Err(CamError::new("A slot's two ends are not the same size."));
     }

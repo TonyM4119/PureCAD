@@ -2766,28 +2766,23 @@ pub(super) fn contour_in<S: Seg2Geom + Seg2ArcFit>(plane: &Plane, frame: &Frame,
 }
 
 /// The centres of `sketch`'s circles (profiles that are one full circle), in work X and Y.
-/// A sketch's circles in work X and Y, each with its diameter.
+/// A sketch's circles in work X and Y, each with its diameter: the profiles that are one whole
+/// circle.
 fn circles_of(s: &Session, cmd: &str, frame: &Frame, sketch: u64) -> Result<Vec<cam::ops::Circle>> {
     let st = s.world_state()?;
     let ss = st.sketches.iter().find(|x| x.feature == sketch).ok_or_else(|| bad(cmd, format!("no sketch {sketch} in the model")))?;
     check_plane(cmd, ss, frame.axes[2])?;
     let mut out: Vec<cam::ops::Circle> = Vec::new();
     for profile in &ss.profiles {
-        if let [seg] = profile.region.outer.segs.as_slice()
-            && seg.is_line_or_arc()
+        if let [cad_values::Seg2::Arc { center, radius, sweep, .. }] = profile.region.outer.segs.as_slice()
+            && (sweep.abs() - std::f64::consts::TAU).abs() < 1e-9
         {
-            let (a, h) = (seg.point_at(0.0), seg.point_at(0.5));
-            let e = seg.point_at(1.0);
-            if cam::plane::length(a.x - e.x, a.y - e.y) > 1e-9 {
-                continue;
-            }
-            let center = work_xy(&ss.plane, frame, (a.x + h.x) / 2.0, (a.y + h.y) / 2.0);
-            let diameter = cam::plane::length(a.x - h.x, a.y - h.y);
-            if !out
-                .iter()
-                .any(|q| cam::plane::length(q.center[0] - center[0], q.center[1] - center[1]) < 1e-6 && (q.diameter - diameter).abs() < 1e-6)
-            {
-                out.push(cam::ops::Circle { center, diameter });
+            let at = work_xy(&ss.plane, frame, center.x, center.y);
+            let diameter = 2.0 * radius;
+            let same =
+                |q: &cam::ops::Circle| cam::plane::length(q.center[0] - at[0], q.center[1] - at[1]) < 1e-6 && (q.diameter - diameter).abs() < 1e-6;
+            if !out.iter().any(same) {
+                out.push(cam::ops::Circle { center: at, diameter });
             }
         }
     }
