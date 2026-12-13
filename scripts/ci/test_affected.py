@@ -145,12 +145,12 @@ class RealWorkspace(unittest.TestCase):
 
     def test_app_only_change_tests_the_app_with_its_lib(self):
         full, pk = affected.select(self.meta, ["apps/solidcraft/src/gpu_probe.rs"])
-        self.assertEqual((full, pk), (False, ["solidcraft"]))
+        self.assertEqual((full, pk), (False, ["purecad"]))  # PureCAD: the app package is purecad
         self.assertEqual(affected.test_target_flags(self.meta, pk), ["--lib", "--bins", "--tests"])
 
     def test_library_change_keeps_the_lib_flag(self):
         full, pk = affected.select(self.meta, ["crates/render/src/lib.rs"])
-        self.assertIn("solidcraft", pk)
+        self.assertIn("purecad", pk)  # PureCAD: the app package is purecad
         self.assertEqual(affected.test_target_flags(self.meta, pk), ["--lib", "--bins", "--tests"])
 
     def test_cargo_lock_selects_full(self):
