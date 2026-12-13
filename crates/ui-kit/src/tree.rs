@@ -357,8 +357,10 @@ pub(crate) fn tree_row_with_badges(
     let eye_r = Rect::from_center_size(pos2(eye_x, cy), vec2(eye_width, r.height()));
     // After the fold arrow: the eye's slot, or a gap that keeps the arrow and the radio apart.
     let slot = if eye_end { t.space_10 } else { 18.0 };
-    let radio_x = x + 14.0 + slot + 6.0;
-    let radio_r = Rect::from_center_size(pos2(radio_x, cy), vec2(t.space_12 + t.space_3, r.height()));
+    // PureCAD: the activation radio follows the name, as Fusion's does; it is placed once the
+    // label is laid out, like the name's action button.
+    let radio_size = t.space_12 + t.space_3;
+    let radio_width = if row.radio.is_some() { t.space_8 + radio_size } else { 0.0 };
     // The button right after the name takes room from the label; it is placed once the label is laid out.
     let (name_action_gap, name_action_size) = (t.space_8, t.space_16 + t.space_4);
     let name_action_width = if row.action.is_some() { name_action_gap + name_action_size } else { 0.0 };
@@ -369,8 +371,6 @@ pub(crate) fn tree_row_with_badges(
             1
         } else if row.eye.is_some() && eye_r.contains(p) {
             2
-        } else if row.radio.is_some() && radio_r.contains(p) {
-            3
         } else {
             0
         }
@@ -419,18 +419,6 @@ pub(crate) fn tree_row_with_badges(
     }
     if !row.compact {
         x += slot;
-    }
-    // Activation radio (components).
-    if let Some(active) = row.radio {
-        let rc = pos2(x + 6.0, cy);
-        ui.painter().circle_stroke(rc, 5.0, Stroke::new(1.2, if active { t.accent } else { t.text_dim }));
-        if active {
-            ui.painter().circle_filled(rc, 2.8, t.accent);
-        }
-        out.radio = resp.clicked() && click_on == 3;
-        out.radio_at = Some(radio_r.center());
-        solidcraft_ui_registry::publish_handle(&format!("radio:{handle}"), radio_r.center());
-        x += 15.0;
     }
     if !row.icon.is_empty() && !(row.compact && row.swatch.is_some()) {
         let ir = Rect::from_min_size(pos2(x, cy - 8.0), vec2(t.space_16, t.space_16));
@@ -502,7 +490,7 @@ pub(crate) fn tree_row_with_badges(
     }
     let available = Rect::from_min_max(pos2(x.min(right), r.top()), pos2(right, r.bottom()));
     right -= badges(ui, available).clamp(0.0, available.width());
-    let room = (right - badges_width - name_action_width - x).max(0.0);
+    let room = (right - badges_width - name_action_width - radio_width - x).max(0.0);
     out.label_rect = Some(Rect::from_min_max(pos2(x, r.top() + 1.0), pos2(x + room, cy + row_height / 2.0 - 1.0)));
     let emphasis = row.emphasis.clone().filter(|span| label_display == row.label && label_display.get(span.clone()).is_some());
     let mut job = match emphasis {
@@ -532,7 +520,7 @@ pub(crate) fn tree_row_with_badges(
         ui.painter().add(egui::Shape::dashed_line(&corners, Stroke::new(1.2, t.text_dim), 4.0, 3.0));
     }
     out.label_left = Some(x);
-    let mut bx = (x + lw + 6.0 + name_action_width).min(if eye_end && row.eye.is_some() { end } else { r.right() } - 16.0);
+    let mut bx = (x + lw + 6.0 + name_action_width + radio_width).min(if eye_end && row.eye.is_some() { end } else { r.right() } - 16.0);
     for b in row.badges {
         let br = Rect::from_center_size(pos2(bx + 6.0, cy), vec2(t.space_12, t.space_12));
         badge(ui.painter(), br, b, t.text_dim);
@@ -556,6 +544,20 @@ pub(crate) fn tree_row_with_badges(
         out.action = resp.clicked() && action_click;
         solidcraft_ui_registry::publish_handle(&format!("action:{handle}"), action_r.center());
     }
+    // Activation radio (components), after the name and its button: a small raised bubble, lit
+    // from above, with a dark dot when the component is the active one.
+    let radio_r =
+        Rect::from_center_size(pos2(x + lw + name_action_width + t.space_8 + radio_size / 2.0, cy), vec2(radio_size + t.space_4, r.height()));
+    let over_radio = |p: Option<Pos2>| row.radio.is_some() && p.is_some_and(|p| radio_r.contains(p));
+    let radio_hover = over_radio(resp.hover_pos());
+    let radio_click = over_radio(resp.interact_pointer_pos());
+    if let Some(active) = row.radio {
+        paint_radio(ui.painter(), radio_r.center(), radio_size / 2.0, active, radio_hover);
+        out.radio = resp.clicked() && radio_click;
+        out.radio_at = Some(radio_r.center());
+        solidcraft_ui_registry::publish_handle(&format!("radio:{handle}"), radio_r.center());
+    }
+    let hover_on = if radio_hover { 3 } else { hover_on };
     solidcraft_ui_registry::publish_handle(&format!("row:{handle}"), r.center());
     let tip = match hover_on {
         0 if action_hover => row.action.map(|(_, tip)| solidcraft_ui_text::tr_label(tip)),
@@ -596,14 +598,31 @@ pub(crate) fn tree_row_with_badges(
         (None, None) if elided => resp.backing_on_hover_text(label_display.to_string()),
         (None, None) => resp,
     };
-    out.on_control = press_on != 0 || over_action(ui.input(|i| i.pointer.press_origin()));
-    out.clicked = resp.clicked() && click_on == 0 && !action_click;
-    out.double = resp.double_clicked() && click_on == 0 && !action_click;
+    let press = ui.input(|i| i.pointer.press_origin());
+    out.on_control = press_on != 0 || over_action(press) || over_radio(press);
+    out.clicked = resp.clicked() && click_on == 0 && !action_click && !radio_click;
+    out.double = resp.double_clicked() && click_on == 0 && !action_click && !radio_click;
     out.resp = Some(resp.clone());
     if resp.secondary_clicked() {
         out.secondary = resp.interact_pointer_pos().or(Some(r.left_bottom()));
     }
     out
+}
+
+/// The activation radio as a raised bubble: a soft shadow under it, a light face shaded darker
+/// towards its foot, a rim, and the dark dot of the active component with a small highlight.
+fn paint_radio(painter: &egui::Painter, c: Pos2, radius: f32, active: bool, hovered: bool) {
+    let t = Tokens::get();
+    let face = if hovered { t.hover } else { t.field };
+    let shade = face.lerp_to_gamma(t.text_dim, 0.22);
+    painter.circle_filled(c + vec2(0.0, 0.8), radius, t.text_dim.gamma_multiply(0.35));
+    painter.circle_filled(c, radius, shade);
+    painter.circle_filled(c - vec2(0.0, radius * 0.18), radius * 0.82, face);
+    painter.circle_stroke(c, radius - 0.5, Stroke::new(1.0, t.text_dim));
+    if active {
+        painter.circle_filled(c, radius * 0.5, t.text);
+        painter.circle_filled(c - vec2(radius * 0.17, radius * 0.17), radius * 0.15, t.field.gamma_multiply(0.85));
+    }
 }
 
 /// Tree-card title band with compact lens controls and a quiet search action.
