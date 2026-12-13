@@ -1070,6 +1070,9 @@ pub enum CamOperationKind {
         /// Width of a pass (mm); none: the CAM crate's default for the tool.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stepover: Option<f64>,
+        /// Fusion's Stock Contours: where the material to face is; none: the whole stock.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stock_contours: Option<CamProfiles>,
     },
     /// Cut round outlines, outside or inside them or on them.
     Contour {
@@ -1332,6 +1335,7 @@ impl CamOperationKind {
             | CamOperationKind::Slot { geometry, .. }
             | CamOperationKind::Trace { geometry, .. }
             | CamOperationKind::Chamfer { geometry, .. } => Some(geometry),
+            CamOperationKind::Face { stock_contours, .. } => stock_contours.as_ref(),
             _ => None,
         }
     }
@@ -1344,6 +1348,10 @@ impl CamOperationKind {
             | CamOperationKind::Slot { geometry, .. }
             | CamOperationKind::Trace { geometry, .. }
             | CamOperationKind::Chamfer { geometry, .. } => Some(geometry),
+            // A face's stock contours, made when first picked.
+            CamOperationKind::Face { stock_contours, .. } => {
+                Some(stock_contours.get_or_insert_with(|| CamProfiles { sketch: 0, profiles: all_profiles(), chains: Vec::new() }))
+            }
             _ => None,
         }
     }
@@ -1428,6 +1436,10 @@ pub enum HeightFrom {
     FixtureBottom,
     /// Feed only: no feed height; the tool feeds in from the retract height.
     Disabled,
+    /// The top and the bottom of the holes a bore, circular or thread works at: the circles'
+    /// plane, and as deep under the stock's top as the operation's depth.
+    HoleTop,
+    HoleBottom,
 }
 
 impl HeightFrom {
@@ -1446,6 +1458,8 @@ impl HeightFrom {
         HeightFrom::FixtureTop,
         HeightFrom::FixtureBottom,
         HeightFrom::Disabled,
+        HeightFrom::HoleTop,
+        HeightFrom::HoleBottom,
     ];
 
     pub fn id(self) -> &'static str {
@@ -1464,6 +1478,8 @@ impl HeightFrom {
             HeightFrom::FixtureTop => "fixture_top",
             HeightFrom::FixtureBottom => "fixture_bottom",
             HeightFrom::Disabled => "disabled",
+            HeightFrom::HoleTop => "hole_top",
+            HeightFrom::HoleBottom => "hole_bottom",
         }
     }
 

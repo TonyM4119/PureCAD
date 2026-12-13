@@ -1352,7 +1352,12 @@ fn new_operation(s: &mut Session, cmd: &str, kind: Kind, r: &OperationParams, pr
     };
     let depth = |default: f64| -> Result<f64> { length(cmd, "depth", r.depth.unwrap_or(default), 0.0, 1000.0) };
     let op_kind = match kind {
-        Kind::Face => CamOperationKind::Face { depth: r.depth.map(|d| length(cmd, "depth", d, 0.0, 1000.0)).transpose()?, stepover: None },
+        Kind::Face => CamOperationKind::Face {
+            depth: r.depth.map(|d| length(cmd, "depth", d, 0.0, 1000.0)).transpose()?,
+            stepover: None,
+            // Fusion's Stock Contours: only when something is picked.
+            stock_contours: if r.sketch.is_some() || has_chains { Some(geometry(s)?) } else { None },
+        },
         Kind::Contour => CamOperationKind::Contour { geometry: geometry(s)?, side: ContourSide::Outside, depth: depth(3.0)?, tabs: None },
         Kind::Pocket => CamOperationKind::Pocket { geometry: geometry(s)?, depth: depth(3.0)?, stepover: None },
         Kind::Adaptive => CamOperationKind::Adaptive { geometry: geometry(s)?, depth: depth(3.0)?, stepover: None },
@@ -3222,6 +3227,11 @@ pub(crate) fn resolve_heights(
             // Feed only: the tool feeds in from the retract height.
             HeightFrom::Disabled if which == 2 => return Ok(From::Of(1)),
             HeightFrom::Disabled => return Err(bad(cmd, format!("{}: only the feed height can be disabled", op.name))),
+            HeightFrom::HoleTop => match sketch {
+                Some(id) => sketch_z(s, cmd, frame, id)?,
+                None => stock_top,
+            },
+            HeightFrom::HoleBottom => by_depth_of(stock_top),
             HeightFrom::Sketch => match sketch {
                 Some(id) => sketch_z(s, cmd, frame, id)?,
                 None if matches!(op.kind, CamOperationKind::Face { .. }) => {
@@ -3580,8 +3590,13 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
     };
     let fail = |e: cam::CamError| bad(cmd, format!("{}: {e}", op.name));
     let path = match &op.kind {
-        CamOperationKind::Face { stepover, .. } => {
+        CamOperationKind::Face { stepover, stock_contours, .. } => {
             let (min, max) = frame.stock;
+            // Only where the stock contours are, when any are picked.
+            let regions = match stock_contours {
+                Some(g) if g.sketch != 0 || !g.chains.is_empty() => regions(s, cmd, frame, g, tolerance)?,
+                _ => Vec::new(),
+            };
             let face = cam::ops::FaceOp {
                 min: [min[0], min[1]],
                 max: [max[0], max[1]],
@@ -3591,6 +3606,7 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
                 cutting,
                 direction,
                 adaptive: None,
+                regions,
             };
             cam::ops::face(&face, &tool).map_err(fail)
         }

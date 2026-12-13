@@ -15,6 +15,8 @@
     "Feed height": "Feed height",
     "Fixture bottom": "Fixture bottom",
     "Fixture top": "Fixture top",
+    "Hole bottom": "Hole bottom",
+    "Hole top": "Hole top",
     "Linear in X": "Linear in X",
     "Linear in Y": "Linear in Y",
     "Not proven on a machine yet: Simulate and air-cut first": "Not proven on a machine yet: Simulate and air-cut first",
@@ -31,13 +33,15 @@
     "Spacing in X": "Spacing in X",
     "Spacing in Y": "Spacing in Y",
     "Steepest Slope (degrees)": "Steepest Slope (degrees)",
+    "Stock Contours": "Stock Contours",
     "The setup has no operations yet": "The setup has no operations yet",
     "Threshold Slope (degrees)": "Threshold Slope (degrees)",
     "Untested": "Untested",
     "Work offset per copy": "Work offset per copy",
     "Written as it is, with the spindle and coolant off; not simulated": "Written as it is, with the spindle and coolant off; not simulated",
     "a length": "a length",
-    "a whole number": "a whole number"
+    "a whole number": "a whole number",
+    "ui.cam.stock_selections": "Stock Selections"
   },
   "ar": {
     "3D Adaptive Clearing": "تفريغ تكيفي ثلاثي الأبعاد",
@@ -55,6 +59,8 @@
     "Feed height": "ارتفاع التغذية",
     "Fixture bottom": "أسفل المثبت",
     "Fixture top": "أعلى المثبت",
+    "Hole bottom": "قاع الثقب",
+    "Hole top": "أعلى الثقب",
     "Linear in X": "خطي في X",
     "Linear in Y": "خطي في Y",
     "Not proven on a machine yet: Simulate and air-cut first": "لم يُجرَّب على آلة بعد: شغّل المحاكاة وقصًّا في الهواء أولًا",
@@ -71,13 +77,15 @@
     "Spacing in X": "التباعد في X",
     "Spacing in Y": "التباعد في Y",
     "Steepest Slope (degrees)": "أشد ميل (درجات)",
+    "Stock Contours": "محيطات المخزون",
     "The setup has no operations yet": "لا توجد عمليات في الإعداد بعد",
     "Threshold Slope (degrees)": "ميل العتبة (درجات)",
     "Untested": "غير مُجرَّب",
     "Work offset per copy": "إزاحة عمل لكل نسخة",
     "Written as it is, with the spindle and coolant off; not simulated": "يُكتب كما هو مع إيقاف المغزل والمبرد؛ لا تتم محاكاته",
     "a length": "طول",
-    "a whole number": "عدد صحيح"
+    "a whole number": "عدد صحيح",
+    "ui.cam.stock_selections": "تحديدات المخزون"
   },
   "he": {
     "3D Adaptive Clearing": "פינוי אדפטיבי תלת־ממדי",
@@ -95,6 +103,8 @@
     "Feed height": "גובה הזנה",
     "Fixture bottom": "תחתית התפסנית",
     "Fixture top": "ראש התפסנית",
+    "Hole bottom": "תחתית החור",
+    "Hole top": "ראש החור",
     "Linear in X": "ליניארי ב-X",
     "Linear in Y": "ליניארי ב-Y",
     "Not proven on a machine yet: Simulate and air-cut first": "עדיין לא נוסה על מכונה: הרץ סימולציה וחיתוך באוויר קודם",
@@ -111,13 +121,15 @@
     "Spacing in X": "מרווח ב-X",
     "Spacing in Y": "מרווח ב-Y",
     "Steepest Slope (degrees)": "השיפוע התלול ביותר (מעלות)",
+    "Stock Contours": "קווי מתאר של חומר הגלם",
     "The setup has no operations yet": "אין עדיין פעולות בהכנה",
     "Threshold Slope (degrees)": "שיפוע סף (מעלות)",
     "Untested": "לא נבדק",
     "Work offset per copy": "היסט עבודה לכל עותק",
     "Written as it is, with the spindle and coolant off; not simulated": "נכתב כמות שהוא, עם ציר וקירור כבויים; לא מדומה",
     "a length": "אורך",
-    "a whole number": "מספר שלם"
+    "a whole number": "מספר שלם",
+    "ui.cam.stock_selections": "בחירות חומר הגלם"
   },
   "ja": {
     "3D Adaptive Clearing": "3D アダプティブ荒取り",
@@ -135,6 +147,8 @@
     "Feed height": "送り高さ",
     "Fixture bottom": "治具底面",
     "Fixture top": "治具上面",
+    "Hole bottom": "穴の底",
+    "Hole top": "穴の上端",
     "Linear in X": "X方向に直線",
     "Linear in Y": "Y方向に直線",
     "Not proven on a machine yet: Simulate and air-cut first": "まだ機械で検証されていません。先にシミュレーションとエアカットを行ってください",
@@ -151,13 +165,15 @@
     "Spacing in X": "X方向の間隔",
     "Spacing in Y": "Y方向の間隔",
     "Steepest Slope (degrees)": "最大傾斜 (度)",
+    "Stock Contours": "ストック輪郭",
     "The setup has no operations yet": "このセットアップにはまだ操作がありません",
     "Threshold Slope (degrees)": "しきい傾斜 (度)",
     "Untested": "未検証",
     "Work offset per copy": "コピーごとのワーク座標",
     "Written as it is, with the spindle and coolant off; not simulated": "そのまま出力（主軸とクーラントは停止）。シミュレーションされません",
     "a length": "長さ",
-    "a whole number": "整数"
+    "a whole number": "整数",
+    "ui.cam.stock_selections": "ストック選択"
   },
   "vi": {
     "3D Adaptive Clearing": "Phay thô thích ứng 3D",
@@ -175,6 +191,8 @@
     "Feed height": "Chiều cao bắt đầu ăn dao",
     "Fixture bottom": "Đáy đồ gá",
     "Fixture top": "Đỉnh đồ gá",
+    "Hole bottom": "Đáy lỗ",
+    "Hole top": "Đỉnh lỗ",
     "Linear in X": "Thẳng theo X",
     "Linear in Y": "Thẳng theo Y",
     "Not proven on a machine yet: Simulate and air-cut first": "Chưa được kiểm chứng trên máy: hãy mô phỏng và chạy không cắt trước",
@@ -191,13 +209,15 @@
     "Spacing in X": "Khoảng cách theo X",
     "Spacing in Y": "Khoảng cách theo Y",
     "Steepest Slope (degrees)": "Độ dốc lớn nhất (độ)",
+    "Stock Contours": "Đường bao phôi",
     "The setup has no operations yet": "Thiết lập chưa có nguyên công nào",
     "Threshold Slope (degrees)": "Độ dốc ngưỡng (độ)",
     "Untested": "Chưa kiểm chứng",
     "Work offset per copy": "Gốc phôi riêng cho mỗi bản sao",
     "Written as it is, with the spindle and coolant off; not simulated": "Ghi nguyên văn, trục chính và dung dịch làm mát tắt; không mô phỏng",
     "a length": "một độ dài",
-    "a whole number": "một số nguyên"
+    "a whole number": "một số nguyên",
+    "ui.cam.stock_selections": "Chọn phôi"
   },
   "zh": {
     "3D Adaptive Clearing": "3D 自适应清除",
@@ -215,6 +235,8 @@
     "Feed height": "进给高度",
     "Fixture bottom": "夹具底部",
     "Fixture top": "夹具顶部",
+    "Hole bottom": "孔底部",
+    "Hole top": "孔顶部",
     "Linear in X": "沿 X 线性",
     "Linear in Y": "沿 Y 线性",
     "Not proven on a machine yet: Simulate and air-cut first": "尚未在机床上验证：请先仿真并空切",
@@ -231,13 +253,15 @@
     "Spacing in X": "X 方向间距",
     "Spacing in Y": "Y 方向间距",
     "Steepest Slope (degrees)": "最大坡度（度）",
+    "Stock Contours": "毛坯轮廓",
     "The setup has no operations yet": "该设置还没有操作",
     "Threshold Slope (degrees)": "阈值坡度（度）",
     "Untested": "未验证",
     "Work offset per copy": "每个副本一个工件坐标系",
     "Written as it is, with the spindle and coolant off; not simulated": "按原样输出，主轴和冷却液关闭；不参与仿真",
     "a length": "一个长度",
-    "a whole number": "一个整数"
+    "a whole number": "一个整数",
+    "ui.cam.stock_selections": "毛坯选择"
   },
   "de": {
     "3D Adaptive Clearing": "3D-Adaptives Räumen",
@@ -256,6 +280,8 @@
     "Feed height": "Vorschubhöhe",
     "Fixture bottom": "Vorrichtung unten",
     "Fixture top": "Vorrichtung oben",
+    "Hole bottom": "Bohrungsgrund",
+    "Hole top": "Bohrungsoberkante",
     "Horizontal": "Horizontal",
     "Linear in X": "Linear in X",
     "Linear in Y": "Linear in Y",
@@ -277,13 +303,15 @@
     "Spiral": "Spirale",
     "Steep and Shallow": "Steil und flach",
     "Steepest Slope (degrees)": "Steilste Neigung (Grad)",
+    "Stock Contours": "Rohteilkonturen",
     "The setup has no operations yet": "Die Aufspannung hat noch keine Bearbeitungen",
     "Threshold Slope (degrees)": "Grenzneigung (Grad)",
     "Untested": "Ungetestet",
     "Work offset per copy": "Nullpunkt je Kopie",
     "Written as it is, with the spindle and coolant off; not simulated": "Unverändert ausgegeben, Spindel und Kühlmittel aus; nicht simuliert",
     "a length": "eine Länge",
-    "a whole number": "eine ganze Zahl"
+    "a whole number": "eine ganze Zahl",
+    "ui.cam.stock_selections": "Rohteilauswahl"
   },
   "ko": {
     "3D Adaptive Clearing": "3D 어댑티브 황삭",
@@ -302,6 +330,8 @@
     "Feed height": "이송 높이",
     "Fixture bottom": "고정구 하단",
     "Fixture top": "고정구 상단",
+    "Hole bottom": "구멍 바닥",
+    "Hole top": "구멍 위",
     "Horizontal": "수평",
     "Linear in X": "X 방향 직선",
     "Linear in Y": "Y 방향 직선",
@@ -323,12 +353,14 @@
     "Spiral": "나선",
     "Steep and Shallow": "급경사 및 완경사",
     "Steepest Slope (degrees)": "최대 경사 (도)",
+    "Stock Contours": "소재 윤곽",
     "The setup has no operations yet": "이 셋업에는 아직 작업이 없습니다",
     "Threshold Slope (degrees)": "경계 경사 (도)",
     "Untested": "검증되지 않음",
     "Work offset per copy": "복사본마다 공작물 좌표계",
     "Written as it is, with the spindle and coolant off; not simulated": "그대로 출력, 주축과 절삭유는 꺼짐; 시뮬레이션되지 않음",
     "a length": "길이",
-    "a whole number": "정수"
+    "a whole number": "정수",
+    "ui.cam.stock_selections": "소재 선택"
   }
 }

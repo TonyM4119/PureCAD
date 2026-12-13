@@ -913,7 +913,7 @@ impl OpTab {
     pub fn of(op: Op) -> &'static [OpTab] {
         match op {
             // 3D operations cut the whole model too (a boundary comes later).
-            Op::Face | Op::Surface(_) => &[OpTab::Tool, OpTab::Heights, OpTab::Passes, OpTab::Linking],
+            Op::Surface(_) => &[OpTab::Tool, OpTab::Heights, OpTab::Passes, OpTab::Linking],
             _ => &[OpTab::Tool, OpTab::Geometry, OpTab::Heights, OpTab::Passes, OpTab::Linking],
         }
     }
@@ -1014,6 +1014,8 @@ fn height_label(from: HeightFrom) -> &'static str {
         HeightFrom::BottomHeight => "Bottom height",
         HeightFrom::FixtureTop => "Fixture top",
         HeightFrom::FixtureBottom => "Fixture bottom",
+        HeightFrom::HoleTop => "Hole top",
+        HeightFrom::HoleBottom => "Hole bottom",
         HeightFrom::Disabled => "Disabled",
     }
 }
@@ -1034,7 +1036,41 @@ fn height_choices(which: &str, op: Op) -> Vec<HeightFrom> {
     if op == Op::Face {
         v.retain(|h| *h != H::Sketch);
     }
+    if op.at_circles() {
+        v.extend([H::HoleTop, H::HoleBottom]);
+    }
     v
+}
+
+/// Whether an operation's Heights tab has the feed height (Fusion's 2D Adaptive, Bore,
+/// Circular and the 3D operations have none: they feed down from the retract height).
+pub fn shows_feed(op: Op) -> bool {
+    !matches!(op, Op::Adaptive | Op::Bore | Op::Circular | Op::Thread | Op::Surface(_))
+}
+
+/// Whether an operation's Heights tab has the top and bottom heights (Fusion's Trace has
+/// only the clearance, retract and feed heights).
+pub fn shows_top_bottom(op: Op) -> bool {
+    op != Op::Trace
+}
+
+/// A new operation's feed, top and bottom heights, as Fusion starts each kind: `step` is 5 mm
+/// (0.2 in in an inch design), `tenth` a tenth of it; `depth` the operation's depth.
+fn fusion_heights(op: Op, step: f64, tenth: f64, depth: Option<f64>) -> [Height; 3] {
+    use HeightFrom as H;
+    let h = |from: HeightFrom, offset: f64| Height { from, offset };
+    let feed = if shows_feed(op) { h(H::TopHeight, step) } else { h(H::Disabled, 0.0) };
+    match op {
+        Op::Face => [feed, h(H::StockTop, 0.0), h(H::ModelTop, 0.0)],
+        Op::Contour | Op::Pocket | Op::Adaptive | Op::Slot | Op::Chamfer => [feed, h(H::StockTop, 0.0), h(H::Sketch, 0.0)],
+        Op::Trace => [h(H::ModelTop, step), h(H::StockTop, 0.0), h(H::StockTop, -depth.unwrap_or(1.0))],
+        Op::Bore | Op::Circular | Op::Thread => [feed, h(H::HoleTop, 0.0), h(H::HoleBottom, 0.0)],
+        // Fusion's bottom is the top height: the V-bit's depth is said under it.
+        Op::Engrave => [feed, h(H::Sketch, 0.0), h(H::TopHeight, -depth.unwrap_or(0.5))],
+        Op::Drill => [feed, h(H::StockTop, 0.0), h(H::StockTop, -depth.unwrap_or(3.0))],
+        Op::Surface(Surface3dMethod::Pocket | Surface3dMethod::Adaptive) => [feed, h(H::StockTop, tenth), h(H::ModelBottom, tenth)],
+        Op::Surface(_) => [feed, h(H::StockTop, 0.0), h(H::ModelBottom, 0.0)],
+    }
 }
 
 fn mm(app: &SolveApp, text: &str) -> Option<f64> {
@@ -1069,7 +1105,9 @@ fn inputs(op: Op) -> Vec<SelInput> {
         ]
     };
     match op {
-        Op::Face | Op::Surface(_) => Vec::new(),
+        Op::Surface(_) => Vec::new(),
+        // Fusion's Stock Contours: where the material to face is.
+        Op::Face => vec![SelInput::new("ui.cam.stock_selections", PROFILES | EDGES | FACES, true)],
         op if op.at_circles() => vec![SelInput::new("ui.cam.circles", PROFILES, true)],
         _ => std::iter::once(SelInput::new("ui.cam.geometry", PROFILES | EDGES | FACES, true)).chain(positions()).collect(),
     }
@@ -1270,7 +1308,7 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
     };
     let tool = existing.map_or(&default_tool, |o| &o.tool);
     let (depth, stepover, side, tabs, peck) = match existing.map(|o| &o.kind) {
-        Some(CamOperationKind::Face { depth, stepover }) => (*depth, *stepover, 0, 0, false),
+        Some(CamOperationKind::Face { depth, stepover, .. }) => (*depth, *stepover, 0, 0, false),
         Some(CamOperationKind::Contour { depth, side, tabs, .. }) => (
             Some(*depth),
             None,
@@ -1351,7 +1389,15 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         .cam
         .setups
         .last());
-    let (clearance_mm, retract_mm) = setup.map_or((10.0, 5.0), |s| (s.clearance, s.retract));
+    // Fusion's usual heights, in round numbers of the design's unit: retract 5 mm (0.2 in) over
+    // the stock, clearance 10 mm (0.4 in) over the retract height, feed 5 mm (0.2 in) over the
+    // top. A setup's own clearance and retract, when changed, are kept.
+    let inches = matches!(crate::prefs::unit_scale(&app.session.doc.units).1, "in" | "ft");
+    let (step, over_retract) = if inches { (5.08, 10.16) } else { (5.0, 10.0) };
+    let (clearance_mm, retract_mm) = match setup.map(|s| (s.clearance, s.retract)) {
+        Some((c, r)) if (c, r) != (10.0, 5.0) => (c, r),
+        _ => (step + over_retract, step),
+    };
     let h = |from: HeightFrom, offset: f64| Height { from, offset };
     let bottom_default = match (existing, op, depth) {
         (None, Op::Contour | Op::Pocket | Op::Adaptive, _) => h(HeightFrom::Sketch, 0.0),
@@ -1360,7 +1406,8 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         (_, Op::Face, None) => h(HeightFrom::ModelTop, 0.0),
         (_, _, d) => h(HeightFrom::StockTop, -d.unwrap_or(3.0)),
     };
-    let feed_default = if existing.is_some() { h(HeightFrom::Retract, 0.0) } else { h(HeightFrom::TopHeight, 5.0) };
+    let feed_default = h(HeightFrom::Retract, 0.0);
+    let fresh = fusion_heights(op, step, step / 10.0, depth);
     let library = existing.and_then(|o| app.session.doc.cam.tools.iter().position(|t| *t == o.tool)).map_or(0, |i| i + 1);
     let mut fields = tool_fields(app, tool);
     if existing.is_none() {
@@ -1447,13 +1494,14 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         tip_offset: shown_len(app, tip_offset),
         clearance: height_field(app, heights.clearance, h(HeightFrom::Retract, clearance_mm - retract_mm)),
         retract: height_field(app, heights.retract, h(HeightFrom::StockTop, retract_mm)),
-        feed: height_field(app, heights.feed, feed_default),
-        top: height_field(app, heights.top, h(HeightFrom::StockTop, 0.0)),
-        bottom: height_field(app, heights.bottom, bottom_default),
+        feed: height_field(app, heights.feed, if existing.is_none() { fresh[0] } else { feed_default }),
+        top: height_field(app, heights.top, if existing.is_none() { fresh[1] } else { h(HeightFrom::StockTop, 0.0) }),
+        bottom: height_field(app, heights.bottom, if existing.is_none() { fresh[2] } else { bottom_default }),
         chains: match existing.map(|o| &o.kind) {
             Some(
                 CamOperationKind::Contour { geometry, .. } | CamOperationKind::Pocket { geometry, .. } | CamOperationKind::Adaptive { geometry, .. },
             ) => crate::dialogs_cam_chains::from_saved(app, &geometry.chains),
+            Some(CamOperationKind::Face { stock_contours: Some(geometry), .. }) => crate::dialogs_cam_chains::from_saved(app, &geometry.chains),
             _ => Default::default(),
         },
         heights_key: String::new(),
@@ -2112,12 +2160,12 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
         OpTab::Geometry => {
             // The picks are drawn above (see `shown_picks`); below them, how they group into
             // chains, as Fusion's contour selection.
-            if f.op != Op::Face
-                && !f.op.at_circles()
+            if !f.op.at_circles()
                 && let Some(input) = inputs.first_mut()
             {
                 crate::dialogs_cam_chains::sync(app, &mut f.chains, input);
-                crate::ui_kit::section(ui, "cam_op_chains", "Contour Selection", true, |ui| {
+                let title = if f.op == Op::Face { "Stock Contours" } else { "Contour Selection" };
+                crate::ui_kit::section(ui, "cam_op_chains", title, true, |ui| {
                     enter |= crate::dialogs_cam_chains::rows(app, ui, &mut f.chains, input, f.op == Op::Contour, app.viewport.dialog_rect);
                 });
             }
@@ -2131,9 +2179,13 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
             let op = f.op;
             height_row(app, ui, "Clearance Height", "clearance", op, &mut f.clearance, &mut enter);
             height_row(app, ui, "Retract Height", "retract", op, &mut f.retract, &mut enter);
-            height_row(app, ui, "Feed Height", "feed", op, &mut f.feed, &mut enter);
-            height_row(app, ui, "Top Height", "top", op, &mut f.top, &mut enter);
-            height_row(app, ui, "Bottom Height", "bottom", op, &mut f.bottom, &mut enter);
+            if shows_feed(op) {
+                height_row(app, ui, "Feed Height", "feed", op, &mut f.feed, &mut enter);
+            }
+            if shows_top_bottom(op) {
+                height_row(app, ui, "Top Height", "top", op, &mut f.top, &mut enter);
+                height_row(app, ui, "Bottom Height", "bottom", op, &mut f.bottom, &mut enter);
+            }
         }
         OpTab::Passes => {
             let tr = |l: &str| app.tr_label(l).to_string();
@@ -2877,7 +2929,7 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
     let coolant = crate::dialogs_tool_library::COOLANTS.get(f.tool.coolant).map_or("", |c| c.0);
     args.insert("coolant".into(), json!(coolant));
     // The picked profiles: one sketch's, by index.
-    if f.op != Op::Face {
+    {
         let picked: Vec<(u64, usize)> = crate::selection::items(inputs, 0)
             .iter()
             .filter_map(|s| match s {
@@ -2914,6 +2966,8 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
             // picked again it keeps them).
             None if !chains.is_empty() => {}
             None if editing => {}
+            // A face with no stock contours faces the whole stock.
+            None if f.op == Op::Face => {}
             None => return Err(app.tr_by_id(if f.op.at_circles() { "ui.cam.pick_circles" } else { "ui.cam.pick_geometry" }).to_string()),
         }
     }
