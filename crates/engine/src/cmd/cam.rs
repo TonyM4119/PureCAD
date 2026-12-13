@@ -1284,8 +1284,16 @@ fn new_operation(s: &mut Session, cmd: &str, kind: Kind, r: &OperationParams, pr
         Kind::Chamfer => CamOperationKind::Chamfer { geometry: geometry(s)?, side: ContourSide::Outside, width: 0.5, tip_offset: 0.1 },
     };
     let id = if preview { 0 } else { s.doc_mut().allocate_id()? };
-    let count = setup.operations.iter().filter(|o| std::mem::discriminant(&o.kind) == std::mem::discriminant(&op_kind)).count() + 1;
-    let name = format!("{}{count}", if kind == Kind::Engrave { "Engrave" } else { default_name(&op_kind) });
+    // Counted by name: an engraving is a trace underneath, but numbered apart from the traces.
+    let base = if kind == Kind::Engrave { "Engrave" } else { default_name(&op_kind) };
+    let engrave = kind == Kind::Engrave;
+    let count = setup
+        .operations
+        .iter()
+        .filter(|o| std::mem::discriminant(&o.kind) == std::mem::discriminant(&op_kind) && o.name.starts_with("Engrave") == engrave)
+        .count()
+        + 1;
+    let name = format!("{base}{count}");
     let mut op = CamOperation {
         id,
         name,
