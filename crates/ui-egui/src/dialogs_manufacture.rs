@@ -8,7 +8,7 @@ use solidcraft_engine::doc::cam::{
     AxisDir, CamEntry, CamLead, CamLeadOut, CamOperation, CamOperationKind, CamSetup, CamTool, CamToolShape, Compensation, ContourSide, CutDirection,
     Height, HeightFrom, Orientation, OriginOn, StockMode, StockOffsetMode, StockPoint, StockPosition, WcsMode,
 };
-use solidcraft_engine::doc::cam::{CamHoleCycle, Surface3dMethod, TraceSide};
+use solidcraft_engine::doc::cam::{CamHoleCycle, CamTransition, Surface3dMethod, TraceSide};
 use solidcraft_engine::doc::construct::GeoRef;
 
 use crate::dialogs_tool_library::{ToolFields, shown_feed, shown_len, tool_fields};
@@ -373,6 +373,9 @@ pub struct OperationForm {
     pub vertical_radius: String,
     pub keep_tool_down: bool,
     pub stay_down_distance: String,
+    /// An index into [`CamTransition::ALL`] (a face's Transition Type).
+    pub transition: usize,
+    pub extend_before_retract: bool,
     pub lift_height: String,
     pub safe_distance: String,
     pub tolerance: String,
@@ -487,6 +490,8 @@ const OP_PARAMS: &[(&str, &str)] = &[
     ("Safe Distance", "safe_distance"),
     ("Keep Tool Down", "keep_tool_down"),
     ("Maximum Stay-Down Distance", "stay_down_distance"),
+    ("Extend Before Retract", "extend_before_retract"),
+    ("Transition Type", "transition"),
     ("Lift Height", "lift_height"),
     ("Lead-In (Entry)", "lead_in"),
     ("Horizontal Lead-In Radius", "lead_radius"),
@@ -600,6 +605,8 @@ fn op_field<'a>(f: &'a mut OperationForm, param: &str) -> Option<crate::cam_fiel
         "safe_distance" => Text(&mut f.safe_distance),
         "keep_tool_down" => Flag(&mut f.keep_tool_down),
         "stay_down_distance" => Text(&mut f.stay_down_distance),
+        "extend_before_retract" => Flag(&mut f.extend_before_retract),
+        "transition" => Choice(&mut f.transition),
         "lift_height" => Text(&mut f.lift_height),
         "lead_in" => Flag(&mut f.lead_in),
         "lead_radius" => Text(&mut f.lead_radius),
@@ -1109,7 +1116,15 @@ fn inputs(op: Op) -> Vec<SelInput> {
         // Fusion's Stock Contours: where the material to face is.
         Op::Face => vec![SelInput::new("ui.cam.stock_selections", PROFILES | EDGES | FACES, true)],
         op if op.at_circles() => vec![SelInput::new("ui.cam.circles", PROFILES, true)],
-        _ => std::iter::once(SelInput::new("ui.cam.geometry", PROFILES | EDGES | FACES, true)).chain(positions()).collect(),
+        // Fusion's name for each operation's picks.
+        op => {
+            let label = match op {
+                Op::Pocket | Op::Adaptive | Op::Slot => "ui.cam.pocket_selections",
+                Op::Trace => "ui.cam.curve_selections",
+                _ => "ui.cam.contour_selection",
+            };
+            std::iter::once(SelInput::new(label, PROFILES | EDGES | FACES, true)).chain(positions()).collect()
+        }
     }
 }
 
@@ -1200,11 +1215,11 @@ fn setup_inputs(app: &SolveApp, setup: Option<&CamSetup>) -> Vec<SelInput> {
 
 /// The pick fields shown above an operation's rows: its geometry (the Linking tab's positions
 /// are drawn in their own section, see `rows`).
-pub fn shown_picks(c: &Cam, count: usize) -> Vec<std::ops::Range<usize>> {
+pub fn shown_picks(c: &Cam, _count: usize) -> Vec<std::ops::Range<usize>> {
     match c {
         // The setup's picks are drawn among its sections (see `setup_tab_rows`).
         Cam::Setup(_) => Vec::new(),
-        Cam::Operation(f) if f.shown() == OpTab::Geometry => std::iter::once(0..count.min(1)).collect(),
+        // An operation's are drawn in its Geometry tab's section.
         Cam::Operation(_) => Vec::new(),
         Cam::Library(_) | Cam::Pattern(_) | Cam::Manual(_) => Vec::new(),
     }
@@ -1427,6 +1442,7 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         _ => (lead.radius, lead.length),
     };
     let passes = existing.map(|o| o.passes).unwrap_or_default();
+    let face_new = existing.is_none() && op == Op::Face;
     OperationForm {
         op,
         tab: 0,
@@ -1434,7 +1450,9 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         entry,
         ramp_angle: format!("{ramp_angle}"),
         helix_radius: shown_len(app, helix_radius),
-        lead_in: linking.lead.is_some(),
+        // A new face starts with Fusion's linking: staying down, Smooth transitions and
+        // vertical leads in and out.
+        lead_in: linking.lead.is_some() || face_new,
         lead_radius: shown_len(app, lead.radius),
         high_feed: solidcraft_engine::doc::cam::HighFeedMode::ALL.iter().position(|m| *m == linking.high_feed).unwrap_or(0),
         allow_rapid_retract: !linking.no_rapid_retract,
@@ -1445,8 +1463,18 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         lead_out_same: matches!(linking.lead_out, CamLeadOut::Same),
         lead_out_radius: shown_len(app, lead_out.0),
         lead_out_length: shown_len(app, lead_out.1),
-        vertical_radius: linking.vertical_radius.map(|v| shown_len(app, v)).unwrap_or_default(),
-        keep_tool_down: linking.keep_tool_down,
+        vertical_radius: match linking.vertical_radius {
+            Some(v) => shown_len(app, v),
+            None if face_new => shown_len(app, tool.diameter * 0.1),
+            None => String::new(),
+        },
+        keep_tool_down: linking.keep_tool_down || face_new,
+        transition: match linking.transition {
+            Some(t) => CamTransition::ALL.iter().position(|x| *x == t).unwrap_or(1),
+            None if face_new => 3,
+            None => 1,
+        },
+        extend_before_retract: linking.extend_before_retract,
         stay_down_distance: shown_len(app, linking.stay_down_distance.unwrap_or(50.8)),
         lift_height: shown_len(app, linking.lift_height.unwrap_or(0.0)),
         safe_distance: shown_len(app, linking.safe_distance.unwrap_or(1.0)),
@@ -1598,19 +1626,26 @@ fn form_rows(app: &mut SolveApp, ui: &mut egui::Ui, d: &mut Dialog) -> bool {
         }
         return enter;
     }
-    let Kind::Cam(c) = &mut d.kind else { return false };
-    let (inputs, extra) = (&mut d.inputs, &d.extra);
-    let (enter, positions) = match c {
-        Cam::Setup(_) => (false, false),
-        Cam::Operation(f) => {
-            let enter = operation_rows(app, ui, f, inputs);
-            heights_preview(app, f, inputs, extra);
-            chains_preview(app, f, inputs, extra);
-            (enter, f.shown() == OpTab::Linking && f.op != Op::Drill)
+    // An operation's picks are drawn in its Geometry tab's section, so its rows take the whole
+    // dialog too.
+    let operation = if let Kind::Cam(Cam::Operation(f)) = &d.kind { Some(f.clone()) } else { None };
+    let (enter, positions) = if let Some(mut f) = operation {
+        let enter = operation_rows(app, ui, &mut f, d);
+        heights_preview(app, &mut f, &d.inputs, &d.extra);
+        chains_preview(app, &mut f, &d.inputs, &d.extra);
+        let positions = f.shown() == OpTab::Linking && f.op != Op::Drill;
+        if let Kind::Cam(Cam::Operation(form)) = &mut d.kind {
+            *form = f;
         }
-        Cam::Library(f) => (crate::dialogs_tool_library::rows(app, ui, f), false),
-        Cam::Pattern(f) => (crate::dialogs_cam_items::pattern_rows(app, ui, f), false),
-        Cam::Manual(f) => (crate::dialogs_cam_items::manual_rows(app, ui, f), false),
+        (enter, positions)
+    } else {
+        let Kind::Cam(c) = &mut d.kind else { return false };
+        match c {
+            Cam::Setup(_) | Cam::Operation(_) => (false, false),
+            Cam::Library(f) => (crate::dialogs_tool_library::rows(app, ui, f), false),
+            Cam::Pattern(f) => (crate::dialogs_cam_items::pattern_rows(app, ui, f), false),
+            Cam::Manual(f) => (crate::dialogs_cam_items::manual_rows(app, ui, f), false),
+        }
     };
     // Fusion's Positions, last on the Linking tab: Predrill, Preferred Lead-In and Exit.
     if positions && d.inputs.len() > 1 {
@@ -2108,7 +2143,7 @@ fn follow_tool(app: &SolveApp, f: &mut OperationForm) {
     }
 }
 
-fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm, inputs: &mut [SelInput]) -> bool {
+fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm, d: &mut Dialog) -> bool {
     if !f.defaults_applied {
         f.defaults_applied = true;
         apply_user_defaults(ui.ctx(), f);
@@ -2117,15 +2152,14 @@ fn operation_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm, 
     crate::dialogs_cam_items::untested_notice(app, ui, f.op.command());
     // Every field but the Geometry tab's has its ⋮ menu (Fusion's).
     let menus = f.shown() != OpTab::Geometry;
-    let enter =
-        if menus { crate::cam_field_menu::rows(ui, |ui| operation_tab_rows(app, ui, f, inputs)) } else { operation_tab_rows(app, ui, f, inputs) };
+    let enter = if menus { crate::cam_field_menu::rows(ui, |ui| operation_tab_rows(app, ui, f, d)) } else { operation_tab_rows(app, ui, f, d) };
     if menus {
         field_menus(app, ui, f);
     }
     enter
 }
 
-fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm, inputs: &mut [SelInput]) -> bool {
+fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationForm, d: &mut Dialog) -> bool {
     let mut enter = false;
     match f.shown() {
         OpTab::Tool => {
@@ -2160,15 +2194,23 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
         OpTab::Geometry => {
             // The picks are drawn above (see `shown_picks`); below them, how they group into
             // chains, as Fusion's contour selection.
-            if !f.op.at_circles()
-                && let Some(input) = inputs.first_mut()
-            {
-                crate::dialogs_cam_chains::sync(app, &mut f.chains, input);
-                let title = if f.op == Op::Face { "Stock Contours" } else { "Contour Selection" };
-                crate::ui_kit::section(ui, "cam_op_chains", title, true, |ui| {
+            // Fusion's: the section, its Select row, then the list with its toolbar.
+            let title = match f.op {
+                Op::Face => "Stock Contours",
+                op if op.at_circles() => "Hole Selection",
+                _ => "Geometry",
+            };
+            crate::ui_kit::section(ui, "cam_op_chains", title, true, |ui| {
+                if !d.inputs.is_empty() {
+                    crate::dialogs::input_rows_range(d, ui, &app.session, app.preferences.origin_plane_names, 0..1);
+                }
+                if !f.op.at_circles()
+                    && let Some(input) = d.inputs.first_mut()
+                {
+                    crate::dialogs_cam_chains::sync(app, &mut f.chains, input);
                     enter |= crate::dialogs_cam_chains::rows(app, ui, &mut f.chains, input, f.op == Op::Contour, app.viewport.dialog_rect);
-                });
-            }
+                }
+            });
             if f.op == Op::Contour {
                 crate::ui_kit::section(ui, "cam_op_tabs", "Tabs", true, |ui| {
                     enter |= text_row(ui, "Tabs", &mut f.tabs, "0").0;
@@ -2361,6 +2403,13 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                     ];
                     choice_row(ui, "High Feedrate Mode", "cam_high_feed", &mut f.high_feed, &modes);
                     check(ui, "Allow Rapid Retract", &mut f.allow_rapid_retract);
+                    if f.op == Op::Face {
+                        check(ui, "Keep Tool Down", &mut f.keep_tool_down);
+                        if f.keep_tool_down {
+                            enter |= expr_row(ui, "Maximum Stay-Down Distance", &mut f.stay_down_distance);
+                        }
+                        check(ui, "Extend Before Retract", &mut f.extend_before_retract);
+                    }
                     if f.op == Op::Contour {
                         enter |= expr_row(ui, "Safe Distance", &mut f.safe_distance);
                         check(ui, "Keep Tool Down", &mut f.keep_tool_down);
@@ -2370,6 +2419,23 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                         }
                         enter |= expr_row(ui, "Lift Height", &mut f.lift_height);
                     }
+                });
+            }
+            if f.op == Op::Face {
+                crate::ui_kit::section(ui, "cam_op_leads", "Leads & Transitions", true, |ui| {
+                    check(ui, "Lead-In (Entry)", &mut f.lead_in);
+                    if f.lead_in {
+                        enter |= expr_row(ui, "Vertical Lead-In Radius", &mut f.vertical_radius);
+                    }
+                    check(ui, "Lead-Out (Exit)", &mut f.lead_out_on);
+                    if f.lead_out_on {
+                        check(ui, "Same as Lead-In", &mut f.lead_out_same);
+                        if !f.lead_out_same {
+                            enter |= expr_row(ui, "Lead-Out Radius", &mut f.lead_out_radius);
+                        }
+                    }
+                    let kinds: Vec<&str> = ["No contact", "Straight line", "Shortest path", "Smooth"].iter().map(|k| app.tr_label(k)).collect();
+                    choice_row(ui, "Transition Type", "cam_transition", &mut f.transition, &kinds);
                 });
             }
             if f.op == Op::Contour {
@@ -2815,6 +2881,28 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
         }
         if f.entry == 2 {
             length_arg(app, &mut args, "helix_radius", "Helix Radius", &f.helix_radius)?;
+        }
+    }
+    if f.op == Op::Face {
+        args.insert("keep_tool_down".into(), json!(f.keep_tool_down));
+        if f.keep_tool_down {
+            length_arg(app, &mut args, "stay_down_distance", "Maximum Stay-Down Distance", &f.stay_down_distance)?;
+        }
+        args.insert("extend_before_retract".into(), json!(f.extend_before_retract));
+        args.insert("transition".into(), json!(CamTransition::ALL.get(f.transition).map_or("smooth", |t| t.id())));
+        if f.lead_in && !f.vertical_radius.trim().is_empty() {
+            length_arg(app, &mut args, "vertical_lead_radius", "Vertical Lead-In Radius", &f.vertical_radius)?;
+        } else {
+            args.insert("vertical_lead_radius".into(), json!(0.0));
+        }
+        let lead_out = match (f.lead_out_on, f.lead_out_same) {
+            (false, _) => "off",
+            (true, true) => "same",
+            (true, false) => "own",
+        };
+        args.insert("lead_out".into(), json!(lead_out));
+        if lead_out == "own" {
+            length_arg(app, &mut args, "lead_out_radius", "Lead-Out Radius", &f.lead_out_radius)?;
         }
     }
     if f.op == Op::Contour {

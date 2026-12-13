@@ -1682,6 +1682,36 @@ pub struct CamLinking {
     /// Fusion's Allow Rapid Retract turned off: retracts at the plunge feed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_rapid_retract: bool,
+    /// Fusion's Transition Type, how a face moves over to the next row while it stays down;
+    /// none (older designs): straight across, staying down whatever Keep Tool Down says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition: Option<CamTransition>,
+    /// Fusion's Extend Before Retract: a face runs on by the tool's radius before it lifts out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub extend_before_retract: bool,
+}
+
+/// Fusion's Transition Type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CamTransition {
+    NoContact,
+    StraightLine,
+    ShortestPath,
+    Smooth,
+}
+
+impl CamTransition {
+    pub const ALL: &[CamTransition] = &[CamTransition::NoContact, CamTransition::StraightLine, CamTransition::ShortestPath, CamTransition::Smooth];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            CamTransition::NoContact => "no_contact",
+            CamTransition::StraightLine => "straight_line",
+            CamTransition::ShortestPath => "shortest_path",
+            CamTransition::Smooth => "smooth",
+        }
+    }
 }
 
 fn is_climb(d: &CutDirection) -> bool {

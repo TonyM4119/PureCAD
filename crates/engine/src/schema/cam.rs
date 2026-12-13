@@ -413,6 +413,12 @@ pub struct OperationParams {
     pub stay_down_distance: Option<f64>,
     #[serde(default)]
     pub safe_distance: Option<f64>,
+    /// A face's Transition Type: no_contact, straight_line, shortest_path or smooth.
+    #[serde(default)]
+    pub transition: Option<String>,
+    /// A face runs on by the tool's radius before it lifts out.
+    #[serde(default)]
+    pub extend_before_retract: Option<bool>,
     /// Tool feeds (mm/min): the ramps, the lead in and the lead out.
     #[serde(default)]
     pub ramp_feed: Option<f64>,

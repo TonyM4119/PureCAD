@@ -15,7 +15,7 @@ use crate::tool::{Cutting, Tool};
 
 pub use contour::{ContourOp, Side, contour};
 pub use drill::{DrillOp, HoleCycle, drill};
-pub use face::{FaceOp, face};
+pub use face::{FaceLinks, FaceOp, Transition, face};
 pub use pocket::{PocketOp, pocket};
 
 // Entries, tabs, leads, adaptive clearing and rest clean-up (phase 2 of

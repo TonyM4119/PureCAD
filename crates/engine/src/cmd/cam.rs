@@ -2234,6 +2234,13 @@ fn apply_passes(cmd: &str, op: &mut CamOperation, r: &OperationParams) -> Result
     if let Some(v) = r.keep_tool_down {
         l.keep_tool_down = v;
     }
+    if let Some(t) = &r.transition {
+        let found = solidcraft_doc::cam::CamTransition::ALL.iter().find(|x| x.id() == t.as_str());
+        l.transition = Some(*found.ok_or_else(|| bad(cmd, "`transition` must be no_contact, straight_line, shortest_path or smooth"))?);
+    }
+    if let Some(v) = r.extend_before_retract {
+        l.extend_before_retract = v;
+    }
     if let Some(v) = r.stay_down_distance {
         l.stay_down_distance = Some(length(cmd, "stay_down_distance", v, 0.0, 100_000.0)?);
     }
@@ -3298,6 +3305,31 @@ pub(crate) fn resolve_heights(
     Ok((cam::ops::Heights { clearance, retract }, top, bottom, feed))
 }
 
+/// A face's linking: Fusion's when its transition is set, else straight across, staying down
+/// (older designs).
+fn face_links(l: &solidcraft_doc::cam::CamLinking) -> cam::ops::FaceLinks {
+    use solidcraft_doc::cam::CamTransition as T;
+    let Some(t) = l.transition else { return cam::ops::FaceLinks::default() };
+    let lead_in = l.vertical_radius.filter(|r| *r > 0.0);
+    cam::ops::FaceLinks {
+        retract: !l.keep_tool_down,
+        stay_down_max: l.keep_tool_down.then(|| l.stay_down_distance.unwrap_or(50.8)),
+        transition: match t {
+            T::NoContact => cam::ops::Transition::NoContact,
+            T::StraightLine => cam::ops::Transition::StraightLine,
+            T::ShortestPath => cam::ops::Transition::ShortestPath,
+            T::Smooth => cam::ops::Transition::Smooth,
+        },
+        lead_in,
+        lead_out: match l.lead_out {
+            CamLeadOut::Off => None,
+            CamLeadOut::Same => lead_in,
+            CamLeadOut::Own { radius, .. } => Some(radius).filter(|r| *r > 0.0),
+        },
+        extend_before_retract: l.extend_before_retract,
+    }
+}
+
 /// How far below the top a chamfer's tip goes: its width over the tangent of the tool's half
 /// angle, and its tip offset ([`cam::ops::chamfer_placement`]); a tool that is no V-bit, or a
 /// chamfer the cone cannot reach, its width (the toolpath says what is wrong).
@@ -3607,6 +3639,7 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
                 direction,
                 adaptive: None,
                 regions,
+                links: face_links(&op.linking),
             };
             cam::ops::face(&face, &tool).map_err(fail)
         }

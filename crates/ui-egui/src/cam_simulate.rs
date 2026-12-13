@@ -121,6 +121,9 @@ pub struct Sim {
     /// the part (its stock body and fixtures).
     bodies: Vec<String>,
     not_part: Vec<String>,
+    /// The stock body's surface in work coordinates, when the stock is a solid (Fusion's From
+    /// Solid): the simulation starts from its shape, not its box.
+    stock_mesh: Option<cam::collision::TriMesh>,
     stats: Vec<OpStats>,
 }
 
@@ -197,6 +200,7 @@ impl Sim {
             part: None,
             bodies: Vec::new(),
             not_part: Vec::new(),
+            stock_mesh: None,
             stats,
         })
     }
@@ -336,7 +340,13 @@ impl Sim {
     }
 
     fn reset(&mut self) {
-        self.map = stock_map(self.min, self.max, nodes_across(self.display.accuracy));
+        let block = stock_map(self.min, self.max, nodes_across(self.display.accuracy));
+        // A stock that is a solid starts as its shape: where it has no material (a frame's
+        // hole) the nodes stand at the bottom, with nothing to cut.
+        self.map = match &self.stock_mesh {
+            Some(mesh) => HeightMap::top_of_mesh(block.grid, block.bottom, mesh),
+            None => block,
+        };
         self.seen = self.map.z.clone();
         self.by = vec![0; self.map.z.len()];
         self.cursor = (0, 0);
@@ -473,7 +483,16 @@ pub fn start(app: &mut SolveApp, setup: Option<u64>, operation: Option<u64>) {
                     }
                     (s.bodies.clone(), not_part)
                 });
-                app.manufacture.sim = Some(sim.with_bodies(bodies, not_part));
+                let mut sim = sim.with_bodies(bodies, not_part);
+                let solid = app.session.doc.cam.setup(sim.setup).and_then(|s| {
+                    (s.stock.mode == solidcraft_engine::doc::cam::StockMode::FromSolid && !s.stock.body.is_empty()).then(|| s.stock.body.clone())
+                });
+                if let Some(name) = solid {
+                    let mesh = work_mesh(app, &sim, |n| n == name);
+                    sim.stock_mesh = (!mesh.triangles.is_empty()).then_some(mesh);
+                    sim.reset();
+                }
+                app.manufacture.sim = Some(sim);
             }
             Some(sim) => app.set_status(sim.errors.first().cloned().unwrap_or_else(|| app.tr_label("Nothing to simulate").to_string()), true),
             None => app.set_status(app.tr_label("Nothing to simulate").to_string(), true),
@@ -694,6 +713,15 @@ fn op_stats(op: &SimOp) -> OpStats {
 /// The part's top over each node of the stock's grid, from the display meshes of the bodies the
 /// setup machines (display only: Comparison colouring).
 fn part_map(app: &SolveApp, sim: &Sim) -> HeightMap {
+    let mesh = work_mesh(app, sim, |name| {
+        let part = if sim.bodies.is_empty() { app.session.body_visible(name) } else { sim.bodies.iter().any(|b| b == name) };
+        part && !sim.not_part.iter().any(|b| b == name)
+    });
+    HeightMap::top_of_mesh(sim.map.grid, sim.map.bottom, &mesh)
+}
+
+/// The display meshes of the bodies `keep` takes, by name, in the setup's work coordinates.
+fn work_mesh(app: &SolveApp, sim: &Sim, keep: impl Fn(&str) -> bool) -> cam::collision::TriMesh {
     let st = crate::open_meshing::shown_world(app);
     let mut mesh = cam::collision::TriMesh { vertices: Vec::new(), triangles: Vec::new() };
     let to_work = |p: [f64; 3]| -> P3 {
@@ -702,8 +730,7 @@ fn part_map(app: &SolveApp, sim: &Sim) -> HeightMap {
     };
     for body in &st.bodies {
         let name = body.name.to_string();
-        let part = if sim.bodies.is_empty() { app.session.body_visible(&name) } else { sim.bodies.contains(&name) };
-        if !part || sim.not_part.contains(&name) {
+        if !keep(&name) {
             continue;
         }
         // Handed to the CAM crate whole: it reads the triangles (`HeightMap::top_of_mesh`).
@@ -711,7 +738,7 @@ fn part_map(app: &SolveApp, sim: &Sim) -> HeightMap {
         let solidcraft_engine::geom::Mesh { positions, triangles: corners, .. } = &*m;
         mesh.append(positions.iter().map(|p| to_work([p.x, p.y, p.z])), corners);
     }
-    HeightMap::top_of_mesh(sim.map.grid, sim.map.bottom, &mesh)
+    mesh
 }
 
 /// Fusion's playback bar over the view: to the start, the operation before, a move back,

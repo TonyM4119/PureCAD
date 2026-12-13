@@ -11,3 +11,8 @@
 //! circles' plane) and `hole_bottom` (the operation's depth under the stock's top), for bore,
 //! circular and thread. The last release cannot read a height measured from them, so it leaves
 //! the design's CAM section out (named in its warning) and puts it back as it was on save.
+//!
+//! And an operation's `linking.transition` (Fusion's Transition Type: `no_contact`,
+//! `straight_line`, `shortest_path` or `smooth`) and `linking.extend_before_retract`, used by a
+//! face. A face without a transition (every older design) links its rows as before: straight
+//! across, staying down. The last release ignores both.
