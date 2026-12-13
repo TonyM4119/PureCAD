@@ -1047,7 +1047,9 @@ fn hole_selection_finds_the_models_holes_and_drills_every_one_of_a_size() {
     // Drill every 4 mm hole: as deep as they go, at their centres.
     run(&mut s, "cam.drill", json!({"hole_diameter": 4, "tool_diameter": 4}));
     let op = &s.doc.cam.setups[0].operations[0];
-    assert!(matches!(op.kind, CamOperationKind::Drill { hole_diameter: Some(d), depth, .. } if (d - 4.0).abs() < 1e-9 && (depth - 5.0).abs() < 1e-3));
+    assert!(
+        matches!(op.kind, solidcraft_doc::cam::CamOperationKind::Drill { hole_diameter: Some(d), depth, .. } if (d - 4.0).abs() < 1e-9 && (depth - 5.0).abs() < 1e-3)
+    );
     let g = run(&mut s, "cam.generate", json!({}));
     let bottoms: Vec<[f64; 3]> = points_of(&g, "Drill1").into_iter().filter(|p| p[2] < -4.9).collect();
     assert!(bottoms.iter().any(|p| (p[0] - 60.0).abs() < 1e-6 && (p[1] - 10.0).abs() < 1e-6), "{bottoms:?}");
@@ -1056,7 +1058,7 @@ fn hole_selection_finds_the_models_holes_and_drills_every_one_of_a_size() {
     // A through hole: past its bottom by the drill's point.
     run(&mut s, "cam.drill", json!({"hole_diameter": 8, "tool_diameter": 8}));
     let op = &s.doc.cam.setups[0].operations[1];
-    assert!(matches!(op.kind, CamOperationKind::Drill { depth, .. } if (depth - 12.4).abs() < 1e-3), "{:?}", op.kind);
+    assert!(matches!(op.kind, solidcraft_doc::cam::CamOperationKind::Drill { depth, .. } if (depth - 12.4).abs() < 1e-3), "{:?}", op.kind);
     // No hole of that size: refused.
     assert!(s.execute("cam.drill", &json!({"hole_diameter": 5})).is_err());
 }
