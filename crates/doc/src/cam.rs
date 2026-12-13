@@ -1419,6 +1419,15 @@ pub enum HeightFrom {
     Retract,
     /// Feed only: the top height.
     TopHeight,
+    /// Another height of the same operation: its clearance, feed or bottom height.
+    ClearanceHeight,
+    FeedHeight,
+    BottomHeight,
+    /// The fixtures' highest and lowest point (none: the stock's bottom).
+    FixtureTop,
+    FixtureBottom,
+    /// Feed only: no feed height; the tool feeds in from the retract height.
+    Disabled,
 }
 
 impl HeightFrom {
@@ -1431,6 +1440,12 @@ impl HeightFrom {
         HeightFrom::Origin,
         HeightFrom::Retract,
         HeightFrom::TopHeight,
+        HeightFrom::ClearanceHeight,
+        HeightFrom::FeedHeight,
+        HeightFrom::BottomHeight,
+        HeightFrom::FixtureTop,
+        HeightFrom::FixtureBottom,
+        HeightFrom::Disabled,
     ];
 
     pub fn id(self) -> &'static str {
@@ -1443,6 +1458,12 @@ impl HeightFrom {
             HeightFrom::Origin => "origin",
             HeightFrom::Retract => "retract",
             HeightFrom::TopHeight => "top_height",
+            HeightFrom::ClearanceHeight => "clearance_height",
+            HeightFrom::FeedHeight => "feed_height",
+            HeightFrom::BottomHeight => "bottom_height",
+            HeightFrom::FixtureTop => "fixture_top",
+            HeightFrom::FixtureBottom => "fixture_bottom",
+            HeightFrom::Disabled => "disabled",
         }
     }
 

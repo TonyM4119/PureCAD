@@ -1007,21 +1007,30 @@ fn height_label(from: HeightFrom) -> &'static str {
         HeightFrom::ModelBottom => "Model bottom",
         HeightFrom::Sketch => "Selected contour(s)",
         HeightFrom::Origin => "Origin (Z0)",
+        HeightFrom::ClearanceHeight => "Clearance height",
         HeightFrom::Retract => "Retract height",
+        HeightFrom::FeedHeight => "Feed height",
         HeightFrom::TopHeight => "Top height",
+        HeightFrom::BottomHeight => "Bottom height",
+        HeightFrom::FixtureTop => "Fixture top",
+        HeightFrom::FixtureBottom => "Fixture bottom",
+        HeightFrom::Disabled => "Disabled",
     }
 }
 
-/// The choices of one height: the clearance may follow the retract height, the feed height the
-/// top or retract height; a face cuts no contour to measure from.
+/// The choices of one height, as Fusion's: the operation's other heights first (the feed height
+/// may also be disabled), then the model, stock and fixtures, the selected contours and the
+/// origin; a face cuts no contour to measure from.
 fn height_choices(which: &str, op: Op) -> Vec<HeightFrom> {
     use HeightFrom as H;
     let mut v = match which {
-        "clearance" => vec![H::Retract],
-        "feed" => vec![H::TopHeight, H::Retract],
-        _ => Vec::new(),
+        "clearance" => vec![H::Retract, H::FeedHeight, H::TopHeight, H::BottomHeight],
+        "retract" => vec![H::ClearanceHeight, H::FeedHeight, H::TopHeight, H::BottomHeight],
+        "feed" => vec![H::ClearanceHeight, H::Retract, H::Disabled, H::TopHeight, H::BottomHeight],
+        "top" => vec![H::ClearanceHeight, H::Retract, H::FeedHeight, H::BottomHeight],
+        _ => vec![H::ClearanceHeight, H::Retract, H::FeedHeight, H::TopHeight],
     };
-    v.extend([H::StockTop, H::StockBottom, H::ModelTop, H::ModelBottom, H::Sketch, H::Origin]);
+    v.extend([H::ModelTop, H::ModelBottom, H::StockTop, H::StockBottom, H::FixtureTop, H::FixtureBottom, H::Sketch, H::Origin]);
     if op == Op::Face {
         v.retain(|h| *h != H::Sketch);
     }
@@ -2016,7 +2025,10 @@ fn height_row(app: &SolveApp, ui: &mut egui::Ui, label: &str, which: &str, op: O
     ui.push_id(&id, |ui| {
         crate::ui_kit::section(ui, &id, label, true, |ui| {
             crate::cam_field_menu::choice_row_as(ui, "From", &format!("{label} From"), &format!("{id}_from"), &mut index, &labels);
-            *enter |= crate::cam_field_menu::expr_row_as(ui, "Offset", &format!("{label} Offset"), &mut h.offset);
+            // A disabled feed height has no offset.
+            if choices.get(index) != Some(&HeightFrom::Disabled) {
+                *enter |= crate::cam_field_menu::expr_row_as(ui, "Offset", &format!("{label} Offset"), &mut h.offset);
+            }
         });
     });
     h.from = choices.get(index).copied().unwrap_or(h.from);

@@ -1746,12 +1746,24 @@ fn apply_operation(s: &Session, cmd: &str, op: &mut CamOperation, r: &OperationP
             *slot = height(cmd, what, h)?;
         }
     }
+    // A height may be measured from another (a loop between them is refused when generated),
+    // but not from itself; only the feed height can be disabled.
     let h = &op.heights;
-    if [h.retract, h.top, h.bottom].iter().flatten().any(|h| h.from == HeightFrom::Retract) {
-        return Err(bad(cmd, "only the clearance and feed heights can be measured from the retract height"));
-    }
-    if [h.clearance, h.retract, h.top, h.bottom].iter().flatten().any(|h| h.from == HeightFrom::TopHeight) {
-        return Err(bad(cmd, "only the feed height can be measured from the top height"));
+    let own = [
+        (h.clearance, HeightFrom::ClearanceHeight, "clearance"),
+        (h.retract, HeightFrom::Retract, "retract"),
+        (h.feed, HeightFrom::FeedHeight, "feed"),
+        (h.top, HeightFrom::TopHeight, "top"),
+        (h.bottom, HeightFrom::BottomHeight, "bottom"),
+    ];
+    for (height, itself, what) in own {
+        let Some(height) = height else { continue };
+        if height.from == itself {
+            return Err(bad(cmd, format!("the {what} height cannot be measured from itself")));
+        }
+        if height.from == HeightFrom::Disabled && what != "feed" {
+            return Err(bad(cmd, "only the feed height can be disabled"));
+        }
     }
     if let Some(name) = &r.name {
         let name = name.trim();
@@ -2245,7 +2257,8 @@ fn height(cmd: &str, what: &str, h: &HeightParams) -> Result<Option<Height>> {
         return Ok(None);
     }
     let from = HeightFrom::from_id(&h.from).ok_or_else(|| {
-        bad(cmd, format!("`{what}.from` must be stock_top, stock_bottom, model_top, model_bottom, sketch, origin, retract or default"))
+        let ids: Vec<&str> = HeightFrom::ALL.iter().map(|h| h.id()).collect();
+        bad(cmd, format!("`{what}.from` must be {} or default", ids.join(", ")))
     })?;
     if !h.offset.is_finite() || h.offset.abs() > 10_000.0 {
         return Err(bad(cmd, format!("`{what}.offset` must be -10000 to 10000 mm")));
@@ -3154,16 +3167,52 @@ pub(crate) fn resolve_heights(
         });
         at.unwrap_or(frame.model.1[2])
     };
-    // `retract` and `top`: the heights a clearance or feed height may be measured from.
-    let base = |from: HeightFrom, retract: f64, top: f64| -> Result<f64> {
-        Ok(match from {
+    let by_depth_of = |top_z: f64| -> f64 {
+        match &op.kind {
+            CamOperationKind::Face { depth, .. } => depth.map_or(frame.model.1[2], |d| stock_top - d),
+            // A chamfer goes as deep below its top as its width and the tool's cone take the tip.
+            CamOperationKind::Chamfer { .. } => top_z - chamfer_depth(op),
+            CamOperationKind::Contour { depth, .. }
+            | CamOperationKind::Pocket { depth, .. }
+            | CamOperationKind::Adaptive { depth, .. }
+            | CamOperationKind::Drill { depth, .. }
+            | CamOperationKind::Bore { depth, .. }
+            | CamOperationKind::Circular { depth, .. }
+            | CamOperationKind::Thread { depth, .. }
+            | CamOperationKind::Slot { depth, .. }
+            | CamOperationKind::Trace { depth, .. } => stock_top - depth,
+            // 3D: down to the bodies' bottom, or as deep as asked.
+            CamOperationKind::Surface3d { depth, .. } => depth.map_or(frame.model.0[2], |d| stock_top - d),
+        }
+    };
+    // Where a height is measured from: a fixed level, or another of the operation's five
+    // heights (0 clearance, 1 retract, 2 feed, 3 top, 4 bottom).
+    enum From {
+        At(f64),
+        Of(usize),
+    }
+    let fixtures = |top: bool| -> f64 {
+        let zs = frame.fixtures.iter().map(|(_, b)| if top { b.1[2] } else { b.0[2] });
+        let z = if top { zs.fold(f64::NEG_INFINITY, f64::max) } else { zs.fold(f64::INFINITY, f64::min) };
+        if z.is_finite() { z } else { frame.stock.0[2] }
+    };
+    let base = |which: usize, from: HeightFrom| -> Result<From> {
+        Ok(From::At(match from {
             HeightFrom::StockTop => stock_top,
             HeightFrom::StockBottom => frame.stock.0[2],
             HeightFrom::ModelTop => frame.model.1[2],
             HeightFrom::ModelBottom => frame.model.0[2],
             HeightFrom::Origin => 0.0,
-            HeightFrom::Retract => retract,
-            HeightFrom::TopHeight => top,
+            HeightFrom::FixtureTop => fixtures(true),
+            HeightFrom::FixtureBottom => fixtures(false),
+            HeightFrom::ClearanceHeight => return Ok(From::Of(0)),
+            HeightFrom::Retract => return Ok(From::Of(1)),
+            HeightFrom::FeedHeight => return Ok(From::Of(2)),
+            HeightFrom::TopHeight => return Ok(From::Of(3)),
+            HeightFrom::BottomHeight => return Ok(From::Of(4)),
+            // Feed only: the tool feeds in from the retract height.
+            HeightFrom::Disabled if which == 2 => return Ok(From::Of(1)),
+            HeightFrom::Disabled => return Err(bad(cmd, format!("{}: only the feed height can be disabled", op.name))),
             HeightFrom::Sketch => match sketch {
                 Some(id) => sketch_z(s, cmd, frame, id)?,
                 None if matches!(op.kind, CamOperationKind::Face { .. }) => {
@@ -3171,36 +3220,50 @@ pub(crate) fn resolve_heights(
                 }
                 None => contours_z(),
             },
-        })
+        }))
     };
-    let at = |h: Option<Height>, default: f64, retract: f64, top: f64| -> Result<f64> {
-        match h {
-            None => Ok(default),
-            Some(h) => Ok(base(h.from, retract, top)? + h.offset),
+    let h = &op.heights;
+    let given = [h.clearance, h.retract, h.feed, h.top, h.bottom];
+    let mut z: [Option<f64>; 5] = [None; 5];
+    // Each pass settles the heights whose reference is settled; five passes settle any chain,
+    // and one still open after them refers round in a loop.
+    for _ in 0..5 {
+        for which in 0..5 {
+            if z[which].is_some() {
+                continue;
+            }
+            let (from, offset) = match given[which] {
+                Some(g) => (base(which, g.from)?, if g.from == HeightFrom::Disabled { 0.0 } else { g.offset }),
+                None => match which {
+                    0 => (From::At(stock_top + setup.clearance), 0.0),
+                    1 => (From::At(stock_top + setup.retract), 0.0),
+                    2 => (From::Of(1), 0.0),
+                    3 => (From::At(stock_top), 0.0),
+                    _ => (From::At(f64::NAN), 0.0),
+                },
+            };
+            z[which] = match from {
+                From::At(v) if v.is_nan() => None,
+                From::At(v) => Some(v + offset),
+                From::Of(other) if other == which => {
+                    return Err(bad(cmd, format!("{}: a height cannot be measured from itself", op.name)));
+                }
+                From::Of(other) => z[other].map(|v| v + offset),
+            };
         }
-    };
-    let top = at(op.heights.top, stock_top, 0.0, stock_top)?;
-    let retract = at(op.heights.retract, stock_top + setup.retract, 0.0, top)?;
-    let clearance = at(op.heights.clearance, stock_top + setup.clearance, retract, top)?;
-    let feed = at(op.heights.feed, retract, retract, top)?;
-    let by_depth = match &op.kind {
-        CamOperationKind::Face { depth, .. } => depth.map_or(frame.model.1[2], |d| stock_top - d),
-        // A chamfer goes as deep below its top as its width and the tool's cone take the tip.
-        CamOperationKind::Chamfer { .. } => top - chamfer_depth(op),
-        CamOperationKind::Contour { depth, .. }
-        | CamOperationKind::Pocket { depth, .. }
-        | CamOperationKind::Adaptive { depth, .. }
-        | CamOperationKind::Drill { depth, .. }
-        | CamOperationKind::Bore { depth, .. }
-        | CamOperationKind::Circular { depth, .. }
-        | CamOperationKind::Thread { depth, .. }
-        | CamOperationKind::Slot { depth, .. }
-        | CamOperationKind::Trace { depth, .. } => stock_top - depth,
-        // 3D: down to the bodies' bottom, or as deep as asked.
-        CamOperationKind::Surface3d { depth, .. } => depth.map_or(frame.model.0[2], |d| stock_top - d),
+        // The bottom left to the depth follows the top (a chamfer's goes below it).
+        if z[4].is_none()
+            && given[4].is_none()
+            && let Some(top_z) = z[3]
+        {
+            z[4] = Some(by_depth_of(top_z));
+        }
+    }
+    let [Some(clearance), Some(retract), Some(feed), Some(top), Some(bottom)] = z else {
+        return Err(bad(cmd, format!("{}: the heights are measured from each other in a loop", op.name)));
     };
     // A chamfer's bottom is where its tip goes, whatever the bottom height says.
-    let bottom = if matches!(op.kind, CamOperationKind::Chamfer { .. }) { by_depth } else { at(op.heights.bottom, by_depth, retract, top)? };
+    let bottom = if matches!(op.kind, CamOperationKind::Chamfer { .. }) { by_depth_of(top) } else { bottom };
     if bottom >= top - 1e-9 {
         return Err(bad(cmd, format!("{}: the bottom height is not under the top height, so there is nothing to cut", op.name)));
     }

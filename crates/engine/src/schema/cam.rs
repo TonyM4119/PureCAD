@@ -296,8 +296,9 @@ pub struct OperationParams {
     #[serde(default)]
     pub tool_name: Option<String>,
     /// The heights (Fusion's Heights tab); each `{from, offset}` with `from` one of stock_top,
-    /// stock_bottom, model_top, model_bottom, sketch, origin (retract for the clearance, top_height for the feed), or
-    /// default to go back to what the setup and the depth say.
+    /// stock_bottom, model_top, model_bottom, sketch, origin, fixture_top, fixture_bottom, another
+    /// height (clearance_height, retract, feed_height, top_height, bottom_height; not itself),
+    /// disabled (the feed only), or default to go back to what the setup and the depth say.
     #[serde(default)]
     pub clearance_height: Option<HeightParams>,
     #[serde(default)]

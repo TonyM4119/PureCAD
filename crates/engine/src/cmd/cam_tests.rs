@@ -370,7 +370,8 @@ fn heights_set_where_an_operation_starts_and_stops() {
     assert!(s.doc.cam.setups[0].operations[0].heights.bottom.is_none());
     run(&mut s, "cam.operation.edit", json!({"operation": op, "bottom_height": {"from": "stock_top", "offset": 2}}));
     assert_eq!(run(&mut s, "cam.generate", json!({}))["operations"][0]["ok"], false);
-    assert!(s.execute("cam.operation.edit", &json!({"operation": op, "top_height": {"from": "retract"}})).is_err());
+    // Only the feed height can be disabled.
+    assert!(s.execute("cam.operation.edit", &json!({"operation": op, "top_height": {"from": "disabled"}})).is_err());
 }
 
 #[test]
