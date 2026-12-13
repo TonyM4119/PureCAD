@@ -246,7 +246,8 @@ impl Sim {
                 if m > 0 {
                     let from = op.moves[m - 1].to();
                     let mv = op.moves[m];
-                    self.cut(o, from, &mv, Some(m));
+                    let when = op.times.get(m).copied().unwrap_or(self.time);
+                    self.cut(o, from, &mv, Some((m, when)));
                 }
                 self.cursor = (o, m + 1);
             } else {
@@ -274,9 +275,14 @@ impl Sim {
                 }
                 _ => vec![(from, tip)],
             };
+            // A rapid stays a rapid as far as the tip, so one into the stock is found while the
+            // tool is still in it, and at the end of the program, where the last move is never whole.
+            let rapid = matches!(op.moves[mi], Move::Rapid { .. });
             let feed = 1.0;
+            let when = self.time;
             for (a, b) in partial {
-                self.cut(oi, a, &Move::Line { to: b, feed }, None);
+                let piece = if rapid { Move::Rapid { to: b } } else { Move::Line { to: b, feed } };
+                self.cut(oi, a, &piece, Some((mi, when)));
             }
         }
     }
@@ -288,9 +294,9 @@ impl Sim {
     }
 
     /// Cuts one move and colours the nodes it lowered with its operation; a rapid that takes
-    /// material off, or a shaft or holder that meets the stock, is a collision (`at`: the move,
-    /// when it is a whole one).
-    fn cut(&mut self, oi: usize, from: P3, m: &Move, at: Option<usize>) {
+    /// material off, or a shaft or holder that meets the stock, is a collision (`at`: the move
+    /// and the time to report it at).
+    fn cut(&mut self, oi: usize, from: P3, m: &Move, at: Option<(usize, f64)>) {
         let Some(op) = self.ops.get(oi) else { return };
         let cutter = Cutter::of(&op.tool);
         let (radius, flutes) = (op.tool.diameter / 2.0, op.tool.flute_length);
@@ -300,10 +306,9 @@ impl Sim {
         let tip = m.to();
         let shaft = at.is_some() && self.highest_within(tip, radius) > tip[2] + flutes + 1e-3;
         let removals = self.map.cut_move(&cutter, from, m);
-        if let Some(mi) = at
+        if let Some((mi, when)) = at
             && !self.reported.contains(&(oi, mi))
         {
-            let when = self.ops[oi].times.get(mi).copied().unwrap_or(self.time);
             let rapid = matches!(m, Move::Rapid { .. }) && removals.iter().any(|r| r.cut(cam::stock::RAPID_TOLERANCE));
             if rapid || shaft {
                 let what = if rapid { "a rapid move goes into the stock" } else { "the shaft or holder meets the stock" };
