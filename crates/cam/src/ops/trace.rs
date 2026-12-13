@@ -129,7 +129,14 @@ fn slot_entry() -> Entry {
 /// half-circle ends of the same radius, in any order round the outline.
 pub fn slot_center(outline: &Contour) -> Result<(Contour, f64), CamError> {
     let not_a_slot = || CamError::new("An outline is not a slot: it needs two sides and two half-circle ends.");
-    let v = &outline.vertices;
+    // A sketch's arcs come in quarters, and a side may come in pieces: joined first, from where
+    // a side meets an end (pieces are not joined across the outline's start).
+    let n = outline.vertices.len();
+    let seam = (0..n).find(|&k| outline.vertices[(k + n - 1) % n].bulge == 0.0 && outline.vertices[k].bulge != 0.0).unwrap_or(0);
+    let mut turned = outline.clone();
+    turned.vertices.rotate_left(seam);
+    let joined = turned.to_pline().remove_redundant(crate::geom::POS_EPS).map(|p| Contour::from_pline(&p));
+    let v = &joined.as_ref().unwrap_or(&turned).vertices;
     if !outline.closed || v.len() != 4 {
         return Err(not_a_slot());
     }
@@ -296,6 +303,27 @@ mod tests {
         let (center, _) = s.arc.unwrap();
         assert!(center[0].abs() < 1e-9 && center[1].abs() < 1e-9);
         assert!((s.start[0].hypot(s.start[1]) - 20.0).abs() < 1e-9);
+        // As a sketch gives it: each end in four quarters, a side in two, starting inside an end.
+        let q = (std::f64::consts::PI / 16.0).tan();
+        let d = 4.0 * std::f64::consts::FRAC_1_SQRT_2;
+        let pieces = Contour::closed(vec![
+            Vertex::new(40.0 + d, 10.0 - d, q),
+            Vertex::new(44.0, 10.0, q),
+            Vertex::new(40.0 + d, 10.0 + d, q),
+            Vertex::line(40.0, 14.0),
+            Vertex::line(25.0, 14.0),
+            Vertex::new(10.0, 14.0, q),
+            Vertex::new(10.0 - d, 10.0 + d, q),
+            Vertex::new(6.0, 10.0, q),
+            Vertex::new(10.0 - d, 10.0 - d, q),
+            Vertex::line(10.0, 6.0),
+            Vertex::new(40.0, 6.0, q),
+        ]);
+        let (c, w) = slot_center(&pieces).unwrap();
+        assert!((w - 8.0).abs() < 1e-9, "{w}");
+        let ends = [c.vertices[0].pos(), c.vertices[1].pos()];
+        let near = |p: [f64; 2], x: f64| (p[0] - x).abs() < 1e-9 && (p[1] - 10.0).abs() < 1e-9;
+        assert!(ends.iter().any(|p| near(*p, 10.0)) && ends.iter().any(|p| near(*p, 40.0)), "{ends:?}");
         // A rectangle or a circle is no slot.
         assert!(slot_center(&Contour::rectangle([0.0, 0.0], [10.0, 5.0])).is_err());
         assert!(slot_center(&Contour::circle([0.0, 0.0], 5.0)).is_err());
