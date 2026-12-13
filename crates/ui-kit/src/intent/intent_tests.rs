@@ -468,8 +468,9 @@ fn idle_angle_matches_the_kit_angle_field_and_keeps_exact_radians_on_blur() {
 
 #[test]
 fn text_and_search_use_proportional_type_and_expressions_use_monospace() {
+    // PureCAD: values, expressions included, are drawn in the interface font (Fusion's fields).
     for (ty, family) in
-        [("text", egui::FontFamily::Proportional), ("search", egui::FontFamily::Proportional), ("expression", egui::FontFamily::Monospace)]
+        [("text", egui::FontFamily::Proportional), ("search", egui::FontFamily::Proportional), ("expression", egui::FontFamily::Proportional)]
     {
         let mut kind = number("on_change");
         kind["value"]["ty"] = json!(ty);
@@ -651,9 +652,10 @@ fn legacy_plain_text_fields_keep_their_monospace_font() {
         crate::scrollable_text_field(ui, &mut "scrollable".to_owned(), "");
         crate::text_field_reserving(ui, &mut "reserved".to_owned(), "", 4.0);
     });
+    // PureCAD: plain text fields use the interface font too.
     for label in ["regular", "scrollable", "reserved"] {
         let drawn = text_shapes(&output).find(|s| s.galley.text() == label).unwrap();
-        assert_eq!(drawn.galley.job.sections[0].format.font_id.family, egui::FontFamily::Monospace);
+        assert_eq!(drawn.galley.job.sections[0].format.font_id.family, egui::FontFamily::Proportional);
     }
 }
 
