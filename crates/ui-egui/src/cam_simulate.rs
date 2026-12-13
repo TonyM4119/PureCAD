@@ -19,7 +19,23 @@ use crate::ui_kit::BackingTooltipExt as _;
 type P3 = [f64; 3];
 
 /// The playback speed's slider: multiples of the machine's own time.
-const SPEEDS: std::ops::RangeInclusive<f64> = 1.0..=100.0;
+const SPEEDS: std::ops::RangeInclusive<f64> = 1.0..=500.0;
+
+/// How long a whole program plays at the speed Simulate starts at (seconds), so a long one does
+/// not crawl and a short one does not flash by.
+const PLAY_SECONDS: f64 = 45.0;
+
+/// How fast the tool is drawn turning (turns a second): its real speed would only flicker.
+const SPIN: f64 = 2.5;
+
+/// A chip flying off the cutter: where it is, its velocity and how long it has left (work mm,
+/// mm/s, seconds).
+#[derive(Clone, Copy, Debug)]
+struct Chip {
+    at: P3,
+    v: P3,
+    life: f32,
+}
 
 /// One operation as played.
 pub struct SimOp {
@@ -101,6 +117,11 @@ pub struct Sim {
     pub playing: bool,
     /// The playback speed: a multiple of the machine's own time, within [`SPEEDS`].
     pub speed: f64,
+    /// The tool's drawn turn (radians) and the chips flying off it while it cuts.
+    spin: f64,
+    chips: Vec<Chip>,
+    /// A simple random sequence for the chips.
+    seed: u64,
     pub display: Display,
     /// 0 Display, 1 Info.
     pub tab: usize,
@@ -190,7 +211,10 @@ impl Sim {
             errors,
             time: 0.0,
             playing: false,
-            speed: 10.0,
+            speed: (reply["seconds"].as_f64().unwrap_or_default() / PLAY_SECONDS).clamp(*SPEEDS.start(), *SPEEDS.end()).round(),
+            spin: 0.0,
+            chips: Vec::new(),
+            seed: 0x9e37_79b9_7f4a_7c15,
             display,
             tab: 0,
             seen: map.z.clone(),
@@ -348,6 +372,46 @@ impl Sim {
                     }
                 }
             }
+        }
+    }
+
+    /// The tool's turn and the chips: while playing and cutting, the tool turns and throws chips
+    /// out and up from its edge; they fall and fade.
+    fn animate(&mut self, dt: f64) {
+        for c in &mut self.chips {
+            c.v[2] -= 9_810.0 * 0.02 * dt;
+            for k in 0..3 {
+                c.at[k] += c.v[k] * dt;
+            }
+            c.life -= dt as f32;
+        }
+        self.chips.retain(|c| c.life > 0.0);
+        if !self.playing {
+            return;
+        }
+        self.spin = (self.spin + dt * SPIN * std::f64::consts::TAU) % std::f64::consts::TAU;
+        let Some((oi, mi, tip)) = self.at(self.time) else { return };
+        let Some(op) = self.ops.get(oi) else { return };
+        let r = (op.tool.diameter / 2.0).max(0.1);
+        // Cutting: a feed move with material at the tip's height round the tool.
+        let feeding = op.moves.get(mi).is_some_and(|m| !matches!(m, Move::Rapid { .. }));
+        if !feeding || self.highest_within(tip, r * 1.05) < tip[2] + 1e-3 || self.chips.len() > 300 {
+            return;
+        }
+        let count = (dt * 60.0).ceil().clamp(1.0, 6.0) as usize;
+        for _ in 0..count {
+            self.seed = self.seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            let a = (self.seed >> 11) as f64 / (1u64 << 53) as f64;
+            let b = ((self.seed >> 3) & 0xff) as f64 / 255.0;
+            let angle = self.spin + a * std::f64::consts::TAU;
+            let (c, s) = (angle.cos(), angle.sin());
+            let speed = r * (8.0 + 10.0 * b);
+            self.chips.push(Chip {
+                at: [tip[0] + r * c, tip[1] + r * s, tip[2] + r * 0.3],
+                // Out along the cutting edge's turn (clockwise from above) and up.
+                v: [speed * (c + s * 0.8), speed * (s - c * 0.8), speed * (1.2 + b)],
+                life: 0.5 + 0.4 * b as f32,
+            });
         }
     }
 
@@ -521,12 +585,16 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
         return;
     }
     // Playing: the machine's time at the chosen speed.
+    let dt = ctx.input(|i| f64::from(i.stable_dt)).min(0.1);
     if sim.playing {
-        let dt = ctx.input(|i| f64::from(i.stable_dt)).min(0.1);
         sim.time = (sim.time + dt * sim.speed.clamp(*SPEEDS.start(), *SPEEDS.end())).min(sim.total);
         if sim.time >= sim.total {
             sim.playing = false;
         }
+        ctx.request_repaint();
+    }
+    sim.animate(dt);
+    if !sim.chips.is_empty() {
         ctx.request_repaint();
     }
     let keep = card(app, ctx, &mut sim);
@@ -839,6 +907,7 @@ pub fn paint(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Pr
         paint_tool(sim, &sim.ops[oi].tool, tip, painter, proj, &t);
     }
     painter.add(egui::Shape::mesh(near));
+    paint_chips(sim, painter, proj, &t);
     if sim.display.toolpath {
         paint_toolpath(sim, painter, proj, &t);
     }
@@ -962,13 +1031,30 @@ fn paint_stock(sim: &Sim, proj: &crate::viewport::Proj, t: &solidcraft_theme::To
                 // A wall is made by the cut beside it, so it takes that cut's colour; the stock's
                 // own outside below a cut is uncut (it drew the first pass's colour down to the
                 // stock's bottom, as if cut right through).
-                let side = shade(n.map_or(uncut, colour_of), 0.7);
+                let side = shade(n.map_or(uncut, colour_of), if normal[0] != 0.0 { 0.72 } else { 0.6 });
                 quad(mesh, [[a[0], a[1], z], [b[0], b[1], z], [b[0], b[1], low], [a[0], a[1], low]], side);
             }
         }
         let up = depth(proj, sim.world([x, y, z + 1.0])) < depth(proj, sim.world([x, y, z]));
         if up {
-            quad(mesh, [[x - hx, y - hy, z], [x + hx, y - hy, z], [x + hx, y + hy, z], [x - hx, y + hy, z]], colour);
+            // Lit by its slope (from the neighbours' heights), so ball and bull-nose scallops,
+            // ramps and the steps between passes show as they would on the part.
+            let h = |di: isize, dj: isize| {
+                let (ii, jj) = (i as isize + di, j as isize + dj);
+                if ii < 0 || jj < 0 || ii >= g.nx as isize || jj >= g.ny as isize {
+                    return z;
+                }
+                let n = sim.map.z[g.index(ii as usize, jj as usize)];
+                if n <= bottom + 1e-9 { z } else { n }
+            };
+            let gx = (h(1, 0) - h(-1, 0)) / (2.0 * g.step[0].max(1e-9));
+            let gy = (h(0, 1) - h(0, -1)) / (2.0 * g.step[1].max(1e-9));
+            let n = [-gx, -gy, 1.0];
+            let len = (n[0] * n[0] + n[1] * n[1] + 1.0).sqrt();
+            let light = [-0.35, -0.45, 0.82];
+            let lambert = ((n[0] * light[0] + n[1] * light[1] + n[2] * light[2]) / len).clamp(0.0, 1.0);
+            let lit = shade(colour, (0.55 + 0.55 * lambert) as f32);
+            quad(mesh, [[x - hx, y - hy, z], [x + hx, y - hy, z], [x + hx, y + hy, z], [x - hx, y + hy, z]], lit);
         }
     }
     // Seen from below, the stock's flat bottom is nearest of all: drawn last, over the walls
@@ -1046,6 +1132,55 @@ fn paint_tool(sim: &Sim, tool: &Tool, tip: P3, painter: &egui::Painter, proj: &c
         }
         let hull = convex_hull(low.iter().chain(&high).copied().collect());
         painter.add(egui::Shape::convex_polygon(hull, colour.gamma_multiply(alpha), Stroke::new(1.0, shade(colour, 0.6).gamma_multiply(alpha))));
+        // Lit round its side: each strip by how it faces the light, the side toward the light
+        // brightest, as a turned metal part looks.
+        let light = [-0.5, -0.7, 0.5];
+        let eye = |u: f64| -> P3 { std::array::from_fn(|i| world_tip[i] + radius * (u.cos() * ax[i] + u.sin() * ay[i])) };
+        let lifted = |p: P3, h: f64| -> P3 { std::array::from_fn(|i| p[i] + h * az[i]) };
+        let mut strips = egui::epaint::Mesh::default();
+        for k in 0..24 {
+            let (u0, u1) = (k as f64 / 24.0 * std::f64::consts::TAU, (k + 1) as f64 / 24.0 * std::f64::consts::TAU);
+            let um = (u0 + u1) / 2.0;
+            let n: P3 = std::array::from_fn(|i| um.cos() * ax[i] + um.sin() * ay[i]);
+            // Only the strips facing the eye.
+            let mid = eye(um);
+            let out: P3 = std::array::from_fn(|i| mid[i] + n[i] * radius * 0.5);
+            if depth(proj, out) > depth(proj, mid) {
+                continue;
+            }
+            let lambert = (n[0] * light[0] + n[1] * light[1] + n[2] * light[2]).max(0.0) as f32;
+            let c = shade(colour, 0.6 + 0.6 * lambert).gamma_multiply(alpha);
+            let pts = [lifted(eye(u0), z0), lifted(eye(u1), z0), lifted(eye(u1), z1), lifted(eye(u0), z1)];
+            let screen: Option<Vec<Pos2>> = pts.iter().map(|p| proj.to_screen_xyz(*p)).collect();
+            if let Some(q) = screen {
+                let base = strips.vertices.len() as u32;
+                for p in q {
+                    strips.colored_vertex(p, c);
+                }
+                strips.add_triangle(base, base + 1, base + 2);
+                strips.add_triangle(base, base + 2, base + 3);
+            }
+        }
+        painter.add(egui::Shape::mesh(strips));
+        // The flutes: helices that turn with the spindle while the program plays.
+        if z0 == 0.0 {
+            for f in 0..tool.flutes.clamp(1, 6) {
+                let start = sim.spin + f as f64 / f64::from(tool.flutes.clamp(1, 6)) * std::f64::consts::TAU;
+                let line: Vec<Pos2> = (0..=12)
+                    .filter_map(|k| {
+                        let h = z1 * k as f64 / 12.0;
+                        let u = start - h / (radius * 3.0).max(1e-3);
+                        let p = eye(u);
+                        let n: P3 = std::array::from_fn(|i| u.cos() * ax[i] + u.sin() * ay[i]);
+                        let out: P3 = std::array::from_fn(|i| p[i] + n[i] * radius * 0.5);
+                        (depth(proj, out) < depth(proj, p)).then(|| lifted(p, h)).and_then(|p| proj.to_screen_xyz(p))
+                    })
+                    .collect();
+                if line.len() > 1 {
+                    painter.add(egui::Shape::line(line, Stroke::new(1.5, shade(colour, 0.45).gamma_multiply(alpha))));
+                }
+            }
+        }
         painter.add(egui::Shape::convex_polygon(convex_hull(high), shade(colour, 1.15).gamma_multiply(alpha), Stroke::NONE));
     }
 }
@@ -1055,6 +1190,20 @@ fn paint_tool(sim: &Sim, tool: &Tool, tip: P3, painter: &egui::Painter, proj: &c
 fn shade(c: Color32, f: f32) -> Color32 {
     let m = |x: u8| (f32::from(x) * f).round().clamp(0.0, 255.0) as u8;
     Color32::from_rgba_unmultiplied(m(c.r()), m(c.g()), m(c.b()), c.a())
+}
+
+/// The chips flying off the cutter, in the stock's colour, fading as they fall.
+fn paint_chips(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj, t: &solidcraft_theme::Tokens) {
+    if !sim.display.stock {
+        return;
+    }
+    let colour = shade(t.warning, 0.8);
+    for c in &sim.chips {
+        if let Some(p) = proj.to_screen_xyz(sim.world(c.at)) {
+            let fade = (c.life / 0.9).clamp(0.0, 1.0);
+            painter.circle_filled(p, 1.2 + 1.3 * fade, colour.gamma_multiply(0.4 + 0.6 * fade));
+        }
+    }
 }
 
 fn cross2(a: egui::Vec2, b: egui::Vec2) -> f32 {

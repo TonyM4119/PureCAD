@@ -120,6 +120,8 @@ pub struct GeneratedOp {
     pub error: Option<String>,
     /// Each move's end, in world millimetres, and whether the move there is a rapid.
     pub points: Vec<([f64; 3], bool)>,
+    /// Whether the move to each point links the cuts (a lead or a transition), as `points`.
+    pub links: Vec<bool>,
     pub seconds: f64,
     /// How many moves the toolpath has.
     pub moves: usize,
@@ -140,6 +142,7 @@ impl Generated {
                     name: op["name"].as_str().unwrap_or_default().to_string(),
                     error: op["error"].as_str().map(str::to_string),
                     points: points.iter().zip(rapid).filter_map(|(p, r)| v3(p).map(|p| (placed.world(p), r.as_bool().unwrap_or(false)))).collect(),
+                    links: op["link"].as_array().map(|l| l.iter().map(|v| v.as_bool().unwrap_or(false)).collect()).unwrap_or_default(),
                     seconds: op["time"].as_f64().unwrap_or_default(),
                     moves: op["moves"].as_u64().unwrap_or_default() as usize,
                 }
@@ -585,6 +588,7 @@ pub fn paint_toolpaths(app: &SolveApp, painter: &egui::Painter, proj: &crate::vi
     let at = |p: [f64; 3]| proj.to_screen_xyz(p);
     let cut = egui::Stroke::new(1.5, fade(t.accent));
     let rapid = egui::Stroke::new(1.0, fade(t.warning));
+    let link = egui::Stroke::new(1.5, fade(t.form_success));
     // A deleted setup's toolpaths go with it.
     if app.session.doc.cam.setup(g.setup).is_none() {
         return;
@@ -592,11 +596,14 @@ pub fn paint_toolpaths(app: &SolveApp, painter: &egui::Painter, proj: &crate::vi
     // A deleted, suppressed or hidden operation's toolpath is not drawn.
     for op in g.operations.iter().filter(|op| toolpath_shown(app, g.setup, op.id)) {
         let mut last: Option<egui::Pos2> = None;
-        for &(p, is_rapid) in &op.points {
+        for (k, &(p, is_rapid)) in op.points.iter().enumerate() {
             let here = at(p);
             if let (Some(a), Some(b)) = (last, here) {
                 if is_rapid {
                     painter.extend(egui::Shape::dashed_line(&[a, b], rapid, 4.0, 3.0));
+                } else if op.links.get(k).copied().unwrap_or(false) {
+                    // Fusion's: the leads and transitions green, the cuts blue.
+                    painter.line_segment([a, b], link);
                 } else {
                     painter.line_segment([a, b], cut);
                 }

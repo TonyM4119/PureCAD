@@ -59,6 +59,7 @@ pub(super) fn back_hole(bottom: f64) -> Toolpath {
             feed: 100.0,
         }],
         dwells: Vec::new(),
+        links: Vec::new(),
     }
 }
 
@@ -85,6 +86,7 @@ pub(super) fn sub_program() -> TurningProgram {
         ],
         cycles: Vec::new(),
         dwells: Vec::new(),
+        links: Vec::new(),
     };
     let mut program = TurningProgram::new("Pin back", [50.0, 50.0]);
     program.hand_over = Some(HandOver { grip_z: -5.0, withdraw: 30.0, rpm: 500.0, feed: 1000.0, work_offset: 2, back_z: -20.0 });

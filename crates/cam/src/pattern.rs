@@ -222,7 +222,7 @@ pub fn shifted(path: &Toolpath, d: [f64; 2]) -> Toolpath {
             h[1] += d[1];
         }
     }
-    Toolpath { moves, cycles, dwells: path.dwells.clone() }
+    Toolpath { moves, cycles, dwells: path.dwells.clone(), links: path.links.clone() }
 }
 
 /// `path` with `link` before its moves: its cycles and dwells still at
@@ -242,7 +242,9 @@ fn with_link(path: Toolpath, link: Vec<Move>) -> Toolpath {
     for d in &mut dwells {
         d.after += n;
     }
-    Toolpath { moves, cycles, dwells }
+    // The way over to the copy is a link too.
+    let links = (0..n).chain(path.links.iter().map(|i| i + n)).collect();
+    Toolpath { moves, cycles, dwells, links }
 }
 
 /// The operations of a pattern of `members` in the order they are cut,

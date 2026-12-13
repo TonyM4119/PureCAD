@@ -3436,6 +3436,8 @@ fn down_to_feed(path: cam::Toolpath, retract: f64, feed: f64) -> cam::Toolpath {
         return path;
     }
     let mut out: Vec<cam::Move> = Vec::with_capacity(path.moves.len() + 8);
+    // Where each move went, so the links still name theirs.
+    let mut moved: Vec<usize> = Vec::with_capacity(path.moves.len());
     let mut prev: Option<cam::toolpath::P3> = None;
     for (i, m) in path.moves.iter().enumerate() {
         let here = m.to();
@@ -3443,6 +3445,7 @@ fn down_to_feed(path: cam::Toolpath, retract: f64, feed: f64) -> cam::Toolpath {
         let feeds_down = path.moves.get(i + 1).is_some_and(|n| !matches!(n, cam::Move::Rapid { .. }) && n.to()[2] < feed - 1e-9);
         let straight_down = prev.is_some_and(|p| (p[0] - here[0]).abs() < 1e-9 && (p[1] - here[1]).abs() < 1e-9 && p[2] > here[2]);
         if at_retract && feeds_down {
+            moved.push(out.len());
             if straight_down {
                 // Down past the retract height to the feed height in one rapid.
                 out.push(cam::Move::Rapid { to: [here[0], here[1], feed] });
@@ -3451,11 +3454,13 @@ fn down_to_feed(path: cam::Toolpath, retract: f64, feed: f64) -> cam::Toolpath {
                 out.push(cam::Move::Rapid { to: [here[0], here[1], feed] });
             }
         } else {
+            moved.push(out.len());
             out.push(*m);
         }
         prev = out.last().map(cam::Move::to);
     }
-    cam::Toolpath { moves: out, ..path }
+    let links = path.links.iter().filter_map(|i| moved.get(*i).copied()).collect();
+    cam::Toolpath { moves: out, links, ..path }
 }
 
 /// A contour's passes (Fusion's Passes tab): the roughing steps toward the wall, then the
@@ -4123,13 +4128,17 @@ fn generate(s: &mut Session, p: &Value) -> Result<Value> {
                 // as they cut; a straight move is its end.
                 let mut points: Vec<[f64; 3]> = Vec::with_capacity(path.moves.len());
                 let mut rapid: Vec<bool> = Vec::with_capacity(path.moves.len());
+                // Fusion's colours: the links (leads, transitions) apart from the cuts.
+                let mut link: Vec<bool> = Vec::with_capacity(path.moves.len());
+                let links: std::collections::BTreeSet<usize> = path.links.iter().copied().collect();
                 let mut at = path.moves.first().map_or([0.0; 3], cam::Move::to);
-                for m in &path.moves {
+                for (i, m) in path.moves.iter().enumerate() {
                     let along = match m {
                         cam::Move::Arc { .. } => cam::toolpath::move_points(at, m, 0.01),
                         _ => vec![m.to()],
                     };
                     rapid.extend(std::iter::repeat_n(matches!(m, cam::Move::Rapid { .. }), along.len()));
+                    link.extend(std::iter::repeat_n(links.contains(&i), along.len()));
                     points.extend(along);
                     at = m.to();
                 }
@@ -4140,7 +4149,7 @@ fn generate(s: &mut Session, p: &Value) -> Result<Value> {
                 let warning = (!warning.is_empty()).then(|| warning.join("; "));
                 json!({
                     "id": op.id, "name": op.name, "ok": true, "moves": path.moves.len(),
-                    "cut_length": path.cut_length(), "time": path.duration(RAPID) * 60.0, "points": points, "rapid": rapid,
+                    "cut_length": path.cut_length(), "time": path.duration(RAPID) * 60.0, "points": points, "rapid": rapid, "link": link,
                     "warning": warning,
                 })
             }

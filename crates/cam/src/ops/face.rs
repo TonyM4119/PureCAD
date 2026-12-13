@@ -261,10 +261,12 @@ fn come_down(b: &mut PathBuilder, op: &FaceOp, at: [f64; 2], dir: f64, z: f64) {
     match op.links.lead_in.filter(|r| *r > 1e-9) {
         Some(r) => {
             b.line([at[0] - dir * r, at[1], z + r], op.cutting.plunge_feed);
+            let from = b.begin_link();
             for i in 1..=8 {
                 let t = std::f64::consts::FRAC_PI_2 * i as f64 / 8.0;
                 b.line([at[0] - dir * r * t.cos(), at[1], z + r - r * t.sin()], op.cutting.feed);
             }
+            b.end_link(from);
         }
         None => b.line([at[0], at[1], z], op.cutting.plunge_feed),
     }
@@ -273,6 +275,7 @@ fn come_down(b: &mut PathBuilder, op: &FaceOp, at: [f64; 2], dir: f64, z: f64) {
 /// Out of a cut that ended at `at` going `dir` along X: on by the tool's radius when asked,
 /// then up by a quarter circle when there is a lead out.
 fn lift_out(b: &mut PathBuilder, op: &FaceOp, at: [f64; 2], dir: f64, z: f64, radius: f64) {
+    let from = b.begin_link();
     let x = if op.links.extend_before_retract {
         let x = at[0] + dir * radius;
         b.line([x, at[1], z], op.cutting.feed);
@@ -286,11 +289,18 @@ fn lift_out(b: &mut PathBuilder, op: &FaceOp, at: [f64; 2], dir: f64, z: f64, ra
             b.line([x + dir * r * t.sin(), at[1], z + r - r * t.cos()], op.cutting.feed);
         }
     }
+    b.end_link(from);
 }
 
 /// From the end of one row at `from` (cut going `dir` along X) over to the start of the next at
 /// `to`, staying down.
 fn transition(b: &mut PathBuilder, op: &FaceOp, from: [f64; 2], to: [f64; 2], dir: f64, z: f64) {
+    let start = b.begin_link();
+    transition_moves(b, op, from, to, dir, z);
+    b.end_link(start);
+}
+
+fn transition_moves(b: &mut PathBuilder, op: &FaceOp, from: [f64; 2], to: [f64; 2], dir: f64, z: f64) {
     let feed = op.cutting.feed;
     match op.links.transition {
         Transition::StraightLine | Transition::ShortestPath => b.line([to[0], to[1], z], feed),
@@ -422,6 +432,15 @@ mod tests {
         let arcs: Vec<_> = p.moves.iter().filter(|m| matches!(m, Move::Arc { .. })).collect();
         // Five rows, four half circles: at x = 106 the first turns up on the outside.
         assert_eq!(arcs.len(), 4);
+        // The half circles and the leads are links, the rows are not.
+        assert!(p.links.iter().filter(|i| matches!(p.moves[**i], Move::Arc { .. })).count() == 4);
+        assert!(
+            p.moves
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| matches!(m, Move::Line { to, .. } if to[0] == 106.0 && to[1] == 0.0))
+                .all(|(i, _)| !p.links.contains(&i))
+        );
         assert!(matches!(arcs[0], Move::Arc { to, center, .. } if to[0] == 106.0 && to[1] == 5.0 && center[1] == 2.5));
         // The lead in: down to 2 mm over the cut, 2 mm before the row, then curving into it.
         assert!(p.moves.iter().any(|m| matches!(m, Move::Line { to, .. } if to[0] == -8.0 && to[2] == 2.0)));

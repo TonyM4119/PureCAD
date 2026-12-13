@@ -263,7 +263,7 @@ fn operation(name: &str, tool: Tool, moves: Vec<Move>) -> ProgramOp {
         spindle_rpm: 18000.0,
         spindle: crate::program::SpindleDirection::Cw,
         coolant: crate::program::Coolant::Off,
-        toolpath: crate::toolpath::Toolpath { moves, cycles: vec![], dwells: Vec::new() },
+        toolpath: crate::toolpath::Toolpath { moves, cycles: vec![], dwells: Vec::new(), links: Vec::new() },
         copy: None,
     }
 }

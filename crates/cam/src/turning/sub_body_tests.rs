@@ -204,6 +204,7 @@ fn turned_program() -> TurningProgram {
             feed: 100.0,
         }],
         dwells: Vec::new(),
+        links: Vec::new(),
     };
     program.operations[2] = sub_live("Back hole", 5, 2000.0, LiveSide::Face, hole);
     if let Some(live) = &mut program.operations[3].live {
@@ -325,6 +326,7 @@ fn the_mirrored_live_operation_turns_y_round() {
         moves: vec![rapid([5.0, 2.0, 3.0]), Move::Arc { to: [3.0, 4.0, 3.0], center: [3.0, 2.0], ccw: true, feed: 300.0 }],
         cycles: Vec::new(),
         dwells: Vec::new(),
+        links: Vec::new(),
     };
     let op = sub_live("Arc", 7, 2000.0, LiveSide::Plane { c: 45.0, b: 0.0 }, arc.clone());
     let live = op.live.unwrap();

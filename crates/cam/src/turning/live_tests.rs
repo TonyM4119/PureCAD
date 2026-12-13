@@ -72,6 +72,7 @@ fn flange_program() -> TurningProgram {
             feed: 100.0,
         }],
         dwells: Vec::new(),
+        links: Vec::new(),
     };
     let slot = Toolpath {
         moves: vec![
@@ -84,6 +85,7 @@ fn flange_program() -> TurningProgram {
         ],
         cycles: Vec::new(),
         dwells: Vec::new(),
+        links: Vec::new(),
     };
     let s = round_at(15.0, 90.0);
     let cross = Toolpath {
@@ -101,6 +103,7 @@ fn flange_program() -> TurningProgram {
             feed: 80.0,
         }],
         dwells: Vec::new(),
+        links: Vec::new(),
     };
     let wrapped = Toolpath {
         moves: vec![
@@ -113,6 +116,7 @@ fn flange_program() -> TurningProgram {
         ],
         cycles: Vec::new(),
         dwells: Vec::new(),
+        links: Vec::new(),
     };
     let finish = TurnPath {
         moves: vec![TurnMove::Rapid { to: [12.0, 2.0] }, TurnMove::Line { to: [12.0, -20.0], feed: 0.1 }, TurnMove::Rapid { to: [20.0, -20.0] }],

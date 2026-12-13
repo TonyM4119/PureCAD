@@ -47,6 +47,10 @@ pub struct Toolpath {
     /// of the moves.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dwells: Vec<Dwell>,
+    /// The moves (by index) that link the cuts at a feed: leads, transitions and the ways
+    /// between passes, drawn apart from the cutting moves (Fusion draws them green).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<usize>,
 }
 
 /// Which canned drilling cycle.
@@ -280,6 +284,7 @@ pub fn move_points(from: P3, m: &Move, tolerance: f64) -> Vec<P3> {
 pub struct PathBuilder {
     moves: Vec<Move>,
     at: Option<P3>,
+    links: Vec<usize>,
 }
 
 impl PathBuilder {
@@ -290,7 +295,7 @@ impl PathBuilder {
     /// A builder whose tool is already at `at` (the moves before are
     /// someone else's).
     pub(crate) fn starting_at(at: P3) -> Self {
-        PathBuilder { moves: Vec::new(), at: Some(at) }
+        PathBuilder { moves: Vec::new(), at: Some(at), links: Vec::new() }
     }
 
     /// How many moves so far.
@@ -361,7 +366,17 @@ impl PathBuilder {
     }
 
     pub fn finish(self) -> Toolpath {
-        Toolpath { moves: self.moves, cycles: Vec::new(), dwells: Vec::new() }
+        Toolpath { moves: self.moves, cycles: Vec::new(), dwells: Vec::new(), links: self.links }
+    }
+
+    /// Where a link begins: pass it to [`PathBuilder::end_link`] after the link's moves.
+    pub fn begin_link(&self) -> usize {
+        self.moves.len()
+    }
+
+    /// Marks the moves made since `from` as a link.
+    pub fn end_link(&mut self, from: usize) {
+        self.links.extend(from..self.moves.len());
     }
 }
 

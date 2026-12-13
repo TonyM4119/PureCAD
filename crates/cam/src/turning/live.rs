@@ -343,7 +343,7 @@ impl LiveOp {
             LiveSide::Plane { c, b } => LiveSide::Plane { c: flip(c), b },
             other => other,
         };
-        LiveOp { side, path: Toolpath { moves, cycles, dwells: Vec::new() }, ..self.clone() }
+        LiveOp { side, path: Toolpath { moves, cycles, dwells: Vec::new(), links: Vec::new() }, ..self.clone() }
     }
 
     /// Points along its moves (each move's end, arcs within `tolerance`),
