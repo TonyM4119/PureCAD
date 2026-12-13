@@ -381,7 +381,12 @@ fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
         arrange_on.extend([
             Field::toggle("partial", "Allow Partial Arrange", partial).with_help(tr!("arrange.partial_tip")),
             Field::expr("clearance", "Placement Clearance", clearance, "").with_quantity(Quantity::Length),
-            Field::toggle("flip", "Flip Envelope(s)", flip).with_help(tr!("arrange.flip_tip")),
+            // Fusion's flip arrow: a button that stays pressed while the envelopes are flipped.
+            Field::control(
+                "flip",
+                solidcraft_ui_intent::form::Control::Toggles { label: "Flip Envelope(s)", items: vec![("Flip Envelope(s)", "arrange_flip", flip)] },
+            )
+            .with_help(tr!("arrange.flip_tip")),
             Field::expr("grain", "Grain Direction", grain, "").with_quantity(Quantity::Angle),
         ]);
         out.push(Field::section("arrange_on_section", "Arrange On", true, arrange_on));

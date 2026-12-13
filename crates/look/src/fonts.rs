@@ -80,7 +80,7 @@ mod tests {
             assert_eq!(list[0], name);
             assert_eq!(&list[1..], defaults.families[&FontFamily::Proportional]);
             let data = &fonts.font_data[name];
-            assert_eq!(data.bytes(), PLEX_SANS);
+            assert_eq!(data.bytes(), INTER);
             assert_eq!(data.tweak.coords.as_ref()[0].1, weight);
             assert!(data.variation_axes().iter().any(|a| a.tag == *b"wght"));
         }

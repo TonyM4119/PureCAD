@@ -1448,7 +1448,7 @@ fn editor_with(
     show: impl FnOnce(&mut Ui, egui::TextEdit<'_>) -> Response,
 ) -> (bool, bool, Response) {
     let t = Tokens::get();
-    let font = egui::FontId::monospace(t.font_label);
+    let font = egui::FontId::proportional(t.font_label);
     let mut edit = text_input(egui::TextEdit::singleline(value)).hint_text(hint).font(font).background_color(t.input_fill()).clip_text(true);
     if reserve > 0.0 {
         let inset = t.form_inset.round() as i8;
@@ -2004,7 +2004,7 @@ fn cell_editor_frame(
         .char_limit(limit)
         .id(id)
         .hint_text(solidcraft_ui_text::tr_label(hint))
-        .font(if frame { egui::FontId::monospace(t.font_label) } else { egui::FontId::proportional(t.font_label) })
+        .font(egui::FontId::proportional(t.font_label))
         .background_color(if invalid { t.form_error_fill } else { t.input_fill() })
         .text_color(if invalid { t.form_error } else { t.form_ink })
         .clip_text(true);
@@ -2105,7 +2105,7 @@ pub fn wide_cell_editor(ui: &mut Ui, id: egui::Id, value: &mut String, hint: &st
     let invalid = invalid || cell_invalid(ui);
     let cell = egui::Rect::from_min_size(ui.cursor().min, vec2(dimension(ui.available_width()), height));
     let focused = ui.memory(|m| m.has_focus(id) || m.had_focus_last_frame(id));
-    let font = egui::FontId::monospace(t.font_label);
+    let font = egui::FontId::proportional(t.font_label);
     let text_width = ui.fonts_mut(|f| f.layout_no_wrap(value.clone(), font.clone(), t.form_ink)).size().x;
     let fits = text_width + 2.0 * inset <= cell.width();
     // Closed by `close_larger_cell_editor`, it stays in its cell for the rest of that edit only:
@@ -2235,7 +2235,7 @@ pub fn expandable_cell_preview(ui: &mut Ui, id: egui::Id, value: &str, handle: &
     let (rect, response) = ui.allocate_exact_size(vec2(dimension(ui.available_width()), height), egui::Sense::hover());
     ui.painter().rect_filled(rect, t.control_radius, t.input_fill());
     let text = egui::Rect::from_min_max(rect.min, egui::pos2((rect.right() - t.form_close_size).max(rect.left()), rect.bottom()));
-    paint_text(ui, text.shrink2(vec2(inset, 0.0)), value, egui::FontId::monospace(t.font_label), t.form_ink, false);
+    paint_text(ui, text.shrink2(vec2(inset, 0.0)), value, egui::FontId::proportional(t.font_label), t.form_ink, false);
     solidcraft_ui_registry::publish_target(handle, rect);
     response.union(expand_cell_button(ui, id, rect, handle, false))
 }
@@ -2276,7 +2276,7 @@ pub fn expandable_cell_editor(ui: &mut Ui, id: egui::Id, value: &mut String, hin
         let (rect, response) = ui.allocate_exact_size(anchor.size(), egui::Sense::hover());
         ui.painter().rect_filled(rect, t.control_radius, t.input_fill());
         let text = egui::Rect::from_min_max(rect.min, egui::pos2((rect.right() - t.form_close_size).max(rect.left()), rect.bottom()));
-        paint_text(ui, text.shrink2(vec2(inset, 0.0)), value, egui::FontId::monospace(t.font_label), t.form_ink, false);
+        paint_text(ui, text.shrink2(vec2(inset, 0.0)), value, egui::FontId::proportional(t.font_label), t.form_ink, false);
         response
     } else {
         cell_editor_frame(ui, id, value, hint, false, usize::MAX, EditorSurface::Form, t.form_close_size)
@@ -2292,7 +2292,7 @@ pub fn expandable_cell_editor(ui: &mut Ui, id: egui::Id, value: &mut String, hin
         ui.ctx().request_repaint();
     }
     if open && !opening && ui.is_rect_visible(response.rect) {
-        let font = egui::FontId::monospace(t.font_label);
+        let font = egui::FontId::proportional(t.font_label);
         let text_width = ui.fonts_mut(|f| f.layout_no_wrap("M".repeat(30), font.clone(), t.form_ink)).size().x;
         let width = (text_width + 2.0 * t.form_inset).max(width);
         let height = (ui.fonts_mut(|f| f.row_height(&font)) + ui.spacing().extra_text_line_spacing) * 5.0 + t.space_8;
