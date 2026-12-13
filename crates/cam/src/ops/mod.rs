@@ -43,6 +43,16 @@ pub use roughing::{Roughing3dOp, roughing};
 pub use surface::{Contact, Surface, SurfaceCutter};
 pub use waterline::{WaterlineOp, waterline};
 
+// Round features, slots and traces, chamfers and engraving (PureCAD's CAM
+// roadmap, phase 1).
+pub mod chamfer;
+pub mod circular;
+pub mod trace;
+
+pub use chamfer::{ChamferOp, chamfer, chamfer_placement};
+pub use circular::{BoreOp, Circle, CircularOp, ThreadOp, bore, circular, thread_mill};
+pub use trace::{SlotOp, TraceOp, TraceSide, slot, slot_center, trace};
+
 /// The depths an operation cuts between: from `top` down to `bottom` in
 /// passes of at most `step_down`.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
