@@ -84,7 +84,7 @@ pub(crate) fn sketches_with_ids(bytes: &[u8], file: &str) -> Result<(NativeDesig
 }
 
 /// [`sketches_with_ids`], with each sketch's curves projected from the model (by feature, the
-/// curves' ids): they come in as fixed construction, for the caller to link. Also each sketch drawn
+/// curves' ids): they come in fixed and bound profiles, for the caller to link. Also each sketch drawn
 /// on a body's face, with a point on that face (mm), for the caller to attach.
 #[allow(clippy::type_complexity)]
 pub(crate) fn sketches_projected(

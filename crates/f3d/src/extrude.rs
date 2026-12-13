@@ -79,6 +79,8 @@ pub struct Move {
     pub translate: [f64; 3],
     /// The turn before it: a unit axis through the origin and an angle (radians).
     pub turn: Option<([f64; 3], f64)>,
+    /// The bodies are copied, the originals kept where they are (Fusion's Copy/Paste Bodies).
+    pub copy: bool,
 }
 
 /// A rectangular or circular pattern, or a mirror, of features or bodies.
@@ -274,6 +276,9 @@ pub fn features(dump: &Dump) -> Result<Vec<Feature>, String> {
             Some(Detail::CircularPattern(d)) => out.push(Feature::Pattern(Pattern { index: item.index, ..circular(d, &name)? })),
             Some(Detail::Other(map)) if item.object_type.clone().flatten().as_deref() == Some("MoveFeature") => {
                 out.push(Feature::Move(Move { index: item.index, ..moved(map, &name)? }))
+            }
+            Some(Detail::Other(map)) if item.object_type.clone().flatten().as_deref() == Some("CopyPasteBodies") => {
+                out.push(Feature::Move(Move { index: item.index, ..pasted(map, &name)? }))
             }
             Some(Detail::Other(map)) if item.object_type.clone().flatten().as_deref() == Some("MirrorFeature") => {
                 out.push(Feature::Pattern(Pattern { index: item.index, ..mirror(map, &name)? }))
@@ -827,7 +832,23 @@ fn moved(map: &serde_json::Map<String, serde_json::Value>, name: &str) -> Result
         let axis = unit([r[2][1] - r[1][2], r[0][2] - r[2][0], r[1][0] - r[0][1]]).ok_or_else(|| format!("{name}: how it turns was not found"))?;
         Some((axis, angle))
     };
-    Ok(Move { name: name.to_string(), index: None, bodies, translate, turn })
+    Ok(Move { name: name.to_string(), index: None, bodies, translate, turn, copy: false })
+}
+
+/// Fusion's Copy/Paste Bodies: a copy of each body where it is.
+fn pasted(map: &serde_json::Map<String, serde_json::Value>, name: &str) -> Result<Move, String> {
+    let inputs: Vec<Reference> = map
+        .get("sourceBody")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|v| v.as_object()).map(|m| Reference::from_map(m.clone())).collect())
+        .unwrap_or_default();
+    let Copies::Bodies(bodies) = copies(Some(&inputs), name)? else {
+        return Err(format!("{name}: a paste of something other than bodies is not rebuilt yet"));
+    };
+    if bodies.is_empty() {
+        return Err(format!("{name}: the bodies it copies were not found"));
+    }
+    Ok(Move { name: name.to_string(), index: None, bodies, translate: [0.0; 3], turn: None, copy: true })
 }
 
 /// A parameter's value, in the file's units (cm, rad).

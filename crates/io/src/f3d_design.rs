@@ -600,8 +600,7 @@ fn link_projections(doc: &mut Document, features: &[Feature], projected: &HashMa
                 Some(CurveKind::Circle { c, .. }) => vec![*c],
                 _ => Vec::new(),
             };
-            // They stay construction, as imported: the extrusions' profiles were picked without
-            // them.
+            // They stay as imported: drawn curves, as in Fusion, so they bound profiles.
             if let Some(c) = sketch.curves.get_mut(ci) {
                 c.link = Some(id.clone());
             }
@@ -749,7 +748,7 @@ fn move_bodies(doc: &mut Document, m: &Move, place: &HashMap<u64, i64>, body_of:
         rotate_about: None,
         origin: m.turn.map(|_| solidcraft_doc::point_expr(Vec3::new(0.0, 0.0, 0.0))),
         angle,
-        copy: false,
+        copy: m.copy,
         carry: Vec::new(),
         leave: Vec::new(),
         copy_frames: Vec::new(),
