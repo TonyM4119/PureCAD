@@ -360,7 +360,7 @@ fn body_labels_point_into_the_picture_and_report_the_bodies_out_of_view() {
     )
     .unwrap();
     let run = |name: &str, flags: &[&str]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_solidcraft-cli"))
+        let output = Command::new(env!("CARGO_BIN_EXE_purecad-cli"))
             .env("SOLIDCRAFT_GPU", "cpu")
             .arg("snapshot")
             .arg(&script)
