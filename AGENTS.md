@@ -3,7 +3,7 @@
 PureCAD: Rust parametric CAD to replace Fusion, forked from SolidCraft (MIT/Apache-2.0). Owner: TonyM4119. Rules and skill router; skills keep SolidCraft's names, and where they disagree, this file wins.
 
 ## Goal
-Work as Fusion does: workflows, dialogs, field names and order.
+Close Fusion, open PureCAD, keep working: Fusion's workflows, dialogs and field names; its files open.
 
 ## Legal rules (never break)
 - Keep SolidCraft's and vendored projects' licences and credits (LICENSE-MIT, LICENSE-APACHE, ATTRIBUTION.md, `vendor/`). PureCAD's brand: LICENSE-BRAND-PURECAD.
@@ -23,7 +23,7 @@ Work as Fusion does: workflows, dialogs, field names and order.
 - One new file per design-format change in `crates/doc/src/format/pending/`: `scripts/test-format-pending.sh`.
 - Features no one has proven on a machine carry the CAM "Untested" tag until the owner marks them proven.
 - Regression tests in existing area files; test expectations change only with a reason.
-- Names: product PureCAD; crates, binaries and ids keep `solidcraft-*` (old names: `docs/compatibility.md`).
+- Names: product PureCAD; crates, binaries and ids keep `solidcraft-*`.
 
 ## Working with the owner
 - Branch per topic; never force-push; ask before merging into main or publishing a release.
