@@ -358,7 +358,8 @@ impl Layout {
     /// placements. Legacy visibility preferences remain an additional draw-time condition.
     pub fn default_for<'a>(quick: impl IntoIterator<Item = &'a str>) -> Self {
         let mut items = Vec::new();
-        for id in ["documents", "home", "separator:1", "file", "save", "undo", "redo"] {
+        // Home, then the documents button (the Data Panel), then File, as Fusion orders them.
+        for id in ["home", "documents", "separator:1", "file", "save", "undo", "redo"] {
             items.push(Placement { id: id.into(), zone: Zone::Start, shown: true });
         }
         for id in quick.into_iter().take(24) {
@@ -425,7 +426,10 @@ impl Layout {
             }
             let before = known.iter().skip(i + 1).find_map(|next| kept.iter().position(|k| k.id == next.id && k.zone == p.zone));
             let after = known.iter().take(i).rev().find_map(|prev| kept.iter().position(|k| k.id == prev.id && k.zone == p.zone));
-            let at = before.or_else(|| after.map(|at| at + 1)).unwrap_or(kept.len());
+            // The Data Panel's button goes just after Home, its default neighbour; others before
+            // the item they precede.
+            let at =
+                if p.id == "documents" { after.map(|at| at + 1).or(before) } else { before.or_else(|| after.map(|at| at + 1)) }.unwrap_or(kept.len());
             kept.insert(at, (*p).clone());
         }
         if !kept.iter().any(|p| p.id == "file") {

@@ -425,10 +425,10 @@ pub mod application {
         let pill_count = m.pills.len().min(MAX_ITEMS.saturating_sub(14 + action_count + quick_count));
         let name = clean(m.name);
         let mut slots = Vec::new();
+        slots.push(Item::new("home", Zone::Start, &[ICON_WIDTH], 85));
         if m.leading.is_some() {
             slots.push(Item::new("leading", Zone::Start, &[ICON_WIDTH], 85));
         }
-        slots.push(Item::new("home", Zone::Start, &[ICON_WIDTH], 85));
         slots.push(Item::new("file", Zone::Start, &[clean(m.file).max(ICON_WIDTH)], 255).never_overflow());
         for (i, wide) in m.actions.iter().take(action_count).enumerate() {
             slots.push(Item::new(&format!("action:{i}"), Zone::Start, &[ICON_WIDTH], if *wide { 80 } else { 90 }));

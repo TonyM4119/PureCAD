@@ -1797,7 +1797,7 @@ mod tests {
         assert!(h.app.parts_library.shown.is_none(), "and the panel is gone");
     }
 
-    /// The app bar's documents button (`|||`, left of Home and File) shows and hides the Data
+    /// The app bar's documents button (`|||`, between Home and File) shows and hides the Data
     /// Panel, at the left; the keyboard works it too, and the Start page has no button.
     #[test]
     fn the_app_bar_documents_button_shows_and_hides_the_data_panel() {
@@ -1809,7 +1809,7 @@ mod tests {
         let toggle = crate::scenario::rect_of("data:toggle").expect("the documents button");
         let home = crate::scenario::rect_of("appbar:home").unwrap();
         let file = crate::scenario::rect_of("appbar:file").unwrap();
-        assert!(toggle.right() < home.left() && home.right() <= file.left(), "{toggle:?} {home:?} {file:?}");
+        assert!(home.right() < toggle.left() && toggle.right() <= file.left(), "Home, then the button, then File: {home:?} {toggle:?} {file:?}");
         assert!(h.widget("Show Data Panel").is_some(), "it is named for what it does");
         h.step(&json!({"click": {"handle": "data:toggle"}})).unwrap();
         h.frames(4);
