@@ -1297,6 +1297,9 @@ fn append_section(
     policy: &HostGeometryPolicy,
 ) -> PanelResult<()> {
     outer.validate()?;
+    if section_strips(proposed, service.registry(), section)? {
+        return append_strip_section(out, service, proposed, section, instance, outer, policy);
+    }
     let metrics = out.metrics;
     let spec = service.registry().get(&proposed.instance(instance)?.kind)?;
     let side_strip = section.location.zone().side()
@@ -1684,6 +1687,108 @@ fn append_sashes(out: &mut HostLayout, proposed: &Layout) -> PanelResult<()> {
             }
         }
     }
+    Ok(())
+}
+
+/// A collapsed side panel as a strip the full height of its side: the expand button on top, then a
+/// button for each tab (pressing one opens the panel on that tab), then the panel menu.
+fn append_strip_section(
+    out: &mut HostLayout,
+    service: &LayoutService,
+    proposed: &Layout,
+    section: &Section,
+    instance: &InstanceId,
+    outer: LogicalRect,
+    policy: &HostGeometryPolicy,
+) -> PanelResult<()> {
+    let metrics = out.metrics;
+    let spec = service.registry().get(&proposed.instance(instance)?.kind)?;
+    let extent = metrics.control_extent.min(outer.size.width);
+    let x = outer.origin.x + (outer.size.width - extent) / 2.0;
+    let mut y = outer.origin.y + ((outer.size.width - extent) / 2.0).max(0.0);
+    let next = |y: &mut f32| {
+        let cell = (*y + extent <= bottom(outer)).then(|| rect(x, *y, extent, extent));
+        *y += extent;
+        cell
+    };
+    let collapse = next(&mut y);
+    let mut tabs = Vec::new();
+    let mut hidden_tabs = Vec::new();
+    for id in &section.tabs {
+        match next(&mut y) {
+            Some(bounds) => tabs.push(HostTab { instance: id.clone(), bounds }),
+            None => hidden_tabs.push(id.clone()),
+        }
+    }
+    let menu = next(&mut y).unwrap_or_else(|| rect(x, outer.origin.y, 0.0, 0.0));
+    let surface = effective_surface(service, proposed, section, policy)?;
+    let painted: Vec<_> = intersect_rect(outer, out.capacity).into_iter().collect();
+    let input = painted
+        .iter()
+        .map(|bounds| InputRegion {
+            control: ControlId(instance.0.clone()),
+            role: InputRole::Surface,
+            bounds: *bounds,
+            keyboard_focusable: true,
+            accessible_name: spec.title_key.clone(),
+        })
+        .collect();
+    out.resolved.panels.push(ResolvedPanel {
+        instance: instance.clone(),
+        section: section.id.clone(),
+        zone: section.location.zone(),
+        outer,
+        body: None,
+        painted: painted.clone(),
+        input,
+    });
+    out.painted.extend(&painted);
+    out.occlusion.extend(&painted);
+    out.input.extend(&painted);
+    add_control(out, HostPointerTarget::Surface { instance: instance.clone() }, outer, InputRole::Surface, "ui.panel_host.surface");
+    if let Some(bounds) = collapse {
+        add_control(out, HostPointerTarget::Collapse { instance: instance.clone() }, bounds, InputRole::Action, "ui.panel_host.collapse");
+    }
+    for tab in &tabs {
+        add_control(out, HostPointerTarget::Tab { instance: tab.instance.clone() }, tab.bounds, InputRole::Tab, "ui.panel_host.tab");
+    }
+    if menu.size.width > 0.0 {
+        add_control(out, HostPointerTarget::Menu { instance: instance.clone() }, menu, InputRole::Action, "ui.panel_host.menu");
+    }
+    let floating = section.location.zone() == Zone::Floating;
+    let appearance = policy.surfaces.as_ref().map(|style| style.appearance(surface, floating));
+    let paint_alpha = appearance
+        .map(|appearance| appearance.fill.a())
+        .or_else(|| policy.surface_alpha.map(|alpha| if floating { alpha.floating } else { alpha.docked }));
+    let contrast = appearance.and_then(|appearance| appearance.contrast.clone());
+    out.sections.push(HostSection {
+        contrast,
+        paint_alpha,
+        section: section.id.clone(),
+        instance: instance.clone(),
+        zone: section.location.zone(),
+        outer,
+        header: outer,
+        title: None,
+        menu,
+        action_bar: None,
+        tab_strip: None,
+        tabs,
+        hidden_tabs,
+        tab_overflow: None,
+        body: None,
+        footer: None,
+        peek: false,
+        surface,
+        collapsed: true,
+        inline: false,
+        side_strip: true,
+        inline_content: None,
+        header_content: None,
+        collapse,
+        close: None,
+        actions: Vec::new(),
+    });
     Ok(())
 }
 

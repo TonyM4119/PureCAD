@@ -2827,7 +2827,29 @@ impl PanelHost for WorkspaceContentHost<'_> {
                     } else {
                         &mut *ui
                     };
-                    let response = if let HostPointerTarget::Tab { instance } = target {
+                    let strip = paint_section.side_strip && paint_section.collapsed;
+                    let response = if let HostPointerTarget::Tab { instance } = target
+                        && strip
+                    {
+                        ui_kit::panel_host_control_label_opacity(
+                            target_ui,
+                            control.id,
+                            bounds,
+                            HostChrome {
+                                label: data.map_or(label.as_str(), |presentation| presentation.title.as_str()),
+                                icon: Some(data.map_or("list", |presentation| presentation.icon.as_str())),
+                                icon_only: true,
+                                attention: data.is_some_and(|value| value.attention),
+                                selected: *instance == section.instance,
+                                enabled: control.enabled,
+                                drag: false,
+                                title: false,
+                                grip_only: false,
+                                rtl: self.layout.direction == Direction::Rtl,
+                            },
+                            1.0,
+                        )
+                    } else if let HostPointerTarget::Tab { instance } = target {
                         ui_kit::panel_tab(
                             target_ui,
                             control.id,
@@ -2987,6 +3009,19 @@ impl PanelHost for WorkspaceContentHost<'_> {
                                     source: response.id,
                                     secondary: true,
                                 });
+                            }
+                            // A tab of a strip opens the panel on that tab.
+                            HostPointerTarget::Tab { instance } if strip && clicked => {
+                                self.commands.push(HostCommand::WidgetLayout(
+                                    apply_action(
+                                        self.layout.revision,
+                                        vec![
+                                            Mutation::Activate { instance: instance.clone() },
+                                            Mutation::Collapse { section: section.section.clone(), collapsed: false },
+                                        ],
+                                    ),
+                                    control.id,
+                                ));
                             }
                             HostPointerTarget::Tab { instance } if !ui.input(|input| input.pointer.primary_released()) => {
                                 self.commands.push(HostCommand::WidgetLayout(
@@ -3465,7 +3500,7 @@ impl WorkspacePanelHost {
                 if runtime.layout().interaction().focused.as_ref() != Some(instance) || section.collapsed {
                     presentation.push(HostSharedAction::Focus);
                 }
-                if !frame.layout.sections.iter().any(|card| card.section == section.id && card.side_strip)
+                if !frame.layout.sections.iter().any(|card| card.section == section.id && card.side_strip && !card.collapsed)
                     && section_collapsible(layout, runtime.layout().registry(), section).unwrap_or(false)
                 {
                     presentation.push(HostSharedAction::Collapse);

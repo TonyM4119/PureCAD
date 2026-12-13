@@ -1060,7 +1060,13 @@ pub(crate) fn sync_production_visibility(app: &mut crate::SolveApp) -> PanelResu
                     })
                 })
                 .flatten();
-            let destination = if let Some(anchor) = outer {
+            // The parts library joins the Browser as a tab when the Browser docks on that side.
+            let beside_browser = (product == Product::PartsLibrary)
+                .then(|| layout.containing(&InstanceId::new(Product::Browser.id()).ok()?).ok().filter(|section| section.location.zone() == zone))
+                .flatten();
+            let destination = if let Some(browser) = beside_browser {
+                Destination::JoinTab { section: browser.id.clone(), index: browser.tabs.len() }
+            } else if let Some(anchor) = outer {
                 Destination::Relative {
                     section: anchor.id.clone(),
                     placement: RelativePlacement::BeforeColumn,
@@ -1439,9 +1445,12 @@ fn registry() -> PanelResult<PanelRegistry> {
                 closable: !sketch,
                 tabbable: !two_d,
                 collapse_keeps_bottom: two_d,
+                // Minimised at a side, the Browser and the parts library narrow to a strip at the edge.
+                collapse_to_strip: product == Product::Browser || library,
                 ..Default::default()
             },
-            side_height_policy: if assistant { SideHeightPolicy::Fill } else { SideHeightPolicy::Content },
+            // The Browser runs the full height of its side, as the Assistant does.
+            side_height_policy: if assistant || product == Product::Browser { SideHeightPolicy::Fill } else { SideHeightPolicy::Content },
             fixed_bottom_height: shots.then_some(bottom_height),
             bottom_always_open: history,
             header_actions: product.header_actions(),
@@ -1505,6 +1514,31 @@ fn default_layout(
             width
         };
         let size = Size { width, height: spec.default_size.height };
+        // The parts library opens as a tab beside the Browser when they share a side.
+        let host = (product == Product::PartsLibrary && requested_open)
+            .then(|| layout.sections.iter().position(|section| section.id.0 == "panel-browser" && section.location.zone() == zone))
+            .flatten();
+        if let Some(index) = host
+            && let Some(browser) = layout.sections.get_mut(index)
+        {
+            browser.tabs.push(id.clone());
+            let memory = PlacementMemory {
+                section: browser.id.clone(),
+                location: browser.location.clone(),
+                section_index: index,
+                tab_index: browser.tabs.len() - 1,
+                size: browser.size,
+                collapsed: browser.collapsed,
+                column: browser.column.clone(),
+                column_index: 0,
+                column_width: browser.column.as_ref().map(|_| browser.size.width),
+                weight: browser.weight,
+                preferred_extent: None,
+                extent_priority: 0,
+            };
+            layout.instances.push(PanelInstance { id, kind, requested_open, memory });
+            continue;
+        }
         let section = SectionId::new(format!("panel-{}", product.id()))?;
         let location = SectionLocation::Dock { zone };
         let column = zone.side().then(|| ColumnId(format!("panel-column-{}", product.column_owner(stacked).id())));
@@ -1589,7 +1623,7 @@ fn default_layout(
             .filter(|column| column.zone == section.location.zone())
             .position(|column| Some(&column.id) == section.column.as_ref())
             .unwrap_or(0);
-        if let Some(instance) = layout.instances.iter_mut().find(|instance| instance.id == section.active) {
+        for instance in layout.instances.iter_mut().filter(|instance| section.tabs.contains(&instance.id)) {
             instance.memory.section_index = section_index;
             instance.memory.column_index = column_index;
         }

@@ -773,6 +773,31 @@ fn collapsed_floating_header_sits_at_the_bottom_edge_only_when_the_panel_asks() 
     }
 }
 
+/// A side panel that asks for it collapses to a strip as wide as a header and as tall as its
+/// side; one that does not keeps its header row. Expanding brings back its width.
+#[test]
+fn collapsed_side_panel_narrows_to_a_full_height_strip_only_when_it_asks() {
+    for strips in [false, true] {
+        let mut spec = synthetic_registry().unwrap().get(&PanelKind::new("fixture.log").unwrap()).unwrap().clone();
+        spec.features.collapse_to_strip = strips;
+        let mut registry = PanelRegistry::default();
+        registry.register(spec).unwrap();
+        let mut service = LayoutService::new(registry, Layout::empty(WorkspaceId::new("fixture").unwrap()), HostCapabilities::default()).unwrap();
+        open(&mut service, "one", "first");
+        let env = allocated_pair_environment(&service, 600.0);
+        let expanded = allocate_layout(service.layout(), service.registry(), &env).unwrap().sections[0].outer;
+        service.dispatch(transaction(vec![Mutation::Collapse { section: section("first"), collapsed: true }])).unwrap();
+        let collapsed = allocate_layout(service.layout(), service.registry(), &env).unwrap().sections[0].outer;
+        if strips {
+            assert_eq!(collapsed.size, size(20.0, 600.0), "a strip the full height");
+        } else {
+            assert_eq!(collapsed.size, size(expanded.size.width, 20.0), "a header row");
+        }
+        service.dispatch(transaction(vec![Mutation::Collapse { section: section("first"), collapsed: false }])).unwrap();
+        assert_eq!(allocate_layout(service.layout(), service.registry(), &env).unwrap().sections[0].outer.size.width, expanded.size.width);
+    }
+}
+
 #[test]
 fn overflow_is_transient_and_never_squeezes_or_rewrites_desired_dimensions() {
     let mut service = fixture_service(false).unwrap();
