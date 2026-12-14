@@ -617,7 +617,7 @@ fn one_edge_of_a_closed_chain_picks_its_whole_loop() {
     for at in [[50.0, 0.0, 10.0], [50.0, 0.0, 0.0]] {
         let (body, edge) = {
             let st = s.world_state().unwrap();
-            let g: solidcraft_doc::construct::GeoRef = serde_json::from_value(json!({"edge": at})).unwrap();
+            let g: solidcraft_doc::construct::GeoRef = serde_json::from_value(json!({"type": "edge", "at": at})).unwrap();
             let (body, edge) = solidcraft_doc::construct::edge_index_in(&st, &g).unwrap();
             (body.name.clone(), edge)
         };
@@ -631,7 +631,7 @@ fn one_edge_of_a_closed_chain_picks_its_whole_loop() {
     // An upright edge is level with nothing: no loop.
     let (body, edge) = {
         let st = s.world_state().unwrap();
-        let g: solidcraft_doc::construct::GeoRef = serde_json::from_value(json!({"edge": [0, 0, 5]})).unwrap();
+        let g: solidcraft_doc::construct::GeoRef = serde_json::from_value(json!({"type": "edge", "at": [0, 0, 5]})).unwrap();
         let (body, edge) = solidcraft_doc::construct::edge_index_in(&st, &g).unwrap();
         (body.name.clone(), edge)
     };
