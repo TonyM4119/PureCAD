@@ -2052,10 +2052,8 @@ pub fn show(app: &mut SolveApp, ui: &egui::Ui, painter: &egui::Painter, proj: &P
             && let DimFrame::Linear { p0, dir, .. } = frame
             && let [(a, _), (b, _)] = lay.arrows[..]
         {
-            // The tip nearer the foot is on the measured line `l`.
-            let (on_l, on_p) = if (a - p0).dot(dir) <= (b - p0).dot(dir) { (a, b) } else { (b, a) };
-            let (tip, tail) = if copy_on_line { (on_l, on_p) } else { (on_p, on_l) };
-            if let Some(toward) = (tip - tail).normalized() {
+            // The arrow points at the copy: on the measured line `l` when the copy is `l`.
+            if let Some(cad_geom::sketch_marks::Leader { tail, tip, toward }) = cad_geom::sketch_marks::offset_leader(a, b, p0, dir, copy_on_line) {
                 lay.lines = vec![vec![tail, tip]];
                 lay.arrows = vec![(tip, toward)];
                 lay.extensions = 0;

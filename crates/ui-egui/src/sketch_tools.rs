@@ -3416,16 +3416,10 @@ fn glyphs(app: &SolveApp, painter: &egui::Painter, proj: &Proj, hover: Option<Po
             let ends = [first_line(&mut ch.sources.iter().map(|(id, _)| id)), first_line(&mut ch.outputs.iter())];
             for (a, b) in ends.into_iter().flatten() {
                 let (Some(sa), Some(sb)) = (proj.to_screen(ss.plane.to_world(a)), proj.to_screen(ss.plane.to_world(b))) else { continue };
-                let t = (sb - sa).normalized();
-                let side = egui::vec2(-t.y, t.x);
-                let mid = sa + (sb - sa) * 0.5;
-                let mut sp = mid + side * (glyph * 0.9) + t * (glyph * 1.2);
-                for _ in 0..8 {
-                    if !placed.iter().map(|(_, q, _, _)| *q).chain(extra.iter().copied()).any(|q| q.distance(sp) < glyph + 1.0) {
-                        break;
-                    }
-                    sp += t * (glyph + 2.0);
-                }
+                let v = |p: Pos2| cad_values::Vec2::new(f64::from(p.x), f64::from(p.y));
+                let taken: Vec<cad_values::Vec2> = placed.iter().map(|(_, q, _, _)| v(*q)).chain(extra.iter().map(|q| v(*q))).collect();
+                let at = cad_geom::sketch_marks::mark_beside_segment(v(sa), v(sb), f64::from(glyph), &taken);
+                let sp = egui::pos2(at.x as f32, at.y as f32);
                 let r = egui::Rect::from_center_size(sp, egui::vec2(glyph, glyph));
                 paint_glyph(painter, r, scale, "offset", tk.glyph_text, app.preferences.constraint_glyph_style, &tk);
                 extra.push(sp);

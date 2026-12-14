@@ -52,6 +52,7 @@ pub mod rolling_circle;
 pub mod run;
 pub mod simplify;
 pub mod sketch;
+pub mod sketch_marks;
 pub mod surf;
 pub mod symmetry;
 pub mod values;
