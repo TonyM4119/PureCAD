@@ -1827,6 +1827,10 @@ fn setup_duplicate(s: &mut Session, p: &Value) -> Result<Value> {
     for op in &mut copy.operations {
         op.id = s.doc_mut().allocate_id()?;
     }
+    // A turning setup's operations (PureCAD, CAM phase 3) get new ids too.
+    for op in copy.turning.iter_mut().flat_map(|t| t.operations.iter_mut()) {
+        op.id = s.doc_mut().allocate_id()?;
+    }
     let new = copy.id;
     let at = s.doc.cam.setups.iter().position(|x| x.id == id).map_or(s.doc.cam.setups.len(), |i| i + 1);
     s.doc_mut().cam.setups.insert(at, copy);

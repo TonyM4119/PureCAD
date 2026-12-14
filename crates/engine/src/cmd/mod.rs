@@ -42,6 +42,7 @@ pub use browser::camera_of as named_view_camera;
 mod cam;
 mod cam_chains;
 mod cam_surface;
+mod cam_turning;
 mod cam_ui;
 mod cell_grid;
 pub(crate) mod clearance;
@@ -1008,6 +1009,7 @@ fn gather_command_specs() -> Vec<&'static CommandSpec> {
     v.extend(render_ui::COMMANDS.iter());
     v.extend(cam::COMMANDS.iter());
     v.extend(cam_ui::COMMANDS.iter());
+    v.extend(cam_turning::COMMANDS.iter());
     v
 }
 
