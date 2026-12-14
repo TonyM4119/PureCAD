@@ -171,10 +171,16 @@ pub fn sync(app: &SolveApp, c: &mut Chains, input: &mut SelInput) {
     }
 }
 
-/// As Fusion's Chain in Closed mode: the first edge picked into the closed chain open in its
-/// window brings the rest of its loop, so the whole chain shows picked.
+/// As Fusion's Chain in Closed mode: the first edge picked into a closed chain (in its window,
+/// or clicked straight into the list) brings the rest of its loop, so the whole chain shows picked.
 pub fn close_loop(app: &mut SolveApp, c: &mut Chains, input: &mut SelInput, setup: Option<u64>) {
-    let Some(i) = c.editing.as_ref().map(|e| e.0) else { return };
+    for i in 0..c.list.len() {
+        close_one(app, c, i, input, setup);
+    }
+}
+
+/// [`close_loop`] for chain `i`: in its window, or an edge clicked straight into the list.
+fn close_one(app: &mut SolveApp, c: &mut Chains, i: usize, input: &mut SelInput, setup: Option<u64>) {
     let Some(ch) = c.list.get_mut(i) else { return };
     if ch.items.is_empty() {
         ch.looped = false;

@@ -1169,6 +1169,12 @@ fn setup_inputs(app: &SolveApp, setup: Option<&CamSetup>) -> Vec<SelInput> {
     let mut csys = SelInput::new("ui.cam.coordinate_system", OCCURRENCES | ORIGIN, false);
     let mut stock_axis = SelInput::new("ui.cam.stock_axis", AXIS_PICKS, false);
     let mut fixtures = SelInput::new("ui.cam.fixture", BODIES, true);
+    // As Fusion's New Setup: the model starts as the bodies shown, picked.
+    if setup.is_none()
+        && let Ok(st) = app.session.world_state()
+    {
+        model.items = st.bodies.iter().filter(|b| app.session.body_visible(&b.name)).map(|b| Sel::Body { name: b.name.clone() }).collect();
+    }
     if let Some(s) = setup {
         model.items = s.bodies.iter().map(|name| Sel::Body { name: name.clone() }).collect();
         origin.items = match &s.origin_pick {
@@ -1248,6 +1254,7 @@ fn setup_form(app: &SolveApp, setup: Option<&CamSetup>) -> SetupForm {
         m => m,
     };
     let position = s.stock.position.unwrap_or([StockPosition::Centre, StockPosition::Centre, StockPosition::High(s.stock.top)]);
+    let inch_new = setup.is_none() && app.session.doc.units == "in";
     let mut materials: Vec<String> = std::iter::once(String::new()).chain(MATERIALS.iter().map(|m| m.to_string())).collect();
     if !materials.contains(&s.stock.material) {
         materials.push(s.stock.material.clone());
@@ -1267,8 +1274,9 @@ fn setup_form(app: &SolveApp, setup: Option<&CamSetup>) -> SetupForm {
         fixture_axial: shown_len(app, s.fixture_axial),
         stock_mode: StockMode::ALL.iter().position(|m| *m == mode).unwrap_or(1),
         offset_mode: OFFSET_MODES.iter().position(|m| m.1 == s.stock.offset_mode).unwrap_or(0),
-        stock_side: shown_len(app, s.stock.side),
-        stock_top: shown_len(app, s.stock.top),
+        // A new inch design's offsets are Fusion's 0.04 in, not 1 mm in inches (0.0394 in).
+        stock_side: shown_len(app, if inch_new { 1.016 } else { s.stock.side }),
+        stock_top: shown_len(app, if inch_new { 1.016 } else { s.stock.top }),
         stock_bottom: shown_len(app, s.stock.bottom),
         stock_size: if s.stock.size.is_some() { size.map(|v| shown_len(app, v)) } else { Default::default() },
         position: position.map(|p| match p {
@@ -1288,7 +1296,8 @@ fn setup_form(app: &SolveApp, setup: Option<&CamSetup>) -> SetupForm {
         stock_height: optional(app, s.stock.height),
         material: materials.iter().position(|m| *m == s.stock.material).unwrap_or(0),
         materials,
-        program: s.program.number.clone(),
+        // As Fusion numbers a new setup's program.
+        program: if setup.is_none() && s.program.number.trim().is_empty() { "1001".to_string() } else { s.program.number.clone() },
         comment: s.program.comment.clone(),
         // As Fusion counts: 0 (or 1) is G54, 2 is G55, up to 6 for G59.
         work_offset: if s.program.work_offset <= 1 { "0".to_string() } else { s.program.work_offset.to_string() },
