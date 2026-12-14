@@ -3761,7 +3761,9 @@ pub fn check_target(app: &SolveApp, target: &Target) -> Result<(), String> {
         Target::Canvas { id } => doc.canvases.iter().any(|c| c.id == *id),
         Target::CamSetups => true,
         Target::CamSetup { id } => doc.cam.setup(*id).is_some(),
-        Target::CamItem { setup, pattern, index } => doc.cam.setup(*setup).is_some_and(|s| *index < if *pattern { s.patterns.len() } else { s.manual.len() }),
+        Target::CamItem { setup, pattern, index } => {
+            doc.cam.setup(*setup).is_some_and(|s| *index < if *pattern { s.patterns.len() } else { s.manual.len() })
+        }
         Target::CamOperation { id } | Target::CamOperationPart { id, .. } => doc.cam.setups.iter().flat_map(|s| &s.operations).any(|o| o.id == *id),
         Target::PointCloud { id } => doc.point_clouds.iter().any(|c| c.id == *id),
         // Shown or hidden, the browser lists it, in the Analysis folder while it has any plane.
