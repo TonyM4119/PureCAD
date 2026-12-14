@@ -57,7 +57,7 @@ works:
   post-processors for Grbl, LinuxCNC, Mach3/4, Carvera, Techno and RepRap. The goal is CAM as
   capable as Fusion's, free and open; turning comes next.
 
-## What works
+## Features
 
 Everything SolidCraft does, including:
 
