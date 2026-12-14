@@ -2341,7 +2341,7 @@ fn pick_direction(s: &Session, cmd: &str, what: &str, g: &GeoRef) -> Result<[f64
             _ => Err(bad(cmd, format!("`{what}`: no axis {axis}"))),
         };
     }
-    if let GeoRef::Face { at, name } = g
+    if let GeoRef::Face { at, name, .. } = g
         && let Ok(Some((_, n, _))) = solidcraft_doc::construct::coil_end_face(&st, *at, name)
     {
         return v([n.x, n.y, n.z]);
