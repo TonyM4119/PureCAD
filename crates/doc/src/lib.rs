@@ -17,6 +17,7 @@ pub mod bom;
 mod browser_tree;
 pub mod cam;
 pub mod cam_3d;
+pub mod cam_cutting;
 pub mod cam_outline;
 pub mod cam_turning;
 pub mod newer_file;

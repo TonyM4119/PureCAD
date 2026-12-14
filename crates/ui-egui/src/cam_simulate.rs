@@ -44,6 +44,8 @@ pub struct SimOp {
     pub tool: Tool,
     /// The tool's holder: its radius and how far above the tip its bottom is (mm).
     pub holder: Option<(f64, f64)>,
+    /// Fabrication: a laser, plasma or waterjet cutter's kerf (mm), its cuts drawn on the sheet.
+    pub kerf: Option<f64>,
     pub moves: Vec<Move>,
     /// The time each move ends at (seconds from the program's start).
     pub times: Vec<f64>,
@@ -189,6 +191,7 @@ impl Sim {
                 name: op["name"].as_str().unwrap_or_default().to_string(),
                 tool,
                 holder: op["holder"]["diameter"].as_f64().zip(op["holder"]["stick_out"].as_f64()).map(|(d, s)| (d / 2.0, s)),
+                kerf: op["kerf"].as_f64().filter(|k| k.is_finite() && *k > 0.0),
                 moves,
                 times,
                 samples,
@@ -913,6 +916,7 @@ pub fn paint(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Pr
     }
     painter.add(egui::Shape::mesh(near));
     paint_chips(sim, painter, proj, &t);
+    paint_kerf(sim, painter, proj, &t);
     if sim.display.toolpath {
         paint_toolpath(sim, painter, proj, &t);
     }
@@ -1098,6 +1102,40 @@ fn paint_toolpath(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Pr
                 painter.line_segment([a, b], Stroke::new(if rapid { 1.0 } else { 1.5 }, colour));
             }
             last = here;
+        }
+    }
+}
+
+/// Fabrication: what a cutter has cut so far, drawn on the sheet's top as Fusion's cutting
+/// simulation draws it, flat (2D) and as wide as the kerf, in the operation's colour.
+fn paint_kerf(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj, t: &solidcraft_theme::Tokens) {
+    let top = sim.max[2];
+    for (oi, op) in sim.ops.iter().enumerate() {
+        let Some(kerf) = op.kerf else { continue };
+        let colour = palette(t, oi);
+        let mut last: Option<P3> = None;
+        for &(p, at, rapid) in &op.samples {
+            if at > sim.time {
+                break;
+            }
+            let flat = [p[0], p[1], top];
+            if let (Some(a), false) = (last, rapid) {
+                let (Some(sa), Some(sb)) = (proj.to_screen_xyz(sim.world(a)), proj.to_screen_xyz(sim.world(flat))) else {
+                    last = Some(flat);
+                    continue;
+                };
+                // The kerf's width on screen, measured across the move where it starts.
+                let (dx, dy) = (flat[0] - a[0], flat[1] - a[1]);
+                let len = dx.hypot(dy);
+                let width = if len > 1e-9 {
+                    let side = [a[0] - dy / len * kerf, a[1] + dx / len * kerf, top];
+                    proj.to_screen_xyz(sim.world(side)).map_or(1.0, |s| s.distance(sa))
+                } else {
+                    1.0
+                };
+                painter.line_segment([sa, sb], Stroke::new(width.max(1.0), colour));
+            }
+            last = Some(flat);
         }
     }
 }

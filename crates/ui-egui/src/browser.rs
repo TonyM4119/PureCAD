@@ -2303,6 +2303,7 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
                 K::Trace { .. } if o.tool.shape == Shape::VBit => "cam_engrave",
                 K::Trace { .. } => "cam_trace",
                 K::Chamfer { .. } => "cam_2d_chamfer",
+                K::ProfileCut { .. } => "cam_2d_contour",
                 K::Surface3d { method, .. } => {
                     use solidcraft_engine::doc::cam::Surface3dMethod as M;
                     match method {
@@ -2326,6 +2327,9 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
                 Shape::VBit => "V-bit",
                 Shape::Drill => "drill",
                 Shape::TaperedMill => "tapered",
+                Shape::Laser => "Laser",
+                Shape::Plasma => "Plasma",
+                Shape::Waterjet => "Waterjet",
             };
             let tool = format!(
                 "#{} - Ø{} {} ({})",

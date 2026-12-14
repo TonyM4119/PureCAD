@@ -45,6 +45,8 @@ const LOCAL_LIBRARY: &str = "Library";
 /// A tool's fields as typed: lengths and feeds in the design's units.
 #[derive(Clone, Debug, Default)]
 pub struct ToolFields {
+    /// A laser, plasma or waterjet cutter's data, kept as it is (Fabrication edits it).
+    pub cutting: Option<solidcraft_engine::doc::cam_cutting::CamCutting>,
     pub number: String,
     pub name: String,
     /// An index into [`CamToolShape::ALL`].
@@ -253,6 +255,7 @@ pub fn tool_fields(app: &SolveApp, t: &CamTool) -> ToolFields {
         holder_name: e.holder.as_ref().map(|h| h.name.clone()).unwrap_or_default(),
         holder_diameter: len(e.holder.as_ref().map(|h| h.diameter)),
         holder_length: len(e.holder.as_ref().map(|h| h.length)),
+        cutting: e.cutting.clone(),
     }
     .derived(app)
 }
@@ -325,6 +328,7 @@ pub fn tool_from_fields(app: &SolveApp, f: &ToolFields) -> Result<CamTool, Strin
                 (None, None) => None,
                 _ => return Err(app.tr_label("Give the holder both a diameter and a length").to_string()),
             },
+            cutting: f.cutting.clone(),
         },
     })
 }
@@ -549,14 +553,14 @@ fn paint_glyph(painter: &egui::Painter, rect: egui::Rect, shape: CamToolShape, i
     let body_end = match shape {
         CamToolShape::FlatEndMill | CamToolShape::BullNose | CamToolShape::TaperedMill => bottom,
         CamToolShape::BallEndMill => bottom - w,
-        CamToolShape::VBit | CamToolShape::Drill => bottom - w * 1.6,
+        CamToolShape::VBit | CamToolShape::Drill | CamToolShape::Laser | CamToolShape::Plasma | CamToolShape::Waterjet => bottom - w * 1.6,
     };
     painter.rect_filled(egui::Rect::from_min_max(egui::pos2(c - w, mid), egui::pos2(c + w, body_end)), 1.0, ink);
     match shape {
         CamToolShape::BallEndMill => {
             painter.circle_filled(egui::pos2(c, body_end), w, ink);
         }
-        CamToolShape::VBit | CamToolShape::Drill => {
+        CamToolShape::VBit | CamToolShape::Drill | CamToolShape::Laser | CamToolShape::Plasma | CamToolShape::Waterjet => {
             painter.add(egui::Shape::convex_polygon(
                 vec![egui::pos2(c - w, body_end), egui::pos2(c + w, body_end), egui::pos2(c, bottom)],
                 ink,
@@ -907,7 +911,7 @@ fn paint_tool_picture(app: &SolveApp, ui: &egui::Ui, rect: egui::Rect, f: &ToolF
     let r = d / 2.0;
     let tip_h = match shape {
         CamToolShape::BallEndMill => r,
-        CamToolShape::VBit | CamToolShape::Drill => {
+        CamToolShape::VBit | CamToolShape::Drill | CamToolShape::Laser | CamToolShape::Plasma | CamToolShape::Waterjet => {
             let angle = plain(&f.tip_angle).unwrap_or(if shape == CamToolShape::Drill { 118.0 } else { 90.0 }).clamp(10.0, 170.0);
             r / (angle.to_radians() / 2.0).tan()
         }
@@ -925,7 +929,7 @@ fn paint_tool_picture(app: &SolveApp, ui: &egui::Ui, rect: egui::Rect, f: &ToolF
         CamToolShape::BallEndMill => {
             p.circle_filled(at(0.0, r), r as f32 * scale, gold);
         }
-        CamToolShape::VBit | CamToolShape::Drill => {
+        CamToolShape::VBit | CamToolShape::Drill | CamToolShape::Laser | CamToolShape::Plasma | CamToolShape::Waterjet => {
             p.add(egui::Shape::convex_polygon(vec![at(-r, tip_h), at(r, tip_h), at(0.0, 0.0)], gold, egui::Stroke::NONE));
         }
         CamToolShape::FlatEndMill | CamToolShape::BullNose | CamToolShape::TaperedMill => {}

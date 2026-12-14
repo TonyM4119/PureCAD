@@ -29,6 +29,8 @@ pub enum Cam {
     Manual(Box<crate::dialogs_cam_items::ManualForm>),
     /// PureCAD's turning forms (CAM phase 3, `dialogs_turning.rs`).
     Turning(Box<crate::dialogs_turning::TurningForm>),
+    /// Fabrication's forms: a cutting setup or a 2D Profile cut.
+    Cutting(Box<crate::dialogs_cutting::CuttingForm>),
 }
 
 impl Cam {
@@ -40,6 +42,7 @@ impl Cam {
             Cam::Pattern(_) => "New Pattern",
             Cam::Manual(_) => "Manual NC",
             Cam::Turning(f) => f.title(),
+            Cam::Cutting(f) => f.title(),
         }
     }
 }
@@ -299,6 +302,8 @@ impl Op {
             CamOperationKind::Circular { .. } => Op::Circular,
             CamOperationKind::Chamfer { .. } => Op::Chamfer,
             CamOperationKind::Surface3d { method, .. } => Op::Surface(*method),
+            // Opened in its own form (`dialogs_cutting`); never reached.
+            CamOperationKind::ProfileCut { .. } => Op::Contour,
         }
     }
     /// Whether it works at a sketch's circles (picked as profiles) rather than outlines.
@@ -1099,6 +1104,7 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
         "cam.tools" => return Some((Kind::Cam(Cam::Library(Box::default())), Vec::new())),
         "cam.pattern.new" => return Some((Kind::Cam(Cam::Pattern(Box::new(crate::dialogs_cam_items::pattern_form(app)))), Vec::new())),
         "cam.manual_nc" => return Some((Kind::Cam(Cam::Manual(Box::new(crate::dialogs_cam_items::manual_form(app)))), Vec::new())),
+        "cam.cutting.setup" | "cam.cutting.profile" => return crate::dialogs_cutting::start(app, id),
         _ => {}
     }
     let op = match id {
@@ -1236,7 +1242,7 @@ pub fn shown_picks(c: &Cam, _count: usize) -> Vec<std::ops::Range<usize>> {
         Cam::Setup(_) => Vec::new(),
         // An operation's are drawn in its Geometry tab's section.
         Cam::Operation(_) => Vec::new(),
-        Cam::Library(_) | Cam::Pattern(_) | Cam::Manual(_) | Cam::Turning(_) => Vec::new(),
+        Cam::Library(_) | Cam::Pattern(_) | Cam::Manual(_) | Cam::Turning(_) | Cam::Cutting(_) => Vec::new(),
     }
 }
 
@@ -1366,6 +1372,8 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         Some(CamOperationKind::Trace { depth, side, .. }) => (Some(*depth), None, if *side == TraceSide::Left { 1 } else { 2 }, 0, false),
         Some(CamOperationKind::Circular { depth, stepover, .. }) => (Some(*depth), *stepover, 0, 0, false),
         Some(CamOperationKind::Chamfer { side, .. }) => (None, None, usize::from(*side == ContourSide::Inside), 0, false),
+        // Edited in its own form (`dialogs_cutting`).
+        Some(CamOperationKind::ProfileCut { .. }) => (None, None, 0, 0, false),
         Some(CamOperationKind::Surface3d { depth, stepover, .. }) => (*depth, *stepover, 0, 0, false),
         None => (
             match op {
@@ -1583,6 +1591,9 @@ pub fn for_setup(app: &SolveApp, id: u64) -> Option<Dialog> {
     if setup.turning.is_some() {
         return crate::dialogs_turning::for_setup(app, id);
     }
+    if setup.cutting.is_some() {
+        return Some(crate::dialogs_cutting::for_setup(app, setup));
+    }
     let mut d = Dialog::new(Kind::Cam(Cam::Setup(Box::new(setup_form(app, Some(setup))))), setup_inputs(app, Some(setup)));
     d.extra.insert("setup".into(), json!(id));
     Some(d)
@@ -1593,6 +1604,10 @@ pub fn for_operation(app: &SolveApp, id: u64) -> Option<Dialog> {
     let Some(op) = app.session.doc.cam.setups.iter().flat_map(|s| &s.operations).find(|o| o.id == id) else {
         return crate::dialogs_turning::for_operation(app, id);
     };
+    if matches!(op.kind, CamOperationKind::ProfileCut { .. }) {
+        let setup = app.session.doc.cam.setups.iter().find(|s| s.operations.iter().any(|o| o.id == id))?;
+        return Some(crate::dialogs_cutting::for_operation(app, setup.id, op));
+    }
     let kind = Op::of(&op.kind, &op.tool);
     let mut picks = inputs(kind);
     // The positions picked on the Linking tab, shown again.
@@ -1642,6 +1657,15 @@ pub fn form_title(app: &SolveApp, d: &Dialog) -> Option<String> {
 }
 
 fn form_rows(app: &mut SolveApp, ui: &mut egui::Ui, d: &mut Dialog) -> bool {
+    // Fabrication's forms draw their own picks (`dialogs_cutting`).
+    if let Kind::Cam(Cam::Cutting(f)) = &d.kind {
+        let mut f = f.clone();
+        let enter = crate::dialogs_cutting::rows(app, ui, &mut f, d);
+        if let Kind::Cam(Cam::Cutting(form)) = &mut d.kind {
+            *form = f;
+        }
+        return enter;
+    }
     // The setup's picks are drawn among its sections, so its rows take the whole dialog.
     if let Kind::Cam(Cam::Setup(f)) = &d.kind {
         let mut f = f.clone();
@@ -1666,7 +1690,7 @@ fn form_rows(app: &mut SolveApp, ui: &mut egui::Ui, d: &mut Dialog) -> bool {
     } else {
         let Kind::Cam(c) = &mut d.kind else { return false };
         match c {
-            Cam::Setup(_) | Cam::Operation(_) => (false, false),
+            Cam::Setup(_) | Cam::Operation(_) | Cam::Cutting(_) => (false, false),
             Cam::Library(f) => (crate::dialogs_tool_library::rows(app, ui, f), false),
             Cam::Pattern(f) => (crate::dialogs_cam_items::pattern_rows(app, ui, f), false),
             Cam::Manual(f) => (crate::dialogs_cam_items::manual_rows(app, ui, f), false),
@@ -1712,6 +1736,7 @@ pub fn tab_strip(app: &SolveApp, ui: &mut egui::Ui, c: &mut Cam) {
         }
         Cam::Library(_) | Cam::Pattern(_) | Cam::Manual(_) => {}
         Cam::Turning(f) => crate::dialogs_turning::tab_strip(app, ui, f),
+        Cam::Cutting(f) => crate::dialogs_cutting::tabs(app, ui, f),
     }
 }
 
@@ -2541,6 +2566,7 @@ pub fn commands(app: &SolveApp, c: &Cam, inputs: &[SelInput], extra: &Map<String
         Cam::Pattern(f) => crate::dialogs_cam_items::pattern_commands(app, f, extra),
         Cam::Manual(f) => Ok(crate::dialogs_cam_items::manual_commands(f, extra)),
         Cam::Turning(f) => crate::dialogs_turning::commands(app, f, extra),
+        Cam::Cutting(f) => crate::dialogs_cutting::commands(app, f, inputs, extra),
     }
 }
 

@@ -67,6 +67,7 @@ pub mod browser;
 pub mod cam;
 pub mod cam_3d;
 pub mod cam_turning;
+pub mod cam_cutting;
 pub mod canvas;
 pub mod cell_grid;
 pub mod clearance;

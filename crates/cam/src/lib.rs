@@ -65,6 +65,8 @@ pub use post::ChangeLines;
 // Turning on a 2-axis lathe (mitcad#1869).
 pub mod turning;
 pub use turning::{Lathe, TurnPath, TurningProgram, TurningTool, turning_dialect, turning_post};
+// Fabrication: laser, plasma and waterjet cutting (PureCAD's CAM roadmap, phase 4).
+pub mod cutting;
 
 /// Why an operation or a post run could not be made: `message` says it
 /// in words for the person using the app.

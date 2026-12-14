@@ -845,8 +845,8 @@ mod tests {
         assert!(crate::workspace::visible_tabs(&h.app).contains(&"MODEL"));
     }
 
-    /// Milling (and, since CAM phase 3, Turning) opens; the other CAM tabs are listed but say they
-    /// are coming.
+    /// Milling, Turning (CAM phase 3) and Fabrication open; the other CAM tabs are listed but
+    /// say they are coming.
     #[test]
     fn only_milling_opens_and_the_other_cam_tabs_are_coming() {
         let mut h = Harness::new();
@@ -859,6 +859,7 @@ mod tests {
         for command in turning {
             assert!(!crate::toolbar::coming_soon(&h.app, command), "{}", command.id);
         }
+        assert_eq!(super::tab_unavailable(&h.app, "CAM FABRICATION"), None);
         for tab in crate::workspace::MANUFACTURE_TABS_COMING {
             assert!(super::tab_unavailable(&h.app, tab).is_some(), "{tab}");
         }
@@ -909,6 +910,15 @@ mod tests {
         let before = serde_json::to_value(&h.app.session.doc).unwrap();
         for command in solidcraft_engine::command_specs().into_iter().filter(|c| c.tab == "CAM MILLING") {
             assert_eq!(crate::toolbar::coming_soon(&h.app, command), !WORKING.contains(&command.id), "{}", command.id);
+        }
+        // Fabrication's buttons all work: its own and the actions it shares with Milling.
+        let specs = solidcraft_engine::command_specs();
+        for panel in ["SETUP", "CUTTING", "ACTIONS", "MANAGE"] {
+            let (commands, _) = crate::workspace::layout("CAM FABRICATION", panel, &specs).unwrap();
+            assert!(!commands.is_empty(), "{panel}");
+            for command in commands {
+                assert!(!crate::toolbar::coming_soon(&h.app, command), "{}", command.id);
+            }
         }
         assert_eq!(serde_json::to_value(&h.app.session.doc).unwrap(), before);
     }
