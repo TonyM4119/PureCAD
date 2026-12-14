@@ -61,6 +61,17 @@ pub use circular::{BoreOp, Circle, CircularOp, ThreadOp, bore, circular, thread_
 pub use profile_cut::{Cut, ProfileCutOp, profile_cut, profile_cuts};
 pub use trace::{SlotOp, TraceOp, TraceSide, slot, slot_center, trace};
 
+// Scallop and pencil finishing, rest machining and boundaries for the 3D
+// operations (PureCAD's CAM roadmap, phase 2: 3D finishing).
+pub mod pencil;
+pub mod rest3d;
+pub mod scallop;
+pub(crate) mod surface_grid;
+
+pub use pencil::{PencilOp, pencil};
+pub use rest3d::{left_by_tool, rest_only};
+pub use scallop::{ScallopOp, scallop};
+
 /// The depths an operation cuts between: from `top` down to `bottom` in
 /// passes of at most `step_down`.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
