@@ -53,6 +53,11 @@ pub mod solid;
 // machine's parts as Simulate draws them (mitcad#2412).
 pub mod drawn;
 pub mod turret;
+// PureCAD, CAM phase 3: the profile from the model's exact section, Turning Chamfer and the Haas
+// lathe dialect.
+pub mod chamfer;
+pub mod haas;
+pub mod silhouette;
 
 #[cfg(test)]
 mod axes_tests;
@@ -97,6 +102,10 @@ pub use solid::{SolidSim, Voxels, simulate_solid};
 pub use stock::{TurnStock, TurnedStock, simulate_turning};
 pub use tool::{TurningTool, TurningToolKind};
 pub use turret::turret_hits;
+// PureCAD, CAM phase 3.
+pub use chamfer::{ChamferOp, chamfer, chamfer_corner};
+pub use haas::HaasTurning;
+pub use silhouette::{SectionPiece, grooves, part_from_section};
 
 /// A point in the lathe's plane: `[x, z]`, x a radius (mm).
 pub type PXZ = [f64; 2];

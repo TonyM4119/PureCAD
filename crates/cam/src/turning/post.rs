@@ -674,7 +674,7 @@ impl TurningPost for LinuxCncTurning {
 
 /// Every turning dialect.
 pub fn turning_dialects() -> Vec<Box<dyn TurningPost>> {
-    vec![Box::new(FanucTurning), Box::new(LinuxCncTurning)]
+    vec![Box::new(FanucTurning), Box::new(LinuxCncTurning), Box::new(super::haas::HaasTurning)]
 }
 
 /// The turning dialect with the id.
