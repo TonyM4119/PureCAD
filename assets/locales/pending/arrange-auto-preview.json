@@ -9,5 +9,60 @@
     "arrange.part_in_part_tip": "Let small parts go into holes and cut-outs of bigger ones.",
     "arrange.partial_tip": "Arrange what fits, and leave the parts that don't where they are.",
     "arrange.tip_tip": "Let parts lie on their sides to fit the volume better."
+  },
+  "ar": {
+    "Auto Preview": "معاينة تلقائية",
+    "arrange.auto_preview_tip": "اعرض الترتيب في العرض أثناء تغييره. عند إيقافه، اضغط معاينة لرؤيته.",
+    "arrange.copies_tip": "رتّب نسخًا من القطع المختارة، وأبقِ القطع في أماكنها.",
+    "arrange.flip_tip": "رتّب على الجانب الآخر من الوجوه والرسومات المختارة.",
+    "arrange.on_faces_tip": "رتّب على الوجوه المختارة أو على مقاطع رسم مغلقة.",
+    "arrange.on_plane_tip": "رتّب على أغلفة مستطيلة بالحجم المحدد، موضوعة على مستوى.",
+    "arrange.part_in_part_tip": "اسمح للقطع الصغيرة بالدخول في ثقوب القطع الأكبر وفتحاتها.",
+    "arrange.partial_tip": "رتّب ما يتسع، واترك القطع التي لا تتسع في أماكنها.",
+    "arrange.tip_tip": "اسمح للقطع بأن ترقد على جوانبها لتملأ الحجم بشكل أفضل."
+  },
+  "he": {
+    "Auto Preview": "תצוגה מקדימה אוטומטית",
+    "arrange.auto_preview_tip": "הצגת הסידור בתצוגה בזמן שמשנים אותו. כשהאפשרות כבויה, לחצו על תצוגה מקדימה כדי לראות אותו.",
+    "arrange.copies_tip": "סידור עותקים של החלקים שנבחרו, והשארת החלקים במקומם.",
+    "arrange.flip_tip": "סידור בצד השני של הפאות והסקיצות שנבחרו.",
+    "arrange.on_faces_tip": "סידור על פאות שנבחרו או על פרופילי סקיצה סגורים.",
+    "arrange.on_plane_tip": "סידור על מעטפות מלבניות בגודל שצוין, המונחות על מישור.",
+    "arrange.part_in_part_tip": "מתן אפשרות לחלקים קטנים להיכנס לחורים ולפתחים של חלקים גדולים יותר.",
+    "arrange.partial_tip": "סידור מה שנכנס, והשארת החלקים שלא נכנסים במקומם.",
+    "arrange.tip_tip": "מתן אפשרות לחלקים לשכב על צידם כדי למלא את הנפח טוב יותר."
+  },
+  "ja": {
+    "Auto Preview": "自動プレビュー",
+    "arrange.auto_preview_tip": "変更に合わせて配置をビューに表示します。オフのときは「プレビュー」を押すと表示されます。",
+    "arrange.copies_tip": "選択した部品のコピーを配置し、元の部品はそのままにします。",
+    "arrange.flip_tip": "選択した面やスケッチの反対側に配置します。",
+    "arrange.on_faces_tip": "選択した面または閉じたスケッチ プロファイル上に配置します。",
+    "arrange.on_plane_tip": "指定したサイズの長方形の範囲に、平面上で配置します。",
+    "arrange.part_in_part_tip": "小さな部品を大きな部品の穴や切り抜きの中に入れられるようにします。",
+    "arrange.partial_tip": "収まるものだけを配置し、収まらない部品はそのままにします。",
+    "arrange.tip_tip": "部品を横向きに置いて、領域をより有効に使えるようにします。"
+  },
+  "vi": {
+    "Auto Preview": "Tự động xem trước",
+    "arrange.auto_preview_tip": "Hiển thị cách sắp xếp trong khung nhìn khi bạn thay đổi. Khi tắt, nhấn Xem trước để xem.",
+    "arrange.copies_tip": "Sắp xếp các bản sao của chi tiết đã chọn, giữ nguyên các chi tiết ở chỗ cũ.",
+    "arrange.flip_tip": "Sắp xếp ở phía bên kia của các mặt và phác thảo đã chọn.",
+    "arrange.on_faces_tip": "Sắp xếp trên các mặt đã chọn hoặc các biên dạng phác thảo kín.",
+    "arrange.on_plane_tip": "Sắp xếp trên các khung chữ nhật có kích thước đã cho, nằm trên một mặt phẳng.",
+    "arrange.part_in_part_tip": "Cho phép chi tiết nhỏ nằm trong lỗ và phần khoét của chi tiết lớn hơn.",
+    "arrange.partial_tip": "Sắp xếp những gì vừa, và để các chi tiết không vừa ở chỗ cũ.",
+    "arrange.tip_tip": "Cho phép chi tiết nằm nghiêng để lấp đầy thể tích tốt hơn."
+  },
+  "zh": {
+    "Auto Preview": "自动预览",
+    "arrange.auto_preview_tip": "更改时在视图中显示排布。关闭时，按“预览”查看。",
+    "arrange.copies_tip": "排布所选零件的副本，原零件保持不动。",
+    "arrange.flip_tip": "在所选面和草图的另一侧排布。",
+    "arrange.on_faces_tip": "在所选面或封闭的草图轮廓上排布。",
+    "arrange.on_plane_tip": "在给定尺寸的矩形范围内排布，范围位于一个平面上。",
+    "arrange.part_in_part_tip": "允许小零件放入大零件的孔和切口中。",
+    "arrange.partial_tip": "排布能放下的零件，放不下的零件保持不动。",
+    "arrange.tip_tip": "允许零件侧放，以更好地利用空间。"
   }
 }

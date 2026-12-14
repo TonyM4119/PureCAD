@@ -2,5 +2,25 @@
   "en": {
     "splash.tagline": "Free and open-source CAD and CAM",
     "splash.version": "Version {version}"
+  },
+  "ar": {
+    "splash.tagline": "برنامج تصميم وتصنيع بمساعدة الحاسوب (CAD وCAM) مجاني ومفتوح المصدر",
+    "splash.version": "الإصدار {version}"
+  },
+  "he": {
+    "splash.tagline": "CAD ו-CAM חופשיים ובקוד פתוח",
+    "splash.version": "גרסה {version}"
+  },
+  "ja": {
+    "splash.tagline": "無料でオープンソースの CAD と CAM",
+    "splash.version": "バージョン {version}"
+  },
+  "vi": {
+    "splash.tagline": "CAD và CAM miễn phí, mã nguồn mở",
+    "splash.version": "Phiên bản {version}"
+  },
+  "zh": {
+    "splash.tagline": "免费开源的 CAD 与 CAM",
+    "splash.version": "版本 {version}"
   }
 }

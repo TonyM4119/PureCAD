@@ -5,5 +5,40 @@
     "prefs.constraint_glyph_style.outlined": "Outlined",
     "prefs.constraint_glyph_style.tile": "Tile",
     "prefs.constraint_glyph_style_note": "How the constraint glyphs in a sketch are drawn: one flat colour, a white glyph with a dark outline, or on a small white tile."
+  },
+  "ar": {
+    "prefs.constraint_glyph_style": "نمط رموز القيود",
+    "prefs.constraint_glyph_style.flat": "مسطح",
+    "prefs.constraint_glyph_style.outlined": "محدد الإطار",
+    "prefs.constraint_glyph_style.tile": "بلاطة",
+    "prefs.constraint_glyph_style_note": "طريقة رسم رموز القيود في الرسم: بلون واحد مسطح، أو رمز أبيض بإطار داكن، أو على بلاطة بيضاء صغيرة."
+  },
+  "he": {
+    "prefs.constraint_glyph_style": "סגנון סמלי אילוצים",
+    "prefs.constraint_glyph_style.flat": "שטוח",
+    "prefs.constraint_glyph_style.outlined": "עם קו מתאר",
+    "prefs.constraint_glyph_style.tile": "אריח",
+    "prefs.constraint_glyph_style_note": "איך מצוירים סמלי האילוצים בסקיצה: בצבע אחיד אחד, סמל לבן עם קו מתאר כהה, או על אריח לבן קטן."
+  },
+  "ja": {
+    "prefs.constraint_glyph_style": "拘束記号のスタイル",
+    "prefs.constraint_glyph_style.flat": "フラット",
+    "prefs.constraint_glyph_style.outlined": "輪郭付き",
+    "prefs.constraint_glyph_style.tile": "タイル",
+    "prefs.constraint_glyph_style_note": "スケッチ内の拘束記号の描き方: 単色、濃い輪郭付きの白い記号、または小さな白いタイルの上。"
+  },
+  "vi": {
+    "prefs.constraint_glyph_style": "Kiểu ký hiệu ràng buộc",
+    "prefs.constraint_glyph_style.flat": "Phẳng",
+    "prefs.constraint_glyph_style.outlined": "Có viền",
+    "prefs.constraint_glyph_style.tile": "Ô vuông",
+    "prefs.constraint_glyph_style_note": "Cách vẽ các ký hiệu ràng buộc trong phác thảo: một màu phẳng, ký hiệu trắng có viền tối, hoặc trên một ô vuông trắng nhỏ."
+  },
+  "zh": {
+    "prefs.constraint_glyph_style": "约束符号样式",
+    "prefs.constraint_glyph_style.flat": "扁平",
+    "prefs.constraint_glyph_style.outlined": "描边",
+    "prefs.constraint_glyph_style.tile": "方块",
+    "prefs.constraint_glyph_style_note": "草图中约束符号的绘制方式：单一纯色、带深色描边的白色符号，或放在白色小方块上。"
   }
 }
