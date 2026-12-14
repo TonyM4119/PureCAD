@@ -1440,7 +1440,12 @@ pub const SECTIONS: &[Section] = &[
     // Fabrication: laser, plasma and waterjet cutting (`cam_cutting.rs`).
     Section { tab: "CAM FABRICATION", panel: "SETUP", promoted: 1, ids: &["cam.cutting.setup", "cam.nc_program.new"] },
     Section { tab: "CAM FABRICATION", panel: "CUTTING", promoted: 1, ids: &["cam.cutting.profile"] },
-    Section { tab: "CAM FABRICATION", panel: "ACTIONS", promoted: 3, ids: &["cam.simulate", "cam.post", "cam.generate", "cam.setup_sheet", "cam.machining_time"] },
+    Section {
+        tab: "CAM FABRICATION",
+        panel: "ACTIONS",
+        promoted: 3,
+        ids: &["cam.simulate", "cam.post", "cam.generate", "cam.setup_sheet", "cam.machining_time"],
+    },
     Section { tab: "CAM FABRICATION", panel: "MANAGE", promoted: 2, ids: &["cam.tools", "cam.cutting.tool", "cam.posts"] },
     Section { tab: "CAM FABRICATION", panel: "INSPECT", promoted: 1, ids: INSPECT_GROUP },
     Section { tab: "CAM FABRICATION", panel: "SELECT", promoted: 1, ids: &["select.filter"] },
