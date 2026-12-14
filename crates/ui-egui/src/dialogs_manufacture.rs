@@ -2204,10 +2204,12 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                 if !d.inputs.is_empty() {
                     crate::dialogs::input_rows_range(d, ui, &app.session, app.preferences.origin_plane_names, 0..1);
                 }
+                let setup = d.extra.get("setup").and_then(Value::as_u64);
                 if !f.op.at_circles()
                     && let Some(input) = d.inputs.first_mut()
                 {
                     crate::dialogs_cam_chains::sync(app, &mut f.chains, input);
+                    crate::dialogs_cam_chains::close_loop(app, &mut f.chains, input, setup);
                     enter |= crate::dialogs_cam_chains::rows(app, ui, &mut f.chains, input, f.op == Op::Contour, app.viewport.dialog_rect);
                 }
             });

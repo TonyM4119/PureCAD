@@ -19,7 +19,7 @@ use crate::ui_kit::BackingTooltipExt as _;
 type P3 = [f64; 3];
 
 /// The playback speed's slider: multiples of the machine's own time.
-const SPEEDS: std::ops::RangeInclusive<f64> = 1.0..=500.0;
+const SPEEDS: std::ops::RangeInclusive<f64> = 0.05..=500.0;
 
 /// How long a whole program plays at the speed Simulate starts at (seconds), so a long one does
 /// not crawl and a short one does not flash by.
@@ -211,7 +211,7 @@ impl Sim {
             errors,
             time: 0.0,
             playing: false,
-            speed: (reply["seconds"].as_f64().unwrap_or_default() / PLAY_SECONDS).clamp(*SPEEDS.start(), *SPEEDS.end()).round(),
+            speed: shown_speed((reply["seconds"].as_f64().unwrap_or_default() / PLAY_SECONDS).clamp(*SPEEDS.start(), *SPEEDS.end())),
             spin: 0.0,
             chips: Vec::new(),
             seed: 0x9e37_79b9_7f4a_7c15,
@@ -679,9 +679,14 @@ fn display_tab(app: &SolveApp, ui: &mut egui::Ui, sim: &mut Sim) {
         check(ui, "Show spindle direction", &mut d.spindle);
     });
     crate::ui_kit::section(ui, "cam_sim_playback", "Playback", true, |ui| {
-        // A slider, logarithmic so the slow end has room: 1× to 100×.
+        // A slider, logarithmic so the slow end has room: from a twentieth of the machine's
+        // speed, to watch a cut closely, to 500×.
         crate::ui_kit::row(ui, app.tr_label("Speed"), |ui| {
-            let config = crate::ui_kit::Slider { logarithmic: true, format: |v| format!("{v:.0}×"), ..Default::default() };
+            let config = crate::ui_kit::Slider {
+                logarithmic: true,
+                format: |v| if v < 1.0 { format!("{v:.2}×") } else { format!("{v:.0}×") },
+                ..Default::default()
+            };
             crate::ui_kit::slider(ui, &mut sim.speed, SPEEDS, config)
         });
     });
@@ -1204,6 +1209,11 @@ fn paint_chips(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj,
             painter.circle_filled(p, 1.2 + 1.3 * fade, colour.gamma_multiply(0.4 + 0.6 * fade));
         }
     }
+}
+
+/// A speed as the slider shows it: whole multiples from 1×, two places below.
+fn shown_speed(v: f64) -> f64 {
+    if v >= 1.0 { v.round() } else { (v * 100.0).round() / 100.0 }
 }
 
 fn cross2(a: egui::Vec2, b: egui::Vec2) -> f32 {

@@ -49,6 +49,8 @@ pub struct ChainForm {
     pub tolerance: String,
     /// Made from picks in this dialog: it goes when they are all taken out.
     pub picked: bool,
+    /// A closed chain's first picked edge has brought its loop (as Fusion's Chain does).
+    pub looped: bool,
 }
 
 /// The contour selection: its chains, the one whose options are shown (new picks go into it),
@@ -169,6 +171,39 @@ pub fn sync(app: &SolveApp, c: &mut Chains, input: &mut SelInput) {
     }
 }
 
+/// As Fusion's Chain in Closed mode: the first edge picked into the closed chain open in its
+/// window brings the rest of its loop, so the whole chain shows picked.
+pub fn close_loop(app: &mut SolveApp, c: &mut Chains, input: &mut SelInput, setup: Option<u64>) {
+    let Some(i) = c.editing.as_ref().map(|e| e.0) else { return };
+    let Some(ch) = c.list.get_mut(i) else { return };
+    if ch.items.is_empty() {
+        ch.looped = false;
+    }
+    if ch.kind != ChainKind::Edges || ch.open || ch.looped || !ch.saved.is_empty() {
+        return;
+    }
+    let [Sel::Edge { body, index, .. }] = ch.items.as_slice() else { return };
+    let (body, index) = (body.clone(), *index);
+    ch.looped = true;
+    let mut args = json!({ "body": body, "edge": index });
+    if let Some(setup) = setup {
+        args["setup"] = json!(setup);
+    }
+    let Ok(reply) = app.session.execute("cam.chain.loop", &args) else { return };
+    for e in reply["edges"].as_array().into_iter().flatten() {
+        let (Some(i), Some(m)) = (e["index"].as_u64().and_then(|i| usize::try_from(i).ok()), e["mid"].as_array()) else { continue };
+        if i == index {
+            continue;
+        }
+        let at = |k: usize| m.get(k).and_then(Value::as_f64).unwrap_or_default();
+        let sel = Sel::Edge { body: body.clone(), index: i, point: cad_values::Vec3::new(at(0), at(1), at(2)) };
+        if !input.items.contains(&sel) {
+            input.items.push(sel.clone());
+        }
+        ch.items.push(sel);
+    }
+}
+
 fn label(app: &SolveApp, list: &[ChainForm], i: usize) -> String {
     let Some(ch) = list.get(i) else { return String::new() };
     if !ch.name.trim().is_empty() {
@@ -229,7 +264,7 @@ pub fn rows(app: &SolveApp, ui: &mut egui::Ui, c: &mut Chains, input: &mut SelIn
         };
         for &(mode, icon, text) in kinds {
             let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-            let pressed = ui.add_enabled_ui(free, |ui| crate::ui_kit::icon_button_at(ui, rect, icon, app.tr_label(text))).inner;
+            let pressed = ui.add_enabled_ui(free, |ui| crate::ui_kit::full_colour_icon_button_at(ui, rect, icon, app.tr_label(text))).inner;
             crate::ui_kit::Container::tooltip(&pressed, app.tr_label(mode_tip(mode)));
             if pressed.clicked() && free {
                 let tolerance = crate::dialogs_tool_library::shown_len(app, 0.01);
@@ -261,7 +296,7 @@ pub fn rows(app: &SolveApp, ui: &mut egui::Ui, c: &mut Chains, input: &mut SelIn
     ui.painter().set(
         backdrop,
         egui::Shape::Vec(vec![
-            egui::Shape::rect_filled(rect, t.control_radius, t.panel_header),
+            egui::Shape::rect_filled(rect, t.control_radius, t.control_fill),
             egui::Shape::rect_stroke(rect, t.control_radius, egui::Stroke::new(1.0, t.border), egui::StrokeKind::Inside),
         ]),
     );

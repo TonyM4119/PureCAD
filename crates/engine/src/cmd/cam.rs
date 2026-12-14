@@ -25,8 +25,8 @@ use super::CommandSpec;
 use crate::params::bad;
 use crate::schema::TypedContract;
 use crate::schema::cam::{
-    HeightParams, HolesParams, LibraryCopy, LibraryRef, LibraryTool, ManualNcParams, OperationParams, OperationRef, PatternParams, PostParams,
-    SetupItemRef, SetupParams, SetupRef, SetupSheetParams, SimulateParams, ToolFile, ToolParams, ToolPut, ToolRef,
+    ChainLoopParams, HeightParams, HolesParams, LibraryCopy, LibraryRef, LibraryTool, ManualNcParams, OperationParams, OperationRef, PatternParams,
+    PostParams, SetupItemRef, SetupParams, SetupRef, SetupSheetParams, SimulateParams, ToolFile, ToolParams, ToolPut, ToolRef,
 };
 use crate::{Result, Session};
 
@@ -43,6 +43,7 @@ const OPERATION_REF: TypedContract<OperationRef> = TypedContract::new();
 const POST: TypedContract<PostParams> = TypedContract::new();
 const SHEET: TypedContract<SetupSheetParams> = TypedContract::new();
 const HOLES: TypedContract<HolesParams> = TypedContract::new();
+const CHAIN_LOOP: TypedContract<ChainLoopParams> = TypedContract::new();
 const PATTERN: TypedContract<PatternParams> = TypedContract::new();
 const SETUP_ITEM: TypedContract<SetupItemRef> = TypedContract::new();
 const MANUAL: TypedContract<ManualNcParams> = TypedContract::new();
@@ -294,6 +295,15 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("cam_drill")
         .contract(&OPERATION)
         .params(OP_PARAMS),
+    CommandSpec::new("cam.chain.loop", "Closed Chain", crate::checked!("cam.chain.loop", chain_loop))
+        .icon("chain")
+        .contract(&CHAIN_LOOP)
+        .noundo()
+        .read_only()
+        .params(
+            "body: name, edge: index, setup?: id → edges: [{index, mid: [x,y,z]}] (the closed chain one picked edge stands for: \
+             the loop round a flat face holding it, else the edges level with it joined end to end; the picked edge first)",
+        ),
     CommandSpec::new("cam.posts", "Post Library", crate::checked!("cam.posts", posts_list))
         .at(MILLING, "MANAGE")
         .icon("cam_post_library")
@@ -1276,6 +1286,35 @@ fn adaptive_new(s: &mut Session, p: &Value) -> Result<Value> {
     operation_new(s, p, "cam.2d.adaptive", Kind::Adaptive)
 }
 /// The post processors, for the Post Library.
+/// As Fusion's Chain in Closed mode: one picked edge picks its whole loop.
+fn chain_loop(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cam.chain.loop";
+    let r: ChainLoopParams = crate::schema::read(CMD, p)?;
+    let z = match r.setup {
+        Some(id) => {
+            let setup = s.doc.cam.setup(id).cloned().ok_or_else(|| bad(CMD, format!("no setup {id}")))?;
+            frame(s, CMD, &setup)?.axes[2]
+        }
+        None => [0.0, 0.0, 1.0],
+    };
+    let st = s.world_state()?;
+    let body = st.bodies.iter().find(|b| b.name == r.body).ok_or_else(|| bad(CMD, format!("no body {}", r.body)))?;
+    let edge = usize::try_from(r.edge).map_err(|_| bad(CMD, "no such edge"))?;
+    let all = body.body.edge_faces_and_points();
+    if edge >= all.len() {
+        return Err(bad(CMD, format!("{} has no edge {edge}", r.body)));
+    }
+    let edges: Vec<Value> = solidcraft_doc::cam_outline::closed_chain(body, edge, z)
+        .into_iter()
+        .filter_map(|i| {
+            let pts = &all.get(i)?.1;
+            let m = pts.get(pts.len() / 2)?;
+            Some(json!({ "index": i, "mid": [m.x, m.y, m.z] }))
+        })
+        .collect();
+    Ok(json!({ "edges": edges }))
+}
+
 fn posts_list(_s: &mut Session, p: &Value) -> Result<Value> {
     let _: SetupRef = crate::schema::read("cam.posts", p)?;
     let posts: Vec<Value> = cam::dialects()
@@ -2656,26 +2695,61 @@ fn frame_at(s: &Session, cmd: &str, setup: &CamSetup, depth: usize) -> Result<Fr
     let mut stock_solid: Option<([f64; 3], [f64; 3])> = None;
     let mut fixtures = Vec::new();
     let square = axes.iter().all(|a| a.iter().all(|v| v.abs() < 1e-12 || (v.abs() - 1.0).abs() < 1e-12));
+    // What kept each body out of the model, to say why when none is left.
+    let mut left_out: Vec<String> = Vec::new();
     for body in &st.bodies {
         let is_stock = !stock_body.is_empty() && body.name == stock_body;
         let is_fixture = setup.fixtures.contains(&body.name);
+        // A stock body is the model too only when picked as such.
         let in_model =
-            !is_stock && !is_fixture && if setup.bodies.is_empty() { s.body_visible(&body.name) } else { setup.bodies.contains(&body.name) };
+            !is_fixture && if setup.bodies.is_empty() { !is_stock && s.body_visible(&body.name) } else { setup.bodies.contains(&body.name) };
         if !in_model && !is_stock && !is_fixture {
+            let why = if setup.bodies.is_empty() { "hidden" } else { "not picked" };
+            left_out.push(format!("{} ({why})", body.name));
             continue;
         }
-        let Some(tb) = work_box(&body.body, &axes, square) else { continue };
+        let Some(tb) = work_box(&body.body, &axes, square) else {
+            left_out.push(format!("{} (its size could not be read)", body.name));
+            continue;
+        };
         if is_fixture {
             fixtures.push((body.name.to_string(), tb));
             continue;
         }
-        let slot = if is_stock { &mut stock_solid } else { &mut model };
-        *slot = Some(match *slot {
-            None => tb,
-            Some((lo, hi)) => (std::array::from_fn(|k| lo[k].min(tb.0[k])), std::array::from_fn(|k| hi[k].max(tb.1[k]))),
-        });
+        let grow = |slot: &mut Option<([f64; 3], [f64; 3])>| {
+            *slot = Some(match *slot {
+                None => tb,
+                Some((lo, hi)) => (std::array::from_fn(|k| lo[k].min(tb.0[k])), std::array::from_fn(|k| hi[k].max(tb.1[k]))),
+            });
+        };
+        if is_stock {
+            grow(&mut stock_solid);
+        }
+        if in_model {
+            grow(&mut model);
+        }
     }
-    let (mlo, mhi) = model.ok_or_else(|| bad(cmd, "the setup has no body to machine: show a body, or pick the setup's model bodies"))?;
+    // The stock solid is the only body there is: it is the model as well (its faces are cut
+    // where the operations say), rather than no model at all.
+    if model.is_none()
+        && setup.bodies.is_empty()
+        && stock_solid.is_some()
+        && st.bodies.iter().all(|b| b.name == stock_body || setup.fixtures.contains(&b.name))
+    {
+        model = stock_solid;
+    }
+    let (mlo, mhi) = model.ok_or_else(|| {
+        let what = match (st.bodies.len(), left_out.is_empty()) {
+            (0, _) => "the design has no bodies yet".to_string(),
+            (_, true) => format!("every body is the stock ({stock_body}) or a fixture"),
+            (_, false) => format!("left out: {}", left_out.join(", ")),
+        };
+        if setup.bodies.is_empty() {
+            bad(cmd, format!("the setup has no body to machine ({what}): show a body, or pick the setup's model bodies"))
+        } else {
+            bad(cmd, format!("the setup has no body to machine ({what}; picked: {})", setup.bodies.join(", ")))
+        }
+    })?;
     let sp = &setup.stock;
     let up = |v: f64| if sp.round_up > 0.0 { (v / sp.round_up - 1e-9).ceil() * sp.round_up } else { v };
     let mut round = None;

@@ -896,7 +896,9 @@ fn section_with_key_and_badge<R>(
         .ceil()
         .min((text_rect.width() - reserved).max(0.0));
     let title_rect = egui::Rect::from_min_max(text_rect.min, egui::pos2(text_rect.left() + title_width, text_rect.bottom()));
-    paint_text(ui, title_rect, &caption, caption_font, caption_ink, true);
+    // Spaced only as it was measured: plain (Fusion-style) titles have no tracking, and painting
+    // them tracked cut "Machine" to "Machi…".
+    paint_text(ui, title_rect, &caption, caption_font, caption_ink, !plain);
     let mut rule_left = title_rect.right() + t.space_12;
     let mut rule_right = rect.right();
     if let Some(value) = badge_value {

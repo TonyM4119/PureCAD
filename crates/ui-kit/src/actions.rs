@@ -180,6 +180,13 @@ pub fn mirrored_icon_button_at(ui: &mut Ui, rect: egui::Rect, icon: &str, label:
     icon_button_presentation(ui, rect, icon, label, None, IconPresentation::Mirrored)
 }
 
+/// An icon button whose icon keeps its own colours (shaded faces, blue cue), as a selection
+/// list's add buttons are drawn (PureCAD). Faded while the button is disabled.
+pub fn full_colour_icon_button_at(ui: &mut Ui, rect: egui::Rect, icon: &str, label: &str) -> Response {
+    let id = ui.make_persistent_id(("icon_button", icon, label));
+    icon_button_with_id(ui, id, rect, icon, label, None, IconPresentation::FullColour)
+}
+
 pub fn icon_button_colored(ui: &mut Ui, rect: egui::Rect, icon: &str, label: &str, ink: Option<egui::Color32>) -> Response {
     icon_button_presentation(ui, rect, icon, label, ink, IconPresentation::Normal)
 }
@@ -190,6 +197,7 @@ enum IconPresentation {
     Mirrored,
     Quiet,
     Bare,
+    FullColour,
 }
 
 fn icon_button_presentation(
@@ -224,6 +232,13 @@ fn icon_button_with_id(
     }
     if response.hovered() && presentation != IconPresentation::Bare {
         ui.painter().rect_filled(rect, t.control_radius, t.hover);
+    }
+    if presentation == IconPresentation::FullColour {
+        let opacity = if ui.is_enabled() { 1.0 } else { 0.45 };
+        crate::icons::paint_icon(ui.painter(), rect.shrink(t.form_icon_inset), icon, opacity);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), solidcraft_ui_text::tr_label(label)));
+        pointer_on_hover(ui, &response);
+        return response.backing_on_hover_text(solidcraft_ui_text::tr_label(label));
     }
     let paint = if presentation == IconPresentation::Mirrored { crate::icons::paint_ink_mirrored } else { crate::icons::paint_ink };
     paint(

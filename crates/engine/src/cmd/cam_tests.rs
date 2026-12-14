@@ -608,6 +608,37 @@ fn bad_chains_are_refused() {
     assert_eq!(generated["operations"][1]["ok"], false);
 }
 
+/// As Fusion's Chain in Closed mode: one edge picked stands for its whole loop, on the top and
+/// on the bottom alike.
+#[test]
+fn one_edge_of_a_closed_chain_picks_its_whole_loop() {
+    let (mut s, _) = plate();
+    let id = run(&mut s, "cam.setup.new", json!({}))["setup"].clone();
+    for at in [[50.0, 0.0, 10.0], [50.0, 0.0, 0.0]] {
+        let (body, edge) = {
+            let st = s.world_state().unwrap();
+            let g: solidcraft_doc::construct::GeoRef = serde_json::from_value(json!({"edge": at})).unwrap();
+            let (body, edge) = solidcraft_doc::construct::edge_index_in(&st, &g).unwrap();
+            (body.name.clone(), edge)
+        };
+        let reply = run(&mut s, "cam.chain.loop", json!({"body": body, "edge": edge, "setup": id}));
+        let edges = reply["edges"].as_array().unwrap();
+        assert_eq!(edges.len(), 4, "{reply}");
+        assert_eq!(edges[0]["index"], json!(edge));
+        // Every edge of the loop lies at the picked edge's height.
+        assert!(edges.iter().all(|e| (e["mid"][2].as_f64().unwrap() - at[2]).abs() < 1e-6), "{reply}");
+    }
+    // An upright edge is level with nothing: no loop.
+    let (body, edge) = {
+        let st = s.world_state().unwrap();
+        let g: solidcraft_doc::construct::GeoRef = serde_json::from_value(json!({"edge": [0, 0, 5]})).unwrap();
+        let (body, edge) = solidcraft_doc::construct::edge_index_in(&st, &g).unwrap();
+        (body.name.clone(), edge)
+    };
+    assert_eq!(run(&mut s, "cam.chain.loop", json!({"body": body, "edge": edge}))["edges"], json!([]));
+    assert!(s.execute("cam.chain.loop", &json!({"body": "Nope", "edge": 0})).is_err());
+}
+
 #[test]
 fn the_chains_preview_shows_each_loop_the_way_the_tool_runs_it() {
     let (mut s, _) = plate();

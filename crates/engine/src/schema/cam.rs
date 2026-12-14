@@ -575,6 +575,20 @@ pub struct OperationRef {
     pub operation: u64,
 }
 
+/// One picked edge of a body, whose closed chain `cam.chain.loop` finds.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct ChainLoopParams {
+    /// The body's name.
+    pub body: String,
+    /// The edge's index in the body.
+    pub edge: u64,
+    /// The setup whose tool axis the chain lies across; none: the design's Z.
+    #[serde(default)]
+    pub setup: Option<u64>,
+}
+
 /// The holes of a setup's model.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
