@@ -730,7 +730,8 @@ pub struct CamToolExtra {
     /// A bull nose's corner radius.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub corner_radius: Option<f64>,
-    /// A drill's point angle or a V-bit's included angle.
+    /// A drill's point angle or a V-bit's included angle; a tapered mill's taper angle, per side
+    /// (PureCAD).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tip_angle: Option<f64>,
     /// A V-bit's flat tip.
@@ -833,11 +834,20 @@ pub enum CamToolShape {
     /// A V-bit or chamfer mill.
     VBit,
     Drill,
+    /// A tapered end mill (PureCAD): `diameter` at the tip, its corner rounded by the corner radius
+    /// (as much as the radius: a ball tip), its sides leaning out by the tip angle (per side).
+    TaperedMill,
 }
 
 impl CamToolShape {
-    pub const ALL: &[CamToolShape] =
-        &[CamToolShape::FlatEndMill, CamToolShape::BallEndMill, CamToolShape::BullNose, CamToolShape::VBit, CamToolShape::Drill];
+    pub const ALL: &[CamToolShape] = &[
+        CamToolShape::FlatEndMill,
+        CamToolShape::BallEndMill,
+        CamToolShape::BullNose,
+        CamToolShape::VBit,
+        CamToolShape::Drill,
+        CamToolShape::TaperedMill,
+    ];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -846,6 +856,7 @@ impl CamToolShape {
             CamToolShape::BullNose => "bull_nose",
             CamToolShape::VBit => "v_bit",
             CamToolShape::Drill => "drill",
+            CamToolShape::TaperedMill => "tapered_mill",
         }
     }
 
@@ -861,6 +872,7 @@ impl CamToolShape {
             CamToolShape::BullNose => "Bull nose end mill",
             CamToolShape::VBit => "Chamfer / V-bit",
             CamToolShape::Drill => "Drill",
+            CamToolShape::TaperedMill => "Tapered mill",
         }
     }
 }
@@ -908,6 +920,7 @@ impl CamTool {
             CamToolShape::BullNose => "bull nose end mill",
             CamToolShape::VBit => "V-bit",
             CamToolShape::Drill => "drill",
+            CamToolShape::TaperedMill => "tapered mill",
         };
         format!("Ø{} mm {what}", trim(self.diameter))
     }
@@ -952,6 +965,10 @@ impl CamTool {
                 ToolShape::VBit { angle: self.extra.tip_angle.unwrap_or(90.0), tip_diameter: self.extra.tip_diameter.unwrap_or(0.0) }
             }
             CamToolShape::Drill => ToolShape::Drill { point_angle: self.extra.tip_angle.unwrap_or(118.0) },
+            CamToolShape::TaperedMill => ToolShape::Tapered {
+                taper_angle: self.extra.tip_angle.unwrap_or(3.0),
+                corner_radius: self.extra.corner_radius.unwrap_or(0.0).min(self.diameter / 2.0),
+            },
         };
         solidcraft_cam::Tool {
             number: self.number,
@@ -1235,6 +1252,10 @@ pub enum CamOperationKind {
         /// How far under the stock's top; none: down to the bodies' bottom.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         depth: Option<f64>,
+        /// The rest of the 3D operations' settings (PureCAD's CAM phase 2: scallop, pencil, rest
+        /// machining, boundaries, more of steep and shallow, radial and spiral).
+        #[serde(default, skip_serializing_if = "crate::cam_3d::Surface3dOptions::is_default")]
+        options: crate::cam_3d::Surface3dOptions,
     },
 }
 
@@ -1259,6 +1280,10 @@ pub enum Surface3dMethod {
     Radial,
     /// Spiral: one pass round and out from a center.
     Spiral,
+    /// Scallop: passes a constant distance apart along the surface (PureCAD).
+    Scallop,
+    /// Pencil: along the inside corners the tool touches two surfaces in (PureCAD).
+    Pencil,
 }
 
 impl Surface3dMethod {
@@ -1271,6 +1296,8 @@ impl Surface3dMethod {
         Surface3dMethod::Horizontal,
         Surface3dMethod::Radial,
         Surface3dMethod::Spiral,
+        Surface3dMethod::Scallop,
+        Surface3dMethod::Pencil,
     ];
 
     /// Its id in commands and saved designs.
@@ -1284,6 +1311,8 @@ impl Surface3dMethod {
             Surface3dMethod::Horizontal => "horizontal",
             Surface3dMethod::Radial => "radial",
             Surface3dMethod::Spiral => "spiral",
+            Surface3dMethod::Scallop => "scallop",
+            Surface3dMethod::Pencil => "pencil",
         }
     }
 
@@ -1298,6 +1327,8 @@ impl Surface3dMethod {
             Surface3dMethod::Horizontal => "Horizontal",
             Surface3dMethod::Radial => "Radial",
             Surface3dMethod::Spiral => "Spiral",
+            Surface3dMethod::Scallop => "Scallop",
+            Surface3dMethod::Pencil => "Pencil",
         }
     }
 

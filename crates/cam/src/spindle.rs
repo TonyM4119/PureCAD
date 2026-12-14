@@ -269,8 +269,13 @@ fn tool_parts(tool: &Tool) -> Vec<SpindlePart> {
         _ => None,
     };
     let mut sections = Vec::new();
-    match point {
-        Some((tip, h)) if h > 0.0 => {
+    match (tool.shape, point) {
+        // A tapered mill (PureCAD): its sides lean out up the flutes.
+        (ToolShape::Tapered { taper_angle, .. }, _) => {
+            let wide = r + flutes * taper_angle.clamp(0.0, 60.0).to_radians().tan();
+            sections.push(Frustum { z0: 0.0, z1: flutes, r0: r, r1: wide });
+        }
+        (_, Some((tip, h))) if h > 0.0 => {
             if h < flutes {
                 sections.push(Frustum { z0: 0.0, z1: h, r0: tip, r1: r });
                 sections.push(Frustum::cylinder(h, flutes, r));

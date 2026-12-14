@@ -204,6 +204,8 @@ impl Op {
         Op::Surface(Surface3dMethod::Horizontal),
         Op::Surface(Surface3dMethod::Spiral),
         Op::Surface(Surface3dMethod::Radial),
+        Op::Surface(Surface3dMethod::Scallop),
+        Op::Surface(Surface3dMethod::Pencil),
     ];
 
     /// The kind `cam.operation.heights` takes for a new operation.
@@ -252,6 +254,8 @@ impl Op {
                 Surface3dMethod::Horizontal => "cam.3d.horizontal",
                 Surface3dMethod::Radial => "cam.3d.radial",
                 Surface3dMethod::Spiral => "cam.3d.spiral",
+                Surface3dMethod::Scallop => "cam.3d.scallop",
+                Surface3dMethod::Pencil => "cam.3d.pencil",
             },
         }
     }
@@ -332,6 +336,8 @@ pub struct OperationForm {
     pub surface_angle: String,
     /// 3D: Parallel's steepest, 3D Contour's shallowest, Steep and Shallow's threshold (degrees).
     pub surface_slope: String,
+    /// The 3D operations' further fields (`dialogs_cam_3d`).
+    pub surface: crate::dialogs_cam_3d::SurfaceFields,
     /// Drill's cycle: 0 one plunge, 1 peck, 2 a dwell at the bottom, 3 tapping, 4 boring, 5 chip
     /// breaking.
     pub peck: usize,
@@ -916,13 +922,10 @@ pub enum OpTab {
 }
 
 impl OpTab {
-    /// The tabs an operation shows: a face cuts the whole stock, so it has no Geometry tab.
-    pub fn of(op: Op) -> &'static [OpTab] {
-        match op {
-            // 3D operations cut the whole model too (a boundary comes later).
-            Op::Surface(_) => &[OpTab::Tool, OpTab::Heights, OpTab::Passes, OpTab::Linking],
-            _ => &[OpTab::Tool, OpTab::Geometry, OpTab::Heights, OpTab::Passes, OpTab::Linking],
-        }
+    /// The tabs an operation shows: Fusion's five for every one (a 3D operation's Geometry tab
+    /// holds its machining boundary and rest machining).
+    pub fn of(_op: Op) -> &'static [OpTab] {
+        &[OpTab::Tool, OpTab::Geometry, OpTab::Heights, OpTab::Passes, OpTab::Linking]
     }
     fn label(self) -> &'static str {
         match self {
@@ -1521,6 +1524,7 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
             Some(CamOperationKind::Surface3d { slope: Some(s), .. }) => format!("{s}"),
             _ => String::new(),
         },
+        surface: crate::dialogs_cam_3d::fields(app, existing),
         peck: cycle,
         pitch: shown_len(app, pitch),
         dwell: format!("{dwell}"),
@@ -2200,6 +2204,10 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
             crate::dialogs_tool_library::cutting_data(app, ui, &mut f.tool, true);
             enter |= text_row(ui, "Name", &mut f.name, "").0;
         }
+        // 3D: the machining boundary and rest machining (`dialogs_cam_3d`).
+        OpTab::Geometry if matches!(f.op, Op::Surface(_)) => {
+            enter |= crate::dialogs_cam_3d::geometry_rows(app, ui, &mut f.surface);
+        }
         OpTab::Geometry => {
             // The picks are drawn above (see `shown_picks`); below them, how they group into
             // chains, as Fusion's contour selection.
@@ -2297,6 +2305,7 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                     if let Some((label, hint)) = slope {
                         enter |= text_row(ui, label, &mut f.surface_slope, hint).0;
                     }
+                    enter |= crate::dialogs_cam_3d::passes_rows(app, ui, m, &mut f.surface);
                 }
                 match f.op {
                     Op::Drill => {
@@ -2838,6 +2847,7 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
         if matches!(m, Surface3dMethod::Parallel | Surface3dMethod::Contour | Surface3dMethod::SteepShallow) && !f.surface_slope.trim().is_empty() {
             number_arg::<f64>(app, &mut args, "slope", "Slope (degrees)", f.surface_slope.trim())?;
         }
+        crate::dialogs_cam_3d::args(app, m, &f.surface, &mut args)?;
     }
     if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive | Op::Bore | Op::Circular | Op::Slot | Op::Surface(_)) {
         if f.more.stock_to_leave {
@@ -3027,8 +3037,9 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
     }
     let coolant = crate::dialogs_tool_library::COOLANTS.get(f.tool.coolant).map_or("", |c| c.0);
     args.insert("coolant".into(), json!(coolant));
-    // The picked profiles: one sketch's, by index.
-    {
+    // The picked profiles: one sketch's, by index. A 3D operation picks none: it machines the
+    // setup's bodies within its machining boundary (`dialogs_cam_3d`).
+    if !matches!(f.op, Op::Surface(_)) {
         let picked: Vec<(u64, usize)> = crate::selection::items(inputs, 0)
             .iter()
             .filter_map(|s| match s {

@@ -547,7 +547,7 @@ fn paint_glyph(painter: &egui::Painter, rect: egui::Rect, shape: CamToolShape, i
     // The shank, then the fluted body a little wider.
     painter.rect_filled(egui::Rect::from_min_max(egui::pos2(c - w * 0.7, top), egui::pos2(c + w * 0.7, mid)), 1.0, ink.gamma_multiply(0.6));
     let body_end = match shape {
-        CamToolShape::FlatEndMill | CamToolShape::BullNose => bottom,
+        CamToolShape::FlatEndMill | CamToolShape::BullNose | CamToolShape::TaperedMill => bottom,
         CamToolShape::BallEndMill => bottom - w,
         CamToolShape::VBit | CamToolShape::Drill => bottom - w * 1.6,
     };
@@ -563,7 +563,7 @@ fn paint_glyph(painter: &egui::Painter, rect: egui::Rect, shape: CamToolShape, i
                 egui::Stroke::NONE,
             ));
         }
-        CamToolShape::FlatEndMill | CamToolShape::BullNose => {}
+        CamToolShape::FlatEndMill | CamToolShape::BullNose | CamToolShape::TaperedMill => {}
     }
 }
 
@@ -911,10 +911,16 @@ fn paint_tool_picture(app: &SolveApp, ui: &egui::Ui, rect: egui::Rect, f: &ToolF
             let angle = plain(&f.tip_angle).unwrap_or(if shape == CamToolShape::Drill { 118.0 } else { 90.0 }).clamp(10.0, 170.0);
             r / (angle.to_radians() / 2.0).tan()
         }
-        CamToolShape::FlatEndMill | CamToolShape::BullNose => 0.0,
+        CamToolShape::FlatEndMill | CamToolShape::BullNose | CamToolShape::TaperedMill => 0.0,
     }
     .min(flute);
-    p.rect_filled(egui::Rect::from_two_pos(at(-r, tip_h), at(r, flute)), 0.0, gold);
+    if shape == CamToolShape::TaperedMill {
+        // The sides lean out by the taper angle up the flutes.
+        let lean = flute * plain(&f.tip_angle).unwrap_or(3.0).clamp(0.0, 60.0).to_radians().tan();
+        p.add(egui::Shape::convex_polygon(vec![at(-r, 0.0), at(r, 0.0), at(r + lean, flute), at(-r - lean, flute)], gold, egui::Stroke::NONE));
+    } else {
+        p.rect_filled(egui::Rect::from_two_pos(at(-r, tip_h), at(r, flute)), 0.0, gold);
+    }
     match shape {
         CamToolShape::BallEndMill => {
             p.circle_filled(at(0.0, r), r as f32 * scale, gold);
@@ -922,7 +928,7 @@ fn paint_tool_picture(app: &SolveApp, ui: &egui::Ui, rect: egui::Rect, f: &ToolF
         CamToolShape::VBit | CamToolShape::Drill => {
             p.add(egui::Shape::convex_polygon(vec![at(-r, tip_h), at(r, tip_h), at(0.0, 0.0)], gold, egui::Stroke::NONE));
         }
-        CamToolShape::FlatEndMill | CamToolShape::BullNose => {}
+        CamToolShape::FlatEndMill | CamToolShape::BullNose | CamToolShape::TaperedMill => {}
     }
     p.circle_filled(tip, 3.5, visuals.text_color());
     // The grid's size.
@@ -953,8 +959,12 @@ fn editor(app: &SolveApp, ui: &mut egui::Ui, tab: usize, f: &mut ToolFields) -> 
             let shape = CamToolShape::ALL.get(f.shape).copied().unwrap_or_default();
             enter |= text_row(ui, "Flutes", &mut f.flutes, "2").0;
             enter |= expr_row(ui, "Tool Diameter", &mut f.diameter);
-            if shape == CamToolShape::BullNose {
+            if matches!(shape, CamToolShape::BullNose | CamToolShape::TaperedMill) {
                 enter |= expr_row(ui, "Corner Radius", &mut f.corner_radius);
+            }
+            // A tapered mill's taper, per side, kept as its tip angle (PureCAD).
+            if shape == CamToolShape::TaperedMill {
+                enter |= text_row(ui, "Taper Angle (degrees)", &mut f.tip_angle, "3").0;
             }
             if matches!(shape, CamToolShape::VBit | CamToolShape::Drill) {
                 enter |= text_row(ui, "Tip Angle (degrees)", &mut f.tip_angle, if shape == CamToolShape::Drill { "118" } else { "90" }).0;

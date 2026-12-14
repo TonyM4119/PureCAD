@@ -11,7 +11,13 @@
 //! - **Horizontal:** the flat floors only: raster passes where the surface
 //!   under the tool is level (within half a degree).
 //! - **Steep and Shallow:** waterline levels on the walls steeper than a
-//!   threshold angle, raster passes on the areas at most that steep.
+//!   threshold angle, raster passes (or scallop passes, PureCAD) on the
+//!   areas at most that steep, the shallow passes running on `overlap` mm
+//!   into the steep areas so that the two meet without a ridge between.
+//! - **Radial** (PureCAD): the rays from a start angle to an end angle
+//!   (degrees from X, counter-clockwise), the whole circle by default.
+//! - **Contact-point boundaries** (PureCAD): with `contact_boundary`, only
+//!   the stretches where the tool touches the surface inside it are cut.
 //!
 //! The tool is dropped grown by the stock to leave and raised by it, and
 //! runs at the bottom where nothing is under it, as in raster finishing.
@@ -21,7 +27,8 @@ use std::f64::consts::{PI, TAU};
 use serde::{Deserialize, Serialize};
 
 use super::path::dist2;
-use super::raster::{Point, Probe, RasterOp, raster, runs};
+use super::raster::{Point, Probe, RasterOp, contact_area, raster, raster_with, runs};
+use super::scallop::{ScallopOp, scallop_within};
 use super::surface::{Surface, SurfaceCutter};
 use super::waterline::{WaterlineOp, waterline};
 use super::zlevel::{TOLERANCE, check_slope, check_surface_op, travel};
@@ -59,6 +66,27 @@ pub struct RoundFinishOp {
     pub cutting: Cutting,
     #[serde(default)]
     pub tolerance: Option<f64>,
+    /// Radial: the first ray (degrees from X, counter-clockwise).
+    #[serde(default)]
+    pub start_angle: f64,
+    /// Radial: the last ray; a whole turn from the first when none.
+    #[serde(default)]
+    pub end_angle: Option<f64>,
+    /// Cut only where the tool touches the surface inside this region.
+    #[serde(default)]
+    pub contact_boundary: Option<Region>,
+    /// Cut only where the tool's center is inside this region.
+    #[serde(default)]
+    pub boundary: Option<Region>,
+}
+
+/// Leaves out the points whose center is outside the boundary.
+fn within(points: &mut [Point], area: Option<&super::path::Area>) {
+    if let Some(area) = area {
+        for p in points.iter_mut() {
+            p.keep &= area.contains(p.xy);
+        }
+    }
 }
 
 /// What a round finishing needs worked out: the cutter, the center, the
@@ -72,7 +100,7 @@ struct Round<'a> {
     tolerance: f64,
 }
 
-fn round<'a>(op: &RoundFinishOp, surface: &'a Surface, tool: &Tool) -> Result<Round<'a>, CamError> {
+fn round<'a>(op: &RoundFinishOp, surface: &'a Surface, tool: &Tool, contact: Option<&'a super::path::Area>) -> Result<Round<'a>, CamError> {
     let cutter = SurfaceCutter::of_tool(tool)?;
     op.cutting.validate().map_err(CamError::new)?;
     op.heights.validate(op.top)?;
@@ -109,6 +137,7 @@ fn round<'a>(op: &RoundFinishOp, surface: &'a Surface, tool: &Tool) -> Result<Ro
         max_slope: op.max_slope,
         tolerance,
         spacing: (cutter.radius / 4.0).clamp(1e-3, 1.0),
+        contact,
     };
     Ok(Round { probe, center, inner, outer, stepover, tolerance })
 }
@@ -140,26 +169,43 @@ fn finish_path(b: PathBuilder, op: &RoundFinishOp, what: &str) -> Result<Toolpat
 
 /// The toolpath of a radial finishing.
 pub fn radial(op: &RoundFinishOp, surface: &Surface, tool: &Tool) -> Result<Toolpath, CamError> {
-    let r = round(op, surface, tool)?;
-    // As many rays as keep them a stepover apart at the outer radius, an
-    // even number so that the passes go out and in by turns.
-    let mut n = ((TAU * r.outer / r.stepover) - 1e-9).ceil().max(4.0) as usize;
-    n += n % 2;
+    let area = contact_area(&op.contact_boundary)?;
+    let inside = contact_area(&op.boundary)?;
+    let r = round(op, surface, tool, area.as_ref())?;
+    let start = op.start_angle;
+    let end = op.end_angle.unwrap_or(start + 360.0);
+    if !(start.is_finite() && end.is_finite() && end > start && end - start <= 360.0 + 1e-9) {
+        return Err(CamError::new("The end angle must be after the start angle and at most a turn from it."));
+    }
+    let span = (end - start).to_radians();
+    let whole = span >= TAU - 1e-9;
+    // As many rays as keep them a stepover apart at the outer radius; round
+    // a whole turn an even number, so that the passes go out and in by
+    // turns, and over part of one both its edges.
+    let mut n = ((span * r.outer / r.stepover) - 1e-9).ceil().max(if whole { 4.0 } else { 1.0 }) as usize;
+    if whole {
+        n += n % 2;
+    }
+    let rays = if whole { n } else { n + 1 };
     let mut b = PathBuilder::new();
-    for k in 0..n {
-        let a = TAU * k as f64 / n as f64;
+    for k in 0..rays {
+        let a = start.to_radians() + span * k as f64 / n as f64;
         let (s, c) = a.sin_cos();
         let near = [r.center[0] + r.inner * c, r.center[1] + r.inner * s];
         let far = [r.center[0] + r.outer * c, r.center[1] + r.outer * s];
         let (from, to) = if k % 2 == 0 { (near, far) } else { (far, near) };
-        cut_runs(&mut b, runs(&r.probe.profile(from, to), r.tolerance), op);
+        let mut points = r.probe.profile(from, to);
+        within(&mut points, inside.as_ref());
+        cut_runs(&mut b, runs(&points, r.tolerance), op);
     }
     finish_path(b, op, "radial finishing")
 }
 
 /// The toolpath of a spiral finishing.
 pub fn spiral(op: &RoundFinishOp, surface: &Surface, tool: &Tool) -> Result<Toolpath, CamError> {
-    let r = round(op, surface, tool)?;
+    let area = contact_area(&op.contact_boundary)?;
+    let inside = contact_area(&op.boundary)?;
+    let r = round(op, surface, tool, area.as_ref())?;
     // The spiral r = inner + stepover * angle / 2 pi; its points at most the
     // probe's spacing apart along it, and close enough in angle that a chord
     // sags at most the tolerance at the outer radius.
@@ -177,7 +223,9 @@ pub fn spiral(op: &RoundFinishOp, surface: &Surface, tool: &Tool) -> Result<Tool
             along += dist2(xy, p);
         }
         prev = Some(xy);
-        points.push(r.probe.at(xy, along));
+        let mut p = r.probe.at(xy, along);
+        p.keep &= inside.as_ref().is_none_or(|a| a.contains(xy));
+        points.push(p);
         let by_length = r.probe.spacing / radius.max(r.probe.spacing);
         let step = by_length.min(sag_step).clamp(1e-4, PI / 8.0);
         if angle >= end {
@@ -239,6 +287,23 @@ pub struct SteepShallowOp {
     pub cutting: Cutting,
     #[serde(default)]
     pub tolerance: Option<f64>,
+    /// How far the shallow passes run on into the steep areas (mm).
+    #[serde(default)]
+    pub overlap: f64,
+    /// Scallop passes on the shallow areas instead of parallel ones.
+    #[serde(default)]
+    pub shallow_scallop: bool,
+    /// Cut only where the tool touches the surface inside this region (the
+    /// shallow passes; the waterlines keep to `boundary`).
+    #[serde(default)]
+    pub contact_boundary: Option<Region>,
+}
+
+/// Puts a toolpath's moves after another's, its link moves still marked.
+pub(crate) fn append(out: &mut Toolpath, p: Toolpath) {
+    let base = out.moves.len();
+    out.links.extend(p.links.iter().map(|k| k + base));
+    out.moves.extend(p.moves);
 }
 
 /// The toolpath of a steep and shallow finishing: the walls first, then the
@@ -246,6 +311,9 @@ pub struct SteepShallowOp {
 pub fn steep_and_shallow(op: &SteepShallowOp, surface: &Surface, tool: &Tool) -> Result<Toolpath, CamError> {
     if !(op.threshold.is_finite() && op.threshold > 0.0 && op.threshold < 90.0) {
         return Err(CamError::new("The threshold angle must be more than 0 and less than 90 degrees."));
+    }
+    if !(op.overlap.is_finite() && op.overlap >= 0.0 && op.overlap <= 1000.0) {
+        return Err(CamError::new("The overlap must be from 0 to 1000 mm."));
     }
     let steep = WaterlineOp {
         boundary: op.boundary.clone(),
@@ -268,16 +336,33 @@ pub fn steep_and_shallow(op: &SteepShallowOp, surface: &Surface, tool: &Tool) ->
         stock_to_leave: op.stock_to_leave,
         cutting: op.cutting,
         tolerance: op.tolerance,
+        contact_boundary: op.contact_boundary.clone(),
     };
     let mut out = Toolpath::default();
     // Either part may find nothing on a part that is all walls or all flat.
     let walls = waterline(&steep, surface, tool);
-    let floors = raster(&shallow, surface, tool);
+    let floors = if op.shallow_scallop {
+        let scallops = ScallopOp {
+            boundary: op.boundary.clone(),
+            stepover: op.stepover,
+            top: op.depths.top,
+            bottom: op.depths.bottom,
+            heights: op.heights,
+            stock_to_leave: op.stock_to_leave,
+            direction: op.direction,
+            cutting: op.cutting,
+            tolerance: op.tolerance,
+            contact_boundary: op.contact_boundary.clone(),
+        };
+        scallop_within(&scallops, surface, tool, Some(op.threshold), op.overlap)
+    } else {
+        raster_with(&shallow, surface, tool, op.overlap)
+    };
     match (walls, floors) {
         (Err(e), Err(_)) => return Err(e),
         (walls, floors) => {
             for p in [walls, floors].into_iter().flatten() {
-                out.moves.extend(p.moves);
+                append(&mut out, p);
             }
         }
     }
@@ -309,6 +394,10 @@ mod tests {
             stock_to_leave: 0.0,
             cutting: cutting(),
             tolerance: None,
+            start_angle: 0.0,
+            end_angle: None,
+            contact_boundary: None,
+            boundary: None,
         }
     }
 
@@ -368,6 +457,7 @@ mod tests {
             stock_to_leave: 0.0,
             cutting: cutting(),
             tolerance: None,
+            contact_boundary: None,
         };
         let p = horizontal(&r, &s, &ball(1, 6.0)).unwrap();
         for m in p.moves.iter().filter(|m| matches!(m, Move::Line { .. })) {
@@ -386,9 +476,114 @@ mod tests {
             direction: Direction::Climb,
             cutting: cutting(),
             tolerance: None,
+            overlap: 0.0,
+            shallow_scallop: false,
+            contact_boundary: None,
         };
         let p = steep_and_shallow(&ss, &s, &ball(1, 6.0)).unwrap();
         assert!(p.moves.len() > 100);
-        assert!(steep_and_shallow(&SteepShallowOp { threshold: 90.0, ..ss }, &s, &ball(1, 6.0)).is_err());
+        assert!(steep_and_shallow(&SteepShallowOp { threshold: 90.0, ..ss.clone() }, &s, &ball(1, 6.0)).is_err());
+        assert!(steep_and_shallow(&SteepShallowOp { overlap: -1.0, ..ss.clone() }, &s, &ball(1, 6.0)).is_err());
+        // Scallop passes on the shallow areas work too.
+        let scallops = steep_and_shallow(&SteepShallowOp { shallow_scallop: true, ..ss.clone() }, &s, &ball(1, 6.0)).unwrap();
+        assert!(scallops.moves.len() > 100);
+    }
+
+    #[test]
+    fn steep_and_shallow_passes_meet_at_the_threshold_and_overlap_past_it() {
+        let s = dome();
+        let shallow = RasterOp {
+            boundary: None,
+            angle: 0.0,
+            stepover: Some(1.0),
+            max_slope: Some(45.0),
+            top: 22.0,
+            bottom: 0.5,
+            heights: Heights { clearance: 30.0, retract: 25.0 },
+            stock_to_leave: 0.0,
+            cutting: cutting(),
+            tolerance: None,
+            contact_boundary: None,
+        };
+        // Along the pass through the dome's middle (Y 0), above the floor, the
+        // farthest the passes reach.
+        let reach = |p: &Toolpath| {
+            p.moves
+                .iter()
+                .filter(|m| matches!(m, Move::Line { .. }))
+                .map(Move::to)
+                .filter(|t| t[2] > 3.0 && t[1].abs() < 0.5)
+                .map(|t| t[0].abs())
+                .fold(0.0, f64::max)
+        };
+        // A ball of 3 on the sphere of 20 touches it 45 degrees steep with its
+        // center 23 sin 45 from the axis.
+        let at_threshold = reach(&raster(&shallow, &s, &ball(1, 6.0)).unwrap());
+        assert!((at_threshold - 23.0 * 45f64.to_radians().sin()).abs() < 0.3, "{at_threshold}");
+        // With 2 mm of overlap they run on 2 mm (to the last point dropped
+        // within it: the points are at most a quarter of the radius apart).
+        let wide = reach(&raster_with(&shallow, &s, &ball(1, 6.0), 2.0).unwrap());
+        assert!(wide <= at_threshold + 2.0 + 1e-6 && wide >= at_threshold + 2.0 - 0.76, "{wide} from {at_threshold}");
+        // Steep and shallow joins the waterlines and the passes, each part's
+        // link moves still marked on its own moves.
+        let ss = SteepShallowOp {
+            boundary: None,
+            threshold: 45.0,
+            angle: 0.0,
+            stepover: Some(1.0),
+            depths: Depths { top: 22.0, bottom: 0.5, step_down: 1.0 },
+            heights: shallow.heights,
+            stock_to_leave: 0.0,
+            direction: Direction::Climb,
+            cutting: cutting(),
+            tolerance: None,
+            overlap: 2.0,
+            shallow_scallop: false,
+            contact_boundary: None,
+        };
+        let joined = steep_and_shallow(&ss, &s, &ball(1, 6.0)).unwrap();
+        let walls = waterline(
+            &WaterlineOp {
+                boundary: None,
+                depths: ss.depths,
+                heights: ss.heights,
+                min_slope: Some(45.0),
+                stock_to_leave: 0.0,
+                direction: Direction::Climb,
+                cutting: cutting(),
+                tolerance: None,
+            },
+            &s,
+            &ball(1, 6.0),
+        )
+        .unwrap();
+        let floors = raster_with(&shallow, &s, &ball(1, 6.0), 2.0).unwrap();
+        assert_eq!(joined.moves.len(), walls.moves.len() + floors.moves.len());
+        let mut links = walls.links.clone();
+        links.extend(floors.links.iter().map(|k| k + walls.moves.len()));
+        assert_eq!(joined.links, links);
+    }
+
+    #[test]
+    fn radial_keeps_to_its_angles_and_a_contact_boundary() {
+        let s = dome();
+        // A quarter turn, from 0 to 90 degrees.
+        let quarter = radial(&RoundFinishOp { end_angle: Some(90.0), ..op() }, &s, &ball(1, 6.0)).unwrap();
+        let cuts: Vec<[f64; 3]> = quarter.moves.iter().filter(|m| matches!(m, Move::Line { .. })).map(Move::to).collect();
+        assert!(!cuts.is_empty());
+        assert!(cuts.iter().all(|c| c[0] >= -1e-6 && c[1] >= -1e-6), "inside the quarter");
+        // Rays on both edges of the quarter.
+        assert!(cuts.iter().any(|c| c[1].abs() < 1e-6 && c[0] > 10.0));
+        assert!(cuts.iter().any(|c| c[0].abs() < 1e-6 && c[1] > 10.0));
+        assert!(radial(&RoundFinishOp { end_angle: Some(-10.0), ..op() }, &s, &ball(1, 6.0)).is_err());
+        // A contact-point boundary of radius 10 round the axis: the ball touches
+        // the sphere 20 / 23 of the way from the axis out to its center.
+        let disc = Region::new(crate::geom::Contour::circle([0.0, 0.0], 10.0), Vec::new());
+        let inner = radial(&RoundFinishOp { contact_boundary: Some(disc), ..op() }, &s, &ball(1, 6.0)).unwrap();
+        for m in inner.moves.iter().filter(|m| matches!(m, Move::Line { .. })) {
+            let t = m.to();
+            assert!(t[0].hypot(t[1]) * 20.0 / 23.0 <= 10.0 + 0.3, "{t:?} touches outside the boundary");
+        }
+        assert!(inner.moves.iter().any(|m| matches!(m, Move::Line { to, .. } if to[0].hypot(to[1]) > 10.5)), "the center goes past the boundary");
     }
 }

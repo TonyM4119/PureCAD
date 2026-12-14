@@ -2310,6 +2310,8 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
                         M::Horizontal => "cam_horizontal",
                         M::Radial => "cam_radial",
                         M::Spiral => "cam_spiral",
+                        M::Scallop => "cam_scallop",
+                        M::Pencil => "cam_pencil",
                     }
                 }
             };
@@ -2319,6 +2321,7 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
                 Shape::BullNose => "bull nose",
                 Shape::VBit => "V-bit",
                 Shape::Drill => "drill",
+                Shape::TaperedMill => "tapered",
             };
             let tool = format!(
                 "#{} - Ø{} {} ({})",

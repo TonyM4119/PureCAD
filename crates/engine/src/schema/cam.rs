@@ -249,6 +249,9 @@ pub struct OperationParams {
     /// 3D Radial and Spiral: the center in work X and Y.
     #[serde(default)]
     pub center: Option<[f64; 2]>,
+    /// 3D: the further settings (scallop, pencil, rest machining, boundaries; PureCAD).
+    #[serde(default)]
+    pub surface3d: Option<super::cam_3d::Surface3dParams>,
     /// Drill: each peck shorter than the last by this much (mm).
     #[serde(default)]
     pub peck_reduction: Option<f64>,
