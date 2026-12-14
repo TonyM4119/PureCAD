@@ -453,10 +453,10 @@ mod tests {
         let setup = &h.app.session.doc.cam.setups[0];
         assert!(setup.cutting.is_some());
         assert_eq!(setup.operations.len(), 1);
+        let id = setup.operations[0].id;
         let generated = h.app.session.execute("cam.generate", &json!({})).unwrap();
         assert_eq!(generated["operations"][0]["ok"], true, "{generated}");
         // Editing it opens the same form, on its own operation.
-        let id = setup.operations[0].id;
         let d = crate::dialogs_manufacture::for_operation(&h.app, id).unwrap();
         assert!(matches!(d.kind, Kind::Cam(Cam::Cutting(_))));
     }
