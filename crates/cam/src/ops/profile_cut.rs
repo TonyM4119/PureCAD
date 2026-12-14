@@ -94,7 +94,7 @@ fn check(op: &ProfileCutOp) -> Result<(), CamError> {
 
 /// `c` offset by `d` to the left of its travel (to the right when `d` is
 /// negative), the longest piece of what is left.
-fn offset(c: &Contour, d: f64) -> Option<Contour> {
+pub(crate) fn offset(c: &Contour, d: f64) -> Option<Contour> {
     if d.abs() < 1e-12 {
         return Some(c.clone());
     }
@@ -107,7 +107,7 @@ fn offset(c: &Contour, d: f64) -> Option<Contour> {
 }
 
 /// The middle of the outline's longest piece.
-fn middle_of_longest(c: &Contour) -> [f64; 2] {
+pub(crate) fn middle_of_longest(c: &Contour) -> [f64; 2] {
     let p = Path::of(c);
     let mut along = 0.0;
     let mut best = (0.0, 0.0);
