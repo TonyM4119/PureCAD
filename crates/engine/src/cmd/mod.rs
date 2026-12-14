@@ -43,6 +43,7 @@ mod cam;
 mod cam_3d;
 mod cam_chains;
 mod cam_surface;
+mod cam_turning;
 mod cam_ui;
 mod cell_grid;
 pub(crate) mod clearance;
@@ -1022,6 +1023,7 @@ fn gather_command_specs() -> Vec<&'static CommandSpec> {
     v.extend(cam::COMMANDS.iter());
     v.extend(cam_3d::COMMANDS.iter());
     v.extend(cam_ui::COMMANDS.iter());
+    v.extend(cam_turning::COMMANDS.iter());
     v
 }
 

@@ -24,11 +24,15 @@ pub struct CamPlan {
     /// operation keeps its own copy, so changing the library changes no toolpath.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tools: Vec<CamTool>,
+    /// The design's lathe tools, by turret station (PureCAD, CAM phase 3): what a turning
+    /// operation's tool is picked from.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lathe_tools: Vec<crate::cam_turning::LatheTool>,
 }
 
 impl CamPlan {
     pub fn is_empty(&self) -> bool {
-        self.setups.is_empty() && self.tools.is_empty()
+        self.setups.is_empty() && self.tools.is_empty() && self.lathe_tools.is_empty()
     }
 
     pub fn tool(&self, number: u32) -> Option<&CamTool> {
@@ -56,7 +60,10 @@ impl CamPlan {
 
     /// Every id the plan holds: its setups' and their operations'.
     pub fn ids(&self) -> impl Iterator<Item = u64> + '_ {
-        self.setups.iter().flat_map(|s| std::iter::once(s.id).chain(s.operations.iter().map(|o| o.id)))
+        self.setups.iter().flat_map(|s| {
+            let turning = s.turning.iter().flat_map(|t| t.operations.iter().map(|o| o.id));
+            std::iter::once(s.id).chain(s.operations.iter().map(|o| o.id)).chain(turning)
+        })
     }
 }
 
@@ -625,6 +632,10 @@ pub struct CamSetup {
     /// G-code written as it is between operations (manual NC).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub manual: Vec<CamManualNc>,
+    /// Fusion's Operation Type Turning (PureCAD, CAM phase 3): the lathe's setup and its turning
+    /// operations; none for a milling setup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turning: Option<crate::cam_turning::TurningSetup>,
 }
 
 /// A toolpath pattern: its operations (by id, cut in the setup's order) again at each copy.
@@ -682,6 +693,7 @@ impl CamSetup {
             operations: Vec::new(),
             patterns: Vec::new(),
             manual: Vec::new(),
+            turning: None,
         }
     }
 }
@@ -2038,7 +2050,7 @@ mod tests {
                 stepover: None,
             },
         });
-        let plan = CamPlan { setups: vec![setup], tools: CamTool::starter_set() };
+        let plan = CamPlan { setups: vec![setup], tools: CamTool::starter_set(), lathe_tools: Vec::new() };
         let json = serde_json::to_value(&plan).unwrap();
         assert_eq!(json["setups"][0]["operations"][0]["type"], "pocket");
         let back: CamPlan = serde_json::from_value(json).unwrap();

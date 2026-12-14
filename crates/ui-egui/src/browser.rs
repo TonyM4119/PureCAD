@@ -2274,10 +2274,14 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
         .cam
         .setups
         .iter()
-        .map(|s| (s.id, s.name.clone(), s.operations.iter().map(|o| (o.id, o.name.clone(), o.suppressed)).collect()))
+        .map(|s| {
+            // A turning setup's operations (PureCAD, CAM phase 3) after any milling ones.
+            let turning = s.turning.iter().flat_map(|t| t.operations.iter().map(|o| (o.id, o.name.clone(), o.suppressed)));
+            (s.id, s.name.clone(), s.operations.iter().map(|o| (o.id, o.name.clone(), o.suppressed)).chain(turning).collect())
+        })
         .collect();
     // Each operation's kind icon, tool line and whether it has a contour selection.
-    let details: std::collections::BTreeMap<u64, (&'static str, String, bool)> = app
+    let mut details: std::collections::BTreeMap<u64, (&'static str, String, bool)> = app
         .session
         .doc
         .cam
@@ -2333,6 +2337,7 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
             (o.id, (icon, tool, !matches!(o.kind, K::Face { .. })))
         })
         .collect();
+    details.extend(crate::manufacture_turning::op_details(app));
     for (id, name, ops) in setups {
         let key = format!("manufacture:setup:{id}");
         let open = is_open(app, &key, true);
