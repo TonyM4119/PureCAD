@@ -3,8 +3,8 @@
   <defs>
     <mask id="browser-eye-iris" maskUnits="userSpaceOnUse" x="-32" y="-32" width="128" height="128">
       <path d="M-32 -32L96 -32L96 96L-32 96Z" fill="white"/>
-      <circle cx="32" cy="32" r="12.5" fill="none" stroke="black" stroke-width="3.5"/>
+      <circle cx="32" cy="32" r="12.5" fill="none" stroke="black" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
     </mask>
   </defs>
-  <path d="M3 32C12 11 52 11 61 32C52 53 12 53 3 32Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" mask="url(#browser-eye-iris)"/>
+  <path d="M3 32C12 11 52 11 61 32C52 53 12 53 3 32Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" mask="url(#browser-eye-iris)"/>
 </svg>

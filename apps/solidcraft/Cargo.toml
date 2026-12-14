@@ -6,6 +6,17 @@ edition.workspace = true
 license.workspace = true
 publish = false
 default-run = "purecad"
+# PureCAD: the program is `purecad`, built from SolidCraft's src/bin/solidcraft.rs; the library
+# keeps SolidCraft's crate name (`solidcraft::run`), as the CLI's keeps `solidcraft_cli`.
+autobins = false
+
+[lib]
+name = "solidcraft"
+path = "src/lib.rs"
+
+[[bin]]
+name = "purecad"
+path = "src/bin/solidcraft.rs"
 
 [features]
 default = ["raytrace-cpu", "bundled-render-library", "profile", "usage-stats", "mesh-convert", "cadir", "solidcore"]
@@ -61,7 +72,7 @@ print_stderr = "deny"
 # does nothing in any other build.
 solidcraft-bookmarks = { workspace = true }
 # The CLI, linked in so every desktop package ships one copy of the engine: `purecad-cli`
-# starts this same executable with `--cli` (src/main.rs, packaging/*/package.*).
+# starts this same executable with `--cli` (src/lib.rs, packaging/*/package.*).
 # Without its default features: this package's own turn on the same ones (its features only
 # forward to the engine), so a `--no-default-features` build of the app leaves them out too.
 purecad-cli = { path = "../solidcraft-cli", default-features = false }
@@ -153,7 +164,7 @@ solidcraft-3dx-client = { workspace = true }
 # driver does not shut the app out.
 hidapi = { version = "2.6.7", default-features = false, features = ["macos-shared-device"] }
 # Files opened from Finder and the Dock (src/open_documents.rs), and the full-screen title bar's
-# window (src/main.rs); all already come with eframe and rfd.
+# window (src/lib.rs); all already come with eframe and rfd.
 objc2 = "0.6"
 # The main window's view for src/native_titlebar_macos.rs (already in the tree through eframe and winit).
 raw-window-handle = "0.6"
