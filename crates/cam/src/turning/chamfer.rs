@@ -47,15 +47,16 @@ pub fn chamfer_corner(chain: &[PV], corner_z: Option<f64>) -> Option<PXZ> {
     let mut best: Option<(f64, PXZ)> = None;
     for w in chain.windows(3) {
         let (a, v, b) = (w[0], w[1], w[2]);
-        let level = a.bulge.abs() < 1e-12 && (a.z - v.z).abs() < 1e-9 && (a.x - v.x).abs() > 1e-9;
-        let along = v.bulge.abs() < 1e-12 && (b.x - v.x).abs() < 1e-9 && b.z < v.z - 1e-9;
+        let (pa, pv, pb) = (a.pos(), v.pos(), b.pos());
+        let level = a.bulge.abs() < 1e-12 && (pa[1] - pv[1]).abs() < 1e-9 && (pa[0] - pv[0]).abs() > 1e-9;
+        let along = v.bulge.abs() < 1e-12 && (pb[0] - pv[0]).abs() < 1e-9 && pb[1] < pv[1] - 1e-9;
         if !(level && along) {
             continue;
         }
         let Some(z) = corner_z else {
             return Some(v.pos());
         };
-        let d = (v.z - z).abs();
+        let d = (pv[1] - z).abs();
         if best.is_none_or(|(e, _)| d < e) {
             best = Some((d, v.pos()));
         }
@@ -86,7 +87,12 @@ pub fn chamfer(part: &TurnPart, op: &ChamferOp, tool: &TurningTool) -> Result<Tu
     // face, so its first vertex is the corner when the bore runs straight in.
     let corner = if inside {
         match chain.as_slice() {
-            [v, w, ..] if op.corner_z.is_none_or(|z| (z - v.z).abs() < 1e-3) && (w.x - v.x).abs() < 1e-9 && w.z < v.z && v.bulge.abs() < 1e-12 => {
+            [v, w, ..]
+                if op.corner_z.is_none_or(|z| (z - v.pos()[1]).abs() < 1e-3)
+                    && (w.pos()[0] - v.pos()[0]).abs() < 1e-9
+                    && w.pos()[1] < v.pos()[1]
+                    && v.bulge.abs() < 1e-12 =>
+            {
                 Some(v.pos())
             }
             _ => chamfer_corner(chain, op.corner_z),
