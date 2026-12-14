@@ -625,6 +625,10 @@ pub struct CamSetup {
     /// G-code written as it is between operations (manual NC).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub manual: Vec<CamManualNc>,
+    /// Fusion's Operation Type Cutting: a sheet cut by a laser, plasma or waterjet cutter
+    /// (`crate::cam_cutting`); none: milling.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cutting: Option<crate::cam_cutting::CamCuttingSetup>,
 }
 
 /// A toolpath pattern: its operations (by id, cut in the setup's order) again at each copy.
@@ -682,6 +686,7 @@ impl CamSetup {
             operations: Vec::new(),
             patterns: Vec::new(),
             manual: Vec::new(),
+            cutting: None,
         }
     }
 }
@@ -778,6 +783,9 @@ pub struct CamToolExtra {
     /// the stock and the fixtures.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holder: Option<CamHolder>,
+    /// A laser, plasma or waterjet cutter's data (`crate::cam_cutting`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cutting: Option<crate::cam_cutting::CamCutting>,
 }
 
 /// A tool preset: its feeds and speeds under a name (Fusion's Preset).
@@ -833,11 +841,28 @@ pub enum CamToolShape {
     /// A V-bit or chamfer mill.
     VBit,
     Drill,
+    /// Cutting tools (Fabrication): their data in [`CamToolExtra::cutting`].
+    Laser,
+    Plasma,
+    Waterjet,
 }
 
 impl CamToolShape {
-    pub const ALL: &[CamToolShape] =
-        &[CamToolShape::FlatEndMill, CamToolShape::BallEndMill, CamToolShape::BullNose, CamToolShape::VBit, CamToolShape::Drill];
+    pub const ALL: &[CamToolShape] = &[
+        CamToolShape::FlatEndMill,
+        CamToolShape::BallEndMill,
+        CamToolShape::BullNose,
+        CamToolShape::VBit,
+        CamToolShape::Drill,
+        CamToolShape::Laser,
+        CamToolShape::Plasma,
+        CamToolShape::Waterjet,
+    ];
+
+    /// A laser, plasma or waterjet cutter rather than a milling tool.
+    pub fn cuts_sheet(self) -> bool {
+        matches!(self, CamToolShape::Laser | CamToolShape::Plasma | CamToolShape::Waterjet)
+    }
 
     pub fn id(self) -> &'static str {
         match self {
@@ -846,6 +871,9 @@ impl CamToolShape {
             CamToolShape::BullNose => "bull_nose",
             CamToolShape::VBit => "v_bit",
             CamToolShape::Drill => "drill",
+            CamToolShape::Laser => "laser",
+            CamToolShape::Plasma => "plasma",
+            CamToolShape::Waterjet => "waterjet",
         }
     }
 
@@ -861,6 +889,9 @@ impl CamToolShape {
             CamToolShape::BullNose => "Bull nose end mill",
             CamToolShape::VBit => "Chamfer / V-bit",
             CamToolShape::Drill => "Drill",
+            CamToolShape::Laser => "Laser cutter",
+            CamToolShape::Plasma => "Plasma cutter",
+            CamToolShape::Waterjet => "Waterjet cutter",
         }
     }
 }
@@ -908,7 +939,13 @@ impl CamTool {
             CamToolShape::BullNose => "bull nose end mill",
             CamToolShape::VBit => "V-bit",
             CamToolShape::Drill => "drill",
+            CamToolShape::Laser => "laser",
+            CamToolShape::Plasma => "plasma",
+            CamToolShape::Waterjet => "waterjet",
         };
+        if self.shape.cuts_sheet() {
+            return format!("{} mm kerf {what}", trim(self.diameter));
+        }
         format!("Ø{} mm {what}", trim(self.diameter))
     }
 
@@ -952,6 +989,8 @@ impl CamTool {
                 ToolShape::VBit { angle: self.extra.tip_angle.unwrap_or(90.0), tip_diameter: self.extra.tip_diameter.unwrap_or(0.0) }
             }
             CamToolShape::Drill => ToolShape::Drill { point_angle: self.extra.tip_angle.unwrap_or(118.0) },
+            // A cutter never runs a milling operation: drawn as a flat end the kerf wide.
+            CamToolShape::Laser | CamToolShape::Plasma | CamToolShape::Waterjet => ToolShape::FlatEndMill,
         };
         solidcraft_cam::Tool {
             number: self.number,
@@ -1236,6 +1275,22 @@ pub enum CamOperationKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         depth: Option<f64>,
     },
+    /// Fabrication's 2D Profile: closed outlines cut through by a laser, plasma or waterjet cutter
+    /// (the operation's tool), outer outlines outside and holes inside (`crate::cam_cutting`).
+    ProfileCut {
+        geometry: CamProfiles,
+        /// Where the kerf is compensated: in the program, in the control (G41), both, or off.
+        #[serde(default)]
+        compensation: solidcraft_cam::cutting::Compensation,
+        lead_in: solidcraft_cam::cutting::CutLead,
+        lead_out: solidcraft_cam::cutting::CutLead,
+        /// The least distance from a pierce to its outline (mm).
+        #[serde(default, skip_serializing_if = "is_zero")]
+        pierce_clearance: f64,
+        /// Holes cut slower.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        small_holes: Option<solidcraft_cam::cutting::SmallHoles>,
+    },
 }
 
 /// The ways a 3D operation runs over the bodies' surfaces.
@@ -1373,6 +1428,7 @@ impl CamOperationKind {
             CamOperationKind::Trace { .. } => "trace",
             CamOperationKind::Chamfer { .. } => "chamfer",
             CamOperationKind::Surface3d { .. } => "surface3d",
+            CamOperationKind::ProfileCut { .. } => "profile_cut",
         }
     }
 
@@ -1384,7 +1440,8 @@ impl CamOperationKind {
             | CamOperationKind::Adaptive { geometry, .. }
             | CamOperationKind::Slot { geometry, .. }
             | CamOperationKind::Trace { geometry, .. }
-            | CamOperationKind::Chamfer { geometry, .. } => Some(geometry),
+            | CamOperationKind::Chamfer { geometry, .. }
+            | CamOperationKind::ProfileCut { geometry, .. } => Some(geometry),
             CamOperationKind::Face { stock_contours, .. } => stock_contours.as_ref(),
             _ => None,
         }
@@ -1397,7 +1454,8 @@ impl CamOperationKind {
             | CamOperationKind::Adaptive { geometry, .. }
             | CamOperationKind::Slot { geometry, .. }
             | CamOperationKind::Trace { geometry, .. }
-            | CamOperationKind::Chamfer { geometry, .. } => Some(geometry),
+            | CamOperationKind::Chamfer { geometry, .. }
+            | CamOperationKind::ProfileCut { geometry, .. } => Some(geometry),
             // A face's stock contours, made when first picked.
             CamOperationKind::Face { stock_contours, .. } => {
                 Some(stock_contours.get_or_insert_with(|| CamProfiles { sketch: 0, profiles: all_profiles(), chains: Vec::new() }))
@@ -1439,7 +1497,10 @@ impl CamOperationKind {
             | CamOperationKind::Thread { depth, .. }
             | CamOperationKind::Slot { depth, .. }
             | CamOperationKind::Trace { depth, .. } => Some(depth),
-            CamOperationKind::Face { .. } | CamOperationKind::Chamfer { .. } | CamOperationKind::Surface3d { .. } => None,
+            CamOperationKind::Face { .. }
+            | CamOperationKind::Chamfer { .. }
+            | CamOperationKind::Surface3d { .. }
+            | CamOperationKind::ProfileCut { .. } => None,
         }
     }
 }

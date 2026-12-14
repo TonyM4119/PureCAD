@@ -8,6 +8,8 @@
 //! cut, the one whose pierce is nearest where the head is goes next, which
 //! keeps the travel between cuts short.
 
+use cavalier_contours::polyline::PlineSource;
+
 use crate::geom::Contour;
 use crate::ops::path::dist2;
 
@@ -18,12 +20,18 @@ pub fn cut_order(loops: &[(&Contour, [f64; 2], [f64; 2])], start: [f64; 2]) -> V
     let n = loops.len();
     // inside[i]: the outlines lying inside outline i.
     let areas: Vec<f64> = loops.iter().map(|(c, _, _)| c.area().abs()).collect();
+    // Each outline's box: one can only lie inside another whose box holds its box.
+    let boxes: Vec<Option<[f64; 4]>> = loops.iter().map(|(c, _, _)| c.to_pline().extents().map(|e| [e.min_x, e.min_y, e.max_x, e.max_y])).collect();
+    let holds = |i: usize, j: usize| match (boxes[i], boxes[j]) {
+        (Some(a), Some(b)) => a[0] <= b[0] + 1e-9 && a[1] <= b[1] + 1e-9 && a[2] >= b[2] - 1e-9 && a[3] >= b[3] - 1e-9,
+        _ => false,
+    };
     let mut waiting = vec![0usize; n];
     let mut outer_of: Vec<Vec<usize>> = vec![Vec::new(); n];
     for (j, (cj, _, _)) in loops.iter().enumerate() {
         let Some(p) = cj.vertices.first().map(|v| v.pos()) else { continue };
         for (i, (ci, _, _)) in loops.iter().enumerate() {
-            if i != j && areas[j] < areas[i] && ci.contains(p) {
+            if i != j && areas[j] < areas[i] && holds(i, j) && ci.contains(p) {
                 // j must be cut before i.
                 waiting[i] += 1;
                 outer_of[j].push(i);

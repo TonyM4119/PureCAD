@@ -90,6 +90,7 @@ pub mod dialogs_cell_grid;
 pub mod dialogs_combine;
 pub mod dialogs_constrain;
 pub mod dialogs_coupling;
+pub mod dialogs_cutting;
 pub mod dialogs_dogbone;
 pub mod dialogs_end_cap;
 pub mod dialogs_end_plate;

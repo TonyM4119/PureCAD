@@ -1537,6 +1537,7 @@ fn default_name(kind: &CamOperationKind) -> &'static str {
         CamOperationKind::Trace { .. } => "Trace",
         CamOperationKind::Chamfer { .. } => "2D Chamfer",
         CamOperationKind::Surface3d { method, .. } => method.label(),
+        CamOperationKind::ProfileCut { .. } => "2D Profile",
     }
 }
 
@@ -2395,7 +2396,7 @@ fn height(cmd: &str, what: &str, h: &HeightParams) -> Result<Option<Height>> {
 }
 
 /// The profiles `indices` (none: all) of `sketch`, kept by their curves so they follow the sketch.
-fn profiles_of(s: &Session, cmd: &str, sketch: u64, indices: Option<&[usize]>, axis: [f64; 3]) -> Result<CamProfiles> {
+pub(super) fn profiles_of(s: &Session, cmd: &str, sketch: u64, indices: Option<&[usize]>, axis: [f64; 3]) -> Result<CamProfiles> {
     if sketch == 0 {
         return Ok(CamProfiles { sketch: 0, profiles: ProfileSel::All, chains: Vec::new() });
     }
@@ -2418,7 +2419,7 @@ fn profiles_of(s: &Session, cmd: &str, sketch: u64, indices: Option<&[usize]>, a
 const MAX_CHAINS: usize = 500;
 
 /// The chains as given, their picks kept as references that follow the model.
-fn chains_of(s: &Session, cmd: &str, given: &[crate::schema::cam::ChainParams]) -> Result<Vec<CamChain>> {
+pub(super) fn chains_of(s: &Session, cmd: &str, given: &[crate::schema::cam::ChainParams]) -> Result<Vec<CamChain>> {
     if given.len() > MAX_CHAINS {
         return Err(bad(cmd, "too many chains"));
     }
@@ -2681,10 +2682,14 @@ fn turned_box(axes: &[[f64; 3]; 3], min: [f64; 3], max: [f64; 3]) -> ([f64; 3], 
 }
 
 pub(crate) fn frame(s: &Session, cmd: &str, setup: &CamSetup) -> Result<Frame> {
+    // Fabrication: a cutting setup on an Arrange's sheet (`cam_cutting`).
+    if setup.cutting.as_ref().is_some_and(|c| c.arrange != 0) {
+        return super::cam_cutting::sheet_frame(s, cmd, setup);
+    }
     frame_at(s, cmd, setup, 0)
 }
 
-fn frame_at(s: &Session, cmd: &str, setup: &CamSetup, depth: usize) -> Result<Frame> {
+pub(super) fn frame_at(s: &Session, cmd: &str, setup: &CamSetup, depth: usize) -> Result<Frame> {
     if depth > MAX_SETUPS {
         return Err(bad(cmd, "the setups' stock comes from each other in a loop"));
     }
@@ -3018,7 +3023,7 @@ fn work_axes(s: &Session, cmd: &str, setup: &CamSetup) -> Result<([[f64; 3]; 3],
 
 /// The regions of `geometry`, in the setup's work coordinates (X and Y): the sketch's profiles,
 /// then the closed outlines picked on the model, grouped into regions with their islands.
-fn regions(s: &Session, cmd: &str, frame: &Frame, geometry: &CamProfiles, tolerance: f64) -> Result<Vec<cam::Region>> {
+pub(super) fn regions(s: &Session, cmd: &str, frame: &Frame, geometry: &CamProfiles, tolerance: f64) -> Result<Vec<cam::Region>> {
     let mut out = sketch_regions(s, cmd, frame, geometry, tolerance)?;
     let mut loops = Vec::new();
     for chain in &geometry.chains {
@@ -3333,6 +3338,8 @@ pub(crate) fn resolve_heights(
     let by_depth_of = |top_z: f64| -> f64 {
         match &op.kind {
             CamOperationKind::Face { depth, .. } => depth.map_or(frame.model.1[2], |d| stock_top - d),
+            // A cut through the sheet: its bottom.
+            CamOperationKind::ProfileCut { .. } => frame.stock.0[2],
             // A chamfer goes as deep below its top as its width and the tool's cone take the tip.
             CamOperationKind::Chamfer { .. } => top_z - chamfer_depth(op),
             CamOperationKind::Contour { depth, .. }
@@ -3733,6 +3740,10 @@ fn post_over(cmd: &str, what: &str, base: &cam::PostSettings, over: &Value) -> R
 }
 
 pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, op: &CamOperation) -> Result<cam::Toolpath> {
+    // Fabrication: laser, plasma and waterjet cuts (`cam_cutting`).
+    if matches!(op.kind, CamOperationKind::ProfileCut { .. }) {
+        return super::cam_cutting::toolpath(s, cmd, setup, frame, op);
+    }
     let tool = op.tool.as_cam();
     let cutting = op.tool.cutting();
     let (heights, top, bottom, feed) = resolve_heights(s, cmd, setup, frame, op)?;
@@ -3769,6 +3780,8 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
     };
     let fail = |e: cam::CamError| bad(cmd, format!("{}: {e}", op.name));
     let path = match &op.kind {
+        // Made by `cam_cutting` (see the top of this function).
+        CamOperationKind::ProfileCut { .. } => super::cam_cutting::toolpath(s, cmd, setup, frame, op),
         CamOperationKind::Face { stepover, stock_contours, .. } => {
             let (min, max) = frame.stock;
             // Only where the stock contours are, when any are picked.
@@ -4366,6 +4379,8 @@ fn simulate(s: &mut Session, p: &Value) -> Result<Value> {
                     "id": op.id, "name": op.name, "ok": true, "tool": op.tool.as_cam(), "moves": path.moves, "times": times,
                     // The holder, `stick_out` above the tip, for Simulate's collisions.
                     "holder": op.tool.extra.holder.as_ref().map(|h| json!({ "diameter": h.diameter, "length": h.length, "stick_out": op.tool.stick_out() })),
+                    // Fabrication: a cutter's kerf, drawn on the sheet in place of a cutter.
+                    "kerf": op.tool.as_cutting().map(|t| t.kerf),
                 }));
             }
             Err(e) => ops.push(json!({ "id": op.id, "name": op.name, "ok": false, "error": e.to_string() })),
@@ -4725,6 +4740,10 @@ fn post(s: &mut Session, p: &Value) -> Result<Value> {
     let r: PostParams = crate::schema::read(CMD, p)?;
     let id = setup_id(s, CMD, r.setup)?;
     let setup = s.doc.cam.setup(id).cloned().ok_or_else(|| bad(CMD, format!("no setup {id}")))?;
+    // Fabrication: a cutting setup has its own posts (`cam_cutting`).
+    if setup.cutting.is_some() {
+        return super::cam_cutting::post(s, CMD, &setup, &r);
+    }
     let dialect_id = r.dialect.clone().unwrap_or_else(|| setup.dialect.clone());
     let dialect = cam::dialect(&dialect_id).ok_or_else(|| bad(CMD, format!("`dialect` must be one of {}", dialect_ids().join(", "))))?;
     let frame = frame(s, CMD, &setup)?;

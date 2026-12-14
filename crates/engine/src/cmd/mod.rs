@@ -41,6 +41,7 @@ pub(crate) mod browser;
 pub use browser::camera_of as named_view_camera;
 mod cam;
 mod cam_chains;
+mod cam_cutting;
 mod cam_surface;
 mod cam_ui;
 mod cell_grid;
@@ -1008,6 +1009,7 @@ fn gather_command_specs() -> Vec<&'static CommandSpec> {
     v.extend(render_ui::COMMANDS.iter());
     v.extend(cam::COMMANDS.iter());
     v.extend(cam_ui::COMMANDS.iter());
+    v.extend(cam_cutting::COMMANDS.iter());
     v
 }
 
