@@ -197,6 +197,16 @@ fn the_profiles_of_the_tools() {
     let v = Cutter::of(&t);
     assert_eq!(v.height(1.0), 0.0);
     assert!((v.height(2.0) - 1.0 / 30.0_f64.to_radians().tan()).abs() < 1e-12);
+    // A tapered mill with a ball tip of radius 5 (PureCAD): the ball to
+    // 5 cos 10 from the axis, then the sides 10 degrees from the axis, as wide
+    // as they are at the top of the 30 mm flutes.
+    t.shape = ToolShape::Tapered { taper_angle: 10.0, corner_radius: 5.0 };
+    let tapered = Cutter::of(&t);
+    let a = 10f64.to_radians();
+    let (d1, h1) = (5.0 * a.cos(), 5.0 * (1.0 - a.sin()));
+    assert!((tapered.height(3.0) - (5.0 - 4.0)).abs() < 1e-12, "on the ball");
+    assert!((tapered.height(6.0) - (h1 + (6.0 - d1) / a.tan())).abs() < 1e-12, "on the side");
+    assert!((tapered.radius - (d1 + (t.flute_length - h1) * a.tan())).abs() < 1e-12);
     // Beyond the radius: the radius's.
     assert_eq!(Cutter::of(&Tool::flat_end_mill(1, 6.0)).height(9.0), 0.0);
 }

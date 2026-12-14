@@ -40,6 +40,7 @@ mod bom;
 pub(crate) mod browser;
 pub use browser::camera_of as named_view_camera;
 mod cam;
+mod cam_3d;
 mod cam_chains;
 mod cam_surface;
 mod cam_ui;
@@ -1007,6 +1008,7 @@ fn gather_command_specs() -> Vec<&'static CommandSpec> {
     v.extend(render::COMMANDS.iter());
     v.extend(render_ui::COMMANDS.iter());
     v.extend(cam::COMMANDS.iter());
+    v.extend(cam_3d::COMMANDS.iter());
     v.extend(cam_ui::COMMANDS.iter());
     v
 }

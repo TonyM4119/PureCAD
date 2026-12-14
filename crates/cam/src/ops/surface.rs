@@ -40,10 +40,22 @@ use crate::toolpath::P3;
 
 /// The end of a milling cutter: a cylinder of `radius` whose bottom edge
 /// is rounded by `corner` (0 for a flat end mill, the radius for a ball).
+///
+/// A tapered mill (PureCAD) has the same end, `radius` across at the tip,
+/// but its sides lean out by `taper` (degrees from its axis) from where the
+/// corner's round meets them, up to `length` above the tip; its corner
+/// round turns through 90 degrees less the taper.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SurfaceCutter {
     pub radius: f64,
     pub corner: f64,
+    /// The sides' lean (degrees from the axis); 0: a cylinder.
+    #[serde(default)]
+    pub taper: f64,
+    /// How far above the tip the tapered sides cut (mm); with no taper the
+    /// cylinder's height does not matter.
+    #[serde(default)]
+    pub length: f64,
 }
 
 /// How far beyond the radius a point still counts as on the rim (mm).
@@ -51,15 +63,22 @@ const RIM: f64 = 1e-9;
 
 impl SurfaceCutter {
     pub fn flat(radius: f64) -> SurfaceCutter {
-        SurfaceCutter { radius, corner: 0.0 }
+        SurfaceCutter { radius, corner: 0.0, taper: 0.0, length: 0.0 }
     }
 
     pub fn ball(radius: f64) -> SurfaceCutter {
-        SurfaceCutter { radius, corner: radius }
+        SurfaceCutter { radius, corner: radius, taper: 0.0, length: 0.0 }
     }
 
     pub fn bull(radius: f64, corner: f64) -> SurfaceCutter {
-        SurfaceCutter { radius, corner }
+        SurfaceCutter { radius, corner, taper: 0.0, length: 0.0 }
+    }
+
+    /// A tapered mill: `radius` across at the tip, its corner rounded by
+    /// `corner` (as much as the radius: a ball tip), its sides leaning out
+    /// by `taper` degrees up to `length` above the tip.
+    pub fn tapered(radius: f64, corner: f64, taper: f64, length: f64) -> SurfaceCutter {
+        SurfaceCutter { radius, corner, taper, length }
     }
 
     /// The cutter of a flat, ball or bull nose end mill.
@@ -69,7 +88,14 @@ impl SurfaceCutter {
             ToolShape::FlatEndMill => Ok(SurfaceCutter::flat(tool.radius())),
             ToolShape::BallEndMill => Ok(SurfaceCutter::ball(tool.radius())),
             ToolShape::BullNose { corner_radius } => Ok(SurfaceCutter::bull(tool.radius(), corner_radius)),
-            ToolShape::Drill { .. } | ToolShape::VBit { .. } => Err(CamError::new("The operation needs a flat, ball or bull nose end mill.")),
+            ToolShape::Tapered { taper_angle, corner_radius } => {
+                let c = SurfaceCutter::tapered(tool.radius(), corner_radius.min(tool.radius()), taper_angle, tool.flute_length);
+                c.validate()?;
+                Ok(c)
+            }
+            ToolShape::Drill { .. } | ToolShape::VBit { .. } => {
+                Err(CamError::new("The operation needs a flat, ball, bull nose or tapered end mill."))
+            }
         }
     }
 
@@ -78,7 +104,34 @@ impl SurfaceCutter {
     /// cutter's own tip `by` higher, `by` off the surface the grown one
     /// touches (the stock to leave).
     pub fn grown(&self, by: f64) -> SurfaceCutter {
-        SurfaceCutter { radius: self.radius + by, corner: self.corner + by }
+        SurfaceCutter { radius: self.radius + by, corner: self.corner + by, taper: self.taper, length: self.length + by }
+    }
+
+    /// Whether the sides lean out.
+    fn is_tapered(&self) -> bool {
+        self.taper > 1e-9
+    }
+
+    /// The taper's sine and cosine.
+    fn taper_sin_cos(&self) -> (f64, f64) {
+        if self.is_tapered() { self.taper.to_radians().sin_cos() } else { (0.0, 1.0) }
+    }
+
+    /// Where the corner's round meets the tapered sides: its distance from
+    /// the axis and its height above the tip.
+    fn shoulder(&self) -> (f64, f64) {
+        let (sin, cos) = self.taper_sin_cos();
+        (self.flat_radius() + self.corner * cos, self.corner * (1.0 - sin))
+    }
+
+    /// How far from the axis the cutter reaches: its radius, or a tapered
+    /// mill's width at the top of its cutting length.
+    pub fn reach(&self) -> f64 {
+        if !self.is_tapered() {
+            return self.radius;
+        }
+        let (d1, h1) = self.shoulder();
+        d1 + (self.length - h1).max(0.0) * self.taper.to_radians().tan()
     }
 
     /// The radius of the flat disc of the end.
@@ -87,26 +140,48 @@ impl SurfaceCutter {
     }
 
     fn is_ball(&self) -> bool {
-        self.corner >= self.radius - 1e-12
+        self.corner >= self.radius - 1e-12 && !self.is_tapered()
     }
 
     fn is_flat(&self) -> bool {
-        self.corner <= 1e-12
+        self.corner <= 1e-12 && !self.is_tapered()
     }
 
     /// How far above the tip the end is at `d` from the axis; none
     /// beyond the radius.
     pub fn height_at(&self, d: f64) -> Option<f64> {
-        if d.is_nan() || d > self.radius + RIM {
+        if d.is_nan() || d > self.reach() + RIM {
             return None;
         }
         let a = self.flat_radius();
         if d <= a {
             return Some(0.0);
         }
+        if self.is_tapered() {
+            let (d1, h1) = self.shoulder();
+            if d > d1 {
+                return Some(h1 + (d - d1) / self.taper.to_radians().tan());
+            }
+        }
         let r = self.corner;
         let e = (d - a).min(r);
         Some(r - (r * r - e * e).max(0.0).sqrt())
+    }
+
+    /// Where in XY the cutter, its axis at `xy`, touches a surface whose
+    /// normal there is `normal` (PureCAD's contact-point boundaries): out
+    /// from the axis, away from the way the normal leans, by the flat's
+    /// radius and as far round the corner as the normal turns (to the
+    /// shoulder of a tapered mill's side); on the axis under a level
+    /// surface.
+    pub fn contact_xy(&self, xy: [f64; 2], normal: [f64; 3]) -> [f64; 2] {
+        let lean = normal[0].hypot(normal[1]);
+        if !(lean > 1e-12) {
+            return xy;
+        }
+        let (_, cos) = self.taper_sin_cos();
+        let out = self.flat_radius() + self.corner * lean.min(cos);
+        [xy[0] - normal[0] / lean * out, xy[1] - normal[1] / lean * out]
     }
 
     pub fn validate(&self) -> Result<(), CamError> {
@@ -115,6 +190,12 @@ impl SurfaceCutter {
         }
         if !(self.corner.is_finite() && self.corner >= 0.0 && self.corner <= self.radius + 1e-12) {
             return Err(CamError::new("The tool's corner radius must be within its radius."));
+        }
+        if !(self.taper.is_finite() && (0.0..=60.0).contains(&self.taper)) {
+            return Err(CamError::new("The tool's taper angle must be from 0 to 60 degrees."));
+        }
+        if self.is_tapered() && !(self.length.is_finite() && self.length > 0.0 && self.length <= 10_000.0) {
+            return Err(CamError::new("A tapered tool needs its flute length."));
         }
         Ok(())
     }
@@ -268,7 +349,7 @@ impl Surface {
     /// insides; none when nothing is under it.
     pub fn drop_cutter(&self, cutter: &SurfaceCutter, xy: [f64; 2]) -> Option<Contact> {
         let [x, y] = xy;
-        let rr = cutter.radius + RIM;
+        let rr = cutter.reach() + RIM;
         if x + rr < self.min[0] || x - rr > self.max[0] || y + rr < self.min[1] || y - rr > self.max[1] {
             return None;
         }
@@ -336,6 +417,11 @@ fn contact_normal(c: &SurfaceCutter, xy: [f64; 2], p: P3, d: f64, tip: f64) -> [
     }
     let ux = (p[0] - xy[0]) / d;
     let uy = (p[1] - xy[1]) / d;
+    // On a tapered mill's side: square to it.
+    if c.is_tapered() && d > c.shoulder().0 + 1e-12 {
+        let (sin, cos) = c.taper_sin_cos();
+        return [-cos * ux, -cos * uy, sin];
+    }
     if sharp {
         return [-ux, -uy, 0.0];
     }
@@ -360,6 +446,11 @@ fn vertex_contact(c: &SurfaceCutter, xy: [f64; 2], v: P3) -> Option<Contact> {
 fn facet_contact(c: &SurfaceCutter, xy: [f64; 2], f: &Facet) -> Option<Contact> {
     let n = f.n?;
     if n[2] < 1e-9 {
+        return None;
+    }
+    // A tapered mill's corner turns only as far as its sides: a plane
+    // steeper than that touches the side at the plane's edges, if at all.
+    if c.is_tapered() && n[2] < c.taper_sin_cos().0 - 1e-12 {
         return None;
     }
     let s = n[0].hypot(n[1]);
@@ -399,7 +490,7 @@ fn edge_contact(c: &SurfaceCutter, xy: [f64; 2], p0: P3, p1: P3) -> Option<Conta
     // Along the edge from p0 to the foot of the axis, and across to it.
     let s0 = ax * ux + ay * uy;
     let w = (ax * uy - ay * ux).abs();
-    let reach = c.radius + RIM;
+    let reach = c.reach() + RIM;
     if w > reach {
         return None;
     }
@@ -675,5 +766,57 @@ pub(crate) mod tests {
         t.shape = ToolShape::Drill { point_angle: 118.0 };
         assert!(SurfaceCutter::of_tool(&t).is_err());
         assert!(Surface::new(&TriMesh::default()).is_err());
+        // A tapered mill: its flute length is how high its sides cut.
+        t.shape = ToolShape::Tapered { taper_angle: 5.0, corner_radius: 3.0 };
+        assert_eq!(SurfaceCutter::of_tool(&t).unwrap(), SurfaceCutter::tapered(3.0, 3.0, 5.0, t.flute_length));
+        t.shape = ToolShape::Tapered { taper_angle: 75.0, corner_radius: 0.0 };
+        assert!(SurfaceCutter::of_tool(&t).is_err(), "too steep a taper");
+    }
+
+    /// A floor at Z 0 for X 0 to 20 and a block's top at Z 10 for X -20 to
+    /// 0, joined by a vertical wall at X 0; Y -20 to 20.
+    fn step() -> Surface {
+        let p = |x: f64, y: f64, z: f64| [x, y, z];
+        Surface::new(&mesh_of(&[
+            [p(0.0, -20.0, 0.0), p(20.0, -20.0, 0.0), p(20.0, 20.0, 0.0)],
+            [p(0.0, -20.0, 0.0), p(20.0, 20.0, 0.0), p(0.0, 20.0, 0.0)],
+            [p(0.0, -20.0, 0.0), p(0.0, 20.0, 0.0), p(0.0, 20.0, 10.0)],
+            [p(0.0, -20.0, 0.0), p(0.0, 20.0, 10.0), p(0.0, -20.0, 10.0)],
+            [p(-20.0, -20.0, 10.0), p(0.0, -20.0, 10.0), p(0.0, 20.0, 10.0)],
+            [p(-20.0, -20.0, 10.0), p(0.0, 20.0, 10.0), p(-20.0, 20.0, 10.0)],
+        ]))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_tapered_mill_rests_on_its_sides_and_its_tip_as_they_reach() {
+        let t = 10f64.to_radians();
+        // Flat tip of radius 1, sides leaning 10 degrees, 20 long: 2 mm from
+        // the wall its side meets the wall's top edge (Z 10), 1 mm beyond its
+        // tip's rim, so the tip stands 10 - 1 / tan 10 above the floor.
+        let c = SurfaceCutter::tapered(1.0, 0.0, 10.0, 20.0);
+        let surface = step();
+        let got = surface.drop_cutter(&c, [2.0, 0.0]).unwrap();
+        assert!((got.z - (10.0 - 1.0 / t.tan())).abs() < 1e-9, "{got:?}");
+        // The surface's normal there is square to the side.
+        assert!((got.slope() - 80.0).abs() < 1e-6, "{got:?}");
+        // A cylinder of the same tip comes down to the floor.
+        assert!(surface.drop_cutter(&SurfaceCutter::flat(1.0), [2.0, 0.0]).unwrap().z.abs() < 1e-12);
+        // Far enough out the side clears the edge: 1 + 10 tan 10 from the wall.
+        let clear = 1.0 + 10.0 * t.tan();
+        assert!(surface.drop_cutter(&c, [clear + 1e-6, 0.0]).unwrap().z.abs() < 1e-9);
+        // With a ball tip of radius 1 the round turns 80 degrees, to
+        // 1 + cos 10 - 1 = cos 10 from the axis at 1 - sin 10 above the tip.
+        let b = SurfaceCutter::tapered(1.0, 1.0, 10.0, 20.0);
+        let (d1, h1) = (t.cos(), 1.0 - t.sin());
+        let got = surface.drop_cutter(&b, [2.0, 0.0]).unwrap();
+        assert!((got.z - (10.0 - (h1 + (2.0 - d1) / t.tan()))).abs() < 1e-9, "{got:?}");
+        // On a plane gentler than its sides it rests as a ball does.
+        let (gx, gy) = (0.4, 0.1);
+        let plane = Surface::new(&plane(0.0, gx, gy, 40.0)).unwrap();
+        for xy in [[0.0, 0.0], [5.5, -3.0]] {
+            let want = plane.drop_cutter(&SurfaceCutter::ball(1.0), xy).unwrap().z;
+            assert!((plane.drop_cutter(&b, xy).unwrap().z - want).abs() < 1e-9);
+        }
     }
 }

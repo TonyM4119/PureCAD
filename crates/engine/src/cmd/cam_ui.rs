@@ -31,9 +31,7 @@ pub static COMMANDS: &[CommandSpec] = &[
     // 3D
     cam_planned!("cam.3d.roughing_3plus2", "3+2 Roughing").at(MILLING, "3D").icon("cam_3d_tilted"),
     cam_planned!("cam.3d.flat", "Flat").at(MILLING, "3D").icon("cam_flat"),
-    cam_planned!("cam.3d.scallop", "Scallop").at(MILLING, "3D").icon("cam_scallop"),
     cam_planned!("cam.3d.ramp", "Ramp").at(MILLING, "3D").icon("cam_ramp"),
-    cam_planned!("cam.3d.pencil", "Pencil").at(MILLING, "3D").icon("cam_pencil"),
     cam_planned!("cam.3d.morphed_spiral", "Morphed Spiral").at(MILLING, "3D").icon("cam_morphed_spiral"),
     cam_planned!("cam.3d.project", "Project").at(MILLING, "3D").icon("cam_project"),
     cam_planned!("cam.3d.blend", "Blend").at(MILLING, "3D").icon("cam_blend"),

@@ -851,6 +851,8 @@ mod tests {
             "cam.3d.horizontal",
             "cam.3d.spiral",
             "cam.3d.radial",
+            "cam.3d.scallop",
+            "cam.3d.pencil",
             "cam.pattern.new",
             "cam.manual_nc",
             "cam.generate",
@@ -870,5 +872,51 @@ mod tests {
             assert_eq!(crate::toolbar::coming_soon(&h.app, command), !WORKING.contains(&command.id), "{}", command.id);
         }
         assert_eq!(serde_json::to_value(&h.app.session.doc).unwrap(), before);
+    }
+    /// The 3D operations' Geometry tab (machining boundary, rest machining) and Passes rows reach
+    /// the command as its `surface3d` settings, and the operation keeps them (PureCAD's CAM phase
+    /// 2).
+    #[test]
+    fn a_3d_forms_boundary_rest_and_passes_reach_the_operation() {
+        use crate::dialogs::Kind;
+        use crate::dialogs_manufacture::{Cam, OpTab, commands, start};
+        use solidcraft_engine::doc::cam::CamOperationKind;
+        use solidcraft_engine::doc::cam_3d::{BoundaryMode, Containment, RestSource};
+        let mut h = Harness::new();
+        h.app.session.execute("solid.box", &serde_json::json!({"length": 40, "width": 30, "height": 10})).unwrap();
+        h.app.session.execute("cam.setup.new", &serde_json::json!({})).unwrap();
+        for id in ["cam.3d.scallop", "cam.3d.pencil", "cam.3d.steep_shallow", "cam.3d.radial"] {
+            let Some((Kind::Cam(Cam::Operation(mut f)), inputs)) = start(&h.app, id) else { panic!("{id} opens no form") };
+            // Fusion's tabs: Tool, Geometry, Heights, Passes, Linking.
+            assert_eq!(OpTab::of(f.op).len(), 5, "{id}");
+            f.surface.boundary = BoundaryMode::ALL.iter().position(|b| *b == BoundaryMode::Silhouette).unwrap();
+            f.surface.containment = Containment::ALL.iter().position(|c| *c == Containment::Inside).unwrap();
+            f.surface.rest = RestSource::ALL.iter().position(|r| *r == RestSource::PreviousOperations).unwrap();
+            f.surface.overlap = "1.5".into();
+            f.surface.stepovers = "2".into();
+            f.surface.end_angle = "90".into();
+            let cam = Cam::Operation(f);
+            let cmds = commands(&h.app, &cam, &inputs, &serde_json::Map::new()).unwrap();
+            let (cmd, args) = cmds.last().unwrap();
+            assert_eq!(cmd, id);
+            assert_eq!(args["surface3d"]["boundary"], "silhouette", "{args}");
+            assert_eq!(args["surface3d"]["containment"], "inside");
+            h.app.session.execute(cmd, args).unwrap();
+            let op = h.app.session.doc.cam.setups[0].operations.last().unwrap();
+            let CamOperationKind::Surface3d { options, .. } = &op.kind else { panic!("{id} made no 3D operation") };
+            assert_eq!(
+                (options.boundary, options.containment, options.rest),
+                (BoundaryMode::Silhouette, Containment::Inside, RestSource::PreviousOperations)
+            );
+            match id {
+                "cam.3d.pencil" => assert_eq!(options.stepovers, 2),
+                "cam.3d.steep_shallow" => assert_eq!(options.overlap, 1.5),
+                "cam.3d.radial" => assert_eq!(options.end_angle, Some(90.0)),
+                _ => {}
+            }
+            // Opened again, the form shows what was kept.
+            let again = crate::dialogs_cam_3d::fields(&h.app, Some(op));
+            assert_eq!(again.containment, 0);
+        }
     }
 }

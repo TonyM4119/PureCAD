@@ -28,7 +28,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::path::Area;
-use super::raster::{Point, Probe};
+use super::raster::{Point, Probe, contact_area};
 use super::scallop::{boundary_or_box, cut_run, dropped_along};
 use super::surface::{Surface, SurfaceCutter};
 use super::surface_grid::{DropGrid, distances, drop_at, level_chains};
@@ -66,6 +66,10 @@ pub struct PencilOp {
     pub cutting: Cutting,
     #[serde(default)]
     pub tolerance: Option<f64>,
+    /// Cut only where the tool touches the surface inside this region (a
+    /// contact-point boundary); everywhere when none.
+    #[serde(default)]
+    pub contact_boundary: Option<Region>,
 }
 
 /// The default bitangency angle (degrees).
@@ -225,6 +229,7 @@ pub fn pencil(op: &PencilOp, surface: &Surface, tool: &Tool) -> Result<Toolpath,
     let Some((min, max)) = area.bounds() else {
         return Err(CamError::new("The boundary is empty."));
     };
+    let contact = contact_area(&op.contact_boundary)?;
     let probe = Probe {
         surface,
         cutter: cutter.grown(op.stock_to_leave),
@@ -233,6 +238,7 @@ pub fn pencil(op: &PencilOp, surface: &Surface, tool: &Tool) -> Result<Toolpath,
         max_slope: None,
         tolerance,
         spacing: (cutter.radius / 4.0).clamp(1e-3, 1.0),
+        contact: contact.as_ref(),
     };
     let mut h = grid_step(cutter.radius, tolerance).min(cutter.radius / 4.0);
     if op.stepovers > 0 {
@@ -348,6 +354,7 @@ mod tests {
             direction: Direction::Climb,
             cutting: cutting(),
             tolerance: Some(0.01),
+            contact_boundary: None,
         }
     }
 

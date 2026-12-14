@@ -65,6 +65,7 @@ pub mod board_import;
 pub mod bom;
 pub mod browser;
 pub mod cam;
+pub mod cam_3d;
 pub mod canvas;
 pub mod cell_grid;
 pub mod clearance;

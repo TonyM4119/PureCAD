@@ -83,6 +83,7 @@ mod dialog_drag_undo;
 pub mod dialogs;
 pub mod dialogs_appearance;
 pub mod dialogs_assembly;
+pub mod dialogs_cam_3d;
 pub mod dialogs_cam_chains;
 pub mod dialogs_cam_items;
 pub mod dialogs_capture;

@@ -187,6 +187,7 @@ mod tests {
             stock_to_leave: 0.0,
             cutting: cutting(),
             tolerance: Some(0.01),
+            contact_boundary: None,
         };
         raster(&op, surface, tool).unwrap()
     }

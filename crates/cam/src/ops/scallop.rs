@@ -27,7 +27,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::path::{Area, region_distance};
-use super::raster::{Point, Probe};
+use super::raster::{Point, Probe, contact_area};
 use super::surface::{Surface, SurfaceCutter};
 use super::surface_grid::{DropGrid, distances, level_chains};
 use super::zlevel::{TOLERANCE, check_surface_op, grid_step, travel};
@@ -63,6 +63,10 @@ pub struct ScallopOp {
     /// How far the path may be from the exact one (mm); 0.01 when none.
     #[serde(default)]
     pub tolerance: Option<f64>,
+    /// Cut only where the tool touches the surface inside this region (a
+    /// contact-point boundary); everywhere when none.
+    #[serde(default)]
+    pub contact_boundary: Option<Region>,
 }
 
 /// The boundary given, or the box round the bodies.
@@ -116,6 +120,51 @@ pub(crate) fn cut_run(b: &mut PathBuilder, run: &[Point], heights: &Heights, cut
     }
 }
 
+/// Takes the nodes steeper than `max_slope` out of the grid's area, but for
+/// those within `overlap` (mm) of a node that is not; which were taken out.
+fn shallow_only(g: &mut DropGrid, max_slope: Option<f64>, overlap: f64) -> Vec<bool> {
+    let n = g.z.len();
+    let Some(limit) = max_slope else { return vec![false; n] };
+    let steep: Vec<bool> = g.contact.iter().map(|c| c.is_some_and(|c| c.slope() > limit + 1e-9)).collect();
+    let mut near = vec![false; n];
+    let mut front: Vec<usize> = Vec::new();
+    for k in 0..n {
+        if g.inside[k] && !steep[k] {
+            near[k] = true;
+            front.push(k);
+        }
+    }
+    // Grown a node at a time, as far as the overlap reaches.
+    let rings = if overlap > 0.0 { (overlap / g.grid.h).ceil().min(10_000.0) as usize } else { 0 };
+    let (nx, ny) = (g.grid.nx as i64, g.grid.ny as i64);
+    for _ in 0..rings {
+        let mut next = Vec::new();
+        for &k in &front {
+            let (i, j) = ((k as i64) % nx, (k as i64) / nx);
+            for (di, dj) in [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)] {
+                let (a, b) = (i + di, j + dj);
+                if a < 0 || b < 0 || a >= nx || b >= ny {
+                    continue;
+                }
+                let m = (b * nx + a) as usize;
+                if g.inside[m] && !near[m] {
+                    near[m] = true;
+                    next.push(m);
+                }
+            }
+        }
+        front = next;
+    }
+    let mut out = vec![false; n];
+    for k in 0..n {
+        if g.inside[k] && !near[k] {
+            g.inside[k] = false;
+            out[k] = true;
+        }
+    }
+    out
+}
+
 /// How far a node next to the boundary is from it along the surface: its
 /// distance in XY, longer by the surface's slope straight away from the
 /// boundary (the gradient of the tips' heights from the contact's normal).
@@ -139,6 +188,15 @@ fn seed_distance(boundary: &Region, g: &DropGrid, k: usize) -> f64 {
 
 /// The toolpath of a scallop finishing.
 pub fn scallop(op: &ScallopOp, surface: &Surface, tool: &Tool) -> Result<Toolpath, CamError> {
+    scallop_within(op, surface, tool, None, 0.0)
+}
+
+/// A scallop finishing of only the areas at most `max_slope` steep (steep
+/// and shallow's shallow passes), grown by `overlap` (mm) into the steeper
+/// ones: the passes start from the edge of that area as from a boundary
+/// (the distance from it taken as half a grid step at the nodes next to
+/// it).
+pub(crate) fn scallop_within(op: &ScallopOp, surface: &Surface, tool: &Tool, max_slope: Option<f64>, overlap: f64) -> Result<Toolpath, CamError> {
     let cutter = SurfaceCutter::of_tool(tool)?;
     op.cutting.validate().map_err(CamError::new)?;
     op.heights.validate(op.top)?;
@@ -156,6 +214,7 @@ pub fn scallop(op: &ScallopOp, surface: &Surface, tool: &Tool) -> Result<Toolpat
     let Some((min, max)) = area.bounds() else {
         return Err(CamError::new("The boundary is empty."));
     };
+    let contact = contact_area(&op.contact_boundary)?;
     let probe = Probe {
         surface,
         cutter: cutter.grown(op.stock_to_leave),
@@ -164,10 +223,12 @@ pub fn scallop(op: &ScallopOp, surface: &Surface, tool: &Tool) -> Result<Toolpat
         max_slope: None,
         tolerance,
         spacing: (cutter.radius / 4.0).clamp(1e-3, 1.0),
+        contact: contact.as_ref(),
     };
     // Nodes close enough that the levels fall a few cells apart.
     let h = (stepover / 3.0).min(grid_step(cutter.radius, tolerance)).max(1e-3);
-    let g = DropGrid::new(&probe, &area, min, max, h)?;
+    let mut g = DropGrid::new(&probe, &area, min, max, h)?;
+    let excluded = shallow_only(&mut g, max_slope, overlap);
     // The seeds: the nodes inside next to one outside, at their distance
     // from the boundary. Outside, the distance counts as negative, so the
     // first level lies on the boundary.
@@ -183,14 +244,22 @@ pub fn scallop(op: &ScallopOp, surface: &Surface, tool: &Tool) -> Result<Toolpat
                 let (a, b) = (i as i64 + di, j as i64 + dj);
                 a < 0 || b < 0 || a >= nx as i64 || b >= ny as i64 || !g.inside[g.index(a as usize, b as usize)]
             });
-            if edge {
+            let by_slope = [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)].iter().any(|&(di, dj)| {
+                let (a, b) = (i as i64 + di, j as i64 + dj);
+                a >= 0 && b >= 0 && a < nx as i64 && b < ny as i64 && excluded[g.index(a as usize, b as usize)]
+            });
+            if by_slope {
+                seeds.push((k, h / 2.0));
+            } else if edge {
                 seeds.push((k, seed_distance(&boundary, &g, k)));
             }
         }
     }
     let mut field = distances(&g, &seeds);
     for (k, d) in field.iter_mut().enumerate() {
-        if !g.inside[k] {
+        if excluded[k] {
+            *d = -h / 2.0;
+        } else if !g.inside[k] {
             let (i, j) = (k % nx, k / nx);
             *d = -region_distance(&boundary, g.grid.node(i, j));
         }
@@ -253,6 +322,7 @@ mod tests {
             direction: Direction::Climb,
             cutting: cutting(),
             tolerance: Some(0.01),
+            contact_boundary: None,
         }
     }
 

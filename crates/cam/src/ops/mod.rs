@@ -63,11 +63,13 @@ pub use trace::{SlotOp, TraceOp, TraceSide, slot, slot_center, trace};
 
 // Scallop and pencil finishing, rest machining and boundaries for the 3D
 // operations (PureCAD's CAM roadmap, phase 2: 3D finishing).
+pub mod boundary3d;
 pub mod pencil;
 pub mod rest3d;
 pub mod scallop;
 pub(crate) mod surface_grid;
 
+pub use boundary3d::{offset_region, silhouette};
 pub use pencil::{PencilOp, pencil};
 pub use rest3d::{left_by_tool, rest_only};
 pub use scallop::{ScallopOp, scallop};

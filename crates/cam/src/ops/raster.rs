@@ -64,6 +64,10 @@ pub struct RasterOp {
     /// (mm); 0.01 when none.
     #[serde(default)]
     pub tolerance: Option<f64>,
+    /// Cut only where the tool touches the surface inside this region (a
+    /// contact-point boundary, PureCAD); everywhere when none.
+    #[serde(default)]
+    pub contact_boundary: Option<Region>,
 }
 
 impl RasterOp {
@@ -91,6 +95,9 @@ pub(crate) struct Probe<'a> {
     pub(crate) max_slope: Option<f64>,
     pub(crate) tolerance: f64,
     pub(crate) spacing: f64,
+    /// Cut only where the tool touches the surface inside this area (a
+    /// contact-point boundary, PureCAD).
+    pub(crate) contact: Option<&'a Area>,
 }
 
 impl Probe<'_> {
@@ -101,11 +108,12 @@ impl Probe<'_> {
 
     fn point(&self, a: [f64; 2], d: [f64; 2], u: f64) -> Point {
         let xy = [a[0] + d[0] * u, a[1] + d[1] * u];
-        let (z, slope) = match self.surface.drop_cutter(&self.cutter, xy) {
-            Some(c) if c.z + self.lift > self.floor => (c.z + self.lift, c.slope()),
-            _ => (self.floor, 0.0),
+        let (z, slope, touch) = match self.surface.drop_cutter(&self.cutter, xy) {
+            Some(c) if c.z + self.lift > self.floor => (c.z + self.lift, c.slope(), self.cutter.contact_xy(xy, c.normal)),
+            _ => (self.floor, 0.0, xy),
         };
-        Point { u, xy, z, keep: self.max_slope.is_none_or(|m| slope <= m + 1e-9) }
+        let inside = self.contact.is_none_or(|area| area.contains(touch));
+        Point { u, xy, z, keep: inside && self.max_slope.is_none_or(|m| slope <= m + 1e-9) }
     }
 
     /// The points of the line from `a` to `b` (see the module
@@ -142,6 +150,17 @@ impl Probe<'_> {
 impl Point {
     fn with_u(self, u: f64) -> Point {
         Point { u, ..self }
+    }
+}
+
+/// The area of a contact-point boundary, checked.
+pub(crate) fn contact_area(boundary: &Option<Region>) -> Result<Option<Area>, CamError> {
+    match boundary {
+        Some(region) => {
+            region.validate().map_err(CamError::new)?;
+            Ok(Some(Area::of_region(region)))
+        }
+        None => Ok(None),
     }
 }
 
@@ -187,6 +206,34 @@ fn stretches(polygons: &[Vec<[f64; 2]>], v: f64) -> Vec<(f64, f64)> {
 
 /// The toolpath of a raster finishing.
 pub fn raster(op: &RasterOp, surface: &Surface, tool: &Tool) -> Result<Toolpath, CamError> {
+    raster_with(op, surface, tool, 0.0)
+}
+
+/// Marks the points within `overlap` along the profile of a point that is
+/// cut as cut too (steep and shallow's overlap, PureCAD).
+pub(crate) fn widen(points: &mut [Point], overlap: f64) {
+    if !(overlap > 0.0) {
+        return;
+    }
+    let kept: Vec<f64> = points.iter().filter(|p| p.keep).map(|p| p.u).collect();
+    if kept.is_empty() {
+        return;
+    }
+    let mut k = 0;
+    for p in points.iter_mut() {
+        while k + 1 < kept.len() && kept[k + 1] <= p.u {
+            k += 1;
+        }
+        let near = (p.u - kept[k]).abs().min(kept.get(k + 1).map_or(f64::INFINITY, |&u| (u - p.u).abs()));
+        if near <= overlap + 1e-9 {
+            p.keep = true;
+        }
+    }
+}
+
+/// A raster finishing whose stretches cut run on `overlap` (mm) past where
+/// the surface turns too steep.
+pub(crate) fn raster_with(op: &RasterOp, surface: &Surface, tool: &Tool, overlap: f64) -> Result<Toolpath, CamError> {
     let cutter = SurfaceCutter::of_tool(tool)?;
     op.cutting.validate().map_err(CamError::new)?;
     op.heights.validate(op.top)?;
@@ -227,6 +274,7 @@ pub fn raster(op: &RasterOp, surface: &Surface, tool: &Tool) -> Result<Toolpath,
         return Err(CamError::new("The boundary is too wide for the stepover."));
     }
     let passes = passes as usize;
+    let contact = contact_area(&op.contact_boundary)?;
     let probe = Probe {
         surface,
         cutter: cutter.grown(op.stock_to_leave),
@@ -235,6 +283,7 @@ pub fn raster(op: &RasterOp, surface: &Surface, tool: &Tool) -> Result<Toolpath,
         max_slope: op.max_slope,
         tolerance,
         spacing: (cutter.radius / 4.0).clamp(1e-3, 1.0),
+        contact: contact.as_ref(),
     };
     let feed = op.cutting.feed;
     let mut b = PathBuilder::new();
@@ -251,7 +300,8 @@ pub fn raster(op: &RasterOp, surface: &Surface, tool: &Tool) -> Result<Toolpath,
         let mut first_in_pass = true;
         for (t0, t1) in pieces {
             let (from, to) = if forward { (t0, t1) } else { (t1, t0) };
-            let points = probe.profile(to_xy(from, v), to_xy(to, v));
+            let mut points = probe.profile(to_xy(from, v), to_xy(to, v));
+            widen(&mut points, overlap);
             for run in runs(&points, tolerance) {
                 let start = run[0];
                 // Joined to the last pass's end along the surface, or up
@@ -385,6 +435,7 @@ pub(crate) mod tests {
             stock_to_leave: 0.0,
             cutting: cutting(),
             tolerance: Some(1e-7),
+            contact_boundary: None,
         };
         let path = raster(&op, &surface, &ball(1, 2.0 * r)).unwrap();
         let below = height_at(&path, 0.0, -p / 2.0);
@@ -436,6 +487,7 @@ pub(crate) mod tests {
             stock_to_leave: 0.5,
             cutting: cutting(),
             tolerance: None,
+            contact_boundary: None,
         };
         let path = raster(&op, &surface, &ball(1, 2.0 * r)).unwrap();
         let mut nearest = f64::INFINITY;
@@ -475,6 +527,7 @@ pub(crate) mod tests {
             stock_to_leave: 0.0,
             cutting: cutting(),
             tolerance: None,
+            contact_boundary: None,
         };
         // The sphere's top is at the retract height.
         let e = raster(&op, &surface, &ball(1, 4.0)).unwrap_err();

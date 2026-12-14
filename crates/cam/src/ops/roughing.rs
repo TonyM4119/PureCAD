@@ -33,6 +33,11 @@
 //! - **Boundary:** where the tool's center goes, the stock's outline
 //!   usually; the box round the bodies grown by the tool's radius when
 //!   none is given.
+//! - **Ball and tapered mills** (PureCAD): the tool itself grown by the
+//!   stock to leave is dropped, its tip raised by it, rather than a
+//!   cylinder (a tapered mill's sides are wider than its tip, and a ball
+//!   reaches into hollows a cylinder cannot); the levels' floors are then
+//!   where the tip goes, rounded as the tool is.
 
 use cavalier_contours::polyline::{PlineSource, Polyline};
 use cavalier_contours::shape_algorithms::{Shape, ShapeOffsetOptions};
@@ -82,7 +87,7 @@ pub struct Roughing3dOp {
 
 /// A closed outline through the points of `indices`, those closer than
 /// 0.01 µm to the one before left out; none without area.
-fn outline(points: &[[f64; 2]], indices: &[usize]) -> Option<Contour> {
+pub(crate) fn outline(points: &[[f64; 2]], indices: &[usize]) -> Option<Contour> {
     let mut vertices: Vec<Vertex> = Vec::new();
     for &i in indices {
         let p = points[i];
@@ -118,7 +123,7 @@ fn cleaned(p: &Polyline<f64>) -> Option<Contour> {
 
 /// The regions of a shape: each outer outline with the holes inside it
 /// (in the smallest outer one that holds them).
-fn regions_of(shape: &Shape<f64>) -> Vec<Region> {
+pub(crate) fn regions_of(shape: &Shape<f64>) -> Vec<Region> {
     let outers: Vec<Contour> = shape.ccw_plines.iter().filter_map(|p| cleaned(&p.polyline)).collect();
     let mut regions: Vec<Region> = outers.iter().map(|c| Region::new(c.clone(), Vec::new())).collect();
     for hole in shape.cw_plines.iter().filter_map(|p| cleaned(&p.polyline)) {
@@ -198,7 +203,15 @@ fn along_boundary(points: &[[f64; 2]], outlines: &[Vec<Segment>], free: &dyn Fn(
 
 /// The toolpath of a 3D roughing.
 pub fn roughing(op: &Roughing3dOp, surface: &Surface, tool: &Tool) -> Result<Toolpath, CamError> {
-    check_mill(tool, &op.cutting, &op.depths)?;
+    // A ball or a tapered mill: its own shape (see the module
+    // documentation); the rest of what a milling operation checks.
+    let shaped = !tool.shape.flat_bottom() && SurfaceCutter::of_tool(tool).is_ok();
+    if shaped {
+        let flat = Tool { shape: crate::tool::ToolShape::FlatEndMill, ..tool.clone() };
+        check_mill(&flat, &op.cutting, &op.depths)?;
+    } else {
+        check_mill(tool, &op.cutting, &op.depths)?;
+    }
     op.heights.validate(op.depths.top)?;
     op.entry.validate()?;
     if let Some(a) = &op.adaptive {
@@ -207,7 +220,9 @@ pub fn roughing(op: &Roughing3dOp, surface: &Surface, tool: &Tool) -> Result<Too
     let tolerance = op.tolerance.unwrap_or(TOLERANCE);
     let lift = op.stock_to_leave;
     check_surface_op(surface, tolerance, lift, op.heights.retract)?;
-    let envelope = SurfaceCutter::flat(tool.radius() + lift);
+    // Each level is a pocket at one height: the tool's radius is what it needs of the tool.
+    let level_tool = if shaped { Tool { shape: crate::tool::ToolShape::FlatEndMill, ..tool.clone() } } else { tool.clone() };
+    let envelope = if shaped { SurfaceCutter::of_tool(tool)?.grown(lift) } else { SurfaceCutter::flat(tool.radius() + lift) };
     let (smin, smax) = surface.bounds();
     let boundary = match &op.boundary {
         Some(region) => {
@@ -289,7 +304,7 @@ pub fn roughing(op: &Roughing3dOp, surface: &Surface, tool: &Tool) -> Result<Too
                 adaptive: op.adaptive,
             };
             let room = Room { region: &region, clear: margin };
-            path.moves.extend(pocket_in(&level, tool, room)?.moves);
+            path.moves.extend(pocket_in(&level, &level_tool, room)?.moves);
         }
         above = z;
     }
@@ -430,8 +445,43 @@ mod tests {
         // The block fills the boundary: nothing to clear.
         let e = roughing(&op, &surface, &tool).unwrap_err();
         assert!(e.message.contains("nothing to clear"), "{e}");
-        tool.shape = crate::tool::ToolShape::BallEndMill;
+        // A drill does not rough (a ball and a tapered mill do, PureCAD).
+        tool.shape = crate::tool::ToolShape::Drill { point_angle: 118.0 };
         assert!(roughing(&op, &surface, &tool).is_err());
+    }
+
+    #[test]
+    fn a_ball_roughs_a_hemisphere_keeping_the_stock_to_leave() {
+        // A dome of radius 10 on Z -10 (rising to 0), roughed with a 6 mm ball
+        // leaving 0.5: every point of the path keeps the ball's center at least
+        // 3 + 0.5 from the dome's center, less the facets' sag.
+        let phis: Vec<f64> = (0..=10).map(|i| std::f64::consts::FRAC_PI_2 * i as f64 / 10.0).collect();
+        let dome = crate::ops::raster::tests::hemisphere([0.0, 0.0, -10.0], 10.0, &phis, 48);
+        let surface = Surface::new(&dome).unwrap();
+        let mut tool = Tool::flat_end_mill(1, 6.0);
+        tool.shape = crate::tool::ToolShape::BallEndMill;
+        let op = Roughing3dOp {
+            boundary: Some(Region::new(Contour::rectangle([-16.0, -16.0], [16.0, 16.0]), Vec::new())),
+            stepover: None,
+            direction: Direction::Climb,
+            depths: Depths { top: 0.0, bottom: -10.0, step_down: 2.0 },
+            heights: Heights { clearance: 10.0, retract: 2.0 },
+            stock_to_leave: 0.5,
+            cutting: Cutting { spindle_rpm: 18000.0, feed: 1200.0, plunge_feed: 300.0 },
+            entry: Entry::Plunge,
+            adaptive: None,
+            tolerance: Some(0.02),
+        };
+        let path = roughing(&op, &surface, &tool).unwrap();
+        let points = cut_points(&path);
+        assert!(!points.is_empty());
+        for p in &points {
+            let center = [p[0], p[1], p[2] + 3.0];
+            let d = (center[0].powi(2) + center[1].powi(2) + (center[2] + 10.0).powi(2)).sqrt();
+            // The facets (0.157 by at most 0.131 rad) are inside the sphere by
+            // at most 10 (1 - cos 0.103) = 0.053.
+            assert!(d >= 10.0 + 3.0 + 0.5 - 0.06, "{p:?} is {d} from the dome's center");
+        }
     }
 
     /// A roughing inside `boundary` from 0 down to `bottom` in
