@@ -7365,6 +7365,10 @@ fn legacy_flipped_point_onto_a_plane() -> Session {
         align.as_object_mut().unwrap().remove(k);
     }
     let main: Vec<String> = solidcraft_doc::format::pending_names().into_iter().filter(|n| n != "align-flip-against-plane-or-frame").collect();
+    // PureCAD: written at format 90, the number this change was folded into, as a build that had
+    // it pending wrote. With PureCAD's own changes still pending this build writes 91, where every
+    // change of 90 counts as applied, so the file would not be the older one this test wants.
+    saved["format"] = json!(solidcraft_doc::format::format_string(90));
     saved["format_pending"] = json!(main);
     reopen(&saved.to_string())
 }
