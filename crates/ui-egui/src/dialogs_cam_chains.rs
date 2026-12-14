@@ -524,7 +524,9 @@ mod tests {
         let mut input = SelInput::new("ui.cam.geometry", crate::selection::PROFILES, true);
         let ctx = egui::Context::default();
         for _ in 0..3 {
-            let _ = ctx.run_ui(Default::default(), |ui| chain_window(&h.app, ui.ctx(), &mut c, &mut input, true, None));
+            let mut out = ctx.run_ui(Default::default(), |ui| chain_window(&h.app, ui.ctx(), &mut c, &mut input, true, None));
+            // No painter takes the frame's textures here.
+            out.textures_delta.clear();
         }
         assert!(c.editing.is_some());
         assert_eq!(c.list.len(), 1);
