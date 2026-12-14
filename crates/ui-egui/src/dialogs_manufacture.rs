@@ -922,11 +922,10 @@ pub enum OpTab {
 }
 
 impl OpTab {
-    /// The tabs an operation shows: a face cuts the whole stock, so it has no Geometry tab.
-    pub fn of(op: Op) -> &'static [OpTab] {
-        match op {
-            _ => &[OpTab::Tool, OpTab::Geometry, OpTab::Heights, OpTab::Passes, OpTab::Linking],
-        }
+    /// The tabs an operation shows: Fusion's five for every one (a 3D operation's Geometry tab
+    /// holds its machining boundary and rest machining).
+    pub fn of(_op: Op) -> &'static [OpTab] {
+        &[OpTab::Tool, OpTab::Geometry, OpTab::Heights, OpTab::Passes, OpTab::Linking]
     }
     fn label(self) -> &'static str {
         match self {

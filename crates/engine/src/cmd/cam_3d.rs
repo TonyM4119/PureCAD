@@ -278,7 +278,7 @@ pub(super) fn surface_toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: 
         M::Adaptive => {
             // The optimal load (the stepover) as the engagement on a straight wall.
             let engagement = match stepover {
-                Some(load) if *load > 0.0 => (1.0 - 2.0 * (load / tool.diameter).min(1.0)).clamp(-1.0, 1.0).acos().to_degrees().clamp(1.0, 179.0),
+                Some(load) if *load > 0.0 => cam::ops::adaptive::engagement_of_depth(load.min(tool.diameter), tool.radius()).clamp(1.0, 179.0),
                 _ => 45.0,
             };
             let rough = cam::ops::Roughing3dOp { stepover: None, ..rough(Some(cam::ops::Adaptive { max_engagement: engagement })) };
