@@ -34,6 +34,7 @@ FILES = [
     "scripts/update-purecad.ps1",
     ".github/workflows/release.yml",
     ".github/workflows/test-build.yml",
+    ".github/workflows/test-build-comment.yml",
     ".github/workflows/packaging-lint.yml",
     ".github/workflows/snap-store.yml",
     ".github/workflows/winget.yml",

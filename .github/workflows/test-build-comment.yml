@@ -115,11 +115,11 @@ jobs:
           url() { # platform
             local id
             id="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" --paginate \
-              --jq ".artifacts[] | select(.name == \"solidcraft-$short-$1\") | .id" | head -n1)"
+              --jq ".artifacts[] | select(.name == \"purecad-$short-$1\") | .id" | head -n1)"
             [[ "$id" =~ ^[0-9]+$ ]] && echo "https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts/$id"
           }
 
-          marker='<!-- solidcraft-test-build -->'
+          marker='<!-- purecad-test-build -->'
           declare -A line
           # Our own comment only: written by github-actions[bot], which nobody else can edit. Its old text is
           # never carried forward; the body is rebuilt from this run's results alone.
