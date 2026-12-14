@@ -339,7 +339,7 @@
     "help.cam.turning.face": "Faces the stock's front down to the part's face in passes. Use it first, so the other operations start from a flat face.",
     "help.cam.turning.generate": "Makes the turning setup's toolpaths from the model's profile and shows them in the view. Use it after a change to the model or an operation.",
     "help.cam.turning.groove": "Plunges a grooving insert between two Z positions down to the profile, in pecks if asked. Use it for grooves the turning tool cannot reach.",
-    "help.cam.turning.part_off": "Cuts the finished part free at its back with a parting blade, to the centre or a diameter. Use it last.",
+    "help.cam.turning.part_off": "Cuts the finished part free at its back with a parting blade, to the center or a diameter. Use it last.",
     "help.cam.turning.post": "Writes the turning setup as a lathe program for Fanuc, Haas or LinuxCNC: X as a diameter, constant surface speed and T-codes with offsets. Use it to send the program to the machine.",
     "help.cam.turning.profile_finishing": "Runs the insert once along the part's outside profile, its nose radius compensated. Use it after roughing to reach the finished size.",
     "help.cam.turning.profile_roughing": "Removes the stock round the part's outside in passes along the axis, leaving an allowance for finishing. Use it before Turning Profile Finishing.",

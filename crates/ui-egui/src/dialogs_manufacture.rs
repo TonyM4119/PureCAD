@@ -27,6 +27,8 @@ pub enum Cam {
     Library(Box<crate::dialogs_tool_library::LibraryForm>),
     Pattern(Box<crate::dialogs_cam_items::PatternForm>),
     Manual(Box<crate::dialogs_cam_items::ManualForm>),
+    /// PureCAD's turning forms (CAM phase 3, `dialogs_turning.rs`).
+    Turning(Box<crate::dialogs_turning::TurningForm>),
 }
 
 impl Cam {
@@ -37,6 +39,7 @@ impl Cam {
             Cam::Library(_) => "Tool Library",
             Cam::Pattern(_) => "New Pattern",
             Cam::Manual(_) => "Manual NC",
+            Cam::Turning(f) => f.title(),
         }
     }
 }
@@ -1085,6 +1088,9 @@ fn mm(app: &SolveApp, text: &str) -> Option<f64> {
 }
 
 pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
+    if id.starts_with("cam.turning.") {
+        return crate::dialogs_turning::start(app, id);
+    }
     match id {
         "cam.setup.new" => return Some((Kind::Cam(Cam::Setup(Box::new(setup_form(app, None)))), setup_inputs(app, None))),
         "cam.tools" => return Some((Kind::Cam(Cam::Library(Box::default())), Vec::new())),
@@ -1227,7 +1233,7 @@ pub fn shown_picks(c: &Cam, _count: usize) -> Vec<std::ops::Range<usize>> {
         Cam::Setup(_) => Vec::new(),
         // An operation's are drawn in its Geometry tab's section.
         Cam::Operation(_) => Vec::new(),
-        Cam::Library(_) | Cam::Pattern(_) | Cam::Manual(_) => Vec::new(),
+        Cam::Library(_) | Cam::Pattern(_) | Cam::Manual(_) | Cam::Turning(_) => Vec::new(),
     }
 }
 
@@ -1570,6 +1576,9 @@ pub fn open_tab(c: &mut Cam, which: &str) {
 /// The dialog for an existing setup (the browser's Edit).
 pub fn for_setup(app: &SolveApp, id: u64) -> Option<Dialog> {
     let setup = app.session.doc.cam.setup(id)?;
+    if setup.turning.is_some() {
+        return crate::dialogs_turning::for_setup(app, id);
+    }
     let mut d = Dialog::new(Kind::Cam(Cam::Setup(Box::new(setup_form(app, Some(setup))))), setup_inputs(app, Some(setup)));
     d.extra.insert("setup".into(), json!(id));
     Some(d)
@@ -1577,7 +1586,9 @@ pub fn for_setup(app: &SolveApp, id: u64) -> Option<Dialog> {
 
 /// The dialog for an existing operation (the browser's Edit).
 pub fn for_operation(app: &SolveApp, id: u64) -> Option<Dialog> {
-    let op = app.session.doc.cam.setups.iter().flat_map(|s| &s.operations).find(|o| o.id == id)?;
+    let Some(op) = app.session.doc.cam.setups.iter().flat_map(|s| &s.operations).find(|o| o.id == id) else {
+        return crate::dialogs_turning::for_operation(app, id);
+    };
     let kind = Op::of(&op.kind, &op.tool);
     let mut picks = inputs(kind);
     // The positions picked on the Linking tab, shown again.
@@ -1616,6 +1627,7 @@ pub fn form_title(app: &SolveApp, d: &Dialog) -> Option<String> {
             (app.tr_label("Setup"), named.or_else(|| Some(f.name.trim().to_string()).filter(|n| !n.is_empty())))
         }
         Cam::Library(_) => return None,
+        Cam::Turning(f) => return Some(crate::dialogs_turning::form_title(app, f, d)),
         other => (app.tr_label(other.title()), None),
     };
     let kind = kind.to_uppercase();
@@ -1654,6 +1666,7 @@ fn form_rows(app: &mut SolveApp, ui: &mut egui::Ui, d: &mut Dialog) -> bool {
             Cam::Library(f) => (crate::dialogs_tool_library::rows(app, ui, f), false),
             Cam::Pattern(f) => (crate::dialogs_cam_items::pattern_rows(app, ui, f), false),
             Cam::Manual(f) => (crate::dialogs_cam_items::manual_rows(app, ui, f), false),
+            Cam::Turning(f) => (crate::dialogs_turning::rows(app, ui, f), false),
         }
     };
     // Fusion's Positions, last on the Linking tab: Predrill, Preferred Lead-In and Exit.
@@ -1694,6 +1707,7 @@ pub fn tab_strip(app: &SolveApp, ui: &mut egui::Ui, c: &mut Cam) {
             crate::ui_kit::folder_tabs(ui, &mut f.tab, &tabs, true);
         }
         Cam::Library(_) | Cam::Pattern(_) | Cam::Manual(_) => {}
+        Cam::Turning(f) => crate::dialogs_turning::tab_strip(app, ui, f),
     }
 }
 
@@ -2517,6 +2531,7 @@ pub fn commands(app: &SolveApp, c: &Cam, inputs: &[SelInput], extra: &Map<String
         Cam::Library(_) => Ok(Vec::new()),
         Cam::Pattern(f) => crate::dialogs_cam_items::pattern_commands(app, f, extra),
         Cam::Manual(f) => Ok(crate::dialogs_cam_items::manual_commands(f, extra)),
+        Cam::Turning(f) => crate::dialogs_turning::commands(app, f, extra),
     }
 }
 

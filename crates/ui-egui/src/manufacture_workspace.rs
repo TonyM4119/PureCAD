@@ -57,6 +57,9 @@ pub struct State {
     pub picked: Option<(u64, serde_json::Value)>,
     /// The simulation being played (Simulate), drawn in place of the toolpaths.
     pub sim: Option<crate::cam_simulate::Sim>,
+    /// A turning setup's simulation being played (PureCAD, CAM phase 3), drawn in place of the
+    /// toolpaths.
+    pub turn_sim: Option<crate::cam_simulate_turning::TurnSim>,
     /// Setups whose eyes are off (by id): their stock and toolpaths are not drawn.
     pub hidden: std::collections::BTreeSet<u64>,
     /// Operations whose eyes are on (by id). As Fusion's, an operation's eye starts off: its
@@ -77,7 +80,8 @@ pub fn toolpath_shown(app: &SolveApp, setup: u64, op: u64) -> bool {
     let m = &app.manufacture;
     !m.hidden.contains(&setup)
         && (m.shown.contains(&op) || m.picked_op == Some(op))
-        && app.session.doc.cam.setup(setup).is_some_and(|s| s.operations.iter().any(|o| o.id == op && !o.suppressed))
+        && (app.session.doc.cam.setup(setup).is_some_and(|s| s.operations.iter().any(|o| o.id == op && !o.suppressed))
+            || crate::manufacture_turning::op_live(app, setup, op))
 }
 
 /// A stock outline and work axes from a `cam.generate` or `cam.setup.preview` reply.
@@ -160,6 +164,10 @@ impl Generated {
 /// Generate, Post Process, Setup Sheet and Machining Time: run at once from the ribbon. Returns whether `id`
 /// was one of them.
 pub fn start_action(app: &mut SolveApp, id: &str) -> bool {
+    // PureCAD: the Turning tab's Generate, Simulate and Post Process.
+    if crate::manufacture_turning::start_action(app, id) {
+        return true;
+    }
     match id {
         "cam.generate" => {
             generate(app, None);
@@ -222,6 +230,12 @@ pub fn start_action(app: &mut SolveApp, id: &str) -> bool {
 
 /// Generate a setup's toolpaths (none: the last setup) and keep them for the view.
 pub fn generate(app: &mut SolveApp, setup: Option<u64>) {
+    // A turning setup's toolpaths come from the lathe's own commands.
+    let target = setup.or_else(|| app.session.doc.cam.setups.last().map(|s| s.id));
+    if target.is_some_and(|id| crate::manufacture_turning::is_turning(app, id)) {
+        crate::manufacture_turning::generate(app, target);
+        return;
+    }
     let params = setup.map_or_else(|| serde_json::json!({}), |id| serde_json::json!({ "setup": id }));
     match app.run("cam.generate", params) {
         Ok(reply) => {
@@ -265,6 +279,9 @@ pub fn setups_items(app: &SolveApp) -> Vec<crate::ui_kit::Item> {
 
 /// A setup's right-click menu, as Fusion's (what PureCAD can do yet).
 pub fn setup_items(app: &SolveApp, id: u64) -> Vec<crate::ui_kit::Item> {
+    if let Some(items) = crate::manufacture_turning::setup_items(app, id) {
+        return items;
+    }
     use crate::context_menu::{act, cmd};
     use crate::ui_kit::Item;
     let p = serde_json::json!({ "setup": id });
@@ -313,6 +330,9 @@ pub fn setup_items(app: &SolveApp, id: u64) -> Vec<crate::ui_kit::Item> {
 
 /// An operation's right-click menu, as Fusion's (what PureCAD can do yet).
 pub fn operation_items(app: &SolveApp, id: u64) -> Vec<crate::ui_kit::Item> {
+    if let Some(items) = crate::manufacture_turning::operation_items(app, id) {
+        return items;
+    }
     use crate::context_menu::{act, cmd};
     use crate::ui_kit::Item;
     let p = serde_json::json!({ "operation": id });
@@ -366,6 +386,9 @@ pub fn operation_part_items(id: u64, part: &str) -> Vec<crate::ui_kit::Item> {
 /// Collapse All Children and New Operation for a setup.
 pub fn menu_action(app: &mut SolveApp, id: &str, p: &serde_json::Value) {
     use serde_json::Value;
+    if crate::manufacture_turning::menu_action(app, id, p) {
+        return;
+    }
     let setup = p.get("setup").and_then(Value::as_u64);
     let operation = p.get("operation").and_then(Value::as_u64);
     let setups = &app.session.doc.cam.setups;
@@ -567,6 +590,10 @@ pub fn paint_toolpaths(app: &SolveApp, painter: &egui::Painter, proj: &crate::vi
     paint_chains(app, painter, proj);
     paint_positions(app, painter, proj);
     // While Simulate plays, it draws the stock, toolpath and tool itself.
+    if app.manufacture.turn_sim.is_some() {
+        crate::cam_simulate_turning::paint(app, painter, proj);
+        return;
+    }
     if app.manufacture.sim.is_some() {
         crate::cam_simulate::paint(app, painter, proj);
         return;
@@ -708,6 +735,10 @@ pub fn pick_setup(app: &mut SolveApp, id: u64) {
         app.manufacture.picked = None;
         return;
     }
+    if crate::manufacture_turning::is_turning(app, id) {
+        app.manufacture.picked = crate::manufacture_turning::preview(app, id).map(|reply| (id, reply));
+        return;
+    }
     app.manufacture.picked = app.run("cam.setup.preview", serde_json::json!({ "setup": id })).ok().map(|reply| (id, reply));
 }
 
@@ -721,7 +752,7 @@ pub fn pick_operation(app: &mut SolveApp, id: u64) {
 
 /// Whether `id` is an operation's (not a setup's).
 fn is_operation(app: &SolveApp, id: u64) -> bool {
-    app.session.doc.cam.setups.iter().any(|s| s.operations.iter().any(|o| o.id == id))
+    app.session.doc.cam.setups.iter().any(|s| s.operations.iter().any(|o| o.id == id)) || crate::manufacture_turning::setup_of(app, id).is_some()
 }
 
 /// A click in the view with nothing open lets go of the picked setup and operation.
@@ -814,12 +845,20 @@ mod tests {
         assert!(crate::workspace::visible_tabs(&h.app).contains(&"MODEL"));
     }
 
-    /// Only Milling opens for now; the other CAM tabs are listed but say they are coming.
+    /// Milling (and, since CAM phase 3, Turning) opens; the other CAM tabs are listed but say they
+    /// are coming.
     #[test]
     fn only_milling_opens_and_the_other_cam_tabs_are_coming() {
         let mut h = Harness::new();
         crate::workspace::enter(&mut h.app, "manufacture").unwrap();
         assert_eq!(super::tab_unavailable(&h.app, "CAM MILLING"), None);
+        // PureCAD, CAM phase 3: Turning opens too, with its working commands.
+        assert_eq!(super::tab_unavailable(&h.app, "CAM TURNING"), None);
+        let turning: Vec<_> = solidcraft_engine::command_specs().into_iter().filter(|c| c.tab == "CAM TURNING").collect();
+        assert!(turning.len() >= 12, "{}", turning.len());
+        for command in turning {
+            assert!(!crate::toolbar::coming_soon(&h.app, command), "{}", command.id);
+        }
         for tab in crate::workspace::MANUFACTURE_TABS_COMING {
             assert!(super::tab_unavailable(&h.app, tab).is_some(), "{tab}");
         }

@@ -65,7 +65,7 @@ pub const MANUFACTURE_TABS: &[&str] =
     &["CAM MILLING", "CAM TURNING", "CAM ADDITIVE", "CAM INSPECTION", "CAM FABRICATION", "CAM UTILITIES", "CAM AUTOMATION"];
 
 /// Manufacture tabs shown but not open yet: drawn greyed out until their tools are built.
-pub const MANUFACTURE_TABS_COMING: &[&str] = &["CAM TURNING", "CAM ADDITIVE", "CAM INSPECTION", "CAM FABRICATION", "CAM UTILITIES", "CAM AUTOMATION"];
+pub const MANUFACTURE_TABS_COMING: &[&str] = &["CAM ADDITIVE", "CAM INSPECTION", "CAM FABRICATION", "CAM UTILITIES", "CAM AUTOMATION"];
 
 pub fn manufacture_tab(tab: &str) -> bool {
     MANUFACTURE_TABS.contains(&tab)
@@ -1418,6 +1418,25 @@ pub const SECTIONS: &[Section] = &[
     },
     Section { tab: "CAM MILLING", panel: "INSPECT", promoted: 1, ids: INSPECT_GROUP },
     Section { tab: "CAM MILLING", panel: "SELECT", promoted: 1, ids: &["select.filter"] },
+    // PureCAD's Turning tab (CAM phase 3, cmd/cam_turning.rs).
+    Section { tab: "CAM TURNING", panel: "SETUP", promoted: 1, ids: &["cam.turning.setup.new"] },
+    Section {
+        tab: "CAM TURNING",
+        panel: "TURNING",
+        promoted: 4,
+        ids: &[
+            "cam.turning.face",
+            "cam.turning.profile_roughing",
+            "cam.turning.profile_finishing",
+            "cam.turning.groove",
+            "cam.turning.thread",
+            "cam.turning.bore",
+            "cam.turning.chamfer",
+            "cam.turning.part_off",
+        ],
+    },
+    Section { tab: "CAM TURNING", panel: "ACTIONS", promoted: 3, ids: &["cam.turning.generate", "cam.turning.simulate", "cam.turning.post"] },
+    Section { tab: "CAM TURNING", panel: "MANAGE", promoted: 1, ids: &["cam.turning.tools"] },
 ];
 
 const LEGACY_SURFACE_CREATE: Section =
@@ -1606,6 +1625,10 @@ pub const RIBBON_LABELS: &[(&str, &str)] = &[
     ("timeline.dependents", "Dependents"),
     ("view.apply", "Restore View"),
     ("view.save", "Save View"),
+    // PureCAD's Turning tab (CAM phase 3): its promoted operations, named short.
+    ("cam.turning.profile_roughing", "Roughing"),
+    ("cam.turning.profile_finishing", "Finishing"),
+    ("cam.turning.groove", "Groove"),
 ];
 
 pub fn ribbon_button_label(command: &CommandSpec) -> &str {
