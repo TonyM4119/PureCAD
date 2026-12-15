@@ -24,6 +24,7 @@ pub const DOCUMENTED: &[&str] = &[
     "assemble.finish",
     "assembly.bom",
     "assembly.constraint.create",
+    "assembly.drag_scope",
     "cam.turning.bore",
     "cam.turning.chamfer",
     "cam.turning.face",

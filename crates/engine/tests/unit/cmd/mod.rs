@@ -30,6 +30,7 @@ pub(crate) mod cell_grid {
     #[path = "cell_grid_tests.rs"]
     mod tests;
 }
+mod chamfer_smooth_pick_tests;
 #[path = "."]
 pub(crate) mod component {
     #[path = "."]
@@ -45,6 +46,7 @@ pub(crate) mod component {
     #[path = "component_history_tests.rs"]
     mod history_tests;
 }
+mod component_link_saved_tests;
 #[path = "."]
 pub(crate) mod config {
     #[path = "config_certificate_tests.rs"]
