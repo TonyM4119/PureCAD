@@ -441,6 +441,47 @@ pub struct OperationParams {
     /// Sent by the dialogs with profile picks; the picks are the sketch's profiles either way.
     #[serde(default)]
     pub exact_regions: Option<bool>,
+    /// The operation's own tool orientation and origin (Fusion's Tool Orientation group);
+    /// `{"enabled": false}` goes back to the setup's.
+    #[serde(default)]
+    pub tool_orientation: Option<ToolOrientationParams>,
+}
+
+/// An operation's own tool axis and origin.
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct ToolOrientationParams {
+    /// false: the setup's axes and origin (the rest is then ignored); default true.
+    #[serde(default)]
+    pub enabled: Option<bool>,
+    /// setup (default), model, z_x, z_y, x_y or coordinate_system.
+    #[serde(default)]
+    pub orientation: Option<String>,
+    /// The first and second axis picks of z_x, z_y and x_y (`{}`: the model's axis).
+    #[serde(default)]
+    #[schemars(with = "Option<serde_json::Value>")]
+    pub first: Option<Value>,
+    #[serde(default)]
+    pub flip_first: Option<bool>,
+    #[serde(default)]
+    #[schemars(with = "Option<serde_json::Value>")]
+    pub second: Option<Value>,
+    #[serde(default)]
+    pub flip_second: Option<bool>,
+    /// coordinate_system: the placed component's occurrence ids from the root ([]: the origin).
+    #[serde(default)]
+    pub placement: Option<Vec<u64>>,
+    /// setup (default), model_origin, point, stock_box or model_box.
+    #[serde(default)]
+    pub origin: Option<String>,
+    /// stock_box and model_box: the box's point (as the setup's `origin`).
+    #[serde(default)]
+    pub box_point: Option<String>,
+    /// point: a vertex, edge or face reference.
+    #[serde(default)]
+    #[schemars(with = "Option<serde_json::Value>")]
+    pub origin_pick: Option<Value>,
 }
 
 /// One chain of an operation's contour selection.
