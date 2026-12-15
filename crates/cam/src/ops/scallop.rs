@@ -305,9 +305,10 @@ mod tests {
     /// The plane z = slope * x over [-5, 45] x [-5, 45], two triangles.
     fn ramp(slope: f64) -> Surface {
         let z = |x: f64| slope * x;
-        let mut mesh = TriMesh::default();
-        mesh.vertices = vec![[-5.0, -5.0, z(-5.0)], [45.0, -5.0, z(45.0)], [45.0, 45.0, z(45.0)], [-5.0, 45.0, z(-5.0)]];
-        mesh.triangles = vec![[0, 1, 2], [0, 2, 3]];
+        let mesh = TriMesh {
+            vertices: vec![[-5.0, -5.0, z(-5.0)], [45.0, -5.0, z(45.0)], [45.0, 45.0, z(45.0)], [-5.0, 45.0, z(-5.0)]],
+            triangles: vec![[0, 1, 2], [0, 2, 3]],
+        };
         Surface::new(&mesh).unwrap()
     }
 

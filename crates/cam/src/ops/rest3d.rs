@@ -165,9 +165,10 @@ mod tests {
     use crate::stock::Grid;
 
     fn plane() -> Surface {
-        let mut mesh = crate::collision::TriMesh::default();
-        mesh.vertices = vec![[0.0, 0.0, 0.0], [40.0, 0.0, 0.0], [40.0, 40.0, 0.0], [0.0, 40.0, 0.0]];
-        mesh.triangles = vec![[0, 1, 2], [0, 2, 3]];
+        let mesh = crate::collision::TriMesh {
+            vertices: vec![[0.0, 0.0, 0.0], [40.0, 0.0, 0.0], [40.0, 40.0, 0.0], [0.0, 40.0, 0.0]],
+            triangles: vec![[0, 1, 2], [0, 2, 3]],
+        };
         Surface::new(&mesh).unwrap()
     }
 
