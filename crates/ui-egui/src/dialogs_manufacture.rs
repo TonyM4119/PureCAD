@@ -415,6 +415,8 @@ pub struct OperationForm {
     pub chains_key: String,
     /// The rest of Fusion's Passes tab.
     pub more: MorePasses,
+    /// The Geometry tab's Tool Orientation group (`dialogs_cam_orientation`).
+    pub orientation: crate::dialogs_cam_orientation::OrientationFields,
     /// The ⋮ menu's Edit Expression: the row (its English label) and the text being edited.
     pub expression: Option<(String, String)>,
     /// A new operation's user defaults have been put in its fields.
@@ -475,6 +477,18 @@ const OP_PARAMS: &[(&str, &str)] = &[
     ("Both Ways", "both_ways"),
     ("Stepover", "stepover"),
     ("Cycle", "peck"),
+    ("Cycle Type", "peck"),
+    ("Optimal Load", "stepover"),
+    ("Pocket Maximum Stepover", "stepover"),
+    ("Pass Extension", "pass_extension"),
+    ("Stock Offset", "stock_offset"),
+    ("Use Slot Clearing", "slot_clearing_on"),
+    ("Slot Clearing Width", "slot_clearing"),
+    ("Order by Area", "order_by_area"),
+    ("Use Morphed Spiral Machining", "morphed_spiral"),
+    ("Allow Stepover Cusps", "stepover_cusps"),
+    ("Leads on All Finishing Passes", "leads_all_finishing"),
+    ("Finishing Passes", "finishing_passes_on"),
     ("Maximum Stepover", "roughing_stepover"),
     ("Smoothing Deviation", "roughing_smoothing"),
     ("Number of Stepovers", "roughing_passes"),
@@ -590,6 +604,14 @@ fn op_field<'a>(f: &'a mut OperationForm, param: &str) -> Option<crate::cam_fiel
         "both_ways" => Flag(&mut m.both_ways),
         "stepover" => Text(&mut f.stepover),
         "peck" => Choice(&mut f.peck),
+        "pass_extension" => Text(&mut m.pass_extension),
+        "stock_offset" => Text(&mut m.stock_offset),
+        "slot_clearing_on" => Flag(&mut m.slot_clearing_on),
+        "slot_clearing" => Text(&mut m.slot_clearing),
+        "order_by_area" => Flag(&mut m.order_by_area),
+        "morphed_spiral" => Flag(&mut m.morphed_spiral),
+        "stepover_cusps" => Flag(&mut m.stepover_cusps),
+        "leads_all_finishing" => Flag(&mut m.leads_all_finishing),
         "roughing_stepover" => Text(&mut f.roughing_stepover),
         "roughing_smoothing" => Text(&mut m.roughing_smoothing),
         "roughing_passes" => Text(&mut f.roughing_count),
@@ -861,12 +883,33 @@ pub struct MorePasses {
     pub reduced_distance: String,
     pub reduced_feed: String,
     pub inner_only: bool,
+    /// Face's Pass Direction (degrees), Pass Extension and Stock Offset.
+    pub pass_direction: String,
+    pub pass_extension: String,
+    pub stock_offset: String,
+    /// 2D Adaptive's Use Slot Clearing and its width.
+    pub slot_clearing_on: bool,
+    pub slot_clearing: String,
+    pub order_by_area: bool,
+    pub morphed_spiral: bool,
+    pub stepover_cusps: bool,
+    pub leads_all_finishing: bool,
 }
 
 const COMPENSATIONS: [(&str, &str); 5] =
     [("in_computer", "In computer"), ("in_control", "In control"), ("wear", "Wear"), ("inverse_wear", "Inverse wear"), ("off", "Off")];
 const CORNERS: [(&str, &str); 3] = [("roll", "Roll around corner"), ("sharp", "Keep sharp corner"), ("sharp_loop", "Keep sharp corner with loop")];
 const APPROACHES: [(&str, &str); 2] = [("along_wall", "Along wall"), ("perpendicular", "Perpendicular")];
+/// Drill's cycles in Fusion's order, each by the index the form keeps (0 one plunge, 1 peck, 2
+/// a dwell at the bottom, 3 tapping, 4 boring, 5 chip breaking) and named for what it does.
+const DRILL_CYCLES: [(usize, &str); 6] = [
+    (0, "Drilling, rapid out"),
+    (2, "Counterboring, dwell then rapid out"),
+    (5, "Chip breaking, short retracts"),
+    (1, "Deep drilling, full retracts"),
+    (3, "Tapping"),
+    (4, "Reaming, feed out"),
+];
 
 /// `finishing`: a finishing step down is set, so a count left unset (a design from before it
 /// was kept) is one finishing depth.
@@ -916,6 +959,15 @@ fn more_passes_form(
         reduced_distance: len(f.map(|f| f.distance), tool_d),
         reduced_feed: shown_feed(app, f.map_or(feed / 4.0, |f| f.feed)),
         inner_only: f.is_none_or(|f| f.inner_only),
+        pass_direction: format!("{}", m.pass_direction.unwrap_or(0.0)),
+        pass_extension: len(m.pass_extension, 0.0),
+        stock_offset: len(m.stock_offset, 0.0),
+        slot_clearing_on: m.slot_clearing.is_some(),
+        slot_clearing: len(m.slot_clearing, tool_d),
+        order_by_area: m.order_by_area,
+        morphed_spiral: m.morphed_spiral,
+        stepover_cusps: m.stepover_cusps,
+        leads_all_finishing: m.leads_all_finishing,
     }
 }
 
@@ -930,10 +982,21 @@ pub enum OpTab {
 }
 
 impl OpTab {
-    /// The tabs an operation shows: Fusion's five for every one (a 3D operation's Geometry tab
-    /// holds its machining boundary and rest machining).
-    pub fn of(_op: Op) -> &'static [OpTab] {
-        &[OpTab::Tool, OpTab::Geometry, OpTab::Heights, OpTab::Passes, OpTab::Linking]
+    /// The tabs an operation shows: Fusion's five (a 3D operation's Geometry tab holds its
+    /// machining boundary and rest machining), Drill's four.
+    pub fn of(op: Op) -> &'static [OpTab] {
+        match op {
+            // Fusion's Drill has no Linking tab: its Cycle (Passes) is last.
+            Op::Drill => &[OpTab::Tool, OpTab::Geometry, OpTab::Heights, OpTab::Passes],
+            _ => &[OpTab::Tool, OpTab::Geometry, OpTab::Heights, OpTab::Passes, OpTab::Linking],
+        }
+    }
+    /// The tab's name for `op`: Drill's Passes tab is its Cycle, as Fusion's.
+    fn label_for(self, op: Op) -> &'static str {
+        match (self, op) {
+            (OpTab::Passes, Op::Drill) => "Cycle",
+            _ => self.label(),
+        }
     }
     fn label(self) -> &'static str {
         match self {
@@ -997,7 +1060,7 @@ const MATERIALS: &[&str] =
     &["Hardwood", "Softwood", "Plywood", "MDF", "Aluminium", "Brass", "Mild steel", "Stainless steel", "Acrylic", "HDPE", "Foam"];
 
 /// Where on a box's top or bottom, from front left to back right.
-const BOX_POINTS: &[&str] = &[
+pub(crate) const BOX_POINTS: &[&str] = &[
     "Front left corner",
     "Front middle",
     "Front right corner",
@@ -1115,10 +1178,31 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
         "cam.drill" => Op::Drill,
         other => *Op::ALL.iter().find(|o| o.command() == other)?,
     };
-    Some((Kind::Cam(Cam::Operation(Box::new(operation_form(app, op, None)))), inputs(op)))
+    Some((Kind::Cam(Cam::Operation(Box::new(operation_form(app, op, None)))), inputs(app, op, None)))
 }
 
-fn inputs(op: Op) -> Vec<SelInput> {
+/// An operation's picks: its own, then its Tool Orientation group's.
+fn inputs(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Vec<SelInput> {
+    let mut out = own_inputs(op);
+    out.extend(crate::dialogs_cam_orientation::inputs(app, existing.and_then(|o| o.tool_orientation.as_ref())));
+    out
+}
+
+/// Where an operation's Tool Orientation picks start: after its own.
+pub(crate) fn orientation_picks(op: Op) -> usize {
+    own_inputs(op).len()
+}
+
+/// Whether an operation dialog's pick `index` is one a finished pick does not move on to: only
+/// the Tool Orientation's second axis follows its first.
+pub(crate) fn skips_pick(d: &Dialog, index: usize) -> bool {
+    match &d.kind {
+        Kind::Cam(Cam::Operation(f)) => crate::dialogs_cam_orientation::skips(orientation_picks(f.op), index),
+        _ => false,
+    }
+}
+
+fn own_inputs(op: Op) -> Vec<SelInput> {
     let positions = || {
         [
             SelInput::new("ui.cam.predrill_positions", VERTICES | POINTS | POINTS_ON_MODEL, true),
@@ -1149,7 +1233,7 @@ fn vertex(body: &str, p: [f64; 3]) -> Option<Sel> {
 }
 
 /// A saved axis pick as the pick it stands for.
-fn axis_sel(app: &SolveApp, g: &GeoRef) -> Option<Sel> {
+pub(crate) fn axis_sel(app: &SolveApp, g: &GeoRef) -> Option<Sel> {
     match g {
         GeoRef::World { axis } => Some(Sel::Axis { name: axis.to_ascii_uppercase(), feature: None }),
         GeoRef::Axis { feature } => {
@@ -1527,7 +1611,13 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
             Some(o) => o.step_down.map(|d| shown_len(app, d)).unwrap_or_default(),
             None => shown_len(app, tool.diameter / 2.0),
         },
-        stepover: stepover.map(|d| shown_len(app, d)).unwrap_or_default(),
+        // A new face's rows overlap a little, as Fusion's: 95% of the diameter less the corner
+        // radius.
+        stepover: match (stepover, existing, op) {
+            (Some(d), ..) => shown_len(app, d),
+            (None, None, Op::Face) => shown_len(app, 0.95 * tool.diameter - tool.extra.corner_radius.unwrap_or(0.0)),
+            _ => String::new(),
+        },
         stock_to_leave: existing.map(|o| shown_len(app, o.stock_to_leave)).unwrap_or_else(|| shown_len(app, 0.0)),
         side,
         tabs: tabs.to_string(),
@@ -1565,6 +1655,7 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         expression: None,
         defaults_applied: existing.is_some(),
         leads_follow: None,
+        orientation: crate::dialogs_cam_orientation::fields(existing.and_then(|o| o.tool_orientation.as_ref())),
         more: more_passes_form(
             app,
             &passes.more,
@@ -1610,9 +1701,9 @@ pub fn for_operation(app: &SolveApp, id: u64) -> Option<Dialog> {
         return Some(crate::dialogs_cutting::for_operation(app, setup.id, op));
     }
     let kind = Op::of(&op.kind, &op.tool);
-    let mut picks = inputs(kind);
+    let mut picks = inputs(app, kind, Some(op));
     // The positions picked on the Linking tab, shown again.
-    if picks.len() == 4 {
+    if orientation_picks(kind) == 4 {
         for (k, saved) in [(1, &op.positions.predrill), (2, &op.positions.lead_in), (3, &op.positions.exit)] {
             picks[k].items = saved
                 .iter()
@@ -1683,7 +1774,7 @@ fn form_rows(app: &mut SolveApp, ui: &mut egui::Ui, d: &mut Dialog) -> bool {
         let enter = operation_rows(app, ui, &mut f, d);
         heights_preview(app, &mut f, &d.inputs, &d.extra);
         chains_preview(app, &mut f, &d.inputs, &d.extra);
-        let positions = f.shown() == OpTab::Linking && f.op != Op::Drill;
+        let positions = (f.shown() == OpTab::Linking && f.op != Op::Drill).then(|| orientation_picks(f.op));
         if let Kind::Cam(Cam::Operation(form)) = &mut d.kind {
             *form = f;
         }
@@ -1691,17 +1782,18 @@ fn form_rows(app: &mut SolveApp, ui: &mut egui::Ui, d: &mut Dialog) -> bool {
     } else {
         let Kind::Cam(c) = &mut d.kind else { return false };
         match c {
-            Cam::Setup(_) | Cam::Operation(_) | Cam::Cutting(_) => (false, false),
-            Cam::Library(f) => (crate::dialogs_tool_library::rows(app, ui, f), false),
-            Cam::Pattern(f) => (crate::dialogs_cam_items::pattern_rows(app, ui, f), false),
-            Cam::Manual(f) => (crate::dialogs_cam_items::manual_rows(app, ui, f), false),
-            Cam::Turning(f) => (crate::dialogs_turning::rows(app, ui, f), false),
+            Cam::Setup(_) | Cam::Operation(_) | Cam::Cutting(_) => (false, None),
+            Cam::Library(f) => (crate::dialogs_tool_library::rows(app, ui, f), None),
+            Cam::Pattern(f) => (crate::dialogs_cam_items::pattern_rows(app, ui, f), None),
+            Cam::Manual(f) => (crate::dialogs_cam_items::manual_rows(app, ui, f), None),
+            Cam::Turning(f) => (crate::dialogs_turning::rows(app, ui, f), None),
         }
     };
-    // Fusion's Positions, last on the Linking tab: Predrill, Preferred Lead-In and Exit.
-    if positions && d.inputs.len() > 1 {
+    // Fusion's Positions, last on the Linking tab: Predrill, Preferred Lead-In and Exit (the
+    // operation's own picks after its geometry).
+    if let Some(end) = positions.filter(|end| *end > 1 && d.inputs.len() >= *end) {
         crate::ui_kit::section(ui, "cam_op_positions", "Positions", true, |ui| {
-            crate::dialogs::input_rows_range(d, ui, &app.session, app.preferences.origin_plane_names, 1..d.inputs.len());
+            crate::dialogs::input_rows_range(d, ui, &app.session, app.preferences.origin_plane_names, 1..end);
         });
     }
     enter
@@ -1721,7 +1813,7 @@ pub fn tab_strip(app: &SolveApp, ui: &mut egui::Ui, c: &mut Cam) {
                 .iter()
                 .map(|t| FolderTab {
                     icon: t.icon(),
-                    label: if t.label().starts_with("ui.") { app.tr_by_id(t.label()) } else { app.tr_label(t.label()) },
+                    label: if t.label_for(f.op).starts_with("ui.") { app.tr_by_id(t.label_for(f.op)) } else { app.tr_label(t.label_for(f.op)) },
                     target: t.icon(),
                 })
                 .collect();
@@ -2161,7 +2253,7 @@ fn heights_args(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], extra: &
 /// One height as Fusion lays it out: its own section with From and Offset.
 /// A choice row whose options each show a picture in its own colours, as Fusion's menus
 /// (`icons` by option; an empty name shows none).
-fn icon_choice(ui: &mut egui::Ui, label: &str, id: &str, index: &mut usize, labels: &[&str], icons: &[&str]) {
+pub(crate) fn icon_choice(ui: &mut egui::Ui, label: &str, id: &str, index: &mut usize, labels: &[&str], icons: &[&str]) {
     let icons: Vec<String> =
         icons.iter().map(|i| if i.is_empty() { String::new() } else { format!("{}{i}", crate::ui_kit::FULL_COLOUR_ICON) }).collect();
     let options: Vec<(&str, &str)> = labels.iter().enumerate().map(|(k, l)| (*l, icons.get(k).map_or("", String::as_str))).collect();
@@ -2280,6 +2372,7 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
         // 3D: the machining boundary and rest machining (`dialogs_cam_3d`).
         OpTab::Geometry if matches!(f.op, Op::Surface(_)) => {
             enter |= crate::dialogs_cam_3d::geometry_rows(app, ui, &mut f.surface);
+            crate::dialogs_cam_orientation::rows(app, ui, &mut f.orientation, d, orientation_picks(f.op));
         }
         OpTab::Geometry => {
             // The picks are drawn above (see `shown_picks`); below them, how they group into
@@ -2311,6 +2404,8 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                 }
             });
             if f.op == Op::Contour {
+                // Fusion's: the open ends run on along their tangents, on the Geometry tab.
+                enter |= expr_row(ui, "Tangential Extension Distance", &mut f.more.tangential_extension);
                 // Fusion's Tabs: a checkbox heading; its rows show when on.
                 ui.add_space(solidcraft_theme::Tokens::get().space_4);
                 let mut on = f.tabs.trim().parse::<f64>().is_ok_and(|n| n > 0.0);
@@ -2321,6 +2416,8 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                     enter |= text_row(ui, "Number of Tabs", &mut f.tabs, "4").0;
                 }
             }
+            // Fusion's Tool Orientation, last on the Geometry tab.
+            crate::dialogs_cam_orientation::rows(app, ui, &mut f.orientation, d, orientation_picks(f.op));
         }
         OpTab::Heights => {
             let op = f.op;
@@ -2344,58 +2441,110 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                 ui.checkbox(on, egui::RichText::new(app.tr_label(label)).strong());
             };
             let contour = f.op == Op::Contour;
+            let climb_conventional = [app.tr_label("Climb"), app.tr_label("Conventional")];
             let m = &mut f.more;
             crate::ui_kit::section(ui, "cam_op_passes", "Passes", true, |ui| {
-                if contour {
-                    enter |= expr_row(ui, "Tolerance", &mut f.tolerance);
-                    icon_choice(
-                        ui,
-                        "Sideways Compensation",
-                        "cam_sideways",
-                        &mut f.direction,
-                        &[app.tr_label("Left"), app.tr_label("Right")],
-                        &["offset", "offset"],
-                    );
-                    let comps: Vec<String> = COMPENSATIONS.iter().map(|c| tr(c.1)).collect();
-                    let comps: Vec<&str> = comps.iter().map(String::as_str).collect();
-                    icon_choice(
-                        ui,
-                        "Compensation Type",
-                        "cam_compensation",
-                        &mut f.compensation,
-                        &comps,
-                        &["cam_post", "cam_machine_library", "cam_tool_library", "cam_tool_library", ""],
-                    );
-                    choice_row(ui, "Side", "cam_side", &mut f.side, &[app.tr_label("Outside"), app.tr_label("Inside"), app.tr_label("On")]);
-                    enter |= expr_row(ui, "Minimum Cutting Radius", &mut m.min_cutting_radius);
-                    enter |= expr_row(ui, "Finishing Smoothing Deviation", &mut m.finishing_smoothing);
-                    check(ui, "Multiple Finishing Passes", &mut f.finishing_on);
-                    if f.finishing_on {
-                        enter |= text_row(ui, "Number of Finishing Passes", &mut f.finishing_count, "2").0;
-                        enter |= expr_row(ui, "Finishing Stepover", &mut f.finishing_stepover);
+                match f.op {
+                    // Fusion's 2D Contour: compensation, then the finishing passes, then how
+                    // the path meets corners and ends.
+                    Op::Contour => {
+                        enter |= expr_row(ui, "Tolerance", &mut f.tolerance);
+                        icon_choice(
+                            ui,
+                            "Sideways Compensation",
+                            "cam_sideways",
+                            &mut f.direction,
+                            &[app.tr_label("Left"), app.tr_label("Right")],
+                            &["offset", "offset"],
+                        );
+                        let comps: Vec<String> = COMPENSATIONS.iter().map(|c| tr(c.1)).collect();
+                        let comps: Vec<&str> = comps.iter().map(String::as_str).collect();
+                        icon_choice(
+                            ui,
+                            "Compensation Type",
+                            "cam_compensation",
+                            &mut f.compensation,
+                            &comps,
+                            &["cam_post", "cam_machine_library", "cam_tool_library", "cam_tool_library", ""],
+                        );
+                        choice_row(ui, "Side", "cam_side", &mut f.side, &[app.tr_label("Outside"), app.tr_label("Inside"), app.tr_label("On")]);
+                        enter |= expr_row(ui, "Minimum Cutting Radius", &mut m.min_cutting_radius);
+                        enter |= expr_row(ui, "Finishing Smoothing Deviation", &mut m.finishing_smoothing);
+                        // Fusion's: a checkbox whose rows are the finishing passes' own.
+                        check(ui, "Multiple Finishing Passes", &mut f.finishing_on);
+                        if f.finishing_on {
+                            enter |= text_row(ui, "Number of Finishing Passes", &mut f.finishing_count, "2").0;
+                            enter |= expr_row(ui, "Finishing Stepover", &mut f.finishing_stepover);
+                            check(ui, "Leads on All Finishing Passes", &mut m.leads_all_finishing);
+                            enter |= text_row(ui, "Finish Feedrate", &mut f.finish_feed, &f.tool.feed.clone()).0;
+                            check(ui, "Repeat Finishing Pass", &mut f.repeat_finishing);
+                            enter |= expr_row(ui, "Finishing Overlap", &mut m.finishing_overlap);
+                        }
+                        enter |= expr_row(ui, "Lead End Distance", &mut m.lead_end_distance);
+                        // Fusion's: how the computer's path goes round corners; the control's
+                        // compensation has its own.
+                        if f.compensation == 0 {
+                            let corners: Vec<String> = CORNERS.iter().map(|c| tr(c.1)).collect();
+                            let corners: Vec<&str> = corners.iter().map(String::as_str).collect();
+                            icon_choice(ui, "Outer Corner Mode", "cam_corner", &mut m.outer_corner, &corners, &["fillet", "corner_join", "extend"]);
+                        }
+                        check(ui, "Preserve Order", &mut m.preserve_order);
+                        check(ui, "Both Ways", &mut m.both_ways);
                     }
-                    enter |= text_row(ui, "Finish Feedrate", &mut f.finish_feed, &f.tool.feed.clone()).0;
-                    check(ui, "Repeat Finishing Pass", &mut f.repeat_finishing);
-                    enter |= expr_row(ui, "Finishing Overlap", &mut m.finishing_overlap);
-                    enter |= expr_row(ui, "Lead End Distance", &mut m.lead_end_distance);
-                    let corners: Vec<String> = CORNERS.iter().map(|c| tr(c.1)).collect();
-                    let corners: Vec<&str> = corners.iter().map(String::as_str).collect();
-                    icon_choice(ui, "Outer Corner Mode", "cam_corner", &mut m.outer_corner, &corners, &["fillet", "corner_join", "extend"]);
-                    enter |= expr_row(ui, "Tangential Extension Distance", &mut m.tangential_extension);
-                    check(ui, "Preserve Order", &mut m.preserve_order);
-                    check(ui, "Both Ways", &mut m.both_ways);
-                } else if !matches!(f.op, Op::Drill | Op::Thread) {
-                    icon_choice(
-                        ui,
-                        "Direction",
-                        "cam_direction",
-                        &mut f.direction,
-                        &[app.tr_label("Climb"), app.tr_label("Conventional")],
-                        &["cam_2d_contour", "cam_2d_contour"],
-                    );
+                    // Fusion's Face: the rows' direction and reach, then their spacing.
+                    Op::Face => {
+                        enter |= expr_row(ui, "Tolerance", &mut f.tolerance);
+                        enter |= text_row(ui, "Pass Direction (degrees)", &mut m.pass_direction, "0").0;
+                        enter |= expr_row(ui, "Pass Extension", &mut m.pass_extension);
+                        enter |= expr_row(ui, "Stock Offset", &mut m.stock_offset);
+                        enter |= expr_row(ui, "Stepover", &mut f.stepover);
+                        // Both Ways first: the rows go back and forth, as Fusion's default.
+                        let mut way = if m.both_ways { 0 } else { 1 + f.direction.min(1) };
+                        icon_choice(
+                            ui,
+                            "Direction",
+                            "cam_face_direction",
+                            &mut way,
+                            &[app.tr_label("Both Ways"), climb_conventional[0], climb_conventional[1]],
+                            &["cam_face", "cam_2d_contour", "cam_2d_contour"],
+                        );
+                        m.both_ways = way == 0;
+                        if way > 0 {
+                            f.direction = way - 1;
+                        }
+                    }
+                    // Fusion's 2D Adaptive: the load first, the ways it may cut, then direction.
+                    Op::Adaptive => {
+                        enter |= expr_row(ui, "Tolerance", &mut f.tolerance);
+                        enter |= expr_row(ui, "Optimal Load", &mut f.stepover);
+                        check(ui, "Both Ways", &mut m.both_ways);
+                        enter |= expr_row(ui, "Minimum Cutting Radius", &mut m.min_cutting_radius);
+                        check(ui, "Use Slot Clearing", &mut m.slot_clearing_on);
+                        if m.slot_clearing_on {
+                            enter |= expr_row(ui, "Slot Clearing Width", &mut m.slot_clearing);
+                        }
+                        icon_choice(ui, "Direction", "cam_direction", &mut f.direction, &climb_conventional, &["cam_2d_contour", "cam_2d_contour"]);
+                    }
+                    // Fusion's 2D Pocket: direction, then the stepover and the shape of the passes.
+                    Op::Pocket => {
+                        enter |= expr_row(ui, "Tolerance", &mut f.tolerance);
+                        icon_choice(ui, "Direction", "cam_direction", &mut f.direction, &climb_conventional, &["cam_2d_contour", "cam_2d_contour"]);
+                        enter |= crate::cam_field_menu::expr_row_as(ui, "Maximum Stepover", "Pocket Maximum Stepover", &mut f.stepover);
+                        check(ui, "Use Morphed Spiral Machining", &mut m.morphed_spiral);
+                        check(ui, "Allow Stepover Cusps", &mut m.stepover_cusps);
+                        enter |= expr_row(ui, "Smoothing Deviation", &mut m.roughing_smoothing);
+                    }
+                    Op::Drill | Op::Thread => {}
+                    _ => {
+                        icon_choice(ui, "Direction", "cam_direction", &mut f.direction, &climb_conventional, &["cam_2d_contour", "cam_2d_contour"]);
+                    }
                 }
-                if matches!(f.op, Op::Face | Op::Pocket | Op::Adaptive | Op::Circular | Op::Surface(_)) {
-                    enter |= expr_row(ui, "Stepover", &mut f.stepover);
+                // 3D Adaptive's stepover is its load, as Fusion names it.
+                match f.op {
+                    Op::Circular => enter |= expr_row(ui, "Stepover", &mut f.stepover),
+                    Op::Surface(Surface3dMethod::Adaptive) => enter |= expr_row(ui, "Optimal Load", &mut f.stepover),
+                    Op::Surface(_) => enter |= expr_row(ui, "Stepover", &mut f.stepover),
+                    _ => {}
                 }
                 // 3D: the mesh's tolerance, the passes' direction and the slope that limits them.
                 if let Op::Surface(m) = f.op {
@@ -2416,15 +2565,11 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                 }
                 match f.op {
                     Op::Drill => {
-                        let cycles = [
-                            app.tr_label("Drilling"),
-                            app.tr_label("Peck drilling"),
-                            app.tr_label("Spot drilling (dwell)"),
-                            app.tr_label("Tapping"),
-                            app.tr_label("Boring and reaming"),
-                            app.tr_label("Chip-break drilling"),
-                        ];
-                        choice_row(ui, "Cycle", "cam_cycle", &mut f.peck, &cycles);
+                        // Fusion's cycles in its order, each named for what the tool does.
+                        let cycles: Vec<&str> = DRILL_CYCLES.iter().map(|(_, l)| app.tr_label(l)).collect();
+                        let mut shown = DRILL_CYCLES.iter().position(|(k, _)| *k == f.peck).unwrap_or(0);
+                        choice_row(ui, "Cycle Type", "cam_cycle", &mut shown, &cycles);
+                        f.peck = DRILL_CYCLES.get(shown).map_or(0, |(k, _)| *k);
                         if matches!(f.peck, 2 | 4) {
                             enter |= text_row(ui, "Dwell (s)", &mut f.dwell, "0.5").0;
                         }
@@ -2460,6 +2605,19 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                     enter |= text_row(ui, "Number of Stepovers", &mut f.roughing_count, "1").0;
                 }
             }
+            // Fusion's 2D Pocket: its finishing passes at the walls, a heading of their own.
+            if f.op == Op::Pocket {
+                switched(ui, "Finishing Passes", &mut f.finishing_on);
+                if f.finishing_on {
+                    enter |= text_row(ui, "Number of Finishing Passes", &mut f.finishing_count, "1").0;
+                    enter |= expr_row(ui, "Finishing Stepover", &mut f.finishing_stepover);
+                    check(ui, "Leads on All Finishing Passes", &mut m.leads_all_finishing);
+                    enter |= text_row(ui, "Finish Feedrate", &mut f.finish_feed, &f.tool.feed.clone()).0;
+                    check(ui, "Repeat Finishing Pass", &mut f.repeat_finishing);
+                    enter |= expr_row(ui, "Finishing Overlap", &mut m.finishing_overlap);
+                }
+                check(ui, "Preserve Order", &mut m.preserve_order);
+            }
             if !matches!(f.op, Op::Drill | Op::Bore | Op::Thread | Op::Chamfer) {
                 switched(ui, "Multiple Depths", &mut f.multiple_depths);
                 if f.multiple_depths {
@@ -2468,8 +2626,10 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                         enter |= text_row(ui, "Finishing Stepdowns", &mut m.finishing_step_downs, "0").0;
                         enter |= expr_row(ui, "Finishing Stepdown", &mut f.finishing_step_down);
                     }
-                    if contour {
+                    if matches!(f.op, Op::Contour | Op::Pocket) {
                         enter |= text_row(ui, "Wall Taper Angle (deg)", &mut m.wall_taper, "0").0;
+                    }
+                    if contour {
                         let approaches: Vec<String> = APPROACHES.iter().map(|a| tr(a.1)).collect();
                         let approaches: Vec<&str> = approaches.iter().map(String::as_str).collect();
                         choice_row(ui, "Approach Mode", "cam_approach", &mut m.approach, &approaches);
@@ -2477,15 +2637,22 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                         check(ui, "Rough Final", &mut m.rough_final);
                     }
                     check(ui, "Use Even Stepdowns", &mut m.even_step_downs);
-                    if contour {
+                    if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive) {
                         check(ui, "Order by Depth", &mut m.order_by_depth);
+                    }
+                    if f.op == Op::Adaptive {
+                        check(ui, "Order by Area", &mut m.order_by_area);
+                    }
+                    if contour {
                         check(ui, "Order by Islands", &mut m.order_by_islands);
                         if m.order_by_islands {
                             enter |= expr_row(ui, "Stock On Islands", &mut m.stock_on_islands);
                         }
-                        if f.roughing_on {
-                            check(ui, "Order by Step", &mut m.order_by_step);
-                        }
+                    }
+                    if contour && f.roughing_on || f.op == Op::Pocket {
+                        check(ui, "Order by Step", &mut m.order_by_step);
+                    }
+                    if contour {
                         check(ui, "Use Thin Wall", &mut m.thin_wall);
                     }
                 }
@@ -2494,6 +2661,13 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                 switched(ui, "Stock to Leave", &mut m.stock_to_leave);
                 if m.stock_to_leave {
                     enter |= expr_row(ui, "Radial Stock to Leave", &mut f.stock_to_leave);
+                }
+            }
+            // A face leaves stock on the floor only.
+            if f.op == Op::Face {
+                switched(ui, "Stock to Leave", &mut m.stock_to_leave);
+                if m.stock_to_leave {
+                    enter |= expr_row(ui, "Axial Stock to Leave", &mut m.axial_stock);
                 }
             }
             if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive) {
@@ -2843,22 +3017,41 @@ fn more_passes_args(app: &SolveApp, f: &OperationForm) -> Result<Value, String> 
         Ok(())
     };
     let contour = f.op == Op::Contour;
+    let (face, pocket, adaptive) = (f.op == Op::Face, f.op == Op::Pocket, f.op == Op::Adaptive);
     let depths = f.multiple_depths;
-    len("min_cutting_radius", "Minimum Cutting Radius", &m.min_cutting_radius, contour)?;
+    len("min_cutting_radius", "Minimum Cutting Radius", &m.min_cutting_radius, contour || adaptive)?;
     len("finishing_smoothing", "Finishing Smoothing Deviation", &m.finishing_smoothing, contour)?;
-    len("finishing_overlap", "Finishing Overlap", &m.finishing_overlap, contour)?;
+    len("finishing_overlap", "Finishing Overlap", &m.finishing_overlap, (contour || pocket) && f.finishing_on)?;
     len("lead_end_distance", "Lead End Distance", &m.lead_end_distance, contour)?;
     len("tangential_extension", "Tangential Extension Distance", &m.tangential_extension, contour)?;
-    len("roughing_smoothing", "Smoothing Deviation", &m.roughing_smoothing, contour && f.roughing_on)?;
+    len("roughing_smoothing", "Smoothing Deviation", &m.roughing_smoothing, contour && f.roughing_on || pocket)?;
+    len("pass_extension", "Pass Extension", &m.pass_extension, face)?;
+    len("stock_offset", "Stock Offset", &m.stock_offset, face)?;
+    len("slot_clearing", "Slot Clearing Width", &m.slot_clearing, adaptive && m.slot_clearing_on)?;
     len("stock_on_islands", "Stock On Islands", &m.stock_on_islands, contour && depths && m.order_by_islands)?;
     len("axial_stock", "Axial Stock to Leave", &m.axial_stock, m.stock_to_leave)?;
     len("smoothing", "Smoothing Tolerance", &m.smoothing_tolerance, m.smoothing)?;
     if contour {
         out.insert("outer_corner".into(), json!(CORNERS.get(m.outer_corner).map_or("roll", |c| c.0)));
+    }
+    if contour || pocket {
         out.insert("preserve_order".into(), json!(m.preserve_order));
+        out.insert("leads_all_finishing".into(), json!(m.leads_all_finishing && f.finishing_on));
+    }
+    if contour || face || adaptive {
         out.insert("both_ways".into(), json!(m.both_ways));
     }
-    if depths {
+    if face {
+        let angle: f64 = m.pass_direction.trim().trim_end_matches("deg").trim().parse().unwrap_or(0.0);
+        if angle != 0.0 {
+            out.insert("pass_direction".into(), json!(angle));
+        }
+    }
+    if pocket {
+        out.insert("morphed_spiral".into(), json!(m.morphed_spiral));
+        out.insert("stepover_cusps".into(), json!(m.stepover_cusps));
+    }
+    if depths && !face {
         let n: u32 = if m.finishing_step_downs.trim().is_empty() {
             0
         } else {
@@ -2867,11 +3060,22 @@ fn more_passes_args(app: &SolveApp, f: &OperationForm) -> Result<Value, String> 
         // Sent even when 0: none, as Fusion's (the engine reads a missing count as one).
         out.insert("finishing_step_downs".into(), json!(n));
         out.insert("uneven_step_downs".into(), json!(!m.even_step_downs));
-        if contour {
+        if contour || pocket {
             let taper: f64 = m.wall_taper.trim().parse().unwrap_or(0.0);
             if taper > 0.0 {
                 out.insert("wall_taper".into(), json!(taper));
             }
+        }
+        if pocket || adaptive {
+            out.insert("order_by_depth".into(), json!(m.order_by_depth));
+        }
+        if pocket {
+            out.insert("order_by_step".into(), json!(m.order_by_step));
+        }
+        if adaptive {
+            out.insert("order_by_area".into(), json!(m.order_by_area));
+        }
+        if contour {
             out.insert("approach".into(), json!(APPROACHES.get(m.approach).map_or("along_wall", |a| a.0)));
             out.insert("finish_final_only".into(), json!(m.finish_final_only));
             out.insert("no_rough_final".into(), json!(!m.rough_final));
@@ -3094,6 +3298,29 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
             args.insert("roughing_passes".into(), json!(0));
         }
     }
+    // Fusion's Passes tab starts with Tolerance on these too.
+    if matches!(f.op, Op::Face | Op::Pocket | Op::Adaptive) {
+        length_arg(app, &mut args, "tolerance", "Tolerance", &f.tolerance)?;
+    }
+    // 2D Pocket's Finishing Passes: kept with the operation.
+    if f.op == Op::Pocket {
+        if f.finishing_on {
+            let n: u32 = f.finishing_count.trim().parse().map_err(|_| format!("{}: {}", app.tr_label("Number of Finishing Passes"), f.finishing_count))?;
+            args.insert("finishing_passes".into(), json!(n));
+            length_arg(app, &mut args, "finishing_stepover", "Finishing Stepover", &f.finishing_stepover)?;
+            if f.finish_feed.trim().is_empty() {
+                args.insert("finish_feed".into(), json!(0.0));
+            } else {
+                length_arg(app, &mut args, "finish_feed", "Finish Feedrate", &f.finish_feed)?;
+            }
+            args.insert("repeat_finishing".into(), json!(f.repeat_finishing));
+        } else {
+            args.insert("finishing_passes".into(), json!(1));
+        }
+    }
+    if f.op == Op::Face {
+        args.insert("more_passes".into(), more_passes_args(app, f)?);
+    }
     if matches!(f.op, Op::Contour | Op::Pocket | Op::Adaptive) {
         let text = if f.multiple_depths { f.finishing_step_down.trim() } else { "" };
         if text.is_empty() {
@@ -3190,6 +3417,7 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
             None => return Err(app.tr_by_id(if f.op.at_circles() { "ui.cam.pick_circles" } else { "ui.cam.pick_geometry" }).to_string()),
         }
     }
+    crate::dialogs_cam_orientation::args(app, &f.orientation, inputs, orientation_picks(f.op), extra.contains_key("operation"), &mut args)?;
     let cmd = match extra.get("operation") {
         Some(id) => {
             args.insert("operation".into(), id.clone());
@@ -3251,5 +3479,87 @@ mod field_menu_tests {
             }
             assert!(setup_field(&mut f, param).is_some(), "{param}");
         }
+    }
+}
+
+#[cfg(test)]
+mod orientation_tests {
+    use super::*;
+    use crate::scenario::Harness;
+
+    /// Every milling operation has the Tool Orientation group's picks after its own, sends
+    /// nothing while the group is off, and sends the orientation and origin chosen when on.
+    #[test]
+    fn a_manufacture_operation_s_tool_orientation_goes_with_its_command() {
+        let h = Harness::new();
+        for &op in Op::ALL {
+            let picks = inputs(&h.app, op, None);
+            let start = orientation_picks(op);
+            assert_eq!(picks.len(), start + crate::dialogs_cam_orientation::PICKS, "{op:?}");
+            let mut f = operation_form(&h.app, op, None);
+            assert!(!f.orientation.on, "{op:?}: off for a new operation, as Fusion's");
+            let mut args = Map::new();
+            crate::dialogs_cam_orientation::args(&h.app, &f.orientation, &picks, start, false, &mut args).unwrap();
+            assert!(!args.contains_key("tool_orientation"), "{op:?}");
+            // Off on an edited operation: back to the setup's.
+            crate::dialogs_cam_orientation::args(&h.app, &f.orientation, &picks, start, true, &mut args).unwrap();
+            assert_eq!(args["tool_orientation"], json!({"enabled": false}));
+            f.orientation.on = true;
+            f.orientation.mode = 1;
+            f.orientation.origin = 3;
+            f.orientation.point = 4;
+            crate::dialogs_cam_orientation::args(&h.app, &f.orientation, &picks, start, false, &mut args).unwrap();
+            assert_eq!(args["tool_orientation"], json!({"orientation": "model", "origin": "stock_box", "box_point": StockPoint::ALL[4].id()}));
+            // A picked origin must be picked.
+            f.orientation.origin = 2;
+            assert!(crate::dialogs_cam_orientation::args(&h.app, &f.orientation, &picks, start, false, &mut args).is_err());
+        }
+    }
+
+    /// A saved orientation opens again as it was.
+    #[test]
+    fn a_manufacture_operation_s_saved_orientation_fills_the_group() {
+        use solidcraft_engine::doc::cam::{CamToolOrientation, ToolOrientationMode, ToolOriginMode};
+        let t = CamToolOrientation {
+            orientation: ToolOrientationMode::ZY,
+            flip_first: true,
+            origin: ToolOriginMode::ModelBox,
+            box_point: StockPoint::ALL[13],
+            ..Default::default()
+        };
+        let f = crate::dialogs_cam_orientation::fields(Some(&t));
+        assert!(f.on && f.flip_first && !f.flip_second);
+        assert_eq!((f.mode, f.origin, f.level, f.point), (3, 4, 1, 4));
+    }
+
+    /// Fusion's Drill has four tabs, its Passes named Cycle; the others keep five.
+    #[test]
+    fn manufacture_drill_has_four_tabs_with_its_cycle_last() {
+        assert_eq!(OpTab::of(Op::Drill), &[OpTab::Tool, OpTab::Geometry, OpTab::Heights, OpTab::Passes]);
+        assert_eq!(OpTab::Passes.label_for(Op::Drill), "Cycle");
+        assert_eq!(OpTab::Passes.label_for(Op::Pocket), "Passes");
+        assert_eq!(OpTab::of(Op::Face).len(), 5);
+        // Every cycle the form keeps is offered once.
+        let mut kept: Vec<usize> = DRILL_CYCLES.iter().map(|(k, _)| *k).collect();
+        kept.sort_unstable();
+        assert_eq!(kept, [0, 1, 2, 3, 4, 5]);
+    }
+
+    /// A new face's stepover is Fusion's 95% of the diameter less the corner radius; the passes
+    /// it sends keep its stock offset and pass extension.
+    #[test]
+    fn a_manufacture_face_starts_at_fusion_s_stepover_and_sends_its_reach() {
+        let h = Harness::new();
+        let mut f = operation_form(&h.app, Op::Face, None);
+        let d = mm(&h.app, &f.tool.diameter).unwrap_or_default();
+        assert!(mm(&h.app, &f.stepover).is_some_and(|s| (s - 0.95 * d).abs() < 1e-3), "{} for {d}", f.stepover);
+        f.more.stock_offset = "2".into();
+        f.more.pass_extension = "1.5".into();
+        f.more.both_ways = true;
+        let more = more_passes_args(&h.app, &f).unwrap();
+        assert_eq!(more["stock_offset"], json!(2.0));
+        assert_eq!(more["pass_extension"], json!(1.5));
+        assert_eq!(more["both_ways"], json!(true));
+        assert!(more.get("finishing_step_downs").is_none(), "{more}");
     }
 }
