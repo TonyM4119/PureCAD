@@ -58,7 +58,7 @@ fn new_extrude_keeps_empty_offset_until_profile_plane_is_selected() {
     h.app.session.selection = vec![solidcraft_engine::Sel::Profile { sketch, index: 0 }];
     h.app.start("solid.extrude");
     h.frames(8);
-    h.step(&json!({"click":{"handle":"dialog:section:Advanced"}})).unwrap();
+    // PureCAD: Start and Taper Angle stand among the main rows, in Fusion's order: no Advanced section to open.
     h.step(&json!({"click":{"handle":"dialog:Start"}})).unwrap();
     h.step(&json!({"widget":"Offset"})).unwrap();
     h.step(&json!({"click":{"handle":"dialog:Offset"}})).unwrap();
@@ -88,7 +88,7 @@ fn typing_an_extrude_offset_key_by_key_keeps_the_field_focused() {
     h.app.session.selection = vec![solidcraft_engine::Sel::Profile { sketch, index: 0 }];
     h.app.start("solid.extrude");
     h.frames(8);
-    h.step(&json!({"click":{"handle":"dialog:section:Advanced"}})).unwrap();
+    // PureCAD: Start and Taper Angle stand among the main rows, in Fusion's order: no Advanced section to open.
     h.step(&json!({"click":{"handle":"dialog:Start"}})).unwrap();
     h.step(&json!({"widget":"Offset"})).unwrap();
     h.frames_after_preview(4);
@@ -1429,7 +1429,7 @@ fn taper_angle_2_is_hidden_and_not_sent_for_an_all_or_to_object_second_side() {
         params.as_object_mut().unwrap().extend(second.as_object().unwrap().clone());
         let mut h = make_in(h, params);
         open(&mut h);
-        h.step(&json!({"click":{"handle":"dialog:section:Advanced"}})).unwrap();
+        // PureCAD: Start and Taper Angle stand among the main rows, in Fusion's order: no Advanced section to open.
         h.frames(2);
         assert!(h.widget("Taper Angle").is_some(), "{second}: the first side's taper row stays");
         assert!(h.widget("ui.taper_angle_2").is_none() && h.widget("Taper Angle 2").is_none(), "{second}: Taper Angle 2 is hidden");
@@ -1777,7 +1777,7 @@ fn surface_extrude_dialog_has_the_drag_arrow_on_every_side() {
 fn taper_angle_steps_by_one_degree() {
     let mut h = make(json!({}));
     open(&mut h);
-    h.step(&json!({"click":{"handle":"dialog:section:Advanced"}})).unwrap();
+    // PureCAD: Start and Taper Angle stand among the main rows, in Fusion's order: no Advanced section to open.
     let taper = |h: &Harness| match &h.app.dialog.as_ref().unwrap().kind {
         crate::dialogs::Kind::Extrude { taper, .. } => taper.clone(),
         other => panic!("extrude: {other:?}"),

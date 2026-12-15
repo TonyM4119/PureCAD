@@ -151,6 +151,21 @@ pub(super) fn command(kind: &Kind) -> Option<&'static str> {
     }
 }
 
+/// PureCAD: Extrude's Type row, as Fusion's opens: a solid from closed profiles, or a thin wall
+/// along them (`thin`), each with its picture.
+const EXTRUDE_TYPES: [&str; 2] = ["Extrude", "Thin Extrude"];
+const EXTRUDE_TYPE_ICONS: [&str; 2] = ["extrude", "thicken"];
+/// Extrude's Start choices (the sketch plane, an offset from it, or a picked object) and their
+/// pictures in the dropdown. Each picture is drawn in its own colours ([`crate::ui_kit::FULL_COLOUR_ICON`]).
+const EXTRUDE_STARTS: [&str; 3] = ["Profile Plane", "Offset", "From Object"];
+const EXTRUDE_START_ICONS: [&str; 3] = ["colour:plane", "colour:offset_face", "colour:point"];
+/// Extrude's Direction choices, in the order of the dialog's `mode`, and their pictures.
+const EXTRUDE_DIRECTIONS: [&str; 3] = ["One Side", "Two Sides", "Symmetric"];
+const EXTRUDE_DIRECTION_ICONS: [&str; 3] = ["colour:extrude", "colour:offset_two_sides", "colour:offset_symmetric"];
+/// What a symmetric extrusion's distance measures: the whole extrusion (`total_distance`, the
+/// default) or each side (`legacy_per_side`).
+const EXTRUDE_MEASURES: [&str; 2] = ["ui.extrude_measure_whole", "ui.extrude_measure_half"];
+
 const FILLET_TYPES: [(&str, &str); 6] = [
     ("Constant radius", "constant"),
     ("Chord length", "chord"),
@@ -908,6 +923,12 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
         let n = super::targets::own_inputs_end(&d.inputs);
         picks_range(host, d, &app.session, 0..1, PickLayout::Inline);
         picks_range(host, d, &app.session, 1..n, PickLayout::Scroll { visible_rows: 4.5 });
+    } else if matches!(d.kind, Kind::Extrude { .. }) {
+        // PureCAD: Type heads the Extrude window, above its Profiles, as Fusion's does.
+        extrude_type_row(d, host);
+        let range = 0..d.inputs.len();
+        picks_range(host, d, &app.session, range, PickLayout::Group);
+        crate::command_sketch::offer_row(app, d, host);
     } else if matches!(d.kind, Kind::Assembly(crate::dialogs_assembly::Asm::JointOrigin { .. })) {
         // The Mode first: the picks below are the ones it chooses.
         crate::dialogs_assembly::joint_origin_mode_row(app, host, d);
@@ -1018,9 +1039,10 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
                 [Field::accessory("edit_parameter", crate::tool_form::Accessory::InitialFocus { label: name, text: expr, expression: true })],
             );
         }
-        Kind::Extrude { distance, direction, operation, auto_op, smart, distance2, to_offset, all, all2, to_offset2, .. } => {
-            let mut name = d.extra.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
-            let old_name = name.clone();
+        Kind::Extrude { direction, all, .. } => {
+            // PureCAD: the rows in the order a Fusion user looks for them: Type and Profiles
+            // (above), Start, Direction, Extent, Distance, Taper Angle, the thin wall, Operation,
+            // then the Name and the Options. What each row saves is unchanged.
             let reversed = matches!(*direction, 1 | TWO_SIDES_REVERSED);
             let mode = if two_sided(*direction) { 1 } else { usize::from(*direction == 2) * 2 };
             let mut new_mode = mode;
@@ -1034,18 +1056,54 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
             };
             let mut extent = old_extent;
             let mut picked_extent = false;
-            enter |= render(
-                host,
-                [
-                    Field::text("name", "Name", &mut name, ""),
-                    Field::choice("ex_dir", "Direction", &mut new_mode, &["One Side", "Two Sides", "Symmetric"]),
-                    Field::pick_choice("ex_ext", "Extent Type", &mut extent, &["Distance", "To Object", "All", "To Next"], &mut picked_extent)
-                        .reveals(&[TO_OBJECT]),
-                ],
-            );
-            if name != old_name {
-                d.extra.insert("name".into(), json!(name));
+            // Start: where the extrusion begins, before which way it goes.
+            if let Kind::Extrude { start, offset_start, symmetric_offset, direction, .. } = &mut d.kind {
+                let old_start = if object_on(&d.inputs, FROM_OBJECT) { 2 } else { usize::from(*offset_start) };
+                let mut start_mode = old_start;
+                let starts = [
+                    (solidcraft_ui_text::tr_label(EXTRUDE_STARTS[0]), EXTRUDE_START_ICONS[0]),
+                    (solidcraft_ui_text::tr_label(EXTRUDE_STARTS[1]), EXTRUDE_START_ICONS[1]),
+                    (solidcraft_ui_text::tr_label(EXTRUDE_STARTS[2]), EXTRUDE_START_ICONS[2]),
+                ];
+                let mut fields = vec![
+                    Field::accessory(
+                        "ex_start",
+                        crate::tool_form::Accessory::IconChoice { label: "Start", options: starts.to_vec(), selected: &mut start_mode },
+                    )
+                    .reveals(&[FROM_OBJECT]),
+                ];
+                if old_start != 0 {
+                    fields.push(Field::expr("start_offset", "Offset", start, ""));
+                }
+                if *direction == 2 && old_start == 1 {
+                    fields.push(Field::toggle("symmetric_offset", "Symmetric Offset", symmetric_offset));
+                }
+                enter |= render(host, fields);
+                if start_mode != old_start {
+                    *offset_start = start_mode == 1;
+                    d.mode_drafts.object(&mut d.inputs, &mut d.active, FROM_OBJECT, start_mode == 2);
+                    d.mode_drafts.start_offsets[old_start] = std::mem::take(start);
+                    *start = std::mem::take(&mut d.mode_drafts.start_offsets[start_mode]);
+                    if start_mode == 1 && start.is_empty() {
+                        *start = length_default(&app.session, "5");
+                    }
+                }
             }
+            let Kind::Extrude { distance, direction, auto_op, smart, to_offset, all, .. } = &mut d.kind else {
+                return enter;
+            };
+            let directions = [
+                (solidcraft_ui_text::tr_label(EXTRUDE_DIRECTIONS[0]), EXTRUDE_DIRECTION_ICONS[0]),
+                (solidcraft_ui_text::tr_label(EXTRUDE_DIRECTIONS[1]), EXTRUDE_DIRECTION_ICONS[1]),
+                (solidcraft_ui_text::tr_label(EXTRUDE_DIRECTIONS[2]), EXTRUDE_DIRECTION_ICONS[2]),
+            ];
+            render(
+                host,
+                [Field::accessory(
+                    "ex_dir",
+                    crate::tool_form::Accessory::IconChoice { label: "Direction", options: directions.to_vec(), selected: &mut new_mode },
+                )],
+            );
             if mode != new_mode {
                 *direction = match new_mode {
                     1 if reversed => TWO_SIDES_REVERSED,
@@ -1057,6 +1115,27 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
                 smart.manual_dir = true;
                 *auto_op = false;
             }
+            // Symmetric: whether the distance is the whole extrusion or each side's (the saved
+            // `convention`; a new extrude measures the whole, as it did before this row).
+            if *direction == 2 {
+                use solidcraft_engine::doc::ExtrudeConvention;
+                let saved = d.extra.get("convention").cloned().and_then(|v| serde_json::from_value::<ExtrudeConvention>(v).ok());
+                let before = usize::from(saved == Some(ExtrudeConvention::LegacyPerSide));
+                let mut measure = before;
+                render(
+                    host,
+                    [Field::choice("ex_measure", "ui.extrude_measure", &mut measure, &EXTRUDE_MEASURES).with_help(tr!("ui.extrude_measure_tip"))],
+                );
+                if measure != before {
+                    let convention = if measure == 1 { ExtrudeConvention::LegacyPerSide } else { ExtrudeConvention::TotalDistance };
+                    d.extra.insert("convention".into(), json!(convention));
+                }
+            }
+            enter |= render(
+                host,
+                [Field::pick_choice("ex_ext", "Extent Type", &mut extent, &["Distance", "To Object", "All", "To Next"], &mut picked_extent)
+                    .reveals(&[TO_OBJECT])],
+            );
             *all = extent == 2;
             // To Next: each part of the profile runs on to the first face of a body in its way.
             if extent == 3 {
@@ -1097,6 +1176,21 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
             {
                 d.extra.insert("extend_to_face".into(), extend);
             }
+            // Taper Angle follows the first side's extent, as the distance does; the second
+            // side's taper follows its own distance, below.
+            let step_first = |text: &str, delta| angle_step(if text.trim().is_empty() { "0°" } else { text }, delta, 1.0, None);
+            if let Kind::Extrude { direction, taper, taper_present, thin, symmetric_offset, offset_start, .. } = &mut d.kind {
+                let first = taper.clone();
+                if extrude_taper_shown(*direction, *thin, *offset_start && *symmetric_offset) {
+                    enter |= render(host, [Field::step("taper", "Taper Angle", taper, "", "1°", &step_first)]);
+                }
+                if *taper != first {
+                    *taper_present = !taper.trim().is_empty();
+                }
+            }
+            let Kind::Extrude { direction, distance2, all2, to_offset2, .. } = &mut d.kind else {
+                return enter;
+            };
             if mode != new_mode && mode == 1 {
                 d.mode_drafts.second_to_object = object_on(&d.inputs, TO_OBJECT2);
             }
@@ -1119,7 +1213,30 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
             } else {
                 d.mode_drafts.object(&mut d.inputs, &mut d.active, TO_OBJECT2, false);
             }
-            if crate::op_auto::component_op_row(host, "ex_op", operation, &mut d.op_auto) {
+            if let Kind::Extrude { direction, taper, taper2, all2, thin, symmetric_offset, offset_start, .. } = &mut d.kind
+                && two_sided(*direction)
+                && !*all2
+                && !object_on(&d.inputs, TO_OBJECT2)
+                && extrude_taper_shown(*direction, *thin, *offset_start && *symmetric_offset)
+            {
+                let first = taper.clone();
+                let step_second = |text: &str, delta| step_first(if text.trim().is_empty() { &first } else { text }, delta);
+                enter |= render(host, [Field::step("taper2", "ui.taper_angle_2", taper2, &first, "1°", &step_second)]);
+            }
+            // A thin extrusion's wall: its thickness first, then where it stands on the outline.
+            if let Kind::Extrude { thin: true, wall, wall_side, wall2, .. } = &mut d.kind {
+                let second_wall = *wall_side == 3;
+                let mut fields =
+                    vec![Field::positive("wall", "Wall Thickness", wall, ""), Field::choice("ex_wall", "Wall Location", wall_side, &WALL_LABELS)];
+                if second_wall {
+                    fields.push(Field::positive("wall2", "Thickness Outside", wall2, ""));
+                }
+                enter |= render(host, fields);
+            }
+            let Kind::Extrude { operation, auto_op, smart, .. } = &mut d.kind else {
+                return enter;
+            };
+            if crate::op_auto::component_op_icon_row(host, "ex_op", operation, &mut d.op_auto) {
                 *auto_op = false;
                 smart.point_cut = OPS.get(*operation) == Some(&"cut") && !smart.manual_dir;
             }
@@ -1130,106 +1247,35 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
                 *auto_op = false;
             }
             enter |= crate::dialogs_new_component::name_row(d, host);
+            let mut name = d.extra.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
+            let old_name = name.clone();
+            enter |= render(host, [Field::text("name", "Name", &mut name, "")]);
+            if name != old_name {
+                d.extra.insert("name".into(), json!(name));
+            }
             let cuts = crate::dialogs::keep_removed_offered(&d.kind);
-            // Reborrow the draft after the host has presented the pick role. The shared
-            // Field renderer keys Options and Advanced independently of conditional picks.
-            let Kind::Extrude {
-                direction,
-                auto_op,
-                smart,
-                taper,
-                taper_present,
-                taper2,
-                all2,
-                start,
-                offset_start,
-                symmetric_offset,
-                thin,
-                wall,
-                wall_side,
-                wall2,
-                ..
-            } = &mut d.kind
-            else {
+            let Kind::Extrude { direction, auto_op, smart, .. } = &mut d.kind else {
                 return enter;
             };
-
-            let was_thin = *thin;
             let was_reversed = matches!(*direction, 1 | TWO_SIDES_REVERSED);
             let mut reverse = was_reversed;
-            let second_wall = *wall_side == 3;
             let kept = keep_removed_value(&d.extra);
             let mut keep = kept;
-            let mut options = vec![Field::toggle("thin", "Thin Extrude", thin)];
+            let mut options = Vec::new();
             if *direction != 2 {
                 options.push(Field::toggle("reverse", "Reverse Direction", &mut reverse));
-            }
-            if was_thin {
-                options.extend([
-                    Field::choice("ex_wall", "Wall Location", wall_side, &WALL_LABELS),
-                    Field::positive("wall", "Wall Thickness", wall, ""),
-                ]);
-                if second_wall {
-                    options.push(Field::positive("wall2", "Thickness Outside", wall2, ""));
-                }
             }
             if cuts {
                 options.push(keep_removed_field(&mut keep));
             }
-            enter |= render(host, [Field::section("extrude_options", "Options", true, options)]);
+            if !options.is_empty() {
+                enter |= render(host, [Field::section("extrude_options", "Options", true, options)]);
+            }
             put_keep_removed(&mut d.extra, kept, keep);
             if was_reversed != reverse {
                 *direction = if two_sided(*direction) { if reverse { TWO_SIDES_REVERSED } else { TWO_SIDES } } else { usize::from(reverse) };
                 smart.manual_dir = true;
                 *auto_op = false;
-            }
-            if was_thin != *thin {
-                set_thin(&mut d.inputs, *thin);
-                if *thin {
-                    let curves = std::mem::take(&mut smart.thin_preselection);
-                    // An automatic profile is provisional. A profile the user picked or
-                    // cleared after opening takes priority over the opening curves.
-                    if !curves.is_empty()
-                        && !d.profile_selection_changed
-                        && let Some(input) = d.inputs.first_mut()
-                    {
-                        input.items = curves;
-                    }
-                }
-            }
-            let old_start = if object_on(&d.inputs, FROM_OBJECT) { 2 } else { usize::from(*offset_start) };
-            let mut start_mode = old_start;
-            let expanded = old_start != 0 || *taper_present || !taper2.trim().is_empty();
-            let mut fields =
-                vec![Field::choice("ex_start", "Start", &mut start_mode, &["Profile Plane", "Offset", "From Object"]).reveals(&[FROM_OBJECT])];
-            if old_start != 0 {
-                fields.push(Field::expr("start_offset", "Offset", start, ""));
-            }
-            let symmetric = *symmetric_offset;
-            if *direction == 2 && old_start == 1 {
-                fields.push(Field::toggle("symmetric_offset", "Symmetric Offset", symmetric_offset));
-            }
-            let first = taper.clone();
-            let step_first = |text: &str, delta| angle_step(if text.trim().is_empty() { "0°" } else { text }, delta, 1.0, None);
-            let step_second = |text: &str, delta| step_first(if text.trim().is_empty() { &first } else { text }, delta);
-            if extrude_taper_shown(*direction, *thin, old_start == 1 && symmetric) {
-                fields.push(Field::step("taper", "Taper Angle", taper, "", "1°", &step_first));
-                if two_sided(*direction) && !*all2 && !object_on(&d.inputs, TO_OBJECT2) {
-                    fields.push(Field::step("taper2", "ui.taper_angle_2", taper2, &first, "1°", &step_second));
-                }
-            }
-            enter |= render(host, [Field::section("extrude_advanced", "Advanced", expanded, fields)]);
-            if *taper != first {
-                *taper_present = !taper.trim().is_empty();
-            }
-            if start_mode != old_start {
-                *offset_start = start_mode == 1;
-                d.mode_drafts.object(&mut d.inputs, &mut d.active, FROM_OBJECT, start_mode == 2);
-                d.mode_drafts.start_offsets[old_start] = std::mem::take(start);
-                *start = std::mem::take(&mut d.mode_drafts.start_offsets[start_mode]);
-                if start_mode == 1 && start.is_empty() {
-                    *start = length_default(&app.session, "5");
-                }
             }
         }
         Kind::Fillet { radius, chamfer, chain, ctype, distance2, angle, flip, setback } => {
@@ -1468,6 +1514,42 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
         cut_options(host, &mut d.extra, operation);
     }
     enter
+}
+
+/// Extrude's Type row: a solid, or a thin wall along the profiles or curves. Switching it swaps
+/// what the Profiles box takes; a new thin extrusion takes the curves the window opened on.
+fn extrude_type_row(d: &mut Dialog, host: &mut impl ToolBody) {
+    let Kind::Extrude { thin, smart, .. } = &mut d.kind else { return };
+    let was_thin = *thin;
+    let mut selected = usize::from(was_thin);
+    render(
+        host,
+        [Field::control(
+            "ex_type",
+            crate::tool_form::Control::Icons {
+                leading: None,
+                label: "Type",
+                selected: &mut selected,
+                labels: &EXTRUDE_TYPES,
+                icons: &EXTRUDE_TYPE_ICONS,
+            },
+        )],
+    );
+    *thin = selected == 1;
+    if was_thin == *thin {
+        return;
+    }
+    let thin = *thin;
+    let curves = if thin { std::mem::take(&mut smart.thin_preselection) } else { Vec::new() };
+    set_thin(&mut d.inputs, thin);
+    // An automatic profile is provisional. A profile the user picked or cleared after opening
+    // takes priority over the opening curves.
+    if !curves.is_empty()
+        && !d.profile_selection_changed
+        && let Some(input) = d.inputs.first_mut()
+    {
+        input.items = curves;
+    }
 }
 
 /// The operation of a window whose only option is Keep Removed Material (#29393), whose Options
