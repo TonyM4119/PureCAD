@@ -88,6 +88,12 @@ macro_rules! unpaged_preferences {
             /// Preferences page shows or resets it. Off (the default): a new Hole opens with the usual
             /// defaults (or the session's, with `remember_dialog_values`).
             hole_remember: bool = false;
+            /// Read with Fusion as the default Keyboard profile. Missing (false) only in preferences
+            /// saved before that, which all carry `solidcraft` whether it was chosen or not:
+            /// [`migrate`] reads that as Fusion once and sets this, so a later SolidCraft stays. The
+            /// user's own keys are not touched.
+            #[serde(default)]
+            keyboard_profile_migrated: bool = true;
             /// The user's library places, in the order their libraries are used, after the built-in library
             /// and My Library (`library_places`). Changed through `library.places.*`; no page reset
             /// discards them.

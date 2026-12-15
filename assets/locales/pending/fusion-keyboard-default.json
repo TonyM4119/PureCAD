@@ -1,0 +1,34 @@
+{
+  "en": {
+    "prefs.keyboard_profile_solidcraft": "SolidCraft",
+    "prefs.keyboard_profile_with_default": "{profile} (default)"
+  },
+  "ar": {
+    "prefs.keyboard_profile_solidcraft": "SolidCraft",
+    "prefs.keyboard_profile_with_default": "{profile} (افتراضي)"
+  },
+  "de": {
+    "prefs.keyboard_profile_solidcraft": "SolidCraft",
+    "prefs.keyboard_profile_with_default": "{profile} (Standard)"
+  },
+  "he": {
+    "prefs.keyboard_profile_solidcraft": "SolidCraft",
+    "prefs.keyboard_profile_with_default": "{profile} (ברירת מחדל)"
+  },
+  "ja": {
+    "prefs.keyboard_profile_solidcraft": "SolidCraft",
+    "prefs.keyboard_profile_with_default": "{profile} (既定)"
+  },
+  "ko": {
+    "prefs.keyboard_profile_solidcraft": "SolidCraft",
+    "prefs.keyboard_profile_with_default": "{profile} (기본값)"
+  },
+  "vi": {
+    "prefs.keyboard_profile_solidcraft": "SolidCraft",
+    "prefs.keyboard_profile_with_default": "{profile} (mặc định)"
+  },
+  "zh": {
+    "prefs.keyboard_profile_solidcraft": "SolidCraft",
+    "prefs.keyboard_profile_with_default": "{profile}（默认）"
+  }
+}

@@ -2736,6 +2736,9 @@ fn the_harness_ages_the_status_on_its_own_clock_not_the_wall_clock() {
     let mut h = Harness::new();
     h.app.home.open = false;
     h.app.run("solid.box", json!({"length":20,"width":10,"height":5})).unwrap();
+    // Print Face's Ctrl+B is SolidCraft's own key; Fusion's keys, the default, give Ctrl+B to
+    // Compute All. This test is about the status line, so it keeps SolidCraft's keys.
+    h.app.preferences.keyboard_profile = crate::keyboard_profiles::SOLIDCRAFT.into();
     h.settle();
     // Posted during a frame: Ctrl+B with no face selected says what to select.
     h.step(&json!({"key":"B","ctrl":true})).unwrap();
