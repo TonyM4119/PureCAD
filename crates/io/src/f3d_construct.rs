@@ -63,7 +63,7 @@ fn plane_base(doc: &Document, place: &HashMap<u64, i64>, b: &PlaneBase) -> Optio
 
 fn geo_plane(doc: &Document, place: &HashMap<u64, i64>, b: &PlaneBase) -> Option<GeoRef> {
     Some(match b {
-        PlaneBase::Face { at, .. } => GeoRef::Face { at: v(*at), name: None },
+        PlaneBase::Face { at, .. } => GeoRef::Face { at: v(*at), name: None, body: None },
         other => GeoRef::Plane { plane: plane_base(doc, place, other)? },
     })
 }
@@ -145,7 +145,7 @@ fn candidates(doc: &mut Document, c: &Construct, all: &[Construct], place: &Hash
         },
         ConstructKind::Axis { def, .. } => match def {
             fc::AxisDef::ThroughFace { at } => {
-                out.push(FeatureKind::ConstructionAxis { def: AxisDef::ThroughFace { face: GeoRef::Face { at: v(*at), name: None } } })
+                out.push(FeatureKind::ConstructionAxis { def: AxisDef::ThroughFace { face: GeoRef::Face { at: v(*at), name: None, body: None } } })
             }
             fc::AxisDef::TwoPlanes { a, b } => {
                 if let (Some(a), Some(b)) = (geo_plane(doc, place, a), geo_plane(doc, place, b)) {
@@ -153,7 +153,10 @@ fn candidates(doc: &mut Document, c: &Construct, all: &[Construct], place: &Hash
                 }
             }
             fc::AxisDef::NormalToFace { face, point } => out.push(FeatureKind::ConstructionAxis {
-                def: AxisDef::NormalToFace { face: GeoRef::Face { at: v(*face), name: None }, point: GeoRef::Vertex { at: v(*point), edges: None } },
+                def: AxisDef::NormalToFace {
+                    face: GeoRef::Face { at: v(*face), name: None, body: None },
+                    point: GeoRef::Vertex { at: v(*point), edges: None },
+                },
             }),
             fc::AxisDef::TwoPoints { a, b } => out.push(FeatureKind::ConstructionAxis {
                 def: AxisDef::TwoPoints { a: GeoRef::Vertex { at: v(*a), edges: None }, b: GeoRef::Vertex { at: v(*b), edges: None } },

@@ -1090,7 +1090,12 @@ pub fn coil_end_face(st: &ModelState, at: Vec3, name: &Option<String>) -> Result
 }
 
 /// [`coil_end_face`] of a face reference that names the body it was picked on ([`GeoRef::Face`]).
-fn coil_end_face_on(st: &ModelState, at: Vec3, name: &Option<String>, body: &Option<crate::BodyName>) -> Result<Option<(Vec3, Vec3, Option<f64>)>> {
+pub fn coil_end_face_on(
+    st: &ModelState,
+    at: Vec3,
+    name: &Option<String>,
+    body: &Option<crate::BodyName>,
+) -> Result<Option<(Vec3, Vec3, Option<f64>)>> {
     let (b, fi, _) = face_of(st, at, name, body)?;
     let Some(FaceSurface::Plane { normal, .. }) = kernel::face_surface(&b.body, fi) else { return Ok(None) };
     let circle = kernel::face_edge_indices(&b.body, fi)
