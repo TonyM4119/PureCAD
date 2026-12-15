@@ -252,6 +252,9 @@ pub(crate) fn reserved_for(id: &str, key: &str) -> bool {
     // Undo and Redo own the undo keys: they are ordinary bindings that can be moved or removed.
     (RESERVED.contains(&key) || interface_zoom_key(key))
         && !(matches!(id, "edit.undo" | "edit.redo") && matches!(key, "Ctrl+Z" | "Ctrl+Y" | "Ctrl+Shift+Z"))
+        // The window's F6 fits the view (`toolbar`), whatever is bound: Fit may name it, as
+        // Fusion's keys do, so its tooltip and the S search show it.
+        && !(id == "view.fit" && key == "F6")
         && !(solidcraft_engine::panels::ContextualPanelAction::from_command_id(id).is_some()
             && key.rsplit('+').next().is_some_and(|name| matches!(name, "Left" | "Right" | "Up" | "Down")))
 }
@@ -840,17 +843,20 @@ pub fn reset(app: &mut SolveApp, id: Option<&str>) {
 /// The Keyboard profile drop-down (#15302), and the profile's keys that are not applied: keys the
 /// app keeps for itself, and keys one of the user's own keys already holds.
 fn profile_picker(app: &mut SolveApp, ui: &mut egui::Ui) {
-    use crate::keyboard_profiles::{DEFAULT, all, chosen};
-    let standard = tr!(app, "prefs.keyboard_profile_default");
-    let current = chosen(app).map_or(standard, |p| p.label.as_str());
+    use crate::keyboard_profiles::{DEFAULT, SOLIDCRAFT, all, chosen};
+    // The default profile says so, as SolidCraft's own keys did while they were the default.
+    let label_of =
+        |id: &str, label: &str| if id == DEFAULT { tr!("prefs.keyboard_profile_with_default", profile = label) } else { label.to_string() };
+    let standard = tr!(app, "prefs.keyboard_profile_solidcraft").to_string();
+    let current = chosen(app).map_or_else(|| standard.clone(), |p| label_of(p.id, &p.label));
     ui.horizontal_wrapped(|ui| {
         ui.label(tr!(app, "prefs.keyboard_profile")).backing_on_hover_text(tr!(app, "prefs.keyboard_profile_tip"));
         let combo = ui.allocate_ui(egui::vec2(200.0, ui_kit::row_height()), |ui| {
-            ui_kit::dropdown_menu(ui, "keyboard_profile", current, |ui| {
-                for (id, label) in std::iter::once((DEFAULT, standard)).chain(all().iter().map(|p| (p.id, p.label.as_str()))) {
+            ui_kit::dropdown_menu(ui, "keyboard_profile", &current, |ui| {
+                for (id, label) in std::iter::once((SOLIDCRAFT, standard.clone())).chain(all().iter().map(|p| (p.id, label_of(p.id, &p.label)))) {
                     let handle = format!("prefs:keyboard_profile:{id}");
-                    let picked = chosen(app).map_or(DEFAULT, |p| p.id) == id;
-                    let response = ui_kit::list_picker(ui, &handle, label, picked);
+                    let picked = chosen(app).map_or(SOLIDCRAFT, |p| p.id) == id;
+                    let response = ui_kit::list_picker(ui, &handle, &label, picked);
                     if response.clicked() {
                         app.preferences.keyboard_profile = id.to_string();
                         ui.close();
@@ -1577,7 +1583,8 @@ mod tests {
         let mut h = crate::scenario::Harness::new();
         h.app.home.open = false;
         h.frames(2);
-        assert_eq!(effective(&h.app, "ui.assistant").as_deref(), Some("Ctrl+Shift+A"));
+        // Fusion's keys, the default, put Shift+H first (was Ctrl+Shift+A alone); Ctrl+Shift+A stays.
+        assert_eq!(keys(&h.app, "ui.assistant"), ["Shift+H", "Ctrl+Shift+A"]);
         bind(&mut h.app, "ui.assistant", "Ctrl+Shift+J", false).unwrap();
         h.step(&json!({"key":"A", "cmd":true, "shift":true})).unwrap();
         assert!(!h.app.agent_chat.open, "the old key no longer opens Assistant");
@@ -2627,23 +2634,24 @@ mod tests {
     #[test]
     fn a_command_runs_from_several_keys() {
         let mut a = app();
-        bind_at(&mut a, "solid.extrude", Some(1), "Shift+J", false).unwrap();
-        assert_eq!(keys(&a, "solid.extrude"), ["E", "Shift+J"]);
+        // Shift+U, free in every profile: Fusion's keys, the default, put As-Built Joint on Shift+J.
+        bind_at(&mut a, "solid.extrude", Some(1), "Shift+U", false).unwrap();
+        assert_eq!(keys(&a, "solid.extrude"), ["E", "Shift+U"]);
         assert_eq!(effective(&a, "solid.extrude").as_deref(), Some("E"), "the first key is shown");
         assert_eq!(commands_for(&a, "E"), vec!["solid.extrude"]);
-        assert_eq!(commands_for(&a, "Shift+J"), vec!["solid.extrude"]);
-        bind_at(&mut a, "solid.extrude", Some(5), "Shift+J", false).unwrap();
-        assert_eq!(keys(&a, "solid.extrude"), ["E", "Shift+J"], "a key is kept once");
+        assert_eq!(commands_for(&a, "Shift+U"), vec!["solid.extrude"]);
+        bind_at(&mut a, "solid.extrude", Some(5), "Shift+U", false).unwrap();
+        assert_eq!(keys(&a, "solid.extrude"), ["E", "Shift+U"], "a key is kept once");
         assert!(bind_at(&mut a, "solid.extrude", Some(2), "M", false).is_err(), "Move/Copy's key");
         // Taking a key over leaves the other command its other keys.
-        bind_at(&mut a, "solid.revolve", None, "Shift+J", true).unwrap();
+        bind_at(&mut a, "solid.revolve", None, "Shift+U", true).unwrap();
         assert_eq!(keys(&a, "solid.extrude"), ["E"]);
         assert!(!a.keymap.custom.contains_key("solid.extrude"), "back to its default");
         // Saved as a list, and one key as a string.
         bind_at(&mut a, "solid.extrude", Some(1), "Shift+K", false).unwrap();
         let saved = a.keymap.prefs();
         assert_eq!(saved["solid.extrude"], json!(["E", "Shift+K"]));
-        assert_eq!(saved["solid.revolve"], json!("Shift+J"));
+        assert_eq!(saved["solid.revolve"], json!("Shift+U"));
         let mut b = app();
         b.keymap.load(&saved);
         assert_eq!(keys(&b, "solid.extrude"), ["E", "Shift+K"]);
@@ -2677,13 +2685,14 @@ mod tests {
         h.frames(2);
         h.step(&json!({"click":{"handle":"keymap:add:solid.extrude"}})).unwrap();
         assert_eq!(h.app.keymap.capturing.as_deref(), Some("solid.extrude"));
-        h.call("ui.key", json!({"key":"J","pressed":true,"shift":true}));
-        h.call("ui.key", json!({"key":"J","pressed":false}));
+        // Shift+U, free: Fusion's keys, the default, put As-Built Joint on Shift+J.
+        h.call("ui.key", json!({"key":"U","pressed":true,"shift":true}));
+        h.call("ui.key", json!({"key":"U","pressed":false}));
         h.frames(65);
-        assert_eq!(keys(&h.app, "solid.extrude"), ["E", "Shift+J"]);
-        assert!(h.widget("E").is_some() && h.widget("Shift+J").is_some(), "both keys are listed");
+        assert_eq!(keys(&h.app, "solid.extrude"), ["E", "Shift+U"]);
+        assert!(h.widget("E").is_some() && h.widget("Shift+U").is_some(), "both keys are listed");
         let got = h.call("ui.shortcut", json!({"command":"solid.extrude"}));
-        assert_eq!(got["result"]["keys"], json!(["E", "Shift+J"]), "{got}");
+        assert_eq!(got["result"]["keys"], json!(["E", "Shift+U"]), "{got}");
     }
 
     /// #4163: one key for a model command and a sketch tool. Binding it to both is allowed (a
@@ -3099,7 +3108,8 @@ mod tests {
     #[test]
     fn a_keyboard_profile_sits_under_the_users_own_keys_and_survives_save_and_switching() {
         let mut a = app();
-        assert_eq!(a.preferences.keyboard_profile, "solidcraft", "SolidCraft's keys by default");
+        // Fusion's keys are the default since PureCAD made them so (was SolidCraft's own).
+        assert_eq!(a.preferences.keyboard_profile, "fusion", "Fusion's keys by default");
         // Before choosing NX, the user put F8 on Home View.
         bind(&mut a, "view.home", "F8", false).unwrap();
         a.preferences.keyboard_profile = "nx".into();
@@ -3183,13 +3193,80 @@ mod tests {
         assert!(crate::keyboard_profiles::chosen(&a).unwrap().left_out(&a).is_empty(), "Onshape's keys are all used");
     }
 
+    /// Out of the box, the keys are Fusion's defaults as its public keyboard shortcuts reference
+    /// lists them, so a Fusion user finds each tool where they left it. SolidCraft's registered
+    /// keys already match most of them; this also catches one of them moving in a later merge.
+    #[test]
+    fn fusions_keys_are_the_default() {
+        solidcraft_engine_app::install();
+        let mut a = app();
+        assert_eq!(a.preferences.keyboard_profile, "fusion");
+        for (key, id) in [
+            ("E", "solid.extrude"),
+            ("Q", "solid.press_pull"),
+            ("H", "solid.hole"),
+            ("F", "solid.fillet"),
+            ("M", "solid.move"),
+            ("V", "ui.toggle_visibility"),
+            ("Shift+N", "inspect.colored_components"),
+            ("S", "ui.palette"),
+            ("A", "appearance.assign"),
+            ("Ctrl+B", "timeline.compute_all"),
+            ("J", "joint.create"),
+            ("Shift+J", "joint.as_built"),
+            ("I", "inspect.measure"),
+            ("Ctrl+Z", "edit.undo"),
+            ("Ctrl+Y", "edit.redo"),
+            ("F6", "view.fit"),
+            ("Shift+H", "ui.assistant"),
+            ("Ctrl+Alt+B", "view.browser"),
+            ("Ctrl+Alt+N", "view.navigation_bar"),
+            ("Ctrl+G", "cam.generate"),
+            // Sketch tools.
+            ("L", "sketch.line"),
+            ("R", "sketch.rectangle.two_point"),
+            ("C", "sketch.circle.center"),
+            ("D", "sketch.dimension"),
+            ("T", "sketch.trim"),
+            ("O", "sketch.offset"),
+            ("X", "sketch.construction"),
+            ("P", "sketch.project"),
+            ("M", "sketch.move"),
+        ] {
+            assert_eq!(effective(&a, id).as_deref(), Some(key), "{id}");
+            assert!(commands_for(&a, key).contains(&id), "{key} runs {id}");
+        }
+        // Tooltips and the S search show the first key.
+        assert_eq!(display_for(&a, "view.fit"), Some(crate::ui_kit::chord_label("F6")));
+        // The displaced and the kept: End still fits; Toggle Assistant keeps its key too; Print
+        // Face had only Ctrl+B, which Compute All takes.
+        assert_eq!(keys(&a, "view.fit"), ["F6", "End"]);
+        assert_eq!(keys(&a, "ui.assistant"), ["Shift+H", "Ctrl+Shift+A"]);
+        assert!(keys(&a, "body.print_face").is_empty(), "Compute All took Ctrl+B");
+        assert!(crate::keyboard_profiles::chosen(&a).unwrap().left_out(&a).is_empty(), "every Fusion key is applied");
+        // A key the user set stays theirs.
+        bind(&mut a, "body.print_face", "Ctrl+Alt+F", false).unwrap();
+        bind(&mut a, "view.fit", "F9", false).unwrap();
+        assert_eq!(keys(&a, "body.print_face"), ["Ctrl+Alt+F"]);
+        assert_eq!(keys(&a, "view.fit"), ["F9"]);
+        // SolidCraft's own keys stay one choice away.
+        a.preferences.keyboard_profile = crate::keyboard_profiles::SOLIDCRAFT.into();
+        a.keymap.custom.clear();
+        assert_eq!(keys(&a, "view.fit"), ["End"]);
+        assert_eq!(keys(&a, "body.print_face"), ["Ctrl+B"]);
+        assert_eq!(keys(&a, "ui.assistant"), ["Ctrl+Shift+A"]);
+    }
+
     #[test]
     fn older_preferences_and_unknown_profiles_keep_solidcrafts_keys() {
         let older: crate::prefs::Prefs = serde_json::from_value(json!({"nav": "nx", "sketch_keys_only": true})).unwrap();
-        assert_eq!(older.keyboard_profile, "solidcraft", "a saved NX mouse preset applies no keys");
+        // Saved before keyboard profiles existed: the default profile, now Fusion's (was
+        // SolidCraft's own, so Fit had End only); a saved NX mouse preset applies no NX keys.
+        assert_eq!(older.keyboard_profile, "fusion", "a saved NX mouse preset applies no keys");
         let mut a = app();
         a.preferences = older;
-        assert_eq!(keys(&a, "view.fit"), ["End"]);
+        assert_eq!(keys(&a, "view.fit"), ["F6", "End"]);
+        assert!(!keys(&a, "view.fit").contains(&"Ctrl+F".to_string()), "not NX's Fit key");
         a.preferences.keyboard_profile = "a-profile-from-a-newer-version".into();
         assert!(crate::keyboard_profiles::chosen(&a).is_none());
         assert_eq!(keys(&a, "view.fit"), ["End"]);
@@ -3398,7 +3475,8 @@ mod card_tests {
     fn escape_stops_recording_and_cancel_restores_the_bundle() {
         let mut h = Harness::new();
         h.app.home.open = false;
-        bind_at(&mut h.app, "solid.extrude", Some(1), "Shift+J", false).unwrap();
+        // Shift+U, free: Fusion's keys, the default, put As-Built Joint on Shift+J.
+        bind_at(&mut h.app, "solid.extrude", Some(1), "Shift+U", false).unwrap();
         let original = crate::toolbar_custom::export(&h.app);
         h.app.keymap.filter = "solid.extrude".into();
         h.call("ui.prefs", json!({"open":"Shortcuts"}));
@@ -3406,7 +3484,7 @@ mod card_tests {
         assert_eq!(h.app.keymap.capturing.as_deref(), Some("solid.extrude"));
         h.step(&json!({"key":"Escape"})).unwrap();
         assert!(h.app.keymap.capturing.is_none());
-        assert_eq!(keys(&h.app, "solid.extrude"), ["E", "Shift+J"]);
+        assert_eq!(keys(&h.app, "solid.extrude"), ["E", "Shift+U"]);
         h.step(&json!({"click":{"handle":"keymap:clear:solid.extrude"}})).unwrap();
         assert!(keys(&h.app, "solid.extrude").is_empty());
         assert!(h.app.keymap.custom.contains_key("solid.extrude"), "Remove clears the row's bindings with a disabled override");
@@ -3422,7 +3500,8 @@ mod card_tests {
         let mut h = Harness::new();
         h.app.home.open = false;
         h.app.preferences.ai_features = false;
-        bind_at(&mut h.app, "solid.extrude", Some(0), "Shift+J", false).unwrap();
+        // Shift+U, free: Fusion's keys, the default, put As-Built Joint on Shift+J.
+        bind_at(&mut h.app, "solid.extrude", Some(0), "Shift+U", false).unwrap();
         h.app.sbox.pinned = vec!["solid.box".into(), "solid.extrude".into()];
         h.app.toolbar_custom.panels.insert("DESIGN/MODEL/CREATE".into(), vec!["solid.extrude".into(), "solid.box".into()]);
         let favorites = h.app.sbox.pinned.clone();

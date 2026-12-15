@@ -7052,14 +7052,15 @@ mod dropdown_toggle_tests {
         let mut h = Harness::new();
         h.app.home.open = false;
         h.frames(3);
-        crate::keymap::bind(&mut h.app, "solid.shell", "Shift+J", false).unwrap();
+        // Shift+U, free: Fusion's keys, the default, put As-Built Joint on Shift+J.
+        crate::keymap::bind(&mut h.app, "solid.shell", "Shift+U", false).unwrap();
         h.step(&json!({"click": {"handle": "panel:MODEL:MODIFY"}})).unwrap();
         h.frames(2);
         h.step(&json!({"move": {"handle": "dropdown:solid.shell"}})).unwrap();
         h.frames(40);
         let command = solidcraft_engine_app::find_command("solid.shell").unwrap();
         let tip = super::command_items(&h.app, &[command]).remove(0).tip.expect("Shell has a shared command tooltip");
-        assert!(tip.contains("Shift+J"), "the command tooltip names the rebound key");
+        assert!(tip.contains("Shift+U"), "the command tooltip names the rebound key");
         assert!(h.widget(&tip).is_some(), "the actual shared tooltip renders the rebound key and command help");
     }
 }
