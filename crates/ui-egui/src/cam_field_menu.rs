@@ -109,6 +109,13 @@ pub fn choice_row_as(ui: &mut egui::Ui, label: &str, key: &str, id: &str, index:
     note(ui, key, top);
 }
 
+/// [`choice_row_as`] whose choices each show an icon.
+pub fn icon_choice_row_as(ui: &mut egui::Ui, label: &str, key: &str, id: &str, index: &mut usize, choices: &[(&str, &str)]) {
+    let top = ui.cursor().top();
+    crate::ui_kit::row(ui, label, |ui| crate::ui_kit::dropdown_icons(ui, id, index, choices));
+    note(ui, key, top);
+}
+
 /// [`expr_row`] noted under `key` rather than its label.
 pub fn expr_row_as(ui: &mut egui::Ui, label: &str, key: &str, text: &mut String) -> bool {
     let top = ui.cursor().top();

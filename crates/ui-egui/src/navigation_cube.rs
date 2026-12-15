@@ -214,12 +214,18 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui, rect: Rect) {
     if active {
         painter.circle(fit.center(), 6.0 * scale, if fit_hover { t.accent_soft } else { t.navigator_face }, Stroke::new(1.0, t.navigator_border));
     }
-    // Small world-axis triad below the cube; it follows the selected up-axis frame.
-    let origin = c + vec2(-60.0, 52.0) * scale;
-    for (d, color, label) in [(Vec3::X, t.axis_x, "X"), (Vec3::Y, t.axis_y, "Y"), (Vec3::Z, t.axis_z, "Z")] {
-        let (r, u, _) = app.cam.basis();
-        let tip = origin + vec2((d.dot(r) * 17.0) as f32, -(d.dot(u) * 17.0) as f32) * scale;
-        painter.line_segment([origin, tip], Stroke::new(1.5, color));
-        painter.text(tip, Align2::CENTER_CENTER, label, FontId::proportional(solidcraft_theme::Tokens::get().font_triad), color);
+    // The axes along the cube's edges from its front-left-bottom corner, each running past the
+    // cube to its letter, in the full axis colours (as Fusion's view cube); they follow the
+    // selected up-axis frame.
+    let cam = camera(app);
+    let half = HALF * f64::from(scale);
+    let corner = Vec3::new(-1.0, -1.0, -1.0);
+    let origin = c + project(&cam, corner, half);
+    let full = Tokens::get();
+    for (d, color, label) in [(Vec3::X, full.axis_x, "X"), (Vec3::Y, full.axis_y, "Y"), (Vec3::Z, full.axis_z, "Z")] {
+        let end = c + project(&cam, corner + d * 2.45, half);
+        let tip = end + (end - origin).normalized() * 8.0 * scale;
+        painter.line_segment([origin, end], Stroke::new(1.5 * scale.max(1.0), color));
+        painter.text(tip, Align2::CENTER_CENTER, label, FontId::proportional(full.font_triad * 1.4), color);
     }
 }

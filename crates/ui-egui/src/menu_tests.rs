@@ -4199,8 +4199,6 @@ fn drawn_control_polygon_uses_the_palette_checkbox() {
         assert!(guides.iter().all(|&index| solidcraft_engine::view::sketch_curve_visible(sk, index) == shown));
     };
     check(&h, true);
-    h.step(&json!({"click":{"handle":"sketch_palette:options_fold"}})).unwrap();
-    h.settle();
     for shown in [false, true] {
         h.step(&json!({"click":{"handle":"sketch_palette:toggle:show_control_polygons"}})).unwrap();
         h.settle();
@@ -4219,12 +4217,13 @@ fn opening_more_keeps_the_line_type_buttons_their_width() {
     h.settle();
     h.frames(3);
     let buttons = || ["normal", "infinite"].map(|key| crate::scenario::rect_of(key).unwrap());
-    let closed = buttons();
+    // More is open by default; folding it leaves the buttons their width too.
+    assert!(crate::scenario::rect_of("sketch_palette:open_view").is_some(), "More is open");
+    let open = buttons();
     h.step(&json!({"click":{"handle":"sketch_palette:options_fold"}})).unwrap();
     h.settle();
     h.frames(3);
-    assert!(crate::scenario::rect_of("sketch_palette:open_view").is_some(), "More is open");
-    let open = buttons();
+    let closed = buttons();
     for (closed, open) in closed.iter().zip(open) {
         assert!((closed.left() - open.left()).abs() < 0.5 && (closed.width() - open.width()).abs() < 0.5, "{closed:?} became {open:?}");
     }

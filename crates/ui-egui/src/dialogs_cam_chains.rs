@@ -210,6 +210,46 @@ fn close_one(app: &mut SolveApp, c: &mut Chains, i: usize, input: &mut SelInput,
     }
 }
 
+/// The icon a chain's row shows: how it was picked.
+fn kind_icon(kind: ChainKind) -> &'static str {
+    match kind {
+        ChainKind::Faces => "cam_face",
+        ChainKind::Edges => "chain",
+        ChainKind::Silhouette => "silhouette",
+        ChainKind::Sketch => "sketch",
+    }
+}
+
+/// Fusion's selection row: the field's name, a Select button (lit while it takes the clicks in
+/// the view) and a cross that clears every pick and chain.
+pub fn select_row(app: &SolveApp, ui: &mut egui::Ui, label: &str, active: bool, c: &mut Chains, input: &mut SelInput) -> bool {
+    let t = solidcraft_theme::Tokens::get();
+    let mut take = false;
+    crate::ui_kit::row(ui, app.tr_label(label), |ui| {
+        ui.horizontal(|ui| {
+            let text = format!("      {}", app.tr_label("Select"));
+            let pressed = ui.add(egui::Button::selectable(active, text).min_size(egui::vec2(t.control_height * 3.0, t.control_height)));
+            let side = t.form_icon_size * 0.8;
+            let icon = egui::Rect::from_center_size(
+                egui::pos2(pressed.rect.left() + t.space_8 + side / 2.0, pressed.rect.center().y),
+                egui::vec2(side, side),
+            );
+            crate::icons::paint_icon(ui.painter(), icon, "select", 1.0);
+            take = pressed.clicked();
+            let any = !input.items.is_empty() || !c.list.is_empty();
+            let clear = ui.add_enabled(any, egui::Button::new("×").frame(false).min_size(egui::vec2(t.control_height, t.control_height)));
+            crate::ui_kit::Container::tooltip(&clear, app.tr_label("Clear"));
+            if clear.clicked() {
+                input.items.clear();
+                c.list.clear();
+                c.open = None;
+                c.editing = None;
+            }
+        });
+    });
+    take
+}
+
 fn label(app: &SolveApp, list: &[ChainForm], i: usize) -> String {
     let Some(ch) = list.get(i) else { return String::new() };
     if !ch.name.trim().is_empty() {
@@ -240,13 +280,37 @@ pub fn rows(app: &SolveApp, ui: &mut egui::Ui, c: &mut Chains, input: &mut SelIn
     ui.add_space(t.space_4);
     let mut action: Option<(usize, i32)> = None;
     let width = ui.available_width() - t.space_8;
+    // Each chain a row as Fusion's: the icon of how it was picked, its name, left-aligned; the
+    // chosen one filled.
     for i in 0..c.list.len() {
         let text = label(app, &c.list, i);
         let selected = c.open == Some(i);
+        let icon = c.list.get(i).map_or("sketch", |ch| kind_icon(ch.kind));
         ui.horizontal(|ui| {
             ui.add_space(t.space_4);
-            let row = egui::vec2(width.max(t.control_height * 3.0), t.control_height);
-            if ui.add_sized(row, egui::Button::selectable(selected, text)).clicked() {
+            let size = egui::vec2(width.max(t.control_height * 3.0), t.control_height);
+            let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+            let fill = if selected {
+                Some(t.accent_soft)
+            } else if response.hovered() {
+                Some(t.hover)
+            } else {
+                None
+            };
+            if let Some(fill) = fill {
+                ui.painter().rect_filled(rect, t.radius_sm, fill);
+            }
+            let side = t.form_icon_size;
+            let icon_rect = egui::Rect::from_center_size(egui::pos2(rect.left() + t.space_8 + side / 2.0, rect.center().y), egui::vec2(side, side));
+            crate::icons::paint_icon(ui.painter(), icon_rect, icon, 1.0);
+            ui.painter().text(
+                egui::pos2(icon_rect.right() + t.space_8, rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                text,
+                egui::FontId::proportional(t.font_label),
+                t.form_ink,
+            );
+            if response.clicked() {
                 c.open = if selected { None } else { Some(i) };
             }
         });
@@ -288,7 +352,9 @@ pub fn rows(app: &SolveApp, ui: &mut egui::Ui, c: &mut Chains, input: &mut SelIn
             ("×", "Remove", at.is_some(), 0),
             ("⚙", "Edit", editable, 2),
         ] {
-            let pressed = crate::ui_kit::button(ui, glyph, crate::ui_kit::Button::Enabled(enabled && free));
+            // Plain glyphs, as Fusion's arrows, cross and gear: no box round them.
+            let pressed =
+                ui.add_enabled(enabled && free, egui::Button::new(egui::RichText::new(glyph).size(t.font_label * 1.3)).frame(false).min_size(size));
             crate::ui_kit::Container::tooltip(&pressed, app.tr_label(tip));
             if pressed.clicked()
                 && let Some(i) = at

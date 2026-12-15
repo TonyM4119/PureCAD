@@ -494,17 +494,26 @@ fn paint_placed(placed: &Placed, painter: &egui::Painter, proj: &crate::viewport
         }
     }
     let Some(o) = proj.to_screen_xyz(placed.origin) else { return };
-    // The axes a fixed length on screen: 40 points, measured along each axis's direction.
-    for (k, colour) in [t.axis_x, t.axis_y, t.axis_z].into_iter().enumerate() {
+    // The axes a fixed length on screen (48 points along each axis's direction), as Fusion draws
+    // its work axes: a shaft, a filled head, and the axis's letter past the tip in its colour.
+    for (k, (colour, letter)) in [(t.axis_x, "X"), (t.axis_y, "Y"), (t.axis_z, "Z")].into_iter().enumerate() {
         let mut w = [0.0; 3];
         w[k] = 1.0;
-        if let Some(e) = proj.to_screen_xyz(placed.world(w)) {
-            let d = e - o;
-            let len = d.length();
-            if len > 1e-3 {
-                painter.arrow(o, d / len * 40.0, egui::Stroke::new(2.0, fade(colour)));
-            }
+        let Some(e) = proj.to_screen_xyz(placed.world(w)) else { continue };
+        let d = e - o;
+        let len = d.length();
+        if len <= 1e-3 {
+            continue;
         }
+        let dir = d / len;
+        let colour = fade(colour);
+        let tip = o + dir * 48.0;
+        let head = 11.0;
+        let base = tip - dir * head;
+        let side = egui::vec2(-dir.y, dir.x) * 4.0;
+        painter.line_segment([o, base], egui::Stroke::new(2.5, colour));
+        painter.add(egui::Shape::convex_polygon(vec![tip, base + side, base - side], colour, egui::Stroke::NONE));
+        painter.text(tip + dir * 11.0, egui::Align2::CENTER_CENTER, letter, egui::FontId::proportional(14.0), colour);
     }
 }
 

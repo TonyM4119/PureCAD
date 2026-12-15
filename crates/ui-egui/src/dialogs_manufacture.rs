@@ -1506,7 +1506,8 @@ fn operation_form(app: &SolveApp, op: Op, existing: Option<&CamOperation>) -> Op
         safe_distance: shown_len(app, linking.safe_distance.unwrap_or(1.0)),
         tolerance: shown_len(app, passes.tolerance.unwrap_or(0.01)),
         compensation: if passes.compensation == Compensation::Off { 4 } else { 0 },
-        multiple_depths: existing.is_none_or(|o| o.step_down.is_some()),
+        // Off for a new operation, as Fusion's: one pass to the bottom until asked for more.
+        multiple_depths: existing.is_some_and(|o| o.step_down.is_some()),
         finishing_step_down: passes.finishing_step_down.map(|v| shown_len(app, v)).unwrap_or_default(),
         finishing_on: passes.finishing.is_some(),
         finishing_count: passes.finishing.map_or(2, |p| p.count).to_string(),
@@ -2086,13 +2087,20 @@ fn heights_preview(app: &mut SolveApp, f: &mut OperationForm, inputs: &[SelInput
 /// (`cam.operation.chains`), as Fusion shows a picked chain's direction; worked out again when
 /// the chain or the operation's side or direction changes.
 fn chains_preview(app: &mut SolveApp, f: &mut OperationForm, inputs: &[SelInput], extra: &Map<String, Value>) {
-    let editing = f.chains.editing.as_ref().map(|(i, _)| *i).filter(|_| f.shown() == OpTab::Geometry);
-    let args = editing.and_then(|i| {
+    // On the Geometry tab, the way the tool runs each chain, with its arrow, as Fusion shows it:
+    // the chain in its window, else every chain picked.
+    let geometry = f.shown() == OpTab::Geometry && !f.op.at_circles();
+    let editing = f.chains.editing.as_ref().map(|(i, _)| *i);
+    let args = geometry.then_some(()).and_then(|()| {
         let mut grouped = f.chains.clone();
         if let Some(input) = inputs.first() {
             crate::dialogs_cam_chains::sync(app, &mut grouped, &mut input.clone());
         }
-        let one = crate::dialogs_cam_chains::Chains { list: vec![grouped.list.get(i)?.clone()], ..grouped };
+        let list = match editing {
+            Some(i) => vec![grouped.list.get(i)?.clone()],
+            None => grouped.list.clone(),
+        };
+        let one = crate::dialogs_cam_chains::Chains { list, ..grouped };
         let chains = crate::dialogs_cam_chains::args(app, &one).ok()?;
         if chains.is_empty() {
             return None;
@@ -2151,15 +2159,41 @@ fn heights_args(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], extra: &
 }
 
 /// One height as Fusion lays it out: its own section with From and Offset.
+/// A choice row whose options each show a picture in its own colours, as Fusion's menus
+/// (`icons` by option; an empty name shows none).
+fn icon_choice(ui: &mut egui::Ui, label: &str, id: &str, index: &mut usize, labels: &[&str], icons: &[&str]) {
+    let icons: Vec<String> =
+        icons.iter().map(|i| if i.is_empty() { String::new() } else { format!("{}{i}", crate::ui_kit::FULL_COLOUR_ICON) }).collect();
+    let options: Vec<(&str, &str)> = labels.iter().enumerate().map(|(k, l)| (*l, icons.get(k).map_or("", String::as_str))).collect();
+    crate::cam_field_menu::icon_choice_row_as(ui, label, label, id, index, &options);
+}
+
+/// The picture beside a height's From choice.
+fn height_icon(from: HeightFrom) -> &'static str {
+    match from {
+        HeightFrom::StockTop | HeightFrom::StockBottom => "cam_stock_materials",
+        HeightFrom::ModelTop | HeightFrom::ModelBottom => "cam_manufacturing_model",
+        HeightFrom::Sketch => "cam_2d_contour",
+        HeightFrom::Origin => "origin",
+        HeightFrom::FixtureTop | HeightFrom::FixtureBottom => "cam_setup",
+        HeightFrom::HoleTop | HeightFrom::HoleBottom => "hole",
+        HeightFrom::Disabled => "",
+        _ => "cam_horizontal",
+    }
+}
+
 fn height_row(app: &SolveApp, ui: &mut egui::Ui, label: &str, which: &str, op: Op, h: &mut HeightField, enter: &mut bool) {
     let choices = height_choices(which, op);
     let labels: Vec<&str> = choices.iter().map(|c| app.tr_label(height_label(*c))).collect();
     let mut index = choices.iter().position(|c| *c == h.from).unwrap_or(0);
     let id = format!("cam_h_{which}");
+    // Each choice with its picture in colour, as Fusion's From menus.
+    let icons: Vec<String> = choices.iter().map(|c| format!("{}{}", crate::ui_kit::FULL_COLOUR_ICON, height_icon(*c))).collect();
+    let options: Vec<(&str, &str)> = labels.iter().copied().zip(icons.iter().map(String::as_str)).collect();
     // Each height has From and Offset rows: its own id scope keeps the five apart.
     ui.push_id(&id, |ui| {
         crate::ui_kit::section(ui, &id, label, true, |ui| {
-            crate::cam_field_menu::choice_row_as(ui, "From", &format!("{label} From"), &format!("{id}_from"), &mut index, &labels);
+            crate::cam_field_menu::icon_choice_row_as(ui, "From", &format!("{label} From"), &format!("{id}_from"), &mut index, &options);
             // A disabled feed height has no offset.
             if choices.get(index) != Some(&HeightFrom::Disabled) {
                 *enter |= crate::cam_field_menu::expr_row_as(ui, "Offset", &format!("{label} Offset"), &mut h.offset);
@@ -2231,8 +2265,8 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                         f.stepover = shown_len(app, v);
                     }
                     if let Some(v) = t.extra.stepdown {
+                        // Its stepdown waits in Multiple Depths; picking a tool doesn't turn it on.
                         f.step_down = shown_len(app, v);
-                        f.multiple_depths = true;
                     }
                     f.tool = tool_fields(app, &t);
                 }
@@ -2257,22 +2291,35 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                 _ => "Geometry",
             };
             crate::ui_kit::section(ui, "cam_op_chains", title, true, |ui| {
-                if !d.inputs.is_empty() {
+                // Holes keep the pick list; chains get Fusion's Select button over their list.
+                if f.op.at_circles() && !d.inputs.is_empty() {
                     crate::dialogs::input_rows_range(d, ui, &app.session, app.preferences.origin_plane_names, 0..1);
                 }
                 let setup = d.extra.get("setup").and_then(Value::as_u64);
+                let active = d.active == 0;
                 if !f.op.at_circles()
                     && let Some(input) = d.inputs.first_mut()
                 {
+                    let label = input.label;
+                    if crate::dialogs_cam_chains::select_row(app, ui, label, active, &mut f.chains, input) {
+                        d.active = 0;
+                    }
+                    let Some(input) = d.inputs.first_mut() else { return };
                     crate::dialogs_cam_chains::sync(app, &mut f.chains, input);
                     crate::dialogs_cam_chains::close_loop(app, &mut f.chains, input, setup);
                     enter |= crate::dialogs_cam_chains::rows(app, ui, &mut f.chains, input, f.op == Op::Contour, app.viewport.dialog_rect);
                 }
             });
             if f.op == Op::Contour {
-                crate::ui_kit::section(ui, "cam_op_tabs", "Tabs", true, |ui| {
-                    enter |= text_row(ui, "Tabs", &mut f.tabs, "0").0;
-                });
+                // Fusion's Tabs: a checkbox heading; its rows show when on.
+                ui.add_space(solidcraft_theme::Tokens::get().space_4);
+                let mut on = f.tabs.trim().parse::<f64>().is_ok_and(|n| n > 0.0);
+                if ui.checkbox(&mut on, egui::RichText::new(app.tr_label("Tabs")).strong()).changed() {
+                    f.tabs = if on { "4".into() } else { "0".into() };
+                }
+                if on {
+                    enter |= text_row(ui, "Number of Tabs", &mut f.tabs, "4").0;
+                }
             }
         }
         OpTab::Heights => {
@@ -2301,10 +2348,24 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
             crate::ui_kit::section(ui, "cam_op_passes", "Passes", true, |ui| {
                 if contour {
                     enter |= expr_row(ui, "Tolerance", &mut f.tolerance);
-                    choice_row(ui, "Sideways Compensation", "cam_sideways", &mut f.direction, &[app.tr_label("Left"), app.tr_label("Right")]);
+                    icon_choice(
+                        ui,
+                        "Sideways Compensation",
+                        "cam_sideways",
+                        &mut f.direction,
+                        &[app.tr_label("Left"), app.tr_label("Right")],
+                        &["offset", "offset"],
+                    );
                     let comps: Vec<String> = COMPENSATIONS.iter().map(|c| tr(c.1)).collect();
                     let comps: Vec<&str> = comps.iter().map(String::as_str).collect();
-                    choice_row(ui, "Compensation Type", "cam_compensation", &mut f.compensation, &comps);
+                    icon_choice(
+                        ui,
+                        "Compensation Type",
+                        "cam_compensation",
+                        &mut f.compensation,
+                        &comps,
+                        &["cam_post", "cam_machine_library", "cam_tool_library", "cam_tool_library", ""],
+                    );
                     choice_row(ui, "Side", "cam_side", &mut f.side, &[app.tr_label("Outside"), app.tr_label("Inside"), app.tr_label("On")]);
                     enter |= expr_row(ui, "Minimum Cutting Radius", &mut m.min_cutting_radius);
                     enter |= expr_row(ui, "Finishing Smoothing Deviation", &mut m.finishing_smoothing);
@@ -2319,12 +2380,19 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                     enter |= expr_row(ui, "Lead End Distance", &mut m.lead_end_distance);
                     let corners: Vec<String> = CORNERS.iter().map(|c| tr(c.1)).collect();
                     let corners: Vec<&str> = corners.iter().map(String::as_str).collect();
-                    choice_row(ui, "Outer Corner Mode", "cam_corner", &mut m.outer_corner, &corners);
+                    icon_choice(ui, "Outer Corner Mode", "cam_corner", &mut m.outer_corner, &corners, &["fillet", "corner_join", "extend"]);
                     enter |= expr_row(ui, "Tangential Extension Distance", &mut m.tangential_extension);
                     check(ui, "Preserve Order", &mut m.preserve_order);
                     check(ui, "Both Ways", &mut m.both_ways);
                 } else if !matches!(f.op, Op::Drill | Op::Thread) {
-                    choice_row(ui, "Direction", "cam_direction", &mut f.direction, &[app.tr_label("Climb"), app.tr_label("Conventional")]);
+                    icon_choice(
+                        ui,
+                        "Direction",
+                        "cam_direction",
+                        &mut f.direction,
+                        &[app.tr_label("Climb"), app.tr_label("Conventional")],
+                        &["cam_2d_contour", "cam_2d_contour"],
+                    );
                 }
                 if matches!(f.op, Op::Face | Op::Pocket | Op::Adaptive | Op::Circular | Op::Surface(_)) {
                     enter |= expr_row(ui, "Stepover", &mut f.stepover);
@@ -2460,7 +2528,7 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                         app.tr_label("Preserve single axis rapid movement"),
                         app.tr_label("Always use high feed"),
                     ];
-                    choice_row(ui, "High Feedrate Mode", "cam_high_feed", &mut f.high_feed, &modes);
+                    icon_choice(ui, "High Feedrate Mode", "cam_high_feed", &mut f.high_feed, &modes, &["cam_leads_links"; 6]);
                     check(ui, "Allow Rapid Retract", &mut f.allow_rapid_retract);
                     if f.op == Op::Face {
                         check(ui, "Keep Tool Down", &mut f.keep_tool_down);
@@ -2494,7 +2562,7 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                         }
                     }
                     let kinds: Vec<&str> = ["No contact", "Straight line", "Shortest path", "Smooth"].iter().map(|k| app.tr_label(k)).collect();
-                    choice_row(ui, "Transition Type", "cam_transition", &mut f.transition, &kinds);
+                    icon_choice(ui, "Transition Type", "cam_transition", &mut f.transition, &kinds, &["", "line", "cam_leads_links", "arc_tangent"]);
                 });
             }
             if f.op == Op::Contour {
@@ -2529,7 +2597,7 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                 };
                 if ramp {
                     let mut kind = f.entry - 1;
-                    choice_row(ui, "Ramp Type", "cam_ramp_type", &mut kind, &[app.tr_label("Ramp"), app.tr_label("Helix")]);
+                    icon_choice(ui, "Ramp Type", "cam_ramp_type", &mut kind, &[app.tr_label("Ramp"), app.tr_label("Helix")], &["cam_ramp", "coil"]);
                     f.entry = kind.min(1) + 1;
                     enter |= text_row(ui, "Ramping Angle (deg)", &mut f.ramp_angle, "2").0;
                     if f.entry == 2 {

@@ -142,7 +142,6 @@ fn second_occurrence_drawn_wire_fit_picks_and_world_drag_stay_aligned() {
     let sketch = h.app.run("sketch.create", json!({"plane":"XY","name":"Wire"})).unwrap()["sketch"].as_u64().unwrap();
     h.app.set_origin_shown(false);
     h.settle();
-    h.step(&json!({"click":{"handle":"sketch_palette:options_fold"}})).unwrap();
     h.step(&json!({"widget":"3D Sketch"})).unwrap();
     assert!(
         crate::sketch3d::active(&h.app),

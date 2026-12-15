@@ -1568,8 +1568,20 @@ pub(super) fn leading_icon_rect(ui: &Ui, rect: egui::Rect) -> egui::Rect {
     egui::Rect::from_center_size(egui::pos2(rect.left() + ui.spacing().button_padding.x + t.space_8, rect.center().y), vec2(t.space_16, t.space_16))
 }
 
+/// The prefix that asks [`dropdown_icons`] to draw an icon in its own colours (PureCAD: Fusion's
+/// menus show coloured pictures) rather than in the text's ink.
+pub const FULL_COLOUR_ICON: &str = "colour:";
+
 fn paint_dropdown_icon(ui: &Ui, rect: egui::Rect, icon: &str) {
     let rect = leading_icon_rect(ui, rect);
+    if icon.is_empty() {
+        return;
+    }
+    if let Some(name) = icon.strip_prefix(FULL_COLOUR_ICON) {
+        crate::icons::paint_icon(ui.painter(), rect, name, 1.0);
+        solidcraft_ui_registry::publish_rect(&format!("dialog:dropdown_icon:{name}"), rect);
+        return;
+    }
     crate::icons::paint_ink(ui.painter(), rect, icon, Tokens::get().form_ink);
     solidcraft_ui_registry::publish_rect(&format!("dialog:dropdown_icon:{icon}"), rect);
 }

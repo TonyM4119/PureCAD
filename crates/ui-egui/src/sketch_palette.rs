@@ -826,7 +826,8 @@ pub(crate) fn shared_body(app: &mut SolveApp, ui: &mut egui::Ui) {
         crate::dim_view::set_palette_orientation_rect(orientation_row.map(|(_, area)| area));
         construction =
             crate::ui_kit::checkbox_row(ui, "construction_mode", tr!("ui.palette_construction_mode"), row_types.get(1).copied().unwrap_or(false));
-        crate::ui_kit::section(ui, "more", more, false, |ui| {
+        // Open by default, as Fusion's palette shows all its options.
+        crate::ui_kit::section(ui, "more", more, true, |ui| {
             // Keep the normal palette height and canvas click area unchanged.
             toggle_selected_only =
                 crate::ui_kit::checkbox_row(ui, "constraint_glyphs_selected_only", tr!("ui.palette_constraint_glyphs_selected_only"), selected_only);
@@ -1067,8 +1068,6 @@ mod tests {
         assert_eq!(h.app.ui.sketch_open_view, SketchOpenView::Face);
         h.app.run("sketch.create", json!({"plane": "XY"})).unwrap();
         h.settle();
-        let more = crate::scenario::handle_at("sketch_palette:options_fold").expect("more sketch options");
-        h.call("ui.click", json!({"x": more.x, "y": more.y}));
         assert!(crate::scenario::handle_at("sketch_palette:open_view").is_some());
         assert_eq!(h.app.ui.sketch_open_view, SketchOpenView::Face);
     }
@@ -1089,9 +1088,7 @@ mod tests {
         assert_eq!(look.size(), slice.size());
         assert_eq!(look.height(), Tokens::get().form_button_height);
         assert_eq!(crate::scenario::rect_of("sketch_palette:meter").unwrap().height(), Tokens::get().space_6);
-        assert!(crate::scenario::handle_at("sketch_palette:toggle:grid").is_none());
-        let more = crate::scenario::handle_at("sketch_palette:options_fold").unwrap();
-        h.call("ui.click", json!({"x":more.x,"y":more.y}));
+        assert!(crate::scenario::handle_at("sketch_palette:toggle:grid").is_some(), "More is open by default");
         let active = h.app.session.active_sketch.unwrap();
         for &(key, _) in TOGGLES {
             let before = h.app.session.doc.to_json();
@@ -1181,9 +1178,7 @@ mod tests {
         h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
         h.settle();
         assert!(!h.app.ui.constraint_glyphs_selected_only);
-        assert!(crate::scenario::handle_at("sketch_palette:toggle:constraint_glyphs_selected_only").is_none());
-        let more = crate::scenario::handle_at("sketch_palette:options_fold").expect("more sketch options");
-        h.call("ui.click", json!({"x":more.x,"y":more.y}));
+        assert!(crate::scenario::handle_at("sketch_palette:toggle:constraint_glyphs_selected_only").is_some());
         let undo = h.app.session.undo.len();
         for selected in [true, false] {
             let at = crate::scenario::handle_at("sketch_palette:toggle:constraint_glyphs_selected_only").expect("palette option");
@@ -1657,14 +1652,14 @@ mod tests {
         let mut h = crate::scenario::Harness::new();
         h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
         h.settle();
-        assert!(h.widget("Sketch Grid").is_none(), "More is collapsed by default");
+        assert!(h.widget("Sketch Grid").is_some(), "More is open by default");
         let at = crate::scenario::handle_at("sketch_palette:options_fold").unwrap();
         h.call("ui.click", json!({"x": at.x, "y": at.y}));
         h.settle();
-        assert!(h.widget("Sketch Grid").is_some(), "the triangle must unfold More");
+        assert!(h.widget("Sketch Grid").is_none(), "the triangle must collapse More");
         h.call("ui.click", json!({"x": at.x, "y": at.y}));
         h.settle();
-        assert!(h.widget("Sketch Grid").is_none(), "the triangle must collapse More again");
+        assert!(h.widget("Sketch Grid").is_some(), "the triangle must unfold More again");
     }
 
     #[test]

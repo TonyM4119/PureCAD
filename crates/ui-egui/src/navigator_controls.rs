@@ -132,7 +132,9 @@ fn corner_button(
     icon: &str,
     tooltip: &str,
 ) {
-    let bounds = Rect::from_center_size(center, vec2(26.0, 26.0) * scale);
+    // Home a little bigger than the other corner buttons, as Fusion's house.
+    let side = if action == "home" { 32.0 } else { 26.0 };
+    let bounds = Rect::from_center_size(center, vec2(side, side) * scale);
     crate::scenario::publish_target(target, bounds);
     let hover = control(app, ui, bounds, action, None, tooltip);
     if active {

@@ -1288,6 +1288,26 @@ fn adaptive_new(s: &mut Session, p: &Value) -> Result<Value> {
     operation_new(s, p, "cam.2d.adaptive", Kind::Adaptive)
 }
 /// The post processors, for the Post Library.
+/// The point halfway along an edge's points: inside the edge, never on a corner it shares (a
+/// pick at a corner could be read as the upright edge there).
+fn halfway(pts: &[solidcraft_kernel::api::Vec3]) -> Option<[f64; 3]> {
+    let seg = |a: &solidcraft_kernel::api::Vec3, b: &solidcraft_kernel::api::Vec3| {
+        let d = [b.x - a.x, b.y - a.y, b.z - a.z];
+        (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
+    };
+    let total: f64 = pts.windows(2).map(|w| seg(&w[0], &w[1])).sum();
+    let mut left = total / 2.0;
+    for w in pts.windows(2) {
+        let l = seg(&w[0], &w[1]);
+        if l > 0.0 && left <= l {
+            let t = left / l;
+            return Some([w[0].x + (w[1].x - w[0].x) * t, w[0].y + (w[1].y - w[0].y) * t, w[0].z + (w[1].z - w[0].z) * t]);
+        }
+        left -= l;
+    }
+    pts.first().map(|p| [p.x, p.y, p.z])
+}
+
 /// As Fusion's Chain in Closed mode: one picked edge picks its whole loop.
 fn chain_loop(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "cam.chain.loop";
@@ -1309,9 +1329,8 @@ fn chain_loop(s: &mut Session, p: &Value) -> Result<Value> {
     let edges: Vec<Value> = solidcraft_doc::cam_outline::closed_chain(body, edge, z)
         .into_iter()
         .filter_map(|i| {
-            let pts = &all.get(i)?.1;
-            let m = pts.get(pts.len() / 2)?;
-            Some(json!({ "index": i, "mid": [m.x, m.y, m.z] }))
+            let m = halfway(&all.get(i)?.1)?;
+            Some(json!({ "index": i, "mid": m }))
         })
         .collect();
     Ok(json!({ "edges": edges }))
