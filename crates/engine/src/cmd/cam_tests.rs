@@ -1222,3 +1222,67 @@ fn a_tool_keeps_its_presets_and_its_holder_is_checked() {
     let error = g["operations"][0]["error"].as_str().unwrap_or_default();
     assert!(error.contains("holder"), "{g}");
 }
+
+/// The cutting points of an operation in `cam.generate`'s reply (setup work mm).
+fn op_points(generated: &Value, id: &Value) -> Vec<[f64; 3]> {
+    let ops = generated["operations"].as_array().unwrap();
+    let op = ops.iter().find(|o| o["id"] == *id).unwrap();
+    assert_eq!(op["ok"], true, "{op}");
+    op["points"].as_array().unwrap().iter().map(|p| serde_json::from_value(p.clone()).unwrap()).collect()
+}
+
+#[test]
+fn an_operation_s_own_tool_orientation_is_kept_and_cut_in_its_frame() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 1, "dialect": "grbl"}));
+    let profile = rect_profile(&s, sketch);
+    let plain = run(&mut s, "cam.2d.pocket", json!({"sketch": sketch, "profiles": [profile], "depth": 4, "step_down": 2}));
+    // The same pocket with its origin on the design's origin and the setup's axes: the same
+    // cut, given back in the setup's work coordinates.
+    let own = json!({"orientation": "setup", "origin": "model_origin"});
+    let moved = run(&mut s, "cam.2d.pocket", json!({"sketch": sketch, "profiles": [profile], "depth": 4, "step_down": 2, "tool_orientation": own}));
+    let kept = s.doc.cam.setups[0].operations.iter().find(|o| o.id == moved["operation"].as_u64().unwrap()).unwrap();
+    assert_eq!(kept.tool_orientation.as_ref().map(|t| t.origin), Some(solidcraft_doc::cam::ToolOriginMode::ModelOrigin));
+    let generated = run(&mut s, "cam.generate", json!({}));
+    let (a, b) = (op_points(&generated, &plain["operation"]), op_points(&generated, &moved["operation"]));
+    assert_eq!(a.len(), b.len());
+    for (p, q) in a.iter().zip(&b) {
+        assert!((0..3).all(|k| (p[k] - q[k]).abs() < 1e-9), "{p:?} {q:?}");
+    }
+    // The setup's own axes and origin again: nothing kept.
+    run(&mut s, "cam.operation.edit", json!({"operation": moved["operation"], "tool_orientation": {"enabled": false}}));
+    assert!(s.doc.cam.setups[0].operations.iter().all(|o| o.tool_orientation.is_none()));
+    let bad = json!({"operation": moved["operation"], "tool_orientation": {"orientation": "sideways"}});
+    assert!(s.execute("cam.operation.edit", &bad).is_err());
+    let no_point = json!({"operation": moved["operation"], "tool_orientation": {"origin": "point"}});
+    assert!(s.execute("cam.operation.edit", &no_point).is_err());
+}
+
+#[test]
+fn a_tool_tilted_to_a_side_face_cuts_into_it_and_is_not_posted_for_three_axes() {
+    let (mut s, _) = plate();
+    // A 10 x 4 rectangle on the plate's +X side (x = 100).
+    let side = run(&mut s, "sketch.create", json!({"plane": "YZ", "offset": 100, "name": "Side"}))["sketch"].as_u64().unwrap();
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [20, 3], "p1": [30, 7]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 0, "dialect": "grbl", "origin_on": "model_origin"}));
+    let profile = rect_profile(&s, side);
+    // The tool comes from +X: tool Z along the model's X, tool X along its Y.
+    let own = json!({"orientation": "z_x", "first": {"axis": "X"}, "second": {"axis": "Y"}});
+    let pocket = run(
+        &mut s,
+        "cam.2d.pocket",
+        json!({"sketch": side, "profiles": [profile], "depth": 2, "tool_diameter": 2, "tool_orientation": own}),
+    );
+    let generated = run(&mut s, "cam.generate", json!({}));
+    let points = op_points(&generated, &pocket["operation"]);
+    // The side is the stock's top along the tool: 2 mm into it is x = 98, and the cut stays
+    // on the side face, inside the rectangle.
+    let deepest = points.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min);
+    assert!((deepest - 98.0).abs() < 1e-6, "deepest {deepest}");
+    for p in points.iter().filter(|p| p[0] < 99.5) {
+        assert!(p[1] > 20.0 && p[1] < 30.0 && p[2] > 3.0 && p[2] < 7.0, "{p:?} leaves the pocket");
+    }
+    let refused = s.execute("cam.post", &json!({})).unwrap_err().to_string();
+    assert!(refused.contains("tool orientation"), "{refused}");
+}

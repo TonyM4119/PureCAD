@@ -608,7 +608,7 @@ fn apply_setup(s: &Session, cmd: &str, setup: &mut CamSetup, r: &SetupParams) ->
 }
 
 /// A pick for an axis (`{face|edge: [x, y, z]}`, `{axis: name}` or as saved); `{}`: none.
-fn axis_pick(s: &Session, cmd: &str, what: &str, v: &Value) -> Result<Option<GeoRef>> {
+pub(super) fn axis_pick(s: &Session, cmd: &str, what: &str, v: &Value) -> Result<Option<GeoRef>> {
     if v.as_object().is_some_and(serde_json::Map::is_empty) {
         return Ok(None);
     }
@@ -1550,6 +1550,7 @@ fn new_operation(s: &mut Session, cmd: &str, kind: Kind, r: &OperationParams, pr
         linking: Default::default(),
         passes: Default::default(),
         positions: Default::default(),
+        tool_orientation: None,
         kind: op_kind,
     };
     apply_operation(s, cmd, &mut op, r)?;
@@ -1888,6 +1889,9 @@ fn apply_operation(s: &Session, cmd: &str, op: &mut CamOperation, r: &OperationP
     }
     apply_linking(s, cmd, op, r)?;
     apply_passes(cmd, op, r)?;
+    if let Some(t) = &r.tool_orientation {
+        super::cam_orientation::apply(s, cmd, op, t)?;
+    }
     if let Some(name) = &r.tool_name {
         if name.chars().count() > 120 {
             return Err(bad(cmd, "`tool_name` must be at most 120 characters"));
@@ -2265,6 +2269,14 @@ fn more_passes(cmd: &str, v: &Value) -> Result<solidcraft_doc::cam::CamMorePasse
         "axial_stock",
         "smoothing",
         "feed_optimization",
+        "pass_direction",
+        "pass_extension",
+        "stock_offset",
+        "slot_clearing",
+        "order_by_area",
+        "morphed_spiral",
+        "stepover_cusps",
+        "leads_all_finishing",
     ];
     let obj = v.as_object().ok_or_else(|| bad(cmd, "`more_passes` must be an object"))?;
     if let Some(k) = obj.keys().find(|k| !known.contains(&k.as_str())) {
@@ -2281,10 +2293,16 @@ fn more_passes(cmd: &str, v: &Value) -> Result<solidcraft_doc::cam::CamMorePasse
         (m.stock_on_islands, "stock_on_islands", 1000.0),
         (m.axial_stock, "axial_stock", 1000.0),
         (m.smoothing, "smoothing", 10.0),
+        (m.pass_extension, "pass_extension", 1000.0),
+        (m.stock_offset, "stock_offset", 1000.0),
+        (m.slot_clearing, "slot_clearing", 1000.0),
     ] {
         if let Some(v) = value {
             length(cmd, &format!("more_passes.{what}"), v, 0.0, hi)?;
         }
+    }
+    if m.pass_direction.is_some_and(|a| !(-360.0..=360.0).contains(&a)) {
+        return Err(bad(cmd, "`more_passes.pass_direction` must be -360 to 360 degrees"));
     }
     if m.wall_taper.is_some_and(|a| !(0.0..=89.0).contains(&a)) {
         return Err(bad(cmd, "`more_passes.wall_taper` must be 0 to 89 degrees"));
@@ -2971,7 +2989,7 @@ fn position_point(s: &Session, cmd: &str, g: &GeoRef) -> Result<[f64; 3]> {
 }
 
 /// The point a picked origin stands for (`solidcraft_doc::construct::picked_origin_in`).
-fn picked_origin(s: &Session, cmd: &str, g: &GeoRef) -> Result<[f64; 3]> {
+pub(super) fn picked_origin(s: &Session, cmd: &str, g: &GeoRef) -> Result<[f64; 3]> {
     let st = s.world_state()?;
     let (vals, _) = s.doc.param_values();
     let p = solidcraft_doc::construct::picked_origin_in(&s.doc, &vals, &st, g).map_err(|e| bad(cmd, format!("`origin_pick`: {e}")))?;
@@ -3778,6 +3796,19 @@ fn post_over(cmd: &str, what: &str, base: &cam::PostSettings, over: &Value) -> R
 }
 
 pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, op: &CamOperation) -> Result<cam::Toolpath> {
+    // An operation with its own tool orientation is made in its own frame, then given back in
+    // the setup's (`cam_orientation`).
+    match super::cam_orientation::op_frame(s, cmd, setup, frame, op)? {
+        Some((turned, own)) => {
+            let path = toolpath_in(s, cmd, &turned, &own, op)?;
+            Ok(super::cam_orientation::into_frame(&own, frame, path, op.passes.tolerance.unwrap_or(0.01)))
+        }
+        None => toolpath_in(s, cmd, setup, frame, op),
+    }
+}
+
+/// An operation's toolpath in `frame`'s work coordinates.
+fn toolpath_in(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, op: &CamOperation) -> Result<cam::Toolpath> {
     // Fabrication: laser, plasma and waterjet cuts (`cam_cutting`).
     if matches!(op.kind, CamOperationKind::ProfileCut { .. }) {
         return super::cam_cutting::toolpath(s, cmd, setup, frame, op);
@@ -3797,7 +3828,7 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
     let tolerance = op.passes.tolerance.unwrap_or(0.01);
     // Stock left on the floor raises the bottom of a contour, pocket or adaptive.
     let axial = match op.kind {
-        CamOperationKind::Contour { .. } | CamOperationKind::Pocket { .. } | CamOperationKind::Adaptive { .. } => {
+        CamOperationKind::Contour { .. } | CamOperationKind::Pocket { .. } | CamOperationKind::Adaptive { .. } | CamOperationKind::Face { .. } => {
             op.passes.more.axial_stock.unwrap_or(0.0)
         }
         _ => 0.0,
@@ -3821,7 +3852,12 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
         // Made by `cam_cutting` (see the top of this function).
         CamOperationKind::ProfileCut { .. } => super::cam_cutting::toolpath(s, cmd, setup, frame, op),
         CamOperationKind::Face { stepover, stock_contours, .. } => {
+            // Fusion's Stock Offset widens the area all round; its Pass Extension runs the rows
+            // on further at their ends.
             let (min, max) = frame.stock;
+            let grow = op.passes.more.stock_offset.unwrap_or(0.0);
+            let run_on = grow + op.passes.more.pass_extension.unwrap_or(0.0);
+            let (min, max) = ([min[0] - run_on, min[1] - grow], [max[0] + run_on, max[1] + grow]);
             // Only where the stock contours are, when any are picked.
             let regions = match stock_contours {
                 Some(g) if g.sketch != 0 || !g.chains.is_empty() => regions(s, cmd, frame, g, tolerance)?,
@@ -4711,6 +4747,15 @@ fn post(s: &mut Session, p: &Value) -> Result<Value> {
     let mut ids: Vec<u64> = Vec::new();
     let chosen = |id: u64| r.operations.as_ref().is_none_or(|list| list.contains(&id));
     for op in setup.operations.iter().filter(|o| !o.suppressed && chosen(o.id)) {
+        // A tool tilted off the setup's Z needs a multi-axis program, which no post writes yet.
+        if let Some((_, own)) = super::cam_orientation::op_frame(s, CMD, &setup, &frame, op)?
+            && super::cam_orientation::tilted(&frame, &own)
+        {
+            return Err(bad(
+                CMD,
+                format!("{}: its tool orientation tilts the tool off the setup's Z axis, and 3+2 programs cannot be posted yet", op.name),
+            ));
+        }
         let toolpath = toolpath(s, CMD, &setup, &frame, op)?;
         ids.push(op.id);
         operations.push(cam::ProgramOp {

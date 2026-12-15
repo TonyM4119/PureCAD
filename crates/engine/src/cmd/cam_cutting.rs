@@ -511,6 +511,7 @@ fn cutting_profile(s: &mut Session, p: &Value) -> Result<Value> {
                 linking: Default::default(),
                 passes: Default::default(),
                 positions: Default::default(),
+                tool_orientation: None,
                 kind,
             }
         }
