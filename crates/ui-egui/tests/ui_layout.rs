@@ -187,7 +187,8 @@ fn finish_sketch_stays_at_the_right_when_groups_collapse() {
                 assert_eq!(exit.right(), ribbon.right() - 4.0, "{layout} at {width}");
             } else {
                 assert!(exit.right() <= ribbon.right() - 4.0, "{layout} at {width}");
-                let last = rect_of("panel:SKETCH:CONFIGURE").or_else(|| rect_of("panel:SKETCH:REFERENCE")).unwrap();
+                // Select is the last sketch panel, as in Fusion (sketch-ribbon; it was Configure).
+                let last = rect_of("panel:SKETCH:SELECT").unwrap();
                 let group = rect_of("panel:SKETCH:FINISH SKETCH").unwrap();
                 assert!(group.left() - last.right() < 16.0, "{layout} at {width}: Finish follows the last panel");
             }

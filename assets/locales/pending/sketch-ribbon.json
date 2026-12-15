@@ -1,0 +1,26 @@
+{
+  "en": {
+    "CONSTRAINTS": "CONSTRAINTS"
+  },
+  "ar": {
+    "CONSTRAINTS": "القيود"
+  },
+  "de": {
+    "CONSTRAINTS": "ABHÄNGIGKEITEN"
+  },
+  "he": {
+    "CONSTRAINTS": "אילוצים"
+  },
+  "ja": {
+    "CONSTRAINTS": "拘束"
+  },
+  "ko": {
+    "CONSTRAINTS": "구속 조건"
+  },
+  "vi": {
+    "CONSTRAINTS": "RÀNG BUỘC"
+  },
+  "zh": {
+    "CONSTRAINTS": "约束"
+  }
+}
