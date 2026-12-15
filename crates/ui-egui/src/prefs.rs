@@ -1227,11 +1227,12 @@ impl TrackpadZoomModifier {
 pub enum SketchExitView {
     /// Back to the view from before the sketch opened.
     Previous,
-    /// The view stays where it is (the default since #4909).
-    #[default]
+    /// The view stays where it is (the default from #4909 until PureCAD followed Fusion).
     Keep,
     /// Back to the view from before the sketch, unless the sketch view was turned: a view only
-    /// panned or zoomed goes back, a turned one stays.
+    /// panned or zoomed goes back, a turned one stays. PureCAD's default, as Fusion's Finish
+    /// Sketch goes back to the view the sketch was started from.
+    #[default]
     UnlessRotated,
 }
 
@@ -4925,6 +4926,15 @@ pub fn migrate(mut p: Prefs) -> Prefs {
         p.escape_twice_finishes_sketch = false;
         p.escape_twice_migrated = true;
     }
+    // Every file saved while Keep was the default "When a sketch ends" carries `keep`, chosen or
+    // not; it reads as the new default, Unless turned (Fusion's Finish Sketch), once. Keep chosen
+    // from then on stays.
+    if !p.sketch_exit_view_migrated {
+        if p.sketch_exit_view == SketchExitView::Keep {
+            p.sketch_exit_view = SketchExitView::UnlessRotated;
+        }
+        p.sketch_exit_view_migrated = true;
+    }
     let valid_resource = |(kind, id): &(String, String)| !kind.is_empty() && kind.len() <= 64 && !id.is_empty() && id.len() <= 4096;
     p.render_library_favorites = p.render_library_favorites.into_iter().filter(valid_resource).take(256).collect();
     p.render_library_recent = p.render_library_recent.into_iter().filter(valid_resource).take(32).collect();
@@ -5155,6 +5165,7 @@ pub fn lenient(saved: &serde_json::Value) -> Prefs {
         o.insert("agent_chat_turn_limit_migrated".into(), serde_json::Value::Bool(false));
         o.insert("navigator_texture_migrated".into(), serde_json::Value::Bool(false));
         o.insert("escape_twice_migrated".into(), serde_json::Value::Bool(false));
+        o.insert("sketch_exit_view_migrated".into(), serde_json::Value::Bool(false));
         for (k, v) in src.iter().take(1000) {
             // Keys this version doesn't have are ignored anyway.
             if !o.contains_key(k) && !LEGACY_PANEL_FIELDS.contains(&k.as_str()) {
@@ -15613,6 +15624,21 @@ mod tests {
     }
 
     #[test]
+    fn a_sketch_ends_back_at_the_view_before_once_for_older_preferences() {
+        assert_eq!(Prefs::default().sketch_exit_view, SketchExitView::UnlessRotated);
+        // Saved while Keep was the default: every such file says `keep`, chosen or not, so it
+        // reads as Unless turned once, on the strict read and on the lenient one.
+        assert_eq!(lenient(&json!({"sketch_exit_view": "keep"})).sketch_exit_view, SketchExitView::UnlessRotated);
+        assert_eq!(lenient(&json!({"sketch_exit_view": "keep", "msaa": "lots"})).sketch_exit_view, SketchExitView::UnlessRotated);
+        assert_eq!(lenient(&json!({"sketch_exit_view": "previous"})).sketch_exit_view, SketchExitView::Previous, "a real choice stays");
+        // Keep chosen after the migration stays.
+        assert_eq!(
+            lenient(&json!({"sketch_exit_view": "keep", "sketch_exit_view_migrated": true, "msaa": "lots"})).sketch_exit_view,
+            SketchExitView::Keep
+        );
+    }
+
+    #[test]
     fn the_agent_chat_limit_is_off_unless_chosen() {
         assert_eq!(Prefs::default().agent_chat_turn_limit, 0);
         assert_eq!(migrate(lenient(&json!({"agent_chat_turn_limit": 24}))).agent_chat_turn_limit, 0, "the old default reads as no limit");
@@ -16999,7 +17025,7 @@ mod settings_search_tests {
             h.call("ui.prefs", serde_json::json!({"language":"en","theme":theme}));
             let original = (h.app.preferences.sketch_exit_view, h.app.ui.pick_mode);
             for (query, target, option) in [
-                ("When a sketch ends", "prefs:sketch_exit_view:choices", "Keep"),
+                ("When a sketch ends", "prefs:sketch_exit_view:choices", "Unless turned"),
                 ("Return to the view before", "prefs:sketch_exit_view:previous", "Return to the view before"),
                 ("Keep", "prefs:sketch_exit_view:keep", "Keep"),
                 ("Unless turned", "prefs:sketch_exit_view:unless_rotated", "Unless turned"),

@@ -81,7 +81,8 @@
     "ui.cam.contour_selection": "Contour Selection",
     "ui.cam.curve_selections": "Curve Selections",
     "ui.cam.pocket_selections": "Pocket Selections",
-    "ui.cam.stock_selections": "Stock Selections"
+    "ui.cam.stock_selections": "Stock Selections",
+    "ui.palette_sketch_open_view.stay": "Keep the current view"
   },
   "ar": {
     "3D Adaptive Clearing": "تفريغ تكيفي ثلاثي الأبعاد",
@@ -165,7 +166,8 @@
     "ui.cam.contour_selection": "تحديد المحيط",
     "ui.cam.curve_selections": "تحديدات المنحنيات",
     "ui.cam.pocket_selections": "تحديدات الجيوب",
-    "ui.cam.stock_selections": "تحديدات المخزون"
+    "ui.cam.stock_selections": "تحديدات المخزون",
+    "ui.palette_sketch_open_view.stay": "إبقاء العرض الحالي"
   },
   "he": {
     "3D Adaptive Clearing": "פינוי אדפטיבי תלת־ממדי",
@@ -249,7 +251,8 @@
     "ui.cam.contour_selection": "בחירת קו מתאר",
     "ui.cam.curve_selections": "בחירות עקומות",
     "ui.cam.pocket_selections": "בחירות כיסים",
-    "ui.cam.stock_selections": "בחירות חומר הגלם"
+    "ui.cam.stock_selections": "בחירות חומר הגלם",
+    "ui.palette_sketch_open_view.stay": "שמירת התצוגה הנוכחית"
   },
   "ja": {
     "3D Adaptive Clearing": "3D アダプティブ荒取り",
@@ -333,7 +336,8 @@
     "ui.cam.contour_selection": "輪郭の選択",
     "ui.cam.curve_selections": "曲線の選択",
     "ui.cam.pocket_selections": "ポケットの選択",
-    "ui.cam.stock_selections": "ストック選択"
+    "ui.cam.stock_selections": "ストック選択",
+    "ui.palette_sketch_open_view.stay": "現在のビューを維持"
   },
   "vi": {
     "3D Adaptive Clearing": "Phay thô thích ứng 3D",
@@ -417,7 +421,8 @@
     "ui.cam.contour_selection": "Chọn đường bao",
     "ui.cam.curve_selections": "Chọn đường cong",
     "ui.cam.pocket_selections": "Chọn hốc",
-    "ui.cam.stock_selections": "Chọn phôi"
+    "ui.cam.stock_selections": "Chọn phôi",
+    "ui.palette_sketch_open_view.stay": "Giữ chế độ xem hiện tại"
   },
   "zh": {
     "3D Adaptive Clearing": "3D 自适应清除",
@@ -501,7 +506,8 @@
     "ui.cam.contour_selection": "轮廓选择",
     "ui.cam.curve_selections": "曲线选择",
     "ui.cam.pocket_selections": "型腔选择",
-    "ui.cam.stock_selections": "毛坯选择"
+    "ui.cam.stock_selections": "毛坯选择",
+    "ui.palette_sketch_open_view.stay": "保持当前视图"
   },
   "de": {
     "3D Adaptive Clearing": "3D-Adaptives Räumen",
@@ -591,7 +597,8 @@
     "ui.cam.contour_selection": "Konturauswahl",
     "ui.cam.curve_selections": "Kurvenauswahl",
     "ui.cam.pocket_selections": "Taschenauswahl",
-    "ui.cam.stock_selections": "Rohteilauswahl"
+    "ui.cam.stock_selections": "Rohteilauswahl",
+    "ui.palette_sketch_open_view.stay": "Aktuelle Ansicht beibehalten"
   },
   "ko": {
     "3D Adaptive Clearing": "3D 어댑티브 황삭",
@@ -681,6 +688,7 @@
     "ui.cam.contour_selection": "윤곽 선택",
     "ui.cam.curve_selections": "곡선 선택",
     "ui.cam.pocket_selections": "포켓 선택",
-    "ui.cam.stock_selections": "소재 선택"
+    "ui.cam.stock_selections": "소재 선택",
+    "ui.palette_sketch_open_view.stay": "현재 보기 유지"
   }
 }

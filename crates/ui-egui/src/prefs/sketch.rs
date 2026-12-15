@@ -335,6 +335,8 @@ fn opening(app: &mut SolveApp, ui: &mut egui::Ui) {
             let cards = ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(t.space_10, t.space_10);
                 let width = (t.space_24 * 8.0 + t.space_4).min(ui.max_rect().width());
+                // Unless turned is the default, as Fusion's Finish Sketch.
+                let unless_sub = format!("{}, {}", tr!(app, "prefs.default"), tr!(app, "prefs.sketch.unless_turned_note"));
                 for (choice, key, label_id, sub, figure) in [
                     (
                         SketchExitView::Previous,
@@ -343,12 +345,12 @@ fn opening(app: &mut SolveApp, ui: &mut egui::Ui) {
                         "",
                         ui_kit::paint_sketch_exit_previous as fn(&egui::Painter, egui::Rect),
                     ),
-                    (SketchExitView::Keep, "keep", "prefs.sketch.exit_keep", tr!(app, "prefs.default"), ui_kit::paint_sketch_exit_keep),
+                    (SketchExitView::Keep, "keep", "prefs.sketch.exit_keep", "", ui_kit::paint_sketch_exit_keep),
                     (
                         SketchExitView::UnlessRotated,
                         "unless_rotated",
                         "prefs.sketch.exit_unless_rotated",
-                        tr!(app, "prefs.sketch.unless_turned_note"),
+                        unless_sub.as_str(),
                         ui_kit::paint_sketch_exit_unless_turned,
                     ),
                 ] {

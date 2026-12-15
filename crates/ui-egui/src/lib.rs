@@ -890,7 +890,7 @@ pub(crate) struct SketchLastViews {
 impl SketchLastViews {
     fn to_open(&self, sketch: u64, mode: sketch_palette::SketchOpenView) -> Option<Camera> {
         match mode {
-            sketch_palette::SketchOpenView::Face => None,
+            sketch_palette::SketchOpenView::Stay | sketch_palette::SketchOpenView::Face => None,
             sketch_palette::SketchOpenView::Last => self.last.get(&sketch).copied(),
             sketch_palette::SketchOpenView::LastFinished => self.finished.get(&sketch).copied(),
         }
@@ -4702,7 +4702,9 @@ impl SolveApp {
         self.pre_sketch_component = moved.then_some(PreSketchComponent { sketch: id, component: context.0, path: context.1, opened_in });
         self.session.mark_sketch_entered_by_person();
         if turn {
-            self.open_sketch_camera(before, true);
+            // Keep the current view (the default, as Fusion's Edit Sketch) only remembers the
+            // view for when the sketch ends; the other choices turn it.
+            self.open_sketch_camera(before, self.ui.sketch_open_view != sketch_palette::SketchOpenView::Stay);
         }
     }
 

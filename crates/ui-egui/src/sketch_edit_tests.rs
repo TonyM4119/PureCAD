@@ -575,8 +575,8 @@ mod exit_view_preference {
     }
 
     #[test]
-    fn keep_is_the_default() {
-        assert_eq!(crate::prefs::Prefs::default().sketch_exit_view, SketchExitView::Keep);
+    fn unless_rotated_is_the_default() {
+        assert_eq!(crate::prefs::Prefs::default().sketch_exit_view, SketchExitView::UnlessRotated);
     }
 
     #[test]
@@ -1157,7 +1157,7 @@ mod remembered_sketch_views {
 
     #[test]
     fn three_modes_keep_the_old_default_and_distinguish_finish_from_cancel() {
-        assert_eq!(crate::UiState::default().sketch_open_view, SketchOpenView::Face);
+        assert_eq!(crate::UiState::default().sketch_open_view, SketchOpenView::Stay);
         let mut h = Harness::new();
         *h.app = sample_app();
         h.app.home.open = false;
@@ -1321,16 +1321,17 @@ mod remembered_sketch_views {
     }
 
     #[test]
-    fn sketch_open_view_mode_is_session_scoped_and_keeps_face_as_default() {
+    fn sketch_open_view_mode_is_session_scoped_and_keeps_the_view_by_default() {
         use serde_json::json;
         let mut h = Harness::new();
-        assert_eq!(h.app.ui.sketch_open_view, SketchOpenView::Face);
+        assert_eq!(h.app.ui.sketch_open_view, SketchOpenView::Stay);
+        assert_eq!(serde_json::to_value(SketchOpenView::Stay).unwrap(), json!("stay"));
         assert_eq!(serde_json::to_value(SketchOpenView::Face).unwrap(), json!("face"));
         assert_eq!(serde_json::to_value(SketchOpenView::Last).unwrap(), json!("last"));
         assert_eq!(serde_json::to_value(SketchOpenView::LastFinished).unwrap(), json!("last_finished"));
         h.app.ui.sketch_open_view = SketchOpenView::Last;
         assert_eq!(h.app.ui.sketch_open_view, SketchOpenView::Last);
-        assert_eq!(crate::UiState::default().sketch_open_view, SketchOpenView::Face);
+        assert_eq!(crate::UiState::default().sketch_open_view, SketchOpenView::Stay);
     }
 }
 

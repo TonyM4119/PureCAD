@@ -33,8 +33,10 @@ pub(crate) const INSTANCE_ID: &str = "sketch-options";
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SketchOpenView {
-    /// The existing behaviour: turn to face the sketch if the separate look-at option is on.
+    /// Leave the view as it is, as Fusion's Edit Sketch does (PureCAD's default).
     #[default]
+    Stay,
+    /// Turn to face the sketch if the separate look-at option is on.
     Face,
     /// Use the view left at Finish or Cancel.
     Last,
@@ -43,10 +45,11 @@ pub enum SketchOpenView {
 }
 
 impl SketchOpenView {
-    pub const ALL: [Self; 3] = [Self::Face, Self::Last, Self::LastFinished];
+    pub const ALL: [Self; 4] = [Self::Stay, Self::Face, Self::Last, Self::LastFinished];
 
     pub fn label_id(self) -> &'static str {
         match self {
+            Self::Stay => "ui.palette_sketch_open_view.stay",
             Self::Face => "ui.palette_sketch_open_view.face",
             Self::Last => "ui.palette_sketch_open_view.last",
             Self::LastFinished => "ui.palette_sketch_open_view.last_finished",
@@ -1079,13 +1082,13 @@ mod tests {
     }
 
     #[test]
-    fn existing_sketch_open_view_is_a_palette_option_with_face_default() {
+    fn existing_sketch_open_view_is_a_palette_option_with_stay_default() {
         let mut h = crate::scenario::Harness::new();
-        assert_eq!(h.app.ui.sketch_open_view, SketchOpenView::Face);
+        assert_eq!(h.app.ui.sketch_open_view, SketchOpenView::Stay);
         h.app.run("sketch.create", json!({"plane": "XY"})).unwrap();
         h.settle();
         assert!(crate::scenario::handle_at("sketch_palette:open_view").is_some());
-        assert_eq!(h.app.ui.sketch_open_view, SketchOpenView::Face);
+        assert_eq!(h.app.ui.sketch_open_view, SketchOpenView::Stay);
     }
 
     #[test]

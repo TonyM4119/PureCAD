@@ -158,6 +158,12 @@ macro_rules! unpaged_preferences {
             /// the arc's centre. Off (the default): the tool is as it always was, its point snaps on the curve and
             /// shows only the pointer's coordinates.
             sketch_arc_tangent_snap: bool = false;
+            /// Read with Unless turned as the default "When a sketch ends", as Fusion's Finish Sketch.
+            /// Missing (false) only in preferences saved before that, which all carry `keep` whether
+            /// it was chosen or not: [`migrate`] reads that as Unless turned once and sets this, so a
+            /// later Keep stays.
+            #[serde(default)]
+            sketch_exit_view_migrated: bool = true;
             /// A new sketch starts with its Sketch Grid off (#28838): the choice made last in an open sketch,
             /// in the Sketch Palette or with the Display menu's Grid. Each sketch saves its own option, so one
             /// that is already there keeps it; no Preferences page shows or resets this. Off (the default): a
