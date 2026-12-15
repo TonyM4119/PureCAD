@@ -640,6 +640,11 @@ pub struct CamSetup {
     /// (`crate::cam_cutting`); none: milling.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cutting: Option<crate::cam_cutting::CamCuttingSetup>,
+    /// The machine's rotary axes, for operations with a tool orientation of their own (PureCAD's
+    /// CAM phase 6): with every axis at zero they leave the setup's work axes as the machine's.
+    /// None: a three-axis machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kinematics: Option<solidcraft_cam::kinematics::Kinematics>,
 }
 
 /// A toolpath pattern: its operations (by id, cut in the setup's order) again at each copy.
@@ -699,6 +704,7 @@ impl CamSetup {
             manual: Vec::new(),
             turning: None,
             cutting: None,
+            kinematics: None,
         }
     }
 }
@@ -2113,6 +2119,9 @@ pub enum ToolOrientationMode {
     XY,
     /// A placed component's axes ([`CamToolOrientation::placement`]).
     CoordinateSystem,
+    /// Axes given as numbers ([`CamToolOrientation::axes`]): the multi-axis commands' explicit
+    /// `{z, x?, origin?}`; not offered in the dialog.
+    Axes,
 }
 
 impl ToolOrientationMode {
@@ -2133,11 +2142,12 @@ impl ToolOrientationMode {
             ToolOrientationMode::ZY => "z_y",
             ToolOrientationMode::XY => "x_y",
             ToolOrientationMode::CoordinateSystem => "coordinate_system",
+            ToolOrientationMode::Axes => "axes",
         }
     }
 
     pub fn from_id(id: &str) -> Option<ToolOrientationMode> {
-        ToolOrientationMode::ALL.iter().copied().find(|m| m.id() == id)
+        ToolOrientationMode::ALL.iter().copied().chain([ToolOrientationMode::Axes]).find(|m| m.id() == id)
     }
 
     /// The setup's way of giving the same axes, for the modes that pick them.
@@ -2149,6 +2159,7 @@ impl ToolOrientationMode {
             ToolOrientationMode::ZY => Some(WcsMode::ZY),
             ToolOrientationMode::XY => Some(WcsMode::XY),
             ToolOrientationMode::CoordinateSystem => Some(WcsMode::CoordinateSystem),
+            ToolOrientationMode::Axes => None,
         }
     }
 }
@@ -2217,6 +2228,10 @@ pub struct CamToolOrientation {
     /// [`ToolOriginMode::Point`]: a vertex, an edge or a face, found again on each generate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin_pick: Option<crate::construct::GeoRef>,
+    /// [`ToolOrientationMode::Axes`]: the frame as numbers in the setup's work coordinates, its
+    /// origin with it ([`Self::origin`] is then not used).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub axes: Option<solidcraft_cam::frame::WorkFrame>,
 }
 
 fn is_zero(v: &f64) -> bool {

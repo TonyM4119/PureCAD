@@ -46,6 +46,9 @@ pub struct SimOp {
     pub holder: Option<(f64, f64)>,
     /// Fabrication: a laser, plasma or waterjet cutter's kerf (mm), its cuts drawn on the sheet.
     pub kerf: Option<f64>,
+    /// 3+2 indexed: the operation's own work axes in the world, the tool drawn along its Z. The
+    /// stock is not cut by such an operation yet (the height map holds an upright tool's cuts).
+    pub axes: Option<[P3; 3]>,
     pub moves: Vec<Move>,
     /// The time each move ends at (seconds from the program's start).
     pub times: Vec<f64>,
@@ -192,6 +195,7 @@ impl Sim {
                 tool,
                 holder: op["holder"]["diameter"].as_f64().zip(op["holder"]["stick_out"].as_f64()).map(|(d, s)| (d / 2.0, s)),
                 kerf: op["kerf"].as_f64().filter(|k| k.is_finite() && *k > 0.0),
+                axes: serde_json::from_value::<[P3; 3]>(op["axes"].clone()).ok().filter(|a| a.iter().flatten().all(|v| v.is_finite())),
                 moves,
                 times,
                 samples,
@@ -240,6 +244,12 @@ impl Sim {
         self.bodies = bodies;
         self.not_part = not_part;
         self
+    }
+
+    /// The axes the tool of operation `oi` is drawn in: its own (a tool orientation), else the
+    /// setup's.
+    fn tool_axes(&self, oi: usize) -> [P3; 3] {
+        self.ops.get(oi).and_then(|op| op.axes).unwrap_or(self.axes)
     }
 
     /// A point in work coordinates, in the model.
@@ -332,6 +342,10 @@ impl Sim {
     /// and the time to report it at).
     fn cut(&mut self, oi: usize, from: P3, m: &Move, at: Option<(usize, f64)>) {
         let Some(op) = self.ops.get(oi) else { return };
+        // A tilted tool: not cut into the height map, which holds an upright tool's cuts.
+        if op.axes.is_some() {
+            return;
+        }
         let cutter = Cutter::of(&op.tool);
         let (radius, flutes) = (op.tool.diameter / 2.0, op.tool.flute_length);
         let name = op.name.clone();
@@ -912,7 +926,7 @@ pub fn paint(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Pr
     let [far, near] = if sim.display.stock { paint_stock(sim, proj, &t, split) } else { Default::default() };
     painter.add(egui::Shape::mesh(far));
     if let Some((oi, _, tip)) = tool {
-        paint_tool(sim, &sim.ops[oi].tool, tip, painter, proj, &t);
+        paint_tool(sim, &sim.ops[oi].tool, sim.tool_axes(oi), tip, painter, proj, &t);
     }
     painter.add(egui::Shape::mesh(near));
     paint_chips(sim, painter, proj, &t);
@@ -923,7 +937,7 @@ pub fn paint(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Pr
     if let Some((oi, _, tip)) = tool
         && sim.display.spindle
     {
-        paint_spindle(sim, &sim.ops[oi].tool, tip, painter, proj, &t);
+        paint_spindle(sim, &sim.ops[oi].tool, sim.tool_axes(oi), tip, painter, proj, &t);
     }
 }
 
@@ -1142,7 +1156,8 @@ fn paint_kerf(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj, 
 
 /// The tool at its tip: flutes, shaft and an original two-step holder, as cylinders along the
 /// tool axis.
-fn paint_tool(sim: &Sim, tool: &Tool, tip: P3, painter: &egui::Painter, proj: &crate::viewport::Proj, t: &solidcraft_theme::Tokens) {
+#[allow(clippy::too_many_arguments)]
+fn paint_tool(sim: &Sim, tool: &Tool, axes: [P3; 3], tip: P3, painter: &egui::Painter, proj: &crate::viewport::Proj, t: &solidcraft_theme::Tokens) {
     let r = (tool.diameter / 2.0).max(0.1);
     let flute = tool.flute_length.max(r);
     let stick = tool.length.max(flute);
@@ -1157,7 +1172,7 @@ fn paint_tool(sim: &Sim, tool: &Tool, tip: P3, painter: &egui::Painter, proj: &c
         parts.push((stick, stick + nut * 0.9, nut, shade(t.accent, 0.8)));
         parts.push((stick + nut * 0.9, stick + nut * 0.9 + body * 1.2, body, t.accent));
     }
-    let [ax, ay, az] = sim.axes;
+    let [ax, ay, az] = axes;
     let world_tip = sim.world(tip);
     for (z0, z1, radius, colour) in parts {
         let ring = |h: f64| -> Vec<Pos2> {
@@ -1259,10 +1274,19 @@ fn cross2(a: egui::Vec2, b: egui::Vec2) -> f32 {
 }
 
 /// The spindle's turn (clockwise seen from above) as an arrow round the tool, above its flutes.
-fn paint_spindle(sim: &Sim, tool: &Tool, tip: P3, painter: &egui::Painter, proj: &crate::viewport::Proj, t: &solidcraft_theme::Tokens) {
+#[allow(clippy::too_many_arguments)]
+fn paint_spindle(
+    sim: &Sim,
+    tool: &Tool,
+    axes: [P3; 3],
+    tip: P3,
+    painter: &egui::Painter,
+    proj: &crate::viewport::Proj,
+    t: &solidcraft_theme::Tokens,
+) {
     let r = (tool.diameter / 2.0).max(0.1) * 2.0;
     let h = tool.flute_length.max(r) * 1.05;
-    let [ax, ay, az] = sim.axes;
+    let [ax, ay, az] = axes;
     let at = sim.world(tip);
     // Clockwise from above: the angle falls.
     let points: Vec<Pos2> = (0..=20)
@@ -1341,6 +1365,21 @@ mod tests {
                 "times": [0.0, 1.0, 3.0],
             }],
         })
+    }
+
+    /// An operation with its own work axes (3+2 indexed) has its tool drawn along them (here
+    /// from the front: Z along -Y), and leaves the height map as it was.
+    #[test]
+    fn a_tilted_operation_is_drawn_along_its_axes_and_cuts_nothing_yet() {
+        let mut r = reply();
+        r["operations"][0]["axes"] = serde_json::json!([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]]);
+        let mut sim = Sim::from_reply(&r).unwrap();
+        assert_eq!(sim.tool_axes(0), [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]]);
+        assert_eq!(Sim::from_reply(&reply()).unwrap().tool_axes(0), sim.axes);
+        sim.time = sim.total;
+        sim.cut_to_playhead();
+        assert_eq!(sim.map.height_at(20.0, 10.0), Some(0.0));
+        assert!(sim.collisions.is_empty());
     }
 
     /// Played to the end, the slot is cut and coloured by its operation; going back to the start

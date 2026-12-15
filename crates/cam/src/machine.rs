@@ -124,6 +124,30 @@ pub struct Machine {
     /// (`turning::lathe`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lathe: Option<crate::turning::Lathe>,
+    /// A mill's rotary axes (3+2 indexed machining, [`crate::kinematics`]); none: three axes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kinematics: Option<crate::kinematics::Kinematics>,
+}
+
+impl Machine {
+    /// A machine known only by its rotary axes (3+2 indexed machining): travel, feeds and
+    /// spindle without limits, no zones, the operator changing tools, no wait for the spindle and
+    /// no park, so that a post writes a program without a tilt as it does with no machine.
+    pub fn rotary_only(kinematics: crate::kinematics::Kinematics) -> Machine {
+        Machine {
+            name: String::new(),
+            controller: String::new(),
+            travel: Bounds { min: [f64::NEG_INFINITY; 3], max: [f64::INFINITY; 3] },
+            spindle: Spindle { min_rpm: 0.0, max_rpm: f64::INFINITY, spin_up_seconds: 0.0, nose_diameter: 0.0, nose_length: 0.0 },
+            max_feed: f64::INFINITY,
+            rapid_feed: f64::INFINITY,
+            zones: Vec::new(),
+            tool_changer: ToolChanger::Manual,
+            park: None,
+            lathe: None,
+            kinematics: Some(kinematics),
+        }
+    }
 }
 
 /// Where the work offset is on the machine: the machine position of the
@@ -247,6 +271,7 @@ mod tests {
             tool_changer: ToolChanger::Manual,
             park: Some([0.0, 780.0, 0.0]),
             lathe: None,
+            kinematics: None,
         }
     }
 
@@ -260,6 +285,7 @@ mod tests {
             coolant: Coolant::Off,
             toolpath: Toolpath { moves, ..Toolpath::default() },
             copy: None,
+            orientation: None,
         });
         p
     }

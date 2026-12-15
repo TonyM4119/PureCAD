@@ -2566,7 +2566,7 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                 match f.op {
                     Op::Drill => {
                         // Fusion's cycles in its order, each named for what the tool does.
-                        let cycles: Vec<&str> = DRILL_CYCLES.iter().map(|(_, l)| app.tr_label(*l)).collect();
+                        let cycles: Vec<&str> = DRILL_CYCLES.iter().map(|(_, l)| app.tr_label(l)).collect();
                         let mut shown = DRILL_CYCLES.iter().position(|(k, _)| *k == f.peck).unwrap_or(0);
                         choice_row(ui, "Cycle Type", "cam_cycle", &mut shown, &cycles);
                         f.peck = DRILL_CYCLES.get(shown).map_or(0, |(k, _)| *k);

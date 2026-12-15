@@ -89,8 +89,9 @@ pub struct SetupParams {
     pub inches: Option<bool>,
     /// Post settings kept in the setup, over its own (the NC Program window's): any of `units`,
     /// `arcs`, `arc_tolerance`, `line_numbers`, `comments`, `tool_length_offset`,
-    /// `canned_cycles`, `probe_work_zero` and, for Techno HDS only, `techno: {park_at_end,
-    /// park_machine_coordinates, park: [x, y, z] (mm)}`.
+    /// `canned_cycles`, `probe_work_zero`, `work_plane` (how an operation with a tilted tool is
+    /// written: auto, tilted_plane for G68.2, or rotated coordinates) and, for Techno HDS only,
+    /// `techno: {park_at_end, park_machine_coordinates, park: [x, y, z] (mm)}`.
     #[serde(default)]
     #[schemars(with = "Option<serde_json::Map<String, Value>>")]
     pub post_settings: Option<Value>,
@@ -161,6 +162,13 @@ pub struct SetupParams {
     /// (default), or false: the whole program in one offset before the next.
     #[serde(default)]
     pub by_operation: Option<bool>,
+    /// The machine's rotary axes for 3+2 indexed machining: `{axes: [{name: A|B|C, on?: table
+    /// (default)|head, min, max (degrees), reversed?}]}`, from the machine's frame outward (a
+    /// trunnion's tilt before the table it carries); with every axis at zero the setup's work
+    /// axes are the machine's. `{}`: none (a three-axis machine).
+    #[serde(default)]
+    #[schemars(with = "Option<serde_json::Map<String, Value>>")]
+    pub kinematics: Option<Value>,
 }
 
 /// Add an operation to a setup, or change one (`operation`).
@@ -472,9 +480,21 @@ pub struct ToolOrientationParams {
     /// coordinate_system: the placed component's occurrence ids from the root ([]: the origin).
     #[serde(default)]
     pub placement: Option<Vec<u64>>,
-    /// setup (default), model_origin, point, stock_box or model_box.
+    /// setup (default), model_origin, point, stock_box or model_box; or, with `z`, the frame's
+    /// origin as [x, y, z] in the setup's work coordinates (mm).
     #[serde(default)]
-    pub origin: Option<String>,
+    #[schemars(with = "Option<serde_json::Value>")]
+    pub origin: Option<Value>,
+    /// The tool axis as numbers, [x, y, z] in the setup's work coordinates, from the tip up the
+    /// tool (3+2 machining, `cam_multiaxis`): the orientation is then these axes.
+    #[serde(default)]
+    #[schemars(with = "Option<[f64; 3]>")]
+    pub z: Option<Value>,
+    /// With `z`: the frame's X, made square to `z` (default the setup's X, or its Y when `z` runs
+    /// along X).
+    #[serde(default)]
+    #[schemars(with = "Option<[f64; 3]>")]
+    pub x: Option<Value>,
     /// stock_box and model_box: the box's point (as the setup's `origin`).
     #[serde(default)]
     pub box_point: Option<String>,
@@ -798,4 +818,29 @@ pub struct ManualNcParams {
     /// The operation it goes before, by id (none: the program's end).
     #[serde(default)]
     pub before: Option<u64>,
+}
+
+/// What `cam.operation.rotary` gives back.
+#[derive(Debug, JsonSchema)]
+pub struct RotaryOut {
+    /// Whether the operation's tool leans off the setup's Z.
+    pub tilted: bool,
+    /// The tool axis in the setup's work coordinates.
+    pub tool_axis: [f64; 3],
+    /// The frame's ZXZ Euler angles (degrees), a tilted work plane's I, J and K.
+    pub euler: [f64; 3],
+    /// Whether the setup's machine can point its tool so.
+    pub reachable: bool,
+    /// The angles the post writes, one per rotary axis.
+    pub angles: Vec<RotaryAngle>,
+    /// Every set of angles within the limits, the post's first.
+    pub solutions: Vec<Vec<f64>>,
+    /// Why the machine cannot, in words.
+    pub error: Option<String>,
+}
+
+#[derive(Debug, JsonSchema)]
+pub struct RotaryAngle {
+    pub axis: String,
+    pub degrees: f64,
 }
