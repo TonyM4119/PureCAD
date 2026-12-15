@@ -55,7 +55,7 @@ pub fn mark_beside_segment(a: Vec2, b: Vec2, size: f64, taken: &[Vec2]) -> Vec2 
         if !taken.iter().any(|q| q.dist(at) < size + 1.0) {
             break;
         }
-        at = at + t * (size + 2.0);
+        at += t * (size + 2.0);
     }
     at
 }

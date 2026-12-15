@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Holes for CAM hole selection, from the cylindrical faces of a part.
 //!
-//! Adapted from MitCad 0.88.0's hole selection (H1a, `core/model/src/document/cam/holes.rs`,
-//! MIT; https://github.com/mitcad/Mitcad): every cylindrical face whose axis lies along the
+//! Adapted from `MitCad` 0.88.0's hole selection (H1a, `core/model/src/document/cam/holes.rs`,
+//! MIT; <https://github.com/mitcad/Mitcad>): every cylindrical face whose axis lies along the
 //! setup's Z is a wall; a wall whose material lies outside it (its normal pointing at the axis)
 //! is a hole's, else a boss's. Coaxial walls meeting end to end (a counterbore over its hole) are
 //! one hole with steps, its diameter the smallest. The caller asks the kernel for the faces, their
@@ -70,11 +70,19 @@ pub fn probe(face: &CylinderFace) -> Option<(Vec3, Vec3)> {
     let o = arr(face.origin);
     let a = arr(face.axis.vec());
     let (lo, hi) = (arr(face.bounds.min), arr(face.bounds.max));
-    let mid: [f64; 3] = std::array::from_fn(|k| (lo[k] + hi[k]) / 2.0);
-    let d: [f64; 3] = std::array::from_fn(|k| mid[k] - o[k]);
+    let mid = [
+        (lo[0] + hi[0]) / 2.0,
+        (lo[1] + hi[1]) / 2.0,
+        (lo[2] + hi[2]) / 2.0,
+    ];
+    let d = [mid[0] - o[0], mid[1] - o[1], mid[2] - o[2]];
     let along = dot(d, a);
-    let foot: [f64; 3] = std::array::from_fn(|k| o[k] + a[k] * along);
-    let mut out: [f64; 3] = std::array::from_fn(|k| mid[k] - foot[k]);
+    let foot = [
+        o[0] + a[0] * along,
+        o[1] + a[1] * along,
+        o[2] + a[2] * along,
+    ];
+    let mut out = [mid[0] - foot[0], mid[1] - foot[1], mid[2] - foot[2]];
     let mut len = dot(out, out).sqrt();
     if len < face.radius * 1e-3 {
         // Any direction square to the axis.
@@ -93,8 +101,12 @@ pub fn probe(face: &CylinderFace) -> Option<(Vec3, Vec3)> {
     if !(len.is_finite() && len > 0.0 && face.radius.is_finite() && face.radius > 0.0) {
         return None;
     }
-    let u: [f64; 3] = std::array::from_fn(|k| out[k] / len);
-    let at: [f64; 3] = std::array::from_fn(|k| foot[k] + u[k] * face.radius);
+    let u = [out[0] / len, out[1] / len, out[2] / len];
+    let at = [
+        foot[0] + u[0] * face.radius,
+        foot[1] + u[1] * face.radius,
+        foot[2] + u[2] * face.radius,
+    ];
     Some((Vec3::from(at), Vec3::from(u)))
 }
 
@@ -193,7 +205,7 @@ pub fn holes(walls: &[Wall]) -> Vec<Hole> {
     out
 }
 
-/// A body's mesh in work coordinates, for CAM's 3D toolpaths and stock comparison (PureCAD's
+/// A body's mesh in work coordinates, for CAM's 3D toolpaths and stock comparison (`PureCAD`'s
 /// one mesh exception for model decisions): each position put in the work frame.
 pub fn work_points(frame: &WorkFrame, positions: &[Vec3]) -> Vec<[f64; 3]> {
     positions

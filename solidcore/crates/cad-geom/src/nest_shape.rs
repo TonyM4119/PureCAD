@@ -80,10 +80,11 @@ impl Grid {
     }
 
     fn set(&mut self, i: usize, j: usize) {
-        if i < self.w && j < self.h {
-            if let Some(word) = self.bits.get_mut(j * self.words + i / 64) {
-                *word |= 1 << (i % 64);
-            }
+        if i < self.w
+            && j < self.h
+            && let Some(word) = self.bits.get_mut(j * self.words + i / 64)
+        {
+            *word |= 1 << (i % 64);
         }
     }
 
@@ -216,7 +217,7 @@ fn fill(g: &mut Grid, rings: &[Vec<P>], origin: P, c: f64) {
 fn draw_edges(g: &mut Grid, rings: &[Vec<P>], origin: P, c: f64) {
     for ring in rings {
         for (a, b) in edges(ring) {
-            let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+            let len = crate::det::hypot(b[0] - a[0], b[1] - a[1]);
             let steps = ((len / (c * 0.25)).ceil() as usize).max(1);
             for k in 0..=steps {
                 let t = k as f64 / steps as f64;
@@ -432,11 +433,12 @@ pub fn nest_shapes(parts: &[ShapePart], sheet: &ShapeSheet) -> Result<Nest, Inva
             .iter()
             .enumerate()
             .find_map(|(n, g)| place(g).map(|s| (n, s)));
-        if spot.is_none() && sheets.len() < sheet.max_sheets {
-            if let Some(s) = place(&blank) {
-                sheets.push(blank.clone());
-                spot = Some((sheets.len() - 1, s));
-            }
+        if spot.is_none()
+            && sheets.len() < sheet.max_sheets
+            && let Some(s) = place(&blank)
+        {
+            sheets.push(blank.clone());
+            spot = Some((sheets.len() - 1, s));
         }
         let Some((n, (py, px, t))) = spot else {
             nest.left.push(k);
@@ -463,6 +465,9 @@ pub fn nest_shapes(parts: &[ShapePart], sheet: &ShapeSheet) -> Result<Nest, Inva
     nest.sheets = sheets.len();
     Ok(nest)
 }
+
+/// A part placed in a volume of [`nest_shapes_3d`]: (bottom, top, block mask, cell x, cell y).
+type Placed = (f64, f64, usize, usize, usize);
 
 /// The 3D true-shape arrangement: parts packed in a volume by their outline in plan and their
 /// height, stacked where they fit (each part fills its outline from its base to its top). A
@@ -546,8 +551,7 @@ pub fn nest_shapes_3d(
         let (ka, kb) = (key(a), key(b));
         kb.0.cmp(&ka.0).then(kb.1.total_cmp(&ka.1)).then(a.cmp(&b))
     });
-    // Each volume: its placed parts as (bottom, top, block mask, cell x, cell y).
-    type Placed = (f64, f64, usize, usize, usize);
+    // Each volume: its placed parts (`Placed`).
     let mut volumes: Vec<Vec<Placed>> = Vec::new();
     let mut nest = crate::nest_box::BoxNest::default();
     let (floor, ceiling) = (sheet.frame, height - sheet.frame);
@@ -568,15 +572,16 @@ pub fn nest_shapes_3d(
                 // heights come within the spacing of this one's.
                 let mut g = blank.clone();
                 for &(b, t, m, px, py) in placed {
-                    if b < z + ph + sheet.spacing - 1e-9 && z < t + sheet.spacing - 1e-9 {
-                        if let Some(mk) = flat_masks.get(m) {
-                            let pad = (mk.block.w - mk.cover.w) / 2;
-                            g.stamp(
-                                &mk.block,
-                                px as isize - pad as isize,
-                                py as isize - pad as isize,
-                            );
-                        }
+                    if b < z + ph + sheet.spacing - 1e-9
+                        && z < t + sheet.spacing - 1e-9
+                        && let Some(mk) = flat_masks.get(m)
+                    {
+                        let pad = (mk.block.w - mk.cover.w) / 2;
+                        g.stamp(
+                            &mk.block,
+                            px as isize - pad as isize,
+                            py as isize - pad as isize,
+                        );
                     }
                 }
                 let mut best: Option<(usize, usize, usize)> = None;
@@ -609,11 +614,12 @@ pub fn nest_shapes_3d(
             .iter()
             .enumerate()
             .find_map(|(n, v)| place(v).map(|s| (n, s)));
-        if spot.is_none() && volumes.len() < sheet.max_sheets {
-            if let Some(s) = place(&[]) {
-                volumes.push(Vec::new());
-                spot = Some((volumes.len() - 1, s));
-            }
+        if spot.is_none()
+            && volumes.len() < sheet.max_sheets
+            && let Some(s) = place(&[])
+        {
+            volumes.push(Vec::new());
+            spot = Some((volumes.len() - 1, s));
         }
         let Some((n, (z, py, px, t))) = spot else {
             nest.left.push(k);
