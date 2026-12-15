@@ -17256,6 +17256,9 @@ fn docking_a_panel_right_leaves_the_axis_navigator_and_covering_it_glides_it_asi
     for scale in [1.0, 1.5] {
         let mut h = production_content_harness(false, false);
         h.app.preferences.ui_scale = scale;
+        // The view cube is pinned top-right now (Layout::axis_pinned, cam-geometry); the Axes navigator
+        // still moves aside (axis_left_of), which is what this test checks.
+        h.app.preferences.navigator_style = crate::prefs::NavigatorStyle::Axes;
         h.frames(4);
         let home = app_axis(&h);
         assert!(home.is_positive(), "{scale}: the navigator shows");

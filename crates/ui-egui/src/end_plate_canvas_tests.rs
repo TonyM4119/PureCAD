@@ -910,6 +910,9 @@ fn end_plate_sketch_pan_goes_on_through_another_buttons_click() {
 #[test]
 fn end_plate_dialog_and_its_edit_plate_window_keep_the_axis_view_to_their_left() {
     let mut h = editor();
+    // The view cube is pinned top-right now (Layout::axis_pinned, cam-geometry); the Axes navigator
+    // still moves aside (axis_left_of), which is what this test checks.
+    h.app.preferences.navigator_style = crate::prefs::NavigatorStyle::Axes;
     h.frames(4);
     let dialog = h.app.viewport.dialog_rect.expect("the dialog is drawn");
     let axis = h.app.viewport.layout.as_ref().unwrap().axis_view;
@@ -930,6 +933,9 @@ fn end_plate_dialog_and_its_edit_plate_window_keep_the_axis_view_to_their_left()
 #[test]
 fn end_plate_edit_plate_window_leaves_the_axis_view_room_in_a_narrow_window() {
     let mut h = editor();
+    // The view cube is pinned top-right now (Layout::axis_pinned, cam-geometry); the Axes navigator
+    // still moves aside (axis_left_of), which is what this test checks.
+    h.app.preferences.navigator_style = crate::prefs::NavigatorStyle::Axes;
     h.app.ui.show_browser = true;
     h.call("ui.resize", json!({"width": 1280, "height": 1024}));
     h.frames(4);

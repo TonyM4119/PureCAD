@@ -1287,7 +1287,6 @@ fn pocket_new(s: &mut Session, p: &Value) -> Result<Value> {
 fn adaptive_new(s: &mut Session, p: &Value) -> Result<Value> {
     operation_new(s, p, "cam.2d.adaptive", Kind::Adaptive)
 }
-/// The post processors, for the Post Library.
 /// The point halfway along an edge's points: inside the edge, never on a corner it shares (a
 /// pick at a corner could be read as the upright edge there).
 fn halfway(pts: &[solidcraft_kernel::api::Vec3]) -> Option<[f64; 3]> {
@@ -1336,6 +1335,7 @@ fn chain_loop(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({ "edges": edges }))
 }
 
+/// The post processors, for the Post Library.
 fn posts_list(_s: &mut Session, p: &Value) -> Result<Value> {
     let _: SetupRef = crate::schema::read("cam.posts", p)?;
     let posts: Vec<Value> = cam::dialects()

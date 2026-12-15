@@ -319,6 +319,8 @@ mod exit_keeps_view {
     #[test]
     fn editing_a_sketch_faces_it_and_finishing_leaves_the_view() {
         let mut app = crate::test_support::sample_app();
+        // Editing keeps the view by default now (SketchOpenView::Stay, cam-geometry): choose Face.
+        app.ui.sketch_open_view = crate::sketch_palette::SketchOpenView::Face;
         let id = super::first_sketch(&app);
         let before = app.cam;
         app.edit_sketch(id);
@@ -329,6 +331,17 @@ mod exit_keeps_view {
         app.finish_sketch();
         assert_eq!(app.cam, cam);
         assert!(app.cam_anim.is_none(), "no animation back");
+    }
+
+    #[test]
+    fn editing_a_sketch_keeps_the_view_by_default() {
+        let mut app = crate::test_support::sample_app();
+        assert_eq!(app.ui.sketch_open_view, crate::sketch_palette::SketchOpenView::Stay);
+        let id = super::first_sketch(&app);
+        let before = app.cam;
+        app.edit_sketch(id);
+        assert!(app.session.active_sketch.is_some());
+        assert_eq!(app.settled_cam(), before, "as Fusion's Edit Sketch, the view stays where it was");
     }
 }
 
@@ -632,6 +645,8 @@ mod exit_view_preference {
     fn editing_a_sketch_goes_back_to_the_view_before_the_edit() {
         let mut app = crate::test_support::sample_app();
         app.preferences.sketch_exit_view = SketchExitView::Previous;
+        // Editing keeps the view by default now (SketchOpenView::Stay, cam-geometry): choose Face.
+        app.ui.sketch_open_view = crate::sketch_palette::SketchOpenView::Face;
         let id = super::first_sketch(&app);
         let before = app.cam;
         app.edit_sketch(id);

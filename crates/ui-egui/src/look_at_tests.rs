@@ -144,6 +144,8 @@ fn editing_a_sketch_in_a_turned_component_faces_its_world_plane() {
     // Stand the part up: 90° about X so its XY faces world +Y.
     h.app.run("occurrence.move", json!({"occurrence": occ.id, "axis": [1, 0, 0], "angle": "90 deg", "capture": true})).unwrap();
     let id = h.app.session.doc.find_feature("Face").map(|f| f.id).unwrap();
+    // Editing keeps the view by default now (SketchOpenView::Stay, cam-geometry): choose Face.
+    h.app.ui.sketch_open_view = crate::sketch_palette::SketchOpenView::Face;
     h.app.edit_sketch(id);
     let plane = crate::open_meshing::session_world(&h.app.session).sketch(id).unwrap().plane;
     let (right, up, back) = h.app.cam.basis();

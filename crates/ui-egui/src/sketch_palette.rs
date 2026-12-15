@@ -1487,7 +1487,7 @@ mod tests {
                 at.y < crate::scenario::rect_of("sketch_palette:finish").unwrap().top(),
                 "scale{scale} height{height}: the fold scrolls into view"
             );
-            h.call("ui.click", json!({"x":at.x,"y":at.y}));
+            // The sketch palette's More section is open by default (cam-geometry): no click to open it.
             let baseline = h.app.session.doc.to_json();
             let undo = h.app.session.undo.len();
             let vp = h.app.viewport.rect.unwrap();
