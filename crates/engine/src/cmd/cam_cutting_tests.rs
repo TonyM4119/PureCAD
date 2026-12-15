@@ -1,6 +1,7 @@
 //! Fabrication's commands: a cutting setup, a 2D Profile cut and its program, on a 3 mm plate
 //! with a 20 mm hole, and on a sheet laid out by Arrange.
 
+use cad_geom::det::DetMath;
 use serde_json::{Value, json};
 
 use crate::Session;
@@ -28,7 +29,7 @@ fn points(op: &Value) -> Vec<[f64; 3]> {
 fn outside(p: [f64; 3], lo: [f64; 2], hi: [f64; 2]) -> f64 {
     let dx = (lo[0] - p[0]).max(p[0] - hi[0]).max(0.0);
     let dy = (lo[1] - p[1]).max(p[1] - hi[1]).max(0.0);
-    dx.hypot(dy)
+    dx.det_hypot(dy)
 }
 
 #[test]
@@ -49,9 +50,9 @@ fn a_plasma_profile_cuts_round_the_plate_and_inside_its_hole_by_half_the_kerf() 
     let cut: Vec<[f64; 3]> = points(&ops[0]).into_iter().filter(|p| (p[2] - 1.5).abs() < 1e-9).collect();
     let (mut in_hole, mut round) = (0, 0);
     for p in &cut {
-        let r = (p[0] - 30.0).hypot(p[1] - 30.0);
+        let r = (p[0] - 30.0).det_hypot(p[1] - 30.0);
         if r < 10.0 {
-            assert!(r <= 9.25 + 1e-6 && r >= 6.25 - 1e-6, "{p:?} at {r} from the hole's middle");
+            assert!((6.25 - 1e-6..=9.25 + 1e-6).contains(&r), "{p:?} at {r} from the hole's middle");
             in_hole += 1;
         } else {
             assert!(outside(*p, [0.0, 0.0], [100.0, 60.0]) >= 0.75 - 1e-6, "{p:?} is inside the kerf of the plate's edge");
@@ -59,9 +60,9 @@ fn a_plasma_profile_cuts_round_the_plate_and_inside_its_hole_by_half_the_kerf() 
         }
     }
     assert!(in_hole > 4 && round > 4, "{in_hole} {round}");
-    assert!(cut.iter().any(|p| ((p[0] - 30.0).hypot(p[1] - 30.0) - 9.25).abs() < 1e-6));
+    assert!(cut.iter().any(|p| ((p[0] - 30.0).det_hypot(p[1] - 30.0) - 9.25).abs() < 1e-6));
     // The hole first, then the outline: the first cut point is in the hole.
-    assert!((cut[0][0] - 30.0).hypot(cut[0][1] - 30.0) < 10.0);
+    assert!((cut[0][0] - 30.0).det_hypot(cut[0][1] - 30.0) < 10.0);
 
     // The program: the torch on and off at each of the two cuts, the pierce time, the height
     // control round each outline.

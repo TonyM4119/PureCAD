@@ -2,6 +2,7 @@
 //! sphere of radius 25 about (40, 40, 0) (rising to Z 25; its lower half inside the block). The
 //! stock fits the bodies, so the work origin is the stock's top front left corner, (0, 0, 25).
 
+use cad_geom::det::DetMath;
 use serde_json::{Value, json};
 
 use crate::Session;
@@ -27,7 +28,7 @@ fn top_at(x: f64, y: f64) -> Option<f64> {
     if !(0.0..=80.0).contains(&x) || !(0.0..=80.0).contains(&y) {
         return None;
     }
-    let r2 = (x - C[0]).powi(2) + (y - C[1]).powi(2);
+    let r2 = (x - C[0]).det_powi(2) + (y - C[1]).det_powi(2);
     let dome = (R * R - r2).max(0.0).sqrt();
     Some(dome.max(10.0) - R)
 }
@@ -81,12 +82,12 @@ fn every_3d_operation_cuts_the_dome_posts_and_simulates() {
             // the dome is 15 across, the tool's center 5.5 farther out).
             assert!(points.iter().any(|p| (p[2] + 15.0 + 0.5).abs() < 1e-6 || (p[2] + 14.5).abs() < 1e-6), "{name} never reaches the block's top");
             for p in points.iter().filter(|p| (p[2] + 5.0).abs() < 1e-9) {
-                assert!((p[0] - C[0]).hypot(p[1] - C[1]) >= 15.0 + 5.5 - 0.06, "{name}: {p:?} is in the dome");
+                assert!((p[0] - C[0]).det_hypot(p[1] - C[1]) >= 15.0 + 5.5 - 0.06, "{name}: {p:?} is in the dome");
             }
         } else if name != "Horizontal1" {
             // Something is cut on the dome itself (Horizontal keeps to level areas).
             assert!(
-                points.iter().any(|p| (p[0] - C[0]).hypot(p[1] - C[1]) < 15.0 && p[2] > -15.0 + 1e-6 && p[2] < 0.0),
+                points.iter().any(|p| (p[0] - C[0]).det_hypot(p[1] - C[1]) < 15.0 && p[2] > -15.0 + 1e-6 && p[2] < 0.0),
                 "{name} never comes down onto the dome"
             );
         }
@@ -94,7 +95,7 @@ fn every_3d_operation_cuts_the_dome_posts_and_simulates() {
     // The finishing passes over the dome's top touch it: a ball's tip at the apex is at Z 0.
     for name in ["Parallel1", "Radial1", "Spiral1"] {
         let apex =
-            points_of(&generated, name).into_iter().filter(|p| (p[0] - C[0]).hypot(p[1] - C[1]) < 0.5).map(|p| p[2]).fold(f64::INFINITY, f64::min);
+            points_of(&generated, name).into_iter().filter(|p| (p[0] - C[0]).det_hypot(p[1] - C[1]) < 0.5).map(|p| p[2]).fold(f64::INFINITY, f64::min);
         assert!(apex.abs() < 0.05, "{name}: the tip over the apex is at {apex}");
     }
     // Horizontal (a flat end mill) cuts only the flat block's top, Z 10 (work -15), and the
@@ -129,12 +130,12 @@ fn pencil_cleans_the_corner_where_the_dome_meets_the_block() {
     assert!(cuts.len() > 20, "{}", cuts.len());
     let radius = 615f64.sqrt();
     for p in &cuts {
-        let r = (p[0] - C[0]).hypot(p[1] - C[1]);
+        let r = (p[0] - C[0]).det_hypot(p[1] - C[1]);
         assert!((r - radius).abs() < 0.05, "{p:?} is {r} from the axis, not {radius}");
         assert!((p[2] + 15.0).abs() < 0.02, "{p:?}");
     }
     // Round the whole circle.
-    let angles: Vec<f64> = cuts.iter().map(|p| (p[1] - C[1]).atan2(p[0] - C[0])).collect();
+    let angles: Vec<f64> = cuts.iter().map(|p| (p[1] - C[1]).det_atan2(p[0] - C[0])).collect();
     for quarter in [-3.0, -1.5, 0.0, 1.5] {
         assert!(angles.iter().any(|a| (a - quarter).abs() < 0.3), "nothing near {quarter} rad");
     }
@@ -212,7 +213,7 @@ fn rest_machining_cuts_only_what_the_earlier_tool_left() {
     let generated = run(&mut s, "cam.generate", json!({}));
     let length = |name: &str| {
         let p = cuts_of(&generated, name, 0.5);
-        p.windows(2).map(|w| ((w[1][0] - w[0][0]).powi(2) + (w[1][1] - w[0][1]).powi(2)).sqrt()).sum::<f64>()
+        p.windows(2).map(|w| ((w[1][0] - w[0][0]).det_powi(2) + (w[1][1] - w[0][1]).det_powi(2)).sqrt()).sum::<f64>()
     };
     let whole = length("Parallel4");
     for name in ["Parallel2", "Parallel3"] {
@@ -226,7 +227,7 @@ fn rest_machining_cuts_only_what_the_earlier_tool_left() {
         let center = (31.0f64 * 31.0 - 16.0 * 16.0).sqrt();
         let touch = center * 25.0 / 31.0;
         for p in rest.iter().filter(|p| (8.0..=72.0).contains(&p[0]) && (8.0..=72.0).contains(&p[1])) {
-            let r = (p[0] - C[0]).hypot(p[1] - C[1]);
+            let r = (p[0] - C[0]).det_hypot(p[1] - C[1]);
             assert!(r > touch - 2.0 - 1.5 && r < center + 2.0 + 1.5, "{name}: {p:?} is {r} from the axis");
         }
     }
@@ -257,12 +258,12 @@ fn boundaries_keep_the_tool_inside_a_silhouette_or_a_sketch() {
     let inner = cuts_of(&generated, "Parallel2", 0.5);
     assert!(!inner.is_empty());
     for p in &inner {
-        assert!((p[0] - C[0]).hypot(p[1] - C[1]) <= 15.0 + 0.05, "{p:?}");
+        assert!((p[0] - C[0]).det_hypot(p[1] - C[1]) <= 15.0 + 0.05, "{p:?}");
     }
     let contact = cuts_of(&generated, "Parallel3", 0.5);
-    assert!(contact.iter().any(|p| (p[0] - C[0]).hypot(p[1] - C[1]) > 15.5), "the center goes past the circle");
+    assert!(contact.iter().any(|p| (p[0] - C[0]).det_hypot(p[1] - C[1]) > 15.5), "the center goes past the circle");
     for p in &contact {
-        let r = (p[0] - C[0]).hypot(p[1] - C[1]);
+        let r = (p[0] - C[0]).det_hypot(p[1] - C[1]);
         assert!(r * 25.0 / 28.0 <= 15.0 + 0.1, "{p:?} touches outside the circle");
     }
 }
@@ -288,7 +289,7 @@ fn the_3d_settings_are_kept_edited_and_saved() {
     let generated = run(&mut s, "cam.generate", json!({}));
     // The radial passes stay within their radii and the half turn above work Y 40.
     for p in cuts_of(&generated, "Radial1", 0.5) {
-        let r = (p[0] - C[0]).hypot(p[1] - C[1]);
+        let r = (p[0] - C[0]).det_hypot(p[1] - C[1]);
         assert!((5.0 - 1e-6..=20.0 + 1e-6).contains(&r) && p[1] >= C[1] - 1e-6, "{p:?}");
     }
     for name in ["Steep and Shallow1", "3D Adaptive1"] {
