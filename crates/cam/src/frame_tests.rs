@@ -174,3 +174,10 @@ fn an_upright_frame_keeps_arcs_and_cycles() {
     assert_eq!(c.holes, vec![[6.0, 20.0]]);
     assert_eq!((c.clearance, c.retract, c.bottom), (8.0, 5.0, 0.0));
 }
+
+#[test]
+fn the_default_x_is_across_the_tool() {
+    assert_eq!(default_x([0.0, -1.0, 0.0]), [1.0, 0.0, 0.0]);
+    assert_eq!(default_x([-3.0, 0.0, 0.0]), [0.0, 1.0, 0.0]);
+    assert_eq!(default_x([f64::NAN, 0.0, 0.0]), [1.0, 0.0, 0.0]);
+}

@@ -640,6 +640,11 @@ pub struct CamSetup {
     /// (`crate::cam_cutting`); none: milling.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cutting: Option<crate::cam_cutting::CamCuttingSetup>,
+    /// The machine's rotary axes, for operations with a tool orientation of their own (PureCAD's
+    /// CAM phase 6): with every axis at zero they leave the setup's work axes as the machine's.
+    /// None: a three-axis machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kinematics: Option<solidcraft_cam::kinematics::Kinematics>,
 }
 
 /// A toolpath pattern: its operations (by id, cut in the setup's order) again at each copy.
@@ -699,6 +704,7 @@ impl CamSetup {
             manual: Vec::new(),
             turning: None,
             cutting: None,
+            kinematics: None,
         }
     }
 }
@@ -2064,6 +2070,12 @@ pub struct CamOperation {
     pub passes: CamPasses,
     #[serde(default, skip_serializing_if = "CamPositions::is_empty")]
     pub positions: CamPositions,
+    /// Fusion's Tool Orientation (PureCAD's CAM phase 6, 3+2 indexed machining): the
+    /// operation's own frame, its origin and its Z (the tool axis) and X directions in the
+    /// setup's work coordinates; its toolpath is made in that frame and the post turns the
+    /// machine's rotary axes to it. None: the setup's work frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_orientation: Option<solidcraft_cam::frame::WorkFrame>,
     #[serde(flatten)]
     pub kind: CamOperationKind,
 }
@@ -2100,6 +2112,7 @@ mod tests {
             },
             passes: CamPasses { tolerance: Some(0.005), roughing: Some(CamRadialPasses { count: 2, stepover: 3.0 }), ..Default::default() },
             positions: CamPositions::default(),
+            tool_orientation: None,
             kind: CamOperationKind::Pocket {
                 geometry: CamProfiles { sketch: 2, profiles: ProfileSel::All, chains: Vec::new() },
                 depth: 5.0,

@@ -232,6 +232,10 @@ fn three_axis_output_is_unchanged() {
     }
     assert_eq!(post(&same, &Fanuc, &PostSettings::default(), None).unwrap(), plain);
     assert_eq!(post(&super::tests::program(), &Fanuc, &PostSettings::default(), Some(&mill(Some(trunnion())))).unwrap(), plain);
+    // The machine a setup posts for when it knows only the rotary axes adds nothing either.
+    let only = Machine::rotary_only(trunnion());
+    assert_eq!(post(&super::tests::program(), &Fanuc, &PostSettings::default(), Some(&only)).unwrap(), plain);
+    assert!(post(&program(vec![op("Front face", Some(FRONT))]), &Fanuc, &PostSettings::default(), Some(&only)).unwrap().contains("G68.2"));
     for d in dialects() {
         // The same text, or the same refusal (Carvera has no flood coolant).
         let a = post(&super::tests::program(), d.as_ref(), &PostSettings::default(), None);

@@ -261,6 +261,15 @@ impl Frame3 {
     }
 }
 
+/// The X a tool orientation takes when none is given: the setup's X, or its Y when the tool axis
+/// `z` runs (nearly) along X.
+pub fn default_x(z: P3) -> P3 {
+    match unit(z) {
+        Some(u) if u[0].abs() > 0.999 => [0.0, 1.0, 0.0],
+        _ => [1.0, 0.0, 0.0],
+    }
+}
+
 /// Degrees with the rounding noise of the trigonometry taken off: within 1e-9 of a whole
 /// thousandth it is that thousandth, and never -0.
 fn clean_degrees(d: f64) -> f64 {
