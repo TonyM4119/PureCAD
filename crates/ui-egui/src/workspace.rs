@@ -87,6 +87,9 @@ pub fn tab_label(tab: &str) -> &str {
         "CAM AUTOMATION" => "Automation",
         // PureCAD: the solid modelling tab is called Solid, as in Fusion (its key stays MODEL).
         "MODEL" => "Solid",
+        // PureCAD: the sketch's constraint group reads Constraints, as in Fusion (its key stays
+        // CONSTRAIN, which saved layouts and pins name).
+        "CONSTRAIN" => "CONSTRAINTS",
         _ => tab.strip_prefix("RENDER ").unwrap_or(tab),
     }
 }
@@ -505,7 +508,9 @@ pub fn feature_icon_accent(kind: &str, icon: &str) -> Option<&'static str> {
     TAB_ACCENTS.icon_accent(tab)
 }
 
-/// Reading order of the compact, three-column constraint gallery. Icons come from each spec.
+/// Reading order of the constraint gallery, two rows high: the first six in three columns, the
+/// rest a column of two at a time (`ribbon::gallery_cell`). PureCAD: every constraint glyph is
+/// on the toolbar, as in Fusion's Constraints group. Icons come from each spec.
 pub const CONSTRAINT_GALLERY: &[&str] = &[
     "sketch.constraint.horizontal_vertical",
     "sketch.constraint.coincident",
@@ -513,6 +518,43 @@ pub const CONSTRAINT_GALLERY: &[&str] = &[
     "sketch.constraint.equal",
     "sketch.constraint.parallel",
     "sketch.constraint.perpendicular",
+    "sketch.constraint.fix",
+    "sketch.constraint.midpoint",
+    "sketch.constraint.concentric",
+    "sketch.constraint.collinear",
+    "sketch.constraint.symmetry",
+    "sketch.constraint.curvature",
+];
+
+/// The order of Sketch › Create's drop-down, in its separated groups, as Fusion's Create menu:
+/// shapes, patterns, Project/Include, then Sketch Dimension. A family's submenu stands where its
+/// first variant is; the tools not named here follow in a last group.
+pub const SKETCH_CREATE_MENU: &[&[&str]] = &[
+    &[
+        "sketch.line",
+        "sketch.rectangle.two_point",
+        "sketch.circle.center",
+        "sketch.arc.three_point",
+        "sketch.polygon.inscribed",
+        "sketch.ellipse",
+        "sketch.slot.center_to_center",
+        "sketch.spline.fit_point",
+        "sketch.conic",
+        "sketch.point",
+        "sketch.text",
+    ],
+    &["sketch.mirror", "sketch.pattern.circular", "sketch.pattern.rectangular"],
+    &[
+        "sketch.project",
+        "sketch.intersect",
+        "sketch.include_3d",
+        "sketch.project_to_surface",
+        "sketch.intersection_curve",
+        "sketch.spun_profile",
+        "sketch.isoparametric_curve",
+        "sketch.fit_curves_to_section",
+    ],
+    &["sketch.dimension"],
 ];
 
 /// Whether a Constrain-panel command is drawn as a small grid cell: the default gallery and any
@@ -539,25 +581,24 @@ pub const GRIDS: &[Grid] = &[
         tab: "SKETCH",
         panel: "CREATE",
         ids: &[
-            "sketch.slot.center_to_center",
+            "sketch.arc.three_point",
             "sketch.polygon.inscribed",
-            "sketch.spline.fit_point",
             "sketch.ellipse",
+            "sketch.slot.center_to_center",
             "sketch.conic",
             "sketch.point",
-            "sketch.centerline",
-            "sketch.infinite",
             "sketch.text",
-            "sketch.rectangle.center",
-            "sketch.circle.three_point",
-            "sketch.arc.tangent",
+            "sketch.pattern.circular",
+            "sketch.pattern.rectangular",
+            "sketch.project",
+            "sketch.include_3d",
+            "sketch.intersect",
         ],
     },
     Grid {
         tab: "SKETCH",
         panel: "MODIFY",
         ids: &[
-            "sketch.extend",
             "sketch.break",
             "sketch.blend_curve",
             "sketch.chamfer.equal_distance",
@@ -573,37 +614,10 @@ pub const GRIDS: &[Grid] = &[
     Grid {
         tab: "SKETCH",
         panel: "CONSTRAIN",
-        ids: &[
-            "sketch.constraint.horizontal_vertical",
-            "sketch.constraint.coincident",
-            "sketch.constraint.tangent",
-            "sketch.constraint.equal",
-            "sketch.constraint.parallel",
-            "sketch.constraint.perpendicular",
-            "sketch.constraint.concentric",
-            "sketch.constraint.collinear",
-            "sketch.constraint.midpoint",
-            "sketch.constraint.symmetry",
-            "sketch.constraint.fix",
-            "sketch.constraint.curvature",
-        ],
+        // The gallery, in its order (a test keeps them the same).
+        ids: CONSTRAINT_GALLERY,
     },
-    Grid {
-        tab: "SKETCH",
-        panel: "REFERENCE",
-        ids: &[
-            "sketch.intersect",
-            "sketch.include_3d",
-            "sketch.project_to_surface",
-            "sketch.intersection_curve",
-            "sketch.spun_profile",
-            "sketch.isoparametric_curve",
-            "sketch.fit_curves_to_section",
-            "sketch.insert_dxf",
-            "sketch.insert_svg",
-            "canvas.insert",
-        ],
-    },
+    Grid { tab: "SKETCH", panel: "INSERT", ids: &["sketch.insert_svg", "canvas.insert", "canvas.decal", "sketch.insert_airfoil"] },
 ];
 
 /// A panel's small icon cells by default, in their fixed order (empty for panels without a
@@ -1204,51 +1218,30 @@ pub const SECTIONS: &[Section] = &[
         ],
     },
     Section { tab: "VIEW", panel: "SELECT", promoted: 0, ids: &[] },
+    // PureCAD: the SKETCH tab is laid out as Fusion's: Create, Modify, Constraints, Configure,
+    // Inspect, Insert, Select, then Finish Sketch. Pattern and Reference are no longer groups of
+    // their own: Mirror leads Create's patterns and Project/Include follows them in its drop-down.
     Section {
         tab: "SKETCH",
         panel: "CREATE",
-        promoted: 5,
+        promoted: 6,
         ids: &[
             "sketch.line",
             "sketch.rectangle.two_point",
             "sketch.circle.center",
-            "sketch.arc.three_point",
-            "sketch.construction_line",
-            "sketch.infinite",
-        ],
-    },
-    Section {
-        tab: "SKETCH",
-        panel: "MODIFY",
-        promoted: 3,
-        ids: &["sketch.trim", "sketch.offset", "sketch.fillet", "sketch.transform", "sketch.copy", "sketch.cut", "sketch.paste", "sketch.group.make"],
-    },
-    Section { tab: "SKETCH", panel: "PATTERN", promoted: 3, ids: &["sketch.mirror", "sketch.pattern.circular", "sketch.pattern.rectangular"] },
-    Section {
-        tab: "SKETCH",
-        panel: "CONSTRAIN",
-        promoted: 7,
-        ids: &[
+            "sketch.spline.fit_point",
+            "sketch.mirror",
             "sketch.dimension",
-            "sketch.constraint.horizontal_vertical",
-            "sketch.constraint.coincident",
-            "sketch.constraint.tangent",
-            "sketch.constraint.equal",
-            "sketch.constraint.parallel",
-            "sketch.constraint.perpendicular",
-            // Horizontal or Vertical alone, whichever way the line runs now: in the drop-down.
-            "sketch.constraint.horizontal",
-            "sketch.constraint.vertical",
-            "sketch.construction",
-            "sketch.constrainer",
-            "sketch.group.make",
-        ],
-    },
-    Section {
-        tab: "SKETCH",
-        panel: "REFERENCE",
-        promoted: 1,
-        ids: &[
+            // The drop-down, in Fusion's order; the families' other variants follow them.
+            "sketch.arc.three_point",
+            "sketch.polygon.inscribed",
+            "sketch.ellipse",
+            "sketch.slot.center_to_center",
+            "sketch.conic",
+            "sketch.point",
+            "sketch.text",
+            "sketch.pattern.circular",
+            "sketch.pattern.rectangular",
             "sketch.project",
             "sketch.intersect",
             "sketch.include_3d",
@@ -1257,15 +1250,78 @@ pub const SECTIONS: &[Section] = &[
             "sketch.spun_profile",
             "sketch.isoparametric_curve",
             "sketch.fit_curves_to_section",
-            "sketch.insert_dxf",
-            "sketch.insert_svg",
-            "sketch.insert_airfoil",
-            "canvas.insert",
+            "sketch.construction_line",
+            "sketch.infinite",
+            "sketch.centerline",
+        ],
+    },
+    Section {
+        tab: "SKETCH",
+        panel: "MODIFY",
+        promoted: 4,
+        ids: &[
+            "sketch.fillet",
+            "sketch.trim",
+            "sketch.extend",
+            "sketch.offset",
+            "sketch.chamfer.equal_distance",
+            "sketch.chamfer.two_distance",
+            "sketch.chamfer.distance_angle",
+            "sketch.break",
+            "sketch.scale",
+            "sketch.move",
+            "sketch.transform",
+            "sketch.copy",
+            "sketch.cut",
+            "sketch.paste",
+            "sketch.blend_curve",
+            "sketch.merge_lines",
+            "sketch.group.make",
+            // Change Parameters, as in Fusion's Modify menu; it also stays in Configure.
+            "parameters.change",
+        ],
+    },
+    // Shown as CONSTRAINTS (`tab_label`); the id stays CONSTRAIN for saved layouts and pins.
+    Section {
+        tab: "SKETCH",
+        panel: "CONSTRAIN",
+        promoted: 12,
+        ids: &[
+            // The gallery (`CONSTRAINT_GALLERY`), all promoted.
+            "sketch.constraint.horizontal_vertical",
+            "sketch.constraint.coincident",
+            "sketch.constraint.tangent",
+            "sketch.constraint.equal",
+            "sketch.constraint.parallel",
+            "sketch.constraint.perpendicular",
+            "sketch.constraint.fix",
+            "sketch.constraint.midpoint",
+            "sketch.constraint.concentric",
+            "sketch.constraint.collinear",
+            "sketch.constraint.symmetry",
+            "sketch.constraint.curvature",
+            // Horizontal or Vertical alone, whichever way the line runs now: in the drop-down.
+            "sketch.constraint.horizontal",
+            "sketch.constraint.vertical",
+            "sketch.constraint.polygon",
+            "sketch.auto_constrain",
+            "sketch.auto_constrain_from_datum",
+            "sketch.constrainer",
+            "sketch.construction",
+            "sketch.group.make",
         ],
     },
     // Sketch dimensions are driven by parameters, so they are one click away while sketching.
-    Section { tab: "SKETCH", panel: "INSPECT", promoted: 1, ids: &["sketch.inspect"] },
     Section { tab: "SKETCH", panel: "CONFIGURE", promoted: 2, ids: CONFIGURE },
+    Section { tab: "SKETCH", panel: "INSPECT", promoted: 1, ids: &["sketch.inspect", "inspect.measure"] },
+    // What can be brought into a sketch first; the rest of Insert follows, as on the design tabs.
+    Section {
+        tab: "SKETCH",
+        panel: "INSERT",
+        promoted: 1,
+        ids: &["sketch.insert_dxf", "sketch.insert_svg", "canvas.insert", "canvas.decal", "canvas.edit", "sketch.insert_airfoil"],
+    },
+    Section { tab: "SKETCH", panel: "SELECT", promoted: 1, ids: &["select.filter"] },
     Section { tab: "SKETCH", panel: "FINISH SKETCH", promoted: 2, ids: &["sketch.finish", "sketch.cancel"] },
     // New Sketch leads the tab, as on MODEL: a sheet part starts from a sketch (#3250).
     Section { tab: "SHEET METAL", panel: "SKETCH", promoted: 1, ids: &["sketch.create"] },
@@ -1632,6 +1688,7 @@ pub const RIBBON_LABELS: &[(&str, &str)] = &[
     ("sketch.pattern.circular", "Circular"),
     ("sketch.pattern.rectangular", "Rectangular"),
     ("sketch.rectangle.two_point", "Rectangle"),
+    ("sketch.spline.fit_point", "Spline"),
     ("solid.move", "Move / Copy"),
     ("solid.pattern.rectangular", "Pattern"),
     ("surface.extrude", "Extrude"),
@@ -1671,7 +1728,9 @@ pub const PLACEMENTS: &[(&str, &str, &str, &str)] = &[
     ("SURFACE", "INSPECT", "INSPECT", "SURFACE QUALITY"),
     ("SKETCH", "CREATE", "SKETCH", "CREATE"),
     ("SKETCH", "MODIFY", "SKETCH", "MODIFY"),
-    ("SKETCH", "PATTERN", "SKETCH", "PATTERN"),
+    // PureCAD: the sketch's patterns and Project/Include are in its Create group, as in Fusion.
+    ("SKETCH", "PATTERN", "SKETCH", "CREATE"),
+    ("SKETCH", "REFERENCE", "SKETCH", "CREATE"),
     ("SKETCH", "CONSTRAINTS", "SKETCH", "CONSTRAIN"),
     ("SKETCH", "INSERT", "INSERT", "IMAGES"),
     ("SKETCH", "INSPECT", "INSPECT", "SURFACE QUALITY"),
@@ -1970,14 +2029,14 @@ fn home_tab(app: &crate::SolveApp) -> &'static str {
 }
 
 /// With the SKETCH tab kept shown (#7904) and no sketch open: whether `id` is one of the tools in
-/// its CREATE or REFERENCE sections, which then start a sketch first (Create Sketch, then the
-/// tool). Tools that work on a sketch's geometry (modify, pattern, constrain) wait for one.
+/// its CREATE section (Project/Include among them), which then start a sketch first (Create
+/// Sketch, then the tool). Tools that work on a sketch's geometry (modify, pattern, constrain)
+/// wait for one, so Create's Mirror, patterns and Sketch Dimension do too.
 pub fn starts_a_sketch(app: &crate::SolveApp, id: &str) -> bool {
     app.preferences.sketch_tab_always
         && focused_sketch(app).is_none()
-        && solidcraft_engine::find_command(id)
-            .and_then(destination)
-            .is_some_and(|(tab, panel)| tab == "SKETCH" && matches!(panel, "CREATE" | "REFERENCE"))
+        && !matches!(id, "sketch.mirror" | "sketch.pattern.circular" | "sketch.pattern.rectangular" | "sketch.dimension")
+        && solidcraft_engine::find_command(id).and_then(destination).is_some_and(|(tab, panel)| tab == "SKETCH" && panel == "CREATE")
 }
 
 /// Select contextual tabs on entry (or a different sheet body or frame member), allowing the
@@ -3037,8 +3096,10 @@ mod tests {
             assert!(lists.iter().any(|(_, (cmds, _))| cmds.iter().any(|x| x.id == c.id)), "lost toolbar command {} ({}/{})", c.id, c.tab, c.panel);
         }
         for (s, (cmds, n)) in lists {
+            // Sketch: Create's six large buttons and the twelve-cell constraint gallery, as in
+            // Fusion's sketch tab (sketch-ribbon; it was Constrain 7 and Create 5).
             assert!(
-                n <= 4 || (s.tab == "SKETCH" && ((s.panel == "CONSTRAIN" && n == 7) || (s.panel == "CREATE" && n == 5))),
+                n <= 4 || (s.tab == "SKETCH" && ((s.panel == "CONSTRAIN" && n == CONSTRAINT_GALLERY.len()) || (s.panel == "CREATE" && n == 6))),
                 "{}/{} promotes {n} commands",
                 s.tab,
                 s.panel
@@ -3071,7 +3132,9 @@ mod tests {
             ("SHEET METAL", "SKETCH", "sketch.create"),
             ("SURFACE", "SKETCH", "sketch.create"),
             ("MODEL", "SKETCH", "sketch.create3d"),
-            ("SKETCH", "REFERENCE", "canvas.insert"),
+            // Sketch › Reference became part of Create and Insert (sketch-ribbon).
+            ("SKETCH", "INSERT", "canvas.insert"),
+            ("SKETCH", "CREATE", "sketch.project"),
             ("MODEL", "MODIFY", "solid.split_body"),
             ("SURFACE", "EDIT", "solid.split_body"),
         ] {
@@ -3479,10 +3542,14 @@ mod tests {
 
     #[test]
     fn reference_and_surface_edit_command_metadata_matches_the_ribbon() {
-        for (tab, panel, commands) in [
+        // The sketch's Project/Include tools are registered under REFERENCE, Fusion's name for
+        // them, and PureCAD's ribbon shows them in Sketch › Create's drop-down (sketch-ribbon),
+        // where the REFERENCE placement leads.
+        for (tab, panel, ribbon, commands) in [
             (
                 "SKETCH",
                 "REFERENCE",
+                ("SKETCH", "CREATE"),
                 &[
                     "sketch.project",
                     "sketch.intersect",
@@ -3494,11 +3561,12 @@ mod tests {
                     "sketch.fit_curves_to_section",
                 ][..],
             ),
-            ("SURFACE", "EDIT", &["surface.trim", "surface.untrim", "surface.extend", "surface.stitch"][..]),
+            ("SURFACE", "EDIT", ("SURFACE", "EDIT"), &["surface.trim", "surface.untrim", "surface.extend", "surface.stitch"][..]),
         ] {
+            assert!(PLACEMENTS.contains(&(tab, panel, ribbon.0, ribbon.1)) || (tab, panel) == ribbon, "{tab}/{panel}");
             for id in commands {
                 let command = solidcraft_engine_app::find_command(id).unwrap();
-                assert_eq!(destination(command), Some((tab, panel)), "{id}");
+                assert_eq!(destination(command), Some(ribbon), "{id}");
                 assert_eq!((command.tab, command.panel), (tab, panel), "{id}");
             }
         }

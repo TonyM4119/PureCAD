@@ -866,7 +866,7 @@ pub fn window(app: &mut SolveApp, ctx: &egui::Context) {
                                 if cmds.is_empty() {
                                     continue;
                                 }
-                                ui_kit::section(ui, panel, app.tr_label(panel), true, |ui| {
+                                ui_kit::section(ui, panel, app.tr_label(crate::workspace::tab_label(panel)), true, |ui| {
                                     let shown = buttons(app, &tab, panel, &cmds, n);
                                     for c in &cmds {
                                         let mut on = shown.iter().any(|b| b.id == c.id) || pinned_on(app, &tab, c.id).is_some();
