@@ -8,7 +8,9 @@
 #![allow(clippy::disallowed_methods)]
 
 use solidcraft_cam as cam;
-use solidcraft_doc::cam::{CamOperation, CamSetup, CamToolOrientation, Orientation, OriginOn, StockPoint, ToolOrientationMode, ToolOriginMode, Wcs, WcsMode};
+use solidcraft_doc::cam::{
+    CamOperation, CamSetup, CamToolOrientation, Orientation, OriginOn, StockPoint, ToolOrientationMode, ToolOriginMode, Wcs, WcsMode,
+};
 
 use super::cam::Frame;
 use crate::params::bad;
@@ -234,11 +236,7 @@ pub(super) fn into_frame(from: &Frame, to: &Frame, path: cam::Toolpath, toleranc
         last.push(moves.len().saturating_sub(1));
         at = m.to();
     }
-    let dwells = path
-        .dwells
-        .iter()
-        .filter_map(|d| last.get(d.after).map(|&after| cam::toolpath::Dwell { after, seconds: d.seconds }))
-        .collect();
+    let dwells = path.dwells.iter().filter_map(|d| last.get(d.after).map(|&after| cam::toolpath::Dwell { after, seconds: d.seconds })).collect();
     cam::Toolpath { moves, cycles: Vec::new(), dwells, links }
 }
 
@@ -257,10 +255,7 @@ mod tests {
         let setup = frame(MODEL, [0.0; 3]);
         let op = frame(MODEL, [5.0, 0.0, -2.0]);
         let path = cam::Toolpath {
-            moves: vec![
-                cam::Move::Rapid { to: [0.0, 0.0, 5.0] },
-                cam::Move::Arc { to: [2.0, 0.0, 0.0], center: [1.0, 0.0], ccw: true, feed: 100.0 },
-            ],
+            moves: vec![cam::Move::Rapid { to: [0.0, 0.0, 5.0] }, cam::Move::Arc { to: [2.0, 0.0, 0.0], center: [1.0, 0.0], ccw: true, feed: 100.0 }],
             ..Default::default()
         };
         let out = into_frame(&op, &setup, path, 0.01);

@@ -2566,7 +2566,7 @@ fn operation_tab_rows(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut OperationFo
                 match f.op {
                     Op::Drill => {
                         // Fusion's cycles in its order, each named for what the tool does.
-                        let cycles: Vec<&str> = DRILL_CYCLES.iter().map(|(_, l)| app.tr_label(l)).collect();
+                        let cycles: Vec<&str> = DRILL_CYCLES.iter().map(|(_, l)| app.tr_label(*l)).collect();
                         let mut shown = DRILL_CYCLES.iter().position(|(k, _)| *k == f.peck).unwrap_or(0);
                         choice_row(ui, "Cycle Type", "cam_cycle", &mut shown, &cycles);
                         f.peck = DRILL_CYCLES.get(shown).map_or(0, |(k, _)| *k);
@@ -3305,7 +3305,8 @@ fn operation_command(app: &SolveApp, f: &OperationForm, inputs: &[SelInput], ext
     // 2D Pocket's Finishing Passes: kept with the operation.
     if f.op == Op::Pocket {
         if f.finishing_on {
-            let n: u32 = f.finishing_count.trim().parse().map_err(|_| format!("{}: {}", app.tr_label("Number of Finishing Passes"), f.finishing_count))?;
+            let n: u32 =
+                f.finishing_count.trim().parse().map_err(|_| format!("{}: {}", app.tr_label("Number of Finishing Passes"), f.finishing_count))?;
             args.insert("finishing_passes".into(), json!(n));
             length_arg(app, &mut args, "finishing_stepover", "Finishing Stepover", &f.finishing_stepover)?;
             if f.finish_feed.trim().is_empty() {

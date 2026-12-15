@@ -1269,11 +1269,8 @@ fn a_tool_tilted_to_a_side_face_cuts_into_it_and_is_not_posted_for_three_axes() 
     let profile = rect_profile(&s, side);
     // The tool comes from +X: tool Z along the model's X, tool X along its Y.
     let own = json!({"orientation": "z_x", "first": {"axis": "X"}, "second": {"axis": "Y"}});
-    let pocket = run(
-        &mut s,
-        "cam.2d.pocket",
-        json!({"sketch": side, "profiles": [profile], "depth": 2, "tool_diameter": 2, "tool_orientation": own}),
-    );
+    let pocket =
+        run(&mut s, "cam.2d.pocket", json!({"sketch": side, "profiles": [profile], "depth": 2, "tool_diameter": 2, "tool_orientation": own}));
     let generated = run(&mut s, "cam.generate", json!({}));
     let points = op_points(&generated, &pocket["operation"]);
     // The side is the stock's top along the tool: 2 mm into it is x = 98, and the cut stays

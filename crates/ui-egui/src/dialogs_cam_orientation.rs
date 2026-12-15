@@ -181,7 +181,14 @@ pub fn rows(app: &SolveApp, ui: &mut egui::Ui, f: &mut OrientationFields, d: &mu
 
 /// The command's `tool_orientation`: none for a new operation that keeps the setup's; an
 /// edited one is told when its own was turned off.
-pub fn args(app: &SolveApp, f: &OrientationFields, inputs: &[SelInput], start: usize, editing: bool, out: &mut Map<String, Value>) -> Result<(), String> {
+pub fn args(
+    app: &SolveApp,
+    f: &OrientationFields,
+    inputs: &[SelInput],
+    start: usize,
+    editing: bool,
+    out: &mut Map<String, Value>,
+) -> Result<(), String> {
     if !f.on {
         if editing {
             out.insert("tool_orientation".into(), json!({ "enabled": false }));
