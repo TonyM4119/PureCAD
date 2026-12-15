@@ -1559,11 +1559,20 @@ fn the_hole_dialog_offers_exactly_the_series_with_internal_threads() {
     let internal: Vec<ThreadItem> = catalogue.iter().filter(|c| c.sides.internal).map(|c| c.item).collect();
     assert_eq!(hole_series().to_vec(), internal);
     assert!(internal.contains(&ThreadItem::Custom), "a custom thread has an internal side too");
+    // PureCAD: Tapped lists the series with parallel internal threads and Taper Tapped those with
+    // taper ones (NPT), as Fusion's Hole Tap Type splits them; between them, every internal series.
+    let parallel = hole_series_tapered(false);
+    let taper = hole_series_tapered(true);
+    for item in &internal {
+        assert!(parallel.contains(item) || taper.contains(item), "{item:?} is offered by one of the two");
+    }
+    assert!(taper.contains(&ThreadItem::Npt) && !parallel.contains(&ThreadItem::Npt), "NPT is a taper thread");
+    assert!(parallel.contains(&ThreadItem::Custom) && !taper.contains(&ThreadItem::Custom), "a custom thread is parallel");
     let mut h = tapped_hole();
     click(&mut h, &["dialog:thread.series"]);
     for c in &catalogue {
         let offered = scenario::handle_at(&format!("dialog:thread.series:{}", series_label(c.item))).is_some();
-        assert_eq!(offered, c.sides.internal, "{}", c.name);
+        assert_eq!(offered, parallel.contains(&c.item), "{}", c.name);
     }
     click(&mut h, &["dialog:thread.series"]);
 }

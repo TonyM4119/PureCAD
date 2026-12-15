@@ -5230,11 +5230,21 @@ fn placement_row(d: &mut Dialog, host: &mut impl tool_body::ToolBody, app: &Solv
     }
     let Kind::Hole { opts, .. } = &mut d.kind else { return };
     let mut m = usize::from(opts.multiple);
-    tool_body::render(host, [crate::tool_form::Field::choice("hole_place", "Placement", &mut m, &["Single", "Multiple"])]);
+    // PureCAD: one hole at a point, or one at each sketch point, each with its picture, as
+    // Fusion's Placement offers them.
+    let options =
+        vec![(solidcraft_ui_text::tr_label(HOLE_PLACEMENTS[0]), "colour:hole"), (solidcraft_ui_text::tr_label(HOLE_PLACEMENTS[1]), "colour:point")];
+    tool_body::render(
+        host,
+        [crate::tool_form::Field::accessory("hole_place", crate::tool_form::Accessory::IconChoice { label: "Placement", options, selected: &mut m })],
+    );
     if (m == 1) != opts.multiple {
         set_hole_placement(d, m == 1);
     }
 }
+
+/// The Hole window's Placement choices: one hole at a picked point, or one at each sketch point.
+pub(crate) const HOLE_PLACEMENTS: [&str; 2] = ["ui.hole_place_single", "ui.hole_place_sketch"];
 
 fn path_pattern_inputs() -> Vec<SelInput> {
     vec![SelInput::new("Objects", BODIES, true), SelInput::new("Path", CURVES | EDGES, true).chains()]
