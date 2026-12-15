@@ -260,7 +260,18 @@ impl Layout {
         if self.navigation.is_positive() && self.navigation.center().y < self.viewport.center().y {
             top = top.max(self.navigation.bottom() + CORNER_GAP);
         }
-        let pinned = Rect::from_min_size(pos2(self.viewport.right() - clearance - size.x, top), size);
+        // Below the bands drawn over the view's top edge (the ribbon, the command search):
+        // a short obstacle touching the top above the cube's column. A tall one hanging from
+        // the top (an open list, a docked panel) is drawn over the cube instead.
+        let (left, right) = (self.viewport.right() - clearance - size.x, self.viewport.right() - clearance);
+        for o in self.panel_obstacles.iter().flatten() {
+            let r = crate::panel_runtime::egui_rect(*o);
+            let band = r.top() <= self.viewport.top() + 2.0 && r.height() < self.viewport.height() * 0.3;
+            if band && r.left() < right && r.right() > left {
+                top = top.max(r.bottom() + clearance);
+            }
+        }
+        let pinned = Rect::from_min_size(pos2(left, top), size);
         if self.viewport.contains_rect(pinned) {
             self.axis_view = pinned;
         }
