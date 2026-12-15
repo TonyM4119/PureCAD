@@ -43,6 +43,7 @@ mod cam;
 mod cam_3d;
 mod cam_chains;
 mod cam_cutting;
+mod cam_multiaxis;
 mod cam_orientation;
 mod cam_surface;
 mod cam_turning;
@@ -1047,6 +1048,7 @@ fn gather_command_specs() -> Vec<&'static CommandSpec> {
     v.extend(cam_ui::COMMANDS.iter());
     v.extend(cam_turning::COMMANDS.iter());
     v.extend(cam_cutting::COMMANDS.iter());
+    v.extend(cam_multiaxis::COMMANDS.iter());
     v
 }
 

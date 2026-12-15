@@ -391,8 +391,14 @@ fn stock_box(frame: &Frame, tool: &cam::Tool) -> cam::stock::HeightMap {
 
 /// The stock as the operations before `op` in the setup leave it.
 fn left_by_previous(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, op: &CamOperation, tool: &cam::Tool) -> Result<cam::stock::HeightMap> {
+    // The stock is simulated with the tool upright: not yet round an operation with a tool
+    // orientation of its own (3+2 indexed, `cam_multiaxis`).
+    let before = setup.operations.iter().take_while(|o| o.id != op.id).filter(|o| !o.suppressed);
+    if super::cam_multiaxis::is_tilted(op) || before.clone().any(super::cam_multiaxis::is_tilted) {
+        return Err(bad(cmd, format!("{}: rest machining with a tool orientation of its own, or after one, is not supported yet", op.name)));
+    }
     let mut map = stock_box(frame, tool);
-    for before in setup.operations.iter().take_while(|o| o.id != op.id).filter(|o| !o.suppressed) {
+    for before in before {
         let path = super::cam::toolpath(s, cmd, setup, frame, before)?;
         let cutter = cam::stock::Cutter::of(&before.tool.as_cam());
         let mut at: Option<[f64; 3]> = None;

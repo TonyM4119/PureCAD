@@ -21,13 +21,82 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
+/// Whether the parameter is `{}`: the setup's axes and origin again.
+fn is_empty(r: &ToolOrientationParams) -> bool {
+    r.enabled.is_none()
+        && r.orientation.is_none()
+        && r.first.is_none()
+        && r.flip_first.is_none()
+        && r.second.is_none()
+        && r.flip_second.is_none()
+        && r.placement.is_none()
+        && r.origin.is_none()
+        && r.box_point.is_none()
+        && r.origin_pick.is_none()
+        && r.z.is_none()
+        && r.x.is_none()
+}
+
 /// Sets `op`'s tool orientation from the command's `tool_orientation`.
 pub(super) fn apply(s: &Session, cmd: &str, op: &mut CamOperation, r: &ToolOrientationParams) -> Result<()> {
-    if r.enabled == Some(false) {
+    if r.enabled == Some(false) || is_empty(r) {
         op.tool_orientation = None;
         return Ok(());
     }
     let t = op.tool_orientation.get_or_insert_with(Default::default);
+    fill(s, cmd, t, r)?;
+    // The setup's axes and origin: nothing of its own to keep.
+    if t.orientation == ToolOrientationMode::Setup && t.origin == ToolOriginMode::Setup {
+        op.tool_orientation = None;
+    }
+    Ok(())
+}
+
+/// The tool axis (model directions) an operation made with these parameters cuts along: its
+/// sketch must be square to it.
+pub(super) fn creation_axis(s: &Session, cmd: &str, setup: &CamSetup, r: &ToolOrientationParams, setup_axis: [f64; 3]) -> Result<[f64; 3]> {
+    if r.enabled == Some(false) || is_empty(r) || setup.turning.is_some() || setup.cutting.is_some() {
+        return Ok(setup_axis);
+    }
+    let mut t = CamToolOrientation::default();
+    fill(s, cmd, &mut t, r)?;
+    match (t.orientation, &t.axes) {
+        (ToolOrientationMode::Setup, _) => Ok(setup_axis),
+        (ToolOrientationMode::Axes, Some(wf)) => {
+            let f3 = wf.checked().map_err(|e| bad(cmd, format!("`tool_orientation`: {e}")))?;
+            let base = super::cam::frame(s, cmd, setup)?;
+            Ok(f3.placed_in(base.axes, base.origin).0[2])
+        }
+        _ => Ok(super::cam::frame(s, cmd, &turned_setup(setup, &t))?.axes[2]),
+    }
+}
+
+/// `own` placed in `base`: its origin and axes in `base`'s work coordinates, as the posts and
+/// the rotary axes read an operation's tool orientation.
+pub(super) fn relative(base: &Frame, own: &Frame) -> cam::frame::Frame3 {
+    cam::frame::Frame3 { origin: base.to_work(own.origin), axes: std::array::from_fn(|k| std::array::from_fn(|j| dot(own.axes[k], base.axes[j]))) }
+}
+
+/// The parameters into `t`.
+fn fill(s: &Session, cmd: &str, t: &mut CamToolOrientation, r: &ToolOrientationParams) -> Result<()> {
+    // Axes as numbers (3+2 machining's explicit frame), the origin then a point.
+    if let Some(z) = &r.z {
+        let mut m = serde_json::Map::new();
+        m.insert("z".into(), z.clone());
+        if let Some(x) = &r.x {
+            m.insert("x".into(), x.clone());
+        }
+        if let Some(o) = r.origin.as_ref().filter(|o| !o.is_string()) {
+            m.insert("origin".into(), o.clone());
+        }
+        t.orientation = ToolOrientationMode::Axes;
+        t.axes = super::cam_multiaxis::tool_orientation(cmd, &serde_json::Value::Object(m))?;
+        t.origin = ToolOriginMode::Setup;
+        return Ok(());
+    }
+    if r.x.is_some() {
+        return Err(bad(cmd, "`tool_orientation.x` needs `tool_orientation.z`"));
+    }
     if let Some(id) = &r.orientation {
         t.orientation = ToolOrientationMode::from_id(id)
             .ok_or_else(|| bad(cmd, "`tool_orientation.orientation` must be setup, model, z_x, z_y, x_y or coordinate_system"))?;
@@ -50,7 +119,11 @@ pub(super) fn apply(s: &Session, cmd: &str, op: &mut CamOperation, r: &ToolOrien
         }
         t.placement = path.clone();
     }
-    if let Some(id) = &r.origin {
+    if t.orientation != ToolOrientationMode::Axes {
+        t.axes = None;
+    }
+    if let Some(v) = &r.origin {
+        let id = v.as_str().ok_or_else(|| bad(cmd, "`tool_orientation.origin` is a point only with `tool_orientation.z`"))?;
         t.origin = ToolOriginMode::from_id(id)
             .ok_or_else(|| bad(cmd, "`tool_orientation.origin` must be setup, model_origin, point, stock_box or model_box"))?;
     }
@@ -68,9 +141,8 @@ pub(super) fn apply(s: &Session, cmd: &str, op: &mut CamOperation, r: &ToolOrien
     if t.origin == ToolOriginMode::Point && t.origin_pick.is_none() {
         return Err(bad(cmd, "`tool_orientation.origin` is point: give `tool_orientation.origin_pick`"));
     }
-    // The setup's axes and origin: nothing of its own to keep.
-    if t.orientation == ToolOrientationMode::Setup && t.origin == ToolOriginMode::Setup {
-        op.tool_orientation = None;
+    if t.orientation == ToolOrientationMode::Axes && t.axes.is_none() {
+        return Err(bad(cmd, "`tool_orientation.orientation` axes: give `tool_orientation.z`"));
     }
     Ok(())
 }
@@ -127,6 +199,11 @@ pub(super) fn op_frame(s: &Session, cmd: &str, setup: &CamSetup, base: &Frame, o
     let Some(t) = op.tool_orientation.as_ref() else { return Ok(None) };
     if setup.turning.is_some() || setup.cutting.is_some() {
         return Ok(None);
+    }
+    // Axes given as numbers: placed in the setup's frame (`cam_multiaxis`).
+    if t.orientation == ToolOrientationMode::Axes {
+        let Some(wf) = &t.axes else { return Ok(None) };
+        return Ok(super::cam_multiaxis::axes_frame(s, cmd, setup, base, op, wf)?.map(|f| (setup.clone(), f)));
     }
     let turned = turned_setup(setup, t);
     let mut f = super::cam::frame(s, cmd, &turned)?;

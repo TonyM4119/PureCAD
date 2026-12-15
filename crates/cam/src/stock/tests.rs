@@ -29,6 +29,7 @@ fn program(ops: Vec<(&str, Tool, Toolpath)>) -> Program {
             coolant: Coolant::Off,
             toolpath,
             copy: None,
+            orientation: None,
         });
     }
     p

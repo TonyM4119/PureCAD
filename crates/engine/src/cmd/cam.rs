@@ -369,7 +369,8 @@ pub static COMMANDS: &[CommandSpec] = &[
         .params(
             "setup?: id (default the last, or operation's), operation?: id (only it) → setup, origin, axes (the work frame in the world), stock: {min, max} (work mm), seconds, \
              operations: [{id, name, ok, error?, tool (its shape, diameter, flute_length, length), moves: [toolpath moves, work mm], \
-             times: [seconds at the end of each move, from the program's start]}]",
+             times: [seconds at the end of each move, from the program's start], axes?: [x, y, z] (the world directions of an operation's own \
+             work axes, when it has a tool orientation: the tool runs along its Z)}]",
         ),
     CommandSpec::new("cam.machining_time", "Machining Time", crate::checked!("cam.machining_time", machining_time))
         .at(MILLING, "ACTIONS")
@@ -591,6 +592,10 @@ fn apply_setup(s: &Session, cmd: &str, setup: &mut CamSetup, r: &SetupParams) ->
     }
     if let Some(over) = &r.post_settings {
         setup.post = post_over(cmd, "post_settings", &setup.post, over)?;
+    }
+    // The machine's rotary axes (3+2 indexed machining, `cam_multiaxis`).
+    if let Some(v) = &r.kinematics {
+        setup.kinematics = super::cam_multiaxis::kinematics(cmd, v)?;
     }
     if let Some(inches) = r.inches {
         setup.post.units = if inches { cam::Units::Inches } else { cam::Units::Millimetres };
@@ -1483,7 +1488,8 @@ fn new_operation(s: &mut Session, cmd: &str, kind: Kind, r: &OperationParams, pr
     let has_chains = r.chains.as_ref().is_some_and(|c| !c.is_empty());
     let geometry = |s: &Session| -> Result<CamProfiles> {
         let sketch = if has_chains { r.sketch.unwrap_or(0) } else { sketch()? };
-        let mut g = profiles_of(s, cmd, sketch, r.profiles.as_deref(), tool_axis(&setup))?;
+        let axis = super::cam_multiaxis::creation_axis(s, cmd, &setup, r, tool_axis(&setup))?;
+        let mut g = profiles_of(s, cmd, sketch, r.profiles.as_deref(), axis)?;
         if let Some(chains) = &r.chains {
             g.chains = chains_of(s, cmd, chains)?;
         }
@@ -1656,7 +1662,9 @@ fn edited_operation(s: &Session, cmd: &str, r: &OperationParams) -> Result<(u64,
 /// while the Heights tab is open.
 /// The operation a preview shows, not saved: the one `operation` names with the parameters
 /// changed, or a new one of `kind`.
-fn previewed(s: &mut Session, cmd: &str, p: &Value) -> Result<(CamSetup, Frame, CamOperation)> {
+/// The setup, the frame and the operation a read-only preview of an operation works on: the
+/// frame is the operation's own when it has a tool orientation (`cam_multiaxis`).
+pub(super) fn previewed(s: &mut Session, cmd: &str, p: &Value) -> Result<(CamSetup, Frame, CamOperation)> {
     let r: OperationParams = crate::schema::read(cmd, p)?;
     let (setup_id, op) = match (r.operation, r.kind.as_deref()) {
         (Some(_), _) => edited_operation(s, cmd, &r)?,
@@ -1671,6 +1679,10 @@ fn previewed(s: &mut Session, cmd: &str, p: &Value) -> Result<(CamSetup, Frame, 
     };
     let setup = s.doc.cam.setup(setup_id).cloned().ok_or_else(|| bad(cmd, format!("no setup {setup_id}")))?;
     let frame = frame(s, cmd, &setup)?;
+    let frame = match super::cam_orientation::op_frame(s, cmd, &setup, &frame, &op)? {
+        Some((_, own)) => own,
+        None => frame,
+    };
     Ok((setup, frame, op))
 }
 
@@ -2752,53 +2764,7 @@ pub(super) fn frame_at(s: &Session, cmd: &str, setup: &CamSetup, depth: usize) -
     let (axes, fixed_origin) = work_axes(s, cmd, setup)?;
     let st = s.world_state()?;
     let stock_body = if setup.stock.mode.from_body() { setup.stock.body.as_str() } else { "" };
-    let mut model: Option<([f64; 3], [f64; 3])> = None;
-    let mut stock_solid: Option<([f64; 3], [f64; 3])> = None;
-    let mut fixtures = Vec::new();
-    let square = axes.iter().all(|a| a.iter().all(|v| v.abs() < 1e-12 || (v.abs() - 1.0).abs() < 1e-12));
-    // What kept each body out of the model, to say why when none is left.
-    let mut left_out: Vec<String> = Vec::new();
-    for body in &st.bodies {
-        let is_stock = !stock_body.is_empty() && body.name == stock_body;
-        let is_fixture = setup.fixtures.contains(&body.name);
-        // A stock body is the model too only when picked as such.
-        let in_model =
-            !is_fixture && if setup.bodies.is_empty() { !is_stock && s.body_visible(&body.name) } else { setup.bodies.contains(&body.name) };
-        if !in_model && !is_stock && !is_fixture {
-            let why = if setup.bodies.is_empty() { "hidden" } else { "not picked" };
-            left_out.push(format!("{} ({why})", body.name));
-            continue;
-        }
-        let Some(tb) = work_box(&body.body, &axes, square) else {
-            left_out.push(format!("{} (its size could not be read)", body.name));
-            continue;
-        };
-        if is_fixture {
-            fixtures.push((body.name.to_string(), tb));
-            continue;
-        }
-        let grow = |slot: &mut Option<([f64; 3], [f64; 3])>| {
-            *slot = Some(match *slot {
-                None => tb,
-                Some((lo, hi)) => (std::array::from_fn(|k| lo[k].min(tb.0[k])), std::array::from_fn(|k| hi[k].max(tb.1[k]))),
-            });
-        };
-        if is_stock {
-            grow(&mut stock_solid);
-        }
-        if in_model {
-            grow(&mut model);
-        }
-    }
-    // The stock solid is the only body there is: it is the model as well (its faces are cut
-    // where the operations say), rather than no model at all.
-    if model.is_none()
-        && setup.bodies.is_empty()
-        && stock_solid.is_some()
-        && st.bodies.iter().all(|b| b.name == stock_body || setup.fixtures.contains(&b.name))
-    {
-        model = stock_solid;
-    }
+    let BodyBoxes { model, stock_solid, fixtures, left_out } = body_boxes(s, setup, &axes)?;
     let (mlo, mhi) = model.ok_or_else(|| {
         let what = match (st.bodies.len(), left_out.is_empty()) {
             (0, _) => "the design has no bodies yet".to_string(),
@@ -2939,6 +2905,68 @@ pub(super) fn frame_at(s: &Session, cmd: &str, setup: &CamSetup, depth: usize) -
         round,
         fixtures: fixtures.into_iter().map(|(n, (lo, hi))| (n, (shift(lo), shift(hi)))).collect(),
     })
+}
+
+/// The setup's bodies' exact boxes in the work axes `axes` (work mm, measured from the model's
+/// origin): the model's, the stock body's and each fixture's, and what kept each other body out.
+pub(super) struct BodyBoxes {
+    pub model: Option<([f64; 3], [f64; 3])>,
+    pub stock_solid: Option<([f64; 3], [f64; 3])>,
+    pub fixtures: Vec<(String, ([f64; 3], [f64; 3]))>,
+    pub left_out: Vec<String>,
+}
+
+pub(super) fn body_boxes(s: &Session, setup: &CamSetup, axes: &[[f64; 3]; 3]) -> Result<BodyBoxes> {
+    let st = s.world_state()?;
+    let stock_body = if setup.stock.mode.from_body() { setup.stock.body.as_str() } else { "" };
+    let mut model: Option<([f64; 3], [f64; 3])> = None;
+    let mut stock_solid: Option<([f64; 3], [f64; 3])> = None;
+    let mut fixtures = Vec::new();
+    let square = axes.iter().all(|a| a.iter().all(|v| v.abs() < 1e-12 || (v.abs() - 1.0).abs() < 1e-12));
+    // What kept each body out of the model, to say why when none is left.
+    let mut left_out: Vec<String> = Vec::new();
+    for body in &st.bodies {
+        let is_stock = !stock_body.is_empty() && body.name == stock_body;
+        let is_fixture = setup.fixtures.contains(&body.name);
+        // A stock body is the model too only when picked as such.
+        let in_model =
+            !is_fixture && if setup.bodies.is_empty() { !is_stock && s.body_visible(&body.name) } else { setup.bodies.contains(&body.name) };
+        if !in_model && !is_stock && !is_fixture {
+            let why = if setup.bodies.is_empty() { "hidden" } else { "not picked" };
+            left_out.push(format!("{} ({why})", body.name));
+            continue;
+        }
+        let Some(tb) = work_box(&body.body, axes, square) else {
+            left_out.push(format!("{} (its size could not be read)", body.name));
+            continue;
+        };
+        if is_fixture {
+            fixtures.push((body.name.to_string(), tb));
+            continue;
+        }
+        let grow = |slot: &mut Option<([f64; 3], [f64; 3])>| {
+            *slot = Some(match *slot {
+                None => tb,
+                Some((lo, hi)) => (std::array::from_fn(|k| lo[k].min(tb.0[k])), std::array::from_fn(|k| hi[k].max(tb.1[k]))),
+            });
+        };
+        if is_stock {
+            grow(&mut stock_solid);
+        }
+        if in_model {
+            grow(&mut model);
+        }
+    }
+    // The stock solid is the only body there is: it is the model as well (its faces are cut
+    // where the operations say), rather than no model at all.
+    if model.is_none()
+        && setup.bodies.is_empty()
+        && stock_solid.is_some()
+        && st.bodies.iter().all(|b| b.name == stock_body || setup.fixtures.contains(&b.name))
+    {
+        model = stock_solid;
+    }
+    Ok(BodyBoxes { model, stock_solid, fixtures, left_out })
 }
 
 /// A body's exact box in the work axes (work mm, the origin not placed yet). Work axes along the
@@ -3795,6 +3823,8 @@ fn post_over(cmd: &str, what: &str, base: &cam::PostSettings, over: &Value) -> R
     Ok(parsed)
 }
 
+/// An operation's toolpath in the setup's work coordinates: made in its own frame when it has a
+/// tool orientation (`cam_multiaxis`), then brought back.
 pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, op: &CamOperation) -> Result<cam::Toolpath> {
     // An operation with its own tool orientation is made in its own frame, then given back in
     // the setup's (`cam_orientation`).
@@ -3808,7 +3838,7 @@ pub(crate) fn toolpath(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, 
 }
 
 /// An operation's toolpath in `frame`'s work coordinates.
-fn toolpath_in(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, op: &CamOperation) -> Result<cam::Toolpath> {
+pub(super) fn toolpath_in(s: &Session, cmd: &str, setup: &CamSetup, frame: &Frame, op: &CamOperation) -> Result<cam::Toolpath> {
     // Fabrication: laser, plasma and waterjet cuts (`cam_cutting`).
     if matches!(op.kind, CamOperationKind::ProfileCut { .. }) {
         return super::cam_cutting::toolpath(s, cmd, setup, frame, op);
@@ -4204,8 +4234,11 @@ fn generate(s: &mut Session, p: &Value) -> Result<Value> {
     let frame = frame(s, CMD, &setup)?;
     let mut ops = Vec::new();
     for op in setup.operations.iter().filter(|o| !o.suppressed) {
-        let entry = match toolpath(s, CMD, &setup, &frame, op) {
-            Ok(path) => {
+        // Made in the operation's own frame when it has a tool orientation: checked there (the
+        // tool along its Z), drawn in the setup's.
+        let entry = match super::cam_multiaxis::local_toolpath(s, CMD, &setup, &frame, op) {
+            Ok((path, tilt)) => {
+                let op_frame = tilt.as_ref().map_or(&frame, |(f, _)| f);
                 // Arcs as points along them (within 0.01 mm), so corners and leads show round,
                 // as they cut; a straight move is its end.
                 let mut points: Vec<[f64; 3]> = Vec::with_capacity(path.moves.len());
@@ -4225,10 +4258,16 @@ fn generate(s: &mut Session, p: &Value) -> Result<Value> {
                     at = m.to();
                 }
                 let fixture =
-                    fixture_hit(&setup, &frame, op, &points).map(|name| format!("{} comes within the clearance of fixture {name}", op.name));
-                let holder = holder_hit(s, &setup, &frame, op, &points);
-                let warning = [fixture, deeper_than_flutes(s, &setup, &frame, op), holder].into_iter().flatten().collect::<Vec<_>>();
+                    fixture_hit(&setup, op_frame, op, &points).map(|name| format!("{} comes within the clearance of fixture {name}", op.name));
+                let holder = holder_hit(s, &setup, op_frame, op, &points);
+                let warning = [fixture, deeper_than_flutes(s, &setup, op_frame, op), holder].into_iter().flatten().collect::<Vec<_>>();
                 let warning = (!warning.is_empty()).then(|| warning.join("; "));
+                // The points in the setup's work coordinates, where the view draws them.
+                if let Some((_, f3)) = &tilt {
+                    for p in &mut points {
+                        *p = f3.to_parent(*p);
+                    }
+                }
                 json!({
                     "id": op.id, "name": op.name, "ok": true, "moves": path.moves.len(),
                     "cut_length": path.cut_length(), "time": path.duration(RAPID) * 60.0, "points": points, "rapid": rapid, "link": link,
@@ -4353,7 +4392,11 @@ fn simulate(s: &mut Session, p: &Value) -> Result<Value> {
     let mut clock = 0.0;
     let mut ops = Vec::new();
     for op in setup.operations.iter().filter(|o| !o.suppressed && r.operation.is_none_or(|only| o.id == only)) {
-        match toolpath(s, CMD, &setup, &frame, op) {
+        let placed = super::cam_multiaxis::local_toolpath(s, CMD, &setup, &frame, op);
+        // A tool orientation of its own: the moves in the setup's work coordinates, and the
+        // operation's axes (world directions) for the tool drawn along its Z.
+        let tilted_axes = placed.as_ref().ok().and_then(|(_, t)| t.as_ref()).map(|(f, _)| f.axes);
+        match placed.map(|(path, tilt)| super::cam_multiaxis::in_setup(op, path, tilt.as_ref().map(|(_, f)| f))) {
             Ok(path) => {
                 let mut times = Vec::with_capacity(path.moves.len());
                 let mut at: Option<[f64; 3]> = None;
@@ -4376,6 +4419,8 @@ fn simulate(s: &mut Session, p: &Value) -> Result<Value> {
                     "holder": op.tool.extra.holder.as_ref().map(|h| json!({ "diameter": h.diameter, "length": h.length, "stick_out": op.tool.stick_out() })),
                     // Fabrication: a cutter's kerf, drawn on the sheet in place of a cutter.
                     "kerf": op.tool.as_cutting().map(|t| t.kerf),
+                    // 3+2 indexed: the operation's work axes in the world (its Z the tool's).
+                    "axes": tilted_axes,
                 }));
             }
             Err(e) => ops.push(json!({ "id": op.id, "name": op.name, "ok": false, "error": e.to_string() })),
@@ -4451,7 +4496,8 @@ fn setup_sheet(s: &mut Session, p: &Value) -> Result<Value> {
         if !tools.iter().any(|t| t.number == op.tool.number) {
             tools.push(&op.tool);
         }
-        let (depth, time) = match (toolpath(s, CMD, &setup, &frame, op), resolve_heights(s, CMD, &setup, &frame, op)) {
+        let op_frame = super::cam_orientation::op_frame(s, CMD, &setup, &frame, op).ok().flatten().map(|(_, f)| f);
+        let (depth, time) = match (toolpath(s, CMD, &setup, &frame, op), resolve_heights(s, CMD, &setup, op_frame.as_ref().unwrap_or(&frame), op)) {
             (Ok(path), Ok((_, top, bottom, _))) => {
                 let seconds = path.duration(RAPID) * 60.0;
                 total += seconds;
@@ -4747,16 +4793,10 @@ fn post(s: &mut Session, p: &Value) -> Result<Value> {
     let mut ids: Vec<u64> = Vec::new();
     let chosen = |id: u64| r.operations.as_ref().is_none_or(|list| list.contains(&id));
     for op in setup.operations.iter().filter(|o| !o.suppressed && chosen(o.id)) {
-        // A tool tilted off the setup's Z needs a multi-axis program, which no post writes yet.
-        if let Some((_, own)) = super::cam_orientation::op_frame(s, CMD, &setup, &frame, op)?
-            && super::cam_orientation::tilted(&frame, &own)
-        {
-            return Err(bad(
-                CMD,
-                format!("{}: its tool orientation tilts the tool off the setup's Z axis, and 3+2 programs cannot be posted yet", op.name),
-            ));
-        }
-        let toolpath = toolpath(s, CMD, &setup, &frame, op)?;
+        // In the operation's own frame when it has a tool orientation: the post turns the
+        // machine's rotary axes to it (`cam_multiaxis`).
+        let (toolpath, tilt) = super::cam_multiaxis::local_toolpath(s, CMD, &setup, &frame, op)?;
+        let orientation = tilt.map(|(_, f3)| cam::frame::WorkFrame { origin: f3.origin, z: f3.axes[2], x: f3.axes[0] });
         ids.push(op.id);
         operations.push(cam::ProgramOp {
             name: op.name.clone(),
@@ -4776,6 +4816,7 @@ fn post(s: &mut Session, p: &Value) -> Result<Value> {
             },
             toolpath,
             copy: None,
+            orientation,
         });
     }
     if operations.is_empty() {
@@ -4800,6 +4841,9 @@ fn post(s: &mut Session, p: &Value) -> Result<Value> {
     for pattern in &setup.patterns {
         let at: Vec<usize> = (0..list.len()).filter(|&i| list.get(i).is_some_and(|(id, _)| pattern.operations.contains(id))).collect();
         let Some(&start) = at.first() else { continue };
+        if list.iter().any(|(id, op)| pattern.operations.contains(id) && op.orientation.is_some()) {
+            return Err(bad(CMD, format!("{}: a pattern of an operation with its own tool orientation is not posted yet", pattern.name)));
+        }
         if pattern.pattern.work_offsets && count > 1 {
             return Err(bad(CMD, format!("{}: a work offset per copy, and the setup in several work offsets: one or the other", pattern.name)));
         }
@@ -4844,7 +4888,9 @@ fn post(s: &mut Session, p: &Value) -> Result<Value> {
         .collect();
     let operations: Vec<cam::ProgramOp> = list.into_iter().map(|(_, op)| op).collect();
     let program = cam::Program { name, work_offset: first, safe_z, operations, op_offsets, manual };
-    let gcode = cam::post(&program, dialect.as_ref(), &settings, None).map_err(|e| bad(CMD, e.to_string()))?;
+    // The machine's rotary axes, for operations with a tool orientation of their own.
+    let machine = super::cam_multiaxis::post_machine(&setup);
+    let gcode = cam::post(&program, dialect.as_ref(), &settings, machine.as_ref()).map_err(|e| bad(CMD, e.to_string()))?;
     let mut reply = json!({ "gcode": gcode, "lines": gcode.lines().count(), "dialect": dialect_id });
     if let Some(path) = r.path {
         std::fs::write(&path, &gcode).map_err(|e| bad(CMD, format!("{path}: {e}")))?;

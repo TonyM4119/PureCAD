@@ -318,6 +318,7 @@ pub(super) fn sub_lathe() -> Machine {
             sub_spindle: SubSpindle { travel: Some([-250.0, 300.0]), chuck_diameter: 100.0, ..SubSpindle::default() },
             ..Lathe::default()
         }),
+        kinematics: None,
     }
 }
 

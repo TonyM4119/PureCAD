@@ -16,6 +16,10 @@ mod carvera;
 mod centroid;
 mod fanuc;
 mod grbl;
+// 3+2 indexed machining (PureCAD's CAM roadmap, phase 6).
+mod indexed;
+#[cfg(test)]
+mod indexed_tests;
 mod linuxcnc;
 mod mach;
 mod masso;
@@ -101,6 +105,35 @@ pub struct PostSettings {
     /// Techno HDS only (the other dialects never read it): where the router parks at the end.
     #[serde(default, skip_serializing_if = "TechnoSettings::is_default")]
     pub techno: TechnoSettings,
+    /// How an operation with a tilted tool (3+2 indexed machining) is written: on the
+    /// controller's tilted work plane or in rotated coordinates ([`WorkPlane`]). Programs
+    /// without one never read it.
+    #[serde(default, skip_serializing_if = "WorkPlane::is_auto")]
+    pub work_plane: WorkPlane,
+}
+
+/// How a post writes an operation whose tool is tilted (PureCAD's CAM roadmap, phase 6): after
+/// a retract to the machine's top, the rotary axes turn to the operation's angles (`G0 A.. C..`),
+/// then either
+/// - the tilted work plane: `G68.2` names the operation's frame (its origin, then ZXZ Euler
+///   angles as I, J and K) and the moves are written in it, cancelled by `G69`; Fanuc and Haas;
+/// - rotated coordinates: the moves are written as the turned table puts them, about the work
+///   offset's zero, which must then be where the rotary axes cross; table axes only.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkPlane {
+    /// The tilted work plane where the controller has one, else rotated coordinates.
+    #[default]
+    Auto,
+    /// `G68.2` (refused for a controller without it).
+    TiltedPlane,
+    Rotated,
+}
+
+impl WorkPlane {
+    fn is_auto(&self) -> bool {
+        *self == WorkPlane::Auto
+    }
 }
 
 /// The Techno HDS post's own properties (Fusion's Preferences for the Techno router).
@@ -141,6 +174,7 @@ impl Default for PostSettings {
             canned_cycles: false,
             probe_work_zero: false,
             techno: TechnoSettings::default(),
+            work_plane: WorkPlane::Auto,
         }
     }
 }
@@ -318,6 +352,16 @@ pub trait PostProcessor {
     fn dwell(&self, out: &mut Output, seconds: f64) {
         let p = self.dwell_word(out, seconds);
         out.line(format!("G4 P{p}"));
+    }
+    /// Whether the controller has a tilted work plane (`G68.2` with ZXZ Euler angles, cancelled
+    /// by `G69`) for 3+2 indexed machining.
+    fn tilted_work_plane(&self) -> bool {
+        false
+    }
+    /// The retract to the machine's top before the rotary axes turn: Z to machine zero.
+    fn rotary_retract(&self, out: &mut Output) {
+        out.line("G53 G0 Z0");
+        out.forget_position();
     }
     /// Moves to a place in machine coordinates, Z first.
     fn park(&self, out: &mut Output, at: P3) {
@@ -513,6 +557,11 @@ impl Output {
     /// A feed (mm/min) in the program's units.
     pub fn feed(&self, mm_per_min: f64) -> String {
         self.pointed(if self.inches { number(mm_per_min / 25.4, 2) } else { number(mm_per_min, 1) })
+    }
+
+    /// An angle (degrees) of a rotary axis or a tilted work plane, whatever the units.
+    pub fn angle(&self, degrees: f64) -> String {
+        self.pointed(number(degrees, 3))
     }
 
     pub fn rpm(&self, rpm: f64) -> String {
@@ -952,7 +1001,22 @@ fn write(program: &Program, dialect: &dyn PostProcessor, settings: &PostSettings
     let mut offset = program.work_offset;
     // Right after a manual block: no Z move until the next tool's offset is on.
     let mut after_manual = false;
+    // 3+2 indexed operations: each one's placement, and the rotary axes as they are now.
+    let placed = indexed::plan(program, dialect, settings, machine)?;
+    let kinematics = machine.and_then(|m| m.kinematics.as_ref());
+    let mut rotary = indexed::Rotary::default();
     for (i, op) in program.operations.iter().enumerate() {
+        let place = placed.get(i).unwrap_or(&indexed::Placed::AsIs);
+        // Leave a tilted tool before a tool change, a manual block or another work offset, and
+        // before an operation that wants another orientation or none.
+        let interrupts = tool.is_none_or(|t| t.number != op.tool.number)
+            || program.manual.iter().any(|b| b.at == i)
+            || op.copy.is_some()
+            || program.op_offsets.get(i).is_some_and(|&n| n != offset);
+        // (From one orientation straight to another: `indexed::enter` below.)
+        if interrupts || !matches!(place, indexed::Placed::Indexed(_)) {
+            indexed::leave(&mut out, dialect, kinematics, &mut rotary);
+        }
         for block in program.manual.iter().filter(|b| b.at == i) {
             write_manual(&mut out, dialect, &job, block, tool.is_some() && !after_manual)?;
             tool = None;
@@ -1063,6 +1127,10 @@ fn write(program: &Program, dialect: &dyn PostProcessor, settings: &PostSettings
             out.forget_position();
             offset = c.work_offset;
         }
+        if let indexed::Placed::Indexed(ix) = place {
+            let kin = kinematics.ok_or_else(|| CamError::new(format!("{}: the machine has no rotary axes.", op.name)))?;
+            indexed::enter(&mut out, dialect, kin, &mut rotary, ix, &op.tool, tlo)?;
+        }
         let unshifted;
         let toolpath = match &op.copy {
             Some(c) => {
@@ -1070,6 +1138,15 @@ fn write(program: &Program, dialect: &dyn PostProcessor, settings: &PostSettings
                 &unshifted
             }
             None => &op.toolpath,
+        };
+        // An upright frame's moves, or rotated coordinates: moved into what is written.
+        let placed_moves;
+        let toolpath = match indexed::written(place, toolpath, settings.arc_tolerance) {
+            Some(t) => {
+                placed_moves = t;
+                &placed_moves
+            }
+            None => toolpath,
         };
         let moves = &toolpath.moves;
         for c in &toolpath.cycles {
@@ -1094,6 +1171,8 @@ fn write(program: &Program, dialect: &dyn PostProcessor, settings: &PostSettings
             }
         }
     }
+    // The rotary axes back to zero and the tilted work plane cancelled for the end.
+    indexed::leave(&mut out, dialect, kinematics, &mut rotary);
     // Back in the program's work offset for the end.
     if offset != program.work_offset && program.operations.iter().any(|o| o.copy.is_some()) {
         out.rapid_z(program.safe_z);
