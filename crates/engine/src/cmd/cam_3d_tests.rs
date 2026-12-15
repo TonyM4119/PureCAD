@@ -94,8 +94,11 @@ fn every_3d_operation_cuts_the_dome_posts_and_simulates() {
     }
     // The finishing passes over the dome's top touch it: a ball's tip at the apex is at Z 0.
     for name in ["Parallel1", "Radial1", "Spiral1"] {
-        let apex =
-            points_of(&generated, name).into_iter().filter(|p| (p[0] - C[0]).det_hypot(p[1] - C[1]) < 0.5).map(|p| p[2]).fold(f64::INFINITY, f64::min);
+        let apex = points_of(&generated, name)
+            .into_iter()
+            .filter(|p| (p[0] - C[0]).det_hypot(p[1] - C[1]) < 0.5)
+            .map(|p| p[2])
+            .fold(f64::INFINITY, f64::min);
         assert!(apex.abs() < 0.05, "{name}: the tip over the apex is at {apex}");
     }
     // Horizontal (a flat end mill) cuts only the flat block's top, Z 10 (work -15), and the
