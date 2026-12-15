@@ -1558,6 +1558,7 @@ pub fn dropdown_icons(ui: &mut Ui, id: &str, selected: &mut usize, options: &[(&
     let before = *selected;
     let (text, icon) = options.get(*selected).copied().unwrap_or(("", ""));
     let row = label(ui).to_owned();
+    let mut restore_focus = false;
     let mut trigger = dropdown_menu_width(ui, id, text, Some(icon), false, egui::PopupCloseBehavior::CloseOnClick, |ui| {
         for (index, (text, icon)) in options.iter().enumerate() {
             let response = ui.selectable_label(*selected == index, leading_icon_text(text));
@@ -1565,6 +1566,12 @@ pub fn dropdown_icons(ui: &mut Ui, id: &str, selected: &mut usize, options: &[(&
             solidcraft_ui_registry::publish_target(&format!("dialog:{row}:{text}"), response.rect);
             if response.clicked() {
                 *selected = index;
+                // As the plain dropdown's: a choice made from the keyboard closes the menu and
+                // gives the focus back to the trigger.
+                if !response.clicked_by(egui::PointerButton::Primary) {
+                    ui.close();
+                    restore_focus = true;
+                }
             }
         }
     });
@@ -1572,6 +1579,10 @@ pub fn dropdown_icons(ui: &mut Ui, id: &str, selected: &mut usize, options: &[(&
     note_choice_width(ui, &trigger, options.iter().map(|(text, _)| *text), t.space_16 + t.space_6);
     if *selected != before {
         trigger.mark_changed();
+    }
+    if restore_focus {
+        trigger.request_focus();
+        ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
     }
     trigger
 }

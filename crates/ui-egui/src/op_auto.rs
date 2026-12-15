@@ -455,6 +455,38 @@ pub fn component_op_row(host: &mut impl crate::dialogs::tool_body::ToolBody, id:
     labelled_row(host, id, &crate::dialogs_new_component::LABELS, operation, auto)
 }
 
+/// The operations in the order Fusion's Operation row lists them (Join, Cut, Intersect, New Body,
+/// New Component), as indices into [`crate::dialogs_new_component::LABELS`], with PureCAD's own
+/// picture for each.
+pub(crate) const FUSION_OP_ORDER: [usize; 5] = [JOIN, CUT, 3, NEW, crate::dialogs_new_component::NEW_COMPONENT];
+const FUSION_OP_ICONS: [&str; 5] = ["colour:combine", "colour:cut", "colour:intersect", "colour:body", "colour:component"];
+
+/// [`component_op_row`] as a dropdown with each operation's picture, in Fusion's order. The
+/// saved operation index is unchanged; only the list's order and look differ. Returns whether
+/// the operation was picked by hand.
+pub fn component_op_icon_row(host: &mut impl crate::dialogs::tool_body::ToolBody, id: &str, operation: &mut usize, auto: &mut OpAuto) -> bool {
+    let labels = &crate::dialogs_new_component::LABELS;
+    let options: Vec<(&str, &str)> = FUSION_OP_ORDER
+        .iter()
+        .zip(FUSION_OP_ICONS)
+        .map(|(op, icon)| (solidcraft_ui_text::tr_label(labels.get(*op).copied().unwrap_or_default()), icon))
+        .collect();
+    let before = FUSION_OP_ORDER.iter().position(|op| op == operation).unwrap_or(0);
+    let mut shown = before;
+    let reveals = [crate::dialogs::targets::TARGETS];
+    host.show([crate::tool_form::Field::accessory(
+        id,
+        crate::tool_form::Accessory::IconChoice { label: "Operation", options, selected: &mut shown },
+    )
+    .reveals(&reveals)]);
+    let picked = shown != before;
+    if picked && let Some(op) = FUSION_OP_ORDER.get(shown) {
+        *operation = *op;
+    }
+    auto.picked |= picked;
+    picked
+}
+
 fn labelled_row(host: &mut impl crate::dialogs::tool_body::ToolBody, id: &str, labels: &[&str], operation: &mut usize, auto: &mut OpAuto) -> bool {
     let mut picked = false;
     let reveals = [crate::dialogs::targets::TARGETS];

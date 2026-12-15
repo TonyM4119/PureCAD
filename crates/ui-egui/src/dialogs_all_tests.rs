@@ -4954,10 +4954,14 @@ fn extrude_two_sides_tab_moves_directly_from_distance_to_distance_2() {
     crate::test_support::click(&mut h, "dialog:Distance");
     assert!(extrude_control_focused(&h, "dialog:Distance"));
 
-    // Tab moves directly through Extent Type 2 to Distance 2 (never landing on an invisible scrub
-    // label that drops editor focus and highlights Target Bodies).
+    // Tab moves directly through Taper Angle and Extent Type 2 to Distance 2 (never landing on an
+    // invisible scrub label that drops editor focus and highlights Target Bodies). PureCAD: each
+    // side's taper now follows its own distance, as in Fusion's window, so Taper Angle comes
+    // between Distance and Extent Type 2.
     h.step(&json!({"key": "Tab"})).unwrap();
-    assert!(extrude_control_focused(&h, "dialog:ui.extrude_extent_type_2"), "Tab from Distance should focus Extent Type 2 directly");
+    assert!(extrude_control_focused(&h, "dialog:Taper Angle"), "Tab from Distance should focus Taper Angle directly");
+    // The taper's step buttons are Tab stops of their own, then Extent Type 2.
+    tab_to_extrude_control(&mut h, "dialog:ui.extrude_extent_type_2", false);
     h.step(&json!({"key": "Tab"})).unwrap();
     assert!(extrude_control_focused(&h, "dialog:Distance 2"), "Tab from Extent Type 2 should focus Distance 2 directly");
     h.step(&json!({"key": "A", "cmd": true})).unwrap();
@@ -4967,14 +4971,16 @@ fn extrude_two_sides_tab_moves_directly_from_distance_to_distance_2() {
     // Shift+Tab must move directly back through Extent Type 2, Distance, Extent Type, and Direction.
     h.step(&json!({"key": "Tab", "shift": true})).unwrap();
     assert!(extrude_control_focused(&h, "dialog:ui.extrude_extent_type_2"), "Shift+Tab from Distance 2 should focus Extent Type 2 directly");
+    tab_to_extrude_control(&mut h, "dialog:Taper Angle", true);
     h.step(&json!({"key": "Tab", "shift": true})).unwrap();
-    assert!(extrude_control_focused(&h, "dialog:Distance"), "Shift+Tab from Extent Type 2 should focus Distance directly");
+    assert!(extrude_control_focused(&h, "dialog:Distance"), "Shift+Tab from Taper Angle should focus Distance directly");
     h.step(&json!({"key": "Tab", "shift": true})).unwrap();
     assert!(extrude_control_focused(&h, "dialog:Extent Type"), "Shift+Tab from Distance should focus Extent Type directly");
     h.step(&json!({"key": "Tab", "shift": true})).unwrap();
     assert!(extrude_control_focused(&h, "dialog:Direction"), "Shift+Tab from Extent Type should focus Direction directly");
 
-    // Forward Tab from Direction must visit Extent Type -> Distance -> Extent Type 2 -> Distance 2 -> Operation in order.
+    // Forward Tab from Direction must visit Extent Type -> Distance -> Taper Angle -> Extent Type 2
+    // -> Distance 2 -> Taper Angle 2 -> Operation in order.
     h.step(&json!({"key": "Tab"})).unwrap();
     assert!(extrude_control_focused(&h, "dialog:Extent Type"), "Tab from Direction should focus Extent Type directly");
     h.frames(1);
@@ -4986,25 +4992,33 @@ fn extrude_two_sides_tab_moves_directly_from_distance_to_distance_2() {
     h.step(&json!({"key": "Tab"})).unwrap();
     assert!(extrude_control_focused(&h, "dialog:Distance"), "Tab from Extent Type should focus Distance directly");
     h.step(&json!({"key": "Tab"})).unwrap();
-    assert!(extrude_control_focused(&h, "dialog:ui.extrude_extent_type_2"), "Tab from Distance should focus Extent Type 2 directly");
+    assert!(extrude_control_focused(&h, "dialog:Taper Angle"), "Tab from Distance should focus Taper Angle directly");
+    // The taper's step buttons are Tab stops of their own, then Extent Type 2.
+    tab_to_extrude_control(&mut h, "dialog:ui.extrude_extent_type_2", false);
     h.step(&json!({"key": "Tab"})).unwrap();
     assert!(extrude_control_focused(&h, "dialog:Distance 2"), "Tab from Extent Type 2 should focus Distance 2 directly");
     h.step(&json!({"key": "Tab"})).unwrap();
-    assert!(extrude_control_focused(&h, "dialog:Operation"), "Tab from Distance 2 should focus Operation directly");
+    assert!(extrude_control_focused(&h, "dialog:ui.taper_angle_2"), "Tab from Distance 2 should focus Taper Angle 2 directly");
+    tab_to_extrude_control(&mut h, "dialog:Operation", false);
 
     // Clicking the Profiles pick field activates it; pressing Tab from there must enter the first
-    // control after the pick inputs (Name, then Direction) instead of jumping to the app bar, and
-    // drop the active highlight from Profiles.
+    // control after the pick inputs (Start, then Direction: PureCAD's Fusion order, where Name
+    // moved to the end) instead of jumping to the app bar, and drop the active highlight from
+    // Profiles.
     let profiles = crate::scenario::rect_of("dialog:field:Profiles").expect("Profiles field rect").center();
     h.step(&json!({"click": [profiles.x, profiles.y]})).unwrap();
     h.frames(2);
     assert_eq!(crate::scenario::count_of("dialog:selection:Profiles:active"), Some(1.0));
     h.step(&json!({"key": "Tab"})).unwrap();
-    assert!(extrude_control_focused(&h, "dialog:Name"), "Tab from Profiles should focus Name directly");
+    assert!(extrude_control_focused(&h, "dialog:Start"), "Tab from Profiles should focus Start directly");
     h.frames(1);
-    assert_eq!(crate::scenario::count_of("dialog:selection:Profiles:active"), Some(0.0), "Profiles must not stay highlighted while Name holds focus");
+    assert_eq!(
+        crate::scenario::count_of("dialog:selection:Profiles:active"),
+        Some(0.0),
+        "Profiles must not stay highlighted while Start holds focus"
+    );
     h.step(&json!({"key": "Tab"})).unwrap();
-    assert!(extrude_control_focused(&h, "dialog:Direction"), "Tab from Name should focus Direction directly");
+    assert!(extrude_control_focused(&h, "dialog:Direction"), "Tab from Start should focus Direction directly");
     h.frames(1);
     assert_eq!(
         crate::scenario::count_of("dialog:selection:Profiles:active"),
