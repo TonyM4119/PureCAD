@@ -456,24 +456,29 @@ pub fn contour(op: &ContourOp, tool: &Tool) -> Result<Toolpath, CamError> {
                 Some((r, t, p0)) if !stayed_down => {
                     // Down behind the lead in, then a quarter circle into it.
                     b.line([p0[0], p0[1], z + r], plunge);
+                    let from = b.begin_link();
                     for i in 1..=8 {
                         let a = std::f64::consts::FRAC_PI_2 * i as f64 / 8.0;
                         let s = -r * a.cos();
                         b.line([start[0] + s * t[0], start[1] + s * t[1], z + r - r * a.sin()], lead_in_feed);
                     }
+                    b.end_link(from);
                 }
                 _ => {
                     enter(&mut b, &op.entry, &entry_path, top, z, entry_feed, &space);
                 }
             }
             if let Some(lead_in) = &lead_in {
+                let from = b.begin_link();
                 lead_in.cut(&mut b, z, z, lead_in_feed);
+                b.end_link(from);
             }
             match tab_top {
                 Some(t) if with_tabs => cut_with_tabs(&mut b, &cut, &spans, z, t, feed, plunge),
                 _ => cut.cut(&mut b, z, z, feed),
             }
             if let Some(out) = &lead_out_path {
+                let from = b.begin_link();
                 out.cut(&mut b, z, z, lead_out_feed);
                 // Fusion's vertical lead out, the lead in's quarter circle mirrored: on along the
                 // lead out's end and up by the vertical radius, before the tool leaves. Not where
@@ -490,6 +495,7 @@ pub fn contour(op: &ContourOp, tool: &Tool) -> Result<Toolpath, CamError> {
                         b.line([e[0] + s * t[0], e[1] + s * t[1], z + r - r * a.cos()], lead_out_feed);
                     }
                 }
+                b.end_link(from);
             }
             top = z;
         }

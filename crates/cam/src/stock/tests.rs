@@ -28,6 +28,7 @@ fn program(ops: Vec<(&str, Tool, Toolpath)>) -> Program {
             spindle: SpindleDirection::Cw,
             coolant: Coolant::Off,
             toolpath,
+            copy: None,
         });
     }
     p
@@ -120,7 +121,12 @@ fn a_ball_end_along_a_line_leaves_a_groove_of_its_profile() {
     let p = program(vec![(
         "Groove",
         tool,
-        Toolpath { moves: vec![rapid(-5.0, 10.0, 5.0), line(-5.0, 10.0, -2.0), line(45.0, 10.0, -2.0), rapid(45.0, 10.0, 15.0)], cycles: vec![] },
+        Toolpath {
+            moves: vec![rapid(-5.0, 10.0, 5.0), line(-5.0, 10.0, -2.0), line(45.0, 10.0, -2.0), rapid(45.0, 10.0, 15.0)],
+            cycles: vec![],
+            dwells: Vec::new(),
+            links: Vec::new(),
+        },
     )]);
     let start = stock([0.0, 0.0, -10.0], [40.0, 20.0, 0.0], &p);
     let sim = simulate(&p, start, None, |_, _| {});
@@ -154,7 +160,12 @@ fn a_v_bit_plunge_leaves_a_cone() {
     let p = program(vec![(
         "Chamfer",
         tool,
-        Toolpath { moves: vec![rapid(20.0, 20.0, 5.0), line(20.0, 20.0, -3.0), rapid(20.0, 20.0, 15.0)], cycles: vec![] },
+        Toolpath {
+            moves: vec![rapid(20.0, 20.0, 5.0), line(20.0, 20.0, -3.0), rapid(20.0, 20.0, 15.0)],
+            cycles: vec![],
+            dwells: Vec::new(),
+            links: Vec::new(),
+        },
     )]);
     let start = stock([0.0, 0.0, -10.0], [40.0, 40.0, 0.0], &p);
     let sim = simulate(&p, start, None, |_, _| {});
@@ -186,6 +197,16 @@ fn the_profiles_of_the_tools() {
     let v = Cutter::of(&t);
     assert_eq!(v.height(1.0), 0.0);
     assert!((v.height(2.0) - 1.0 / 30.0_f64.to_radians().tan()).abs() < 1e-12);
+    // A tapered mill with a ball tip of radius 5 (PureCAD): the ball to
+    // 5 cos 10 from the axis, then the sides 10 degrees from the axis, as wide
+    // as they are at the top of the 30 mm flutes.
+    t.shape = ToolShape::Tapered { taper_angle: 10.0, corner_radius: 5.0 };
+    let tapered = Cutter::of(&t);
+    let a = 10f64.to_radians();
+    let (d1, h1) = (5.0 * a.cos(), 5.0 * (1.0 - a.sin()));
+    assert!((tapered.height(3.0) - (5.0 - 4.0)).abs() < 1e-12, "on the ball");
+    assert!((tapered.height(6.0) - (h1 + (6.0 - d1) / a.tan())).abs() < 1e-12, "on the side");
+    assert!((tapered.radius - (d1 + (t.flute_length - h1) * a.tan())).abs() < 1e-12);
     // Beyond the radius: the radius's.
     assert_eq!(Cutter::of(&Tool::flat_end_mill(1, 6.0)).height(9.0), 0.0);
 }
@@ -195,7 +216,12 @@ fn a_rapid_through_the_stock_is_reported() {
     let p = program(vec![(
         "Pocket 1",
         Tool::flat_end_mill(1, 6.0),
-        Toolpath { moves: vec![rapid(20.0, 30.0, 5.0), line(20.0, 30.0, -2.0), rapid(80.0, 30.0, -2.0), rapid(80.0, 30.0, 15.0)], cycles: vec![] },
+        Toolpath {
+            moves: vec![rapid(20.0, 30.0, 5.0), line(20.0, 30.0, -2.0), rapid(80.0, 30.0, -2.0), rapid(80.0, 30.0, 15.0)],
+            cycles: vec![],
+            dwells: Vec::new(),
+            links: Vec::new(),
+        },
     )]);
     let start = stock([0.0, 0.0, -30.0], [100.0, 60.0, 0.0], &p);
     let mut places = Vec::new();
@@ -218,6 +244,8 @@ fn the_simulation_stops_at_the_place_asked() {
         Toolpath {
             moves: vec![rapid(10.0, 10.0, 5.0), line(10.0, 10.0, -1.0), line(30.0, 10.0, -1.0), line(30.0, 10.0, -3.0), rapid(30.0, 10.0, 15.0)],
             cycles: vec![],
+            dwells: Vec::new(),
+            links: Vec::new(),
         },
     )]);
     let start = stock([0.0, 0.0, -10.0], [40.0, 20.0, 0.0], &p);
@@ -273,6 +301,8 @@ fn a_fully_faced_stock_leaves_nothing() {
         cutting: cutting(),
         direction: Direction::Climb,
         adaptive: None,
+        regions: Vec::new(),
+        links: crate::ops::FaceLinks::default(),
     };
     let path = ops::face(&op, &tool).unwrap();
     let p = program(vec![("Facing 1", tool, path)]);
@@ -299,7 +329,12 @@ fn a_cut_into_the_part_is_a_gouge() {
     let p = program(vec![(
         "Slot",
         tool,
-        Toolpath { moves: vec![rapid(-5.0, 15.0, 5.0), line(-5.0, 15.0, -2.0), line(45.0, 15.0, -2.0), rapid(45.0, 15.0, 15.0)], cycles: vec![] },
+        Toolpath {
+            moves: vec![rapid(-5.0, 15.0, 5.0), line(-5.0, 15.0, -2.0), line(45.0, 15.0, -2.0), rapid(45.0, 15.0, 15.0)],
+            cycles: vec![],
+            dwells: Vec::new(),
+            links: Vec::new(),
+        },
     )]);
     let start = stock([0.0, 0.0, -10.0], [40.0, 30.0, 0.0], &p);
     let part = HeightMap::top_of_mesh(start.grid, start.bottom, &box_mesh([0.0, 0.0, -10.0], [40.0, 30.0, -1.0]));

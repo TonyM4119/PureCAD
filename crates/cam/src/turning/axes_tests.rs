@@ -53,10 +53,13 @@ fn axes_program() -> TurningProgram {
             rapid([10.0, 8.0, 25.0]),
         ],
         cycles: Vec::new(),
+        dwells: Vec::new(),
+        links: Vec::new(),
     };
     let hole = Toolpath {
         moves: vec![rapid([8.0, 6.0, 5.0]), rapid([8.0, 6.0, 1.0]), line([8.0, 6.0, -4.0], 100.0), rapid([8.0, 6.0, 5.0])],
         cycles: vec![DrillCycle {
+            dwell: 0.0,
             first: 1,
             count: 3,
             kind: CycleKind::Drill,
@@ -67,10 +70,14 @@ fn axes_program() -> TurningProgram {
             peck: 0.0,
             feed: 100.0,
         }],
+        dwells: Vec::new(),
+        links: Vec::new(),
     };
     let tilted = Toolpath {
         moves: vec![rapid([0.0, 0.0, 30.0]), rapid([0.0, 0.0, 22.0]), line([0.0, 0.0, 15.0], 80.0), rapid([0.0, 0.0, 30.0])],
         cycles: Vec::new(),
+        dwells: Vec::new(),
+        links: Vec::new(),
     };
     let mut b_hole = live_op("B hole", 11, 4.0, 3000.0, LiveSide::Plane { c: 90.0, b: 45.0 }, tilted);
     if let Some(live) = &mut b_hole.live {

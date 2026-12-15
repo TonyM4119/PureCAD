@@ -34,6 +34,63 @@ pub fn face_edges(body: &ModelBody, fi: usize) -> Vec<usize> {
     body.body.edge_faces_and_points().iter().enumerate().filter(|(_, (faces, _))| faces.contains(&(fi as u32))).map(|(i, _)| i).collect()
 }
 
+/// The edges of the closed chain one picked edge stands for, as a closed chain is picked from
+/// one edge: the loop round a face flat to `z` that holds edge `ei`, else the edges level with
+/// it joined end to end. Edge `ei` comes first; empty when they don't close into one loop (a
+/// dead end, a fork, or an edge not level across `z`).
+pub fn closed_chain(body: &ModelBody, ei: usize, z: [f64; 3]) -> Vec<usize> {
+    let all = body.body.edge_faces_and_points();
+    let Some((faces, points)) = all.get(ei) else { return Vec::new() };
+    let tol = join_tolerance(body) * 10.0;
+    let level = |p: &Vec3| p.x * z[0] + p.y * z[1] + p.z * z[2];
+    let Some(at) = points.first().map(level) else { return Vec::new() };
+    let level_with = |i: usize| all.get(i).is_some_and(|(_, pts)| !pts.is_empty() && pts.iter().all(|p| (level(p) - at).abs() <= tol));
+    if !level_with(ei) {
+        return Vec::new();
+    }
+    let mut pools: Vec<Vec<usize>> = faces.iter().map(|&f| f as usize).filter(|&f| flat_to(body, f, z)).map(|f| face_edges(body, f)).collect();
+    pools.push((0..all.len()).filter(|&i| level_with(i)).collect());
+    pools.into_iter().find_map(|pool| walk_loop(&all, ei, &pool, tol)).unwrap_or_default()
+}
+
+/// From edge `start`, the edges of `pool` joined end to end until they come back to its start:
+/// none at a dead end or a fork.
+fn walk_loop(all: &[(Vec<u32>, Vec<Vec3>)], start: usize, pool: &[usize], tol: f64) -> Option<Vec<usize>> {
+    let ends = |i: usize| all.get(i).and_then(|(_, p)| Some((*p.first()?, *p.last()?)));
+    let near = |a: Vec3, b: Vec3| {
+        let d = [a.x - b.x, a.y - b.y, a.z - b.z];
+        d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= tol * tol
+    };
+    let (first, mut end) = ends(start)?;
+    let mut chain = vec![start];
+    if near(first, end) {
+        return Some(chain);
+    }
+    while chain.len() <= pool.len() {
+        let next: Vec<(usize, Vec3)> = pool
+            .iter()
+            .filter(|i| !chain.contains(i))
+            .filter_map(|&i| {
+                let (a, b) = ends(i)?;
+                if near(a, end) {
+                    Some((i, b))
+                } else if near(b, end) {
+                    Some((i, a))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let [(i, far)] = next.as_slice() else { return None };
+        chain.push(*i);
+        end = *far;
+        if near(end, first) {
+            return Some(chain);
+        }
+    }
+    None
+}
+
 /// The faces edge `ei` of `body` bounds.
 pub fn edge_faces(body: &ModelBody, ei: usize) -> Vec<usize> {
     body.body.edge_faces_and_points().get(ei).map(|(f, _)| f.iter().map(|&f| f as usize).collect()).unwrap_or_default()

@@ -19,13 +19,33 @@ use crate::ui_kit::BackingTooltipExt as _;
 type P3 = [f64; 3];
 
 /// The playback speed's slider: multiples of the machine's own time.
-const SPEEDS: std::ops::RangeInclusive<f64> = 1.0..=100.0;
+const SPEEDS: std::ops::RangeInclusive<f64> = 0.05..=500.0;
+
+/// How long a whole program plays at the speed Simulate starts at (seconds), so a long one does
+/// not crawl and a short one does not flash by.
+const PLAY_SECONDS: f64 = 45.0;
+
+/// How fast the tool is drawn turning (turns a second): its real speed would only flicker.
+const SPIN: f64 = 2.5;
+
+/// A chip flying off the cutter: where it is, its velocity and how long it has left (work mm,
+/// mm/s, seconds).
+#[derive(Clone, Copy, Debug)]
+struct Chip {
+    at: P3,
+    v: P3,
+    life: f32,
+}
 
 /// One operation as played.
 pub struct SimOp {
     pub id: u64,
     pub name: String,
     pub tool: Tool,
+    /// The tool's holder: its radius and how far above the tip its bottom is (mm).
+    pub holder: Option<(f64, f64)>,
+    /// Fabrication: a laser, plasma or waterjet cutter's kerf (mm), its cuts drawn on the sheet.
+    pub kerf: Option<f64>,
     pub moves: Vec<Move>,
     /// The time each move ends at (seconds from the program's start).
     pub times: Vec<f64>,
@@ -99,6 +119,11 @@ pub struct Sim {
     pub playing: bool,
     /// The playback speed: a multiple of the machine's own time, within [`SPEEDS`].
     pub speed: f64,
+    /// The tool's drawn turn (radians) and the chips flying off it while it cuts.
+    spin: f64,
+    chips: Vec<Chip>,
+    /// A simple random sequence for the chips.
+    seed: u64,
     pub display: Display,
     /// 0 Display, 1 Info.
     pub tab: usize,
@@ -121,6 +146,9 @@ pub struct Sim {
     /// the part (its stock body and fixtures).
     bodies: Vec<String>,
     not_part: Vec<String>,
+    /// The stock body's surface in work coordinates, when the stock is a solid (Fusion's From
+    /// Solid): the simulation starts from its shape, not its box.
+    stock_mesh: Option<cam::collision::TriMesh>,
     stats: Vec<OpStats>,
 }
 
@@ -162,6 +190,8 @@ impl Sim {
                 id: op["id"].as_u64().unwrap_or_default(),
                 name: op["name"].as_str().unwrap_or_default().to_string(),
                 tool,
+                holder: op["holder"]["diameter"].as_f64().zip(op["holder"]["stick_out"].as_f64()).map(|(d, s)| (d / 2.0, s)),
+                kerf: op["kerf"].as_f64().filter(|k| k.is_finite() && *k > 0.0),
                 moves,
                 times,
                 samples,
@@ -184,7 +214,10 @@ impl Sim {
             errors,
             time: 0.0,
             playing: false,
-            speed: 10.0,
+            speed: shown_speed((reply["seconds"].as_f64().unwrap_or_default() / PLAY_SECONDS).clamp(*SPEEDS.start(), *SPEEDS.end())),
+            spin: 0.0,
+            chips: Vec::new(),
+            seed: 0x9e37_79b9_7f4a_7c15,
             display,
             tab: 0,
             seen: map.z.clone(),
@@ -197,6 +230,7 @@ impl Sim {
             part: None,
             bodies: Vec::new(),
             not_part: Vec::new(),
+            stock_mesh: None,
             stats,
         })
     }
@@ -246,7 +280,8 @@ impl Sim {
                 if m > 0 {
                     let from = op.moves[m - 1].to();
                     let mv = op.moves[m];
-                    self.cut(o, from, &mv, Some(m));
+                    let when = op.times.get(m).copied().unwrap_or(self.time);
+                    self.cut(o, from, &mv, Some((m, when)));
                 }
                 self.cursor = (o, m + 1);
             } else {
@@ -274,9 +309,14 @@ impl Sim {
                 }
                 _ => vec![(from, tip)],
             };
+            // A rapid stays a rapid as far as the tip, so one into the stock is found while the
+            // tool is still in it, and at the end of the program, where the last move is never whole.
+            let rapid = matches!(op.moves[mi], Move::Rapid { .. });
             let feed = 1.0;
+            let when = self.time;
             for (a, b) in partial {
-                self.cut(oi, a, &Move::Line { to: b, feed }, None);
+                let piece = if rapid { Move::Rapid { to: b } } else { Move::Line { to: b, feed } };
+                self.cut(oi, a, &piece, Some((mi, when)));
             }
         }
     }
@@ -288,9 +328,9 @@ impl Sim {
     }
 
     /// Cuts one move and colours the nodes it lowered with its operation; a rapid that takes
-    /// material off, or a shaft or holder that meets the stock, is a collision (`at`: the move,
-    /// when it is a whole one).
-    fn cut(&mut self, oi: usize, from: P3, m: &Move, at: Option<usize>) {
+    /// material off, or a shaft or holder that meets the stock, is a collision (`at`: the move
+    /// and the time to report it at).
+    fn cut(&mut self, oi: usize, from: P3, m: &Move, at: Option<(usize, f64)>) {
         let Some(op) = self.ops.get(oi) else { return };
         let cutter = Cutter::of(&op.tool);
         let (radius, flutes) = (op.tool.diameter / 2.0, op.tool.flute_length);
@@ -299,14 +339,22 @@ impl Sim {
         // is a hit.
         let tip = m.to();
         let shaft = at.is_some() && self.highest_within(tip, radius) > tip[2] + flutes + 1e-3;
+        // The holder, wider than the tool, from its stick-out up: stock there before the move is
+        // a hit.
+        let holder = at.is_some() && op.holder.is_some_and(|(hr, reach)| self.highest_within(tip, hr) > tip[2] + reach + 1e-3);
         let removals = self.map.cut_move(&cutter, from, m);
-        if let Some(mi) = at
+        if let Some((mi, when)) = at
             && !self.reported.contains(&(oi, mi))
         {
-            let when = self.ops[oi].times.get(mi).copied().unwrap_or(self.time);
             let rapid = matches!(m, Move::Rapid { .. }) && removals.iter().any(|r| r.cut(cam::stock::RAPID_TOLERANCE));
-            if rapid || shaft {
-                let what = if rapid { "a rapid move goes into the stock" } else { "the shaft or holder meets the stock" };
+            if rapid || shaft || holder {
+                let what = if rapid {
+                    "a rapid move goes into the stock"
+                } else if holder {
+                    "the tool's holder meets the stock"
+                } else {
+                    "the shaft or holder meets the stock"
+                };
                 self.reported.insert((oi, mi));
                 self.collisions.push((when, format!("{name}: {}", solidcraft_ui_text::tr_label(what))));
             }
@@ -330,8 +378,54 @@ impl Sim {
         }
     }
 
+    /// The tool's turn and the chips: while playing and cutting, the tool turns and throws chips
+    /// out and up from its edge; they fall and fade.
+    fn animate(&mut self, dt: f64) {
+        for c in &mut self.chips {
+            c.v[2] -= 9_810.0 * 0.02 * dt;
+            for k in 0..3 {
+                c.at[k] += c.v[k] * dt;
+            }
+            c.life -= dt as f32;
+        }
+        self.chips.retain(|c| c.life > 0.0);
+        if !self.playing {
+            return;
+        }
+        self.spin = (self.spin + dt * SPIN * std::f64::consts::TAU) % std::f64::consts::TAU;
+        let Some((oi, mi, tip)) = self.at(self.time) else { return };
+        let Some(op) = self.ops.get(oi) else { return };
+        let r = (op.tool.diameter / 2.0).max(0.1);
+        // Cutting: a feed move with material at the tip's height round the tool.
+        let feeding = op.moves.get(mi).is_some_and(|m| !matches!(m, Move::Rapid { .. }));
+        if !feeding || self.highest_within(tip, r * 1.05) < tip[2] + 1e-3 || self.chips.len() > 300 {
+            return;
+        }
+        let count = (dt * 60.0).ceil().clamp(1.0, 6.0) as usize;
+        for _ in 0..count {
+            self.seed = self.seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            let a = (self.seed >> 11) as f64 / (1u64 << 53) as f64;
+            let b = ((self.seed >> 3) & 0xff) as f64 / 255.0;
+            let angle = self.spin + a * std::f64::consts::TAU;
+            let (c, s) = (angle.cos(), angle.sin());
+            let speed = r * (8.0 + 10.0 * b);
+            self.chips.push(Chip {
+                at: [tip[0] + r * c, tip[1] + r * s, tip[2] + r * 0.3],
+                // Out along the cutting edge's turn (clockwise from above) and up.
+                v: [speed * (c + s * 0.8), speed * (s - c * 0.8), speed * (1.2 + b)],
+                life: 0.5 + 0.4 * b as f32,
+            });
+        }
+    }
+
     fn reset(&mut self) {
-        self.map = stock_map(self.min, self.max, nodes_across(self.display.accuracy));
+        let block = stock_map(self.min, self.max, nodes_across(self.display.accuracy));
+        // A stock that is a solid starts as its shape: where it has no material (a frame's
+        // hole) the nodes stand at the bottom, with nothing to cut.
+        self.map = match &self.stock_mesh {
+            Some(mesh) => HeightMap::top_of_mesh(block.grid, block.bottom, mesh),
+            None => block,
+        };
         self.seen = self.map.z.clone();
         self.by = vec![0; self.map.z.len()];
         self.cursor = (0, 0);
@@ -468,7 +562,16 @@ pub fn start(app: &mut SolveApp, setup: Option<u64>, operation: Option<u64>) {
                     }
                     (s.bodies.clone(), not_part)
                 });
-                app.manufacture.sim = Some(sim.with_bodies(bodies, not_part));
+                let mut sim = sim.with_bodies(bodies, not_part);
+                let solid = app.session.doc.cam.setup(sim.setup).and_then(|s| {
+                    (s.stock.mode == solidcraft_engine::doc::cam::StockMode::FromSolid && !s.stock.body.is_empty()).then(|| s.stock.body.clone())
+                });
+                if let Some(name) = solid {
+                    let mesh = work_mesh(app, &sim, |n| n == name);
+                    sim.stock_mesh = (!mesh.triangles.is_empty()).then_some(mesh);
+                    sim.reset();
+                }
+                app.manufacture.sim = Some(sim);
             }
             Some(sim) => app.set_status(sim.errors.first().cloned().unwrap_or_else(|| app.tr_label("Nothing to simulate").to_string()), true),
             None => app.set_status(app.tr_label("Nothing to simulate").to_string(), true),
@@ -485,12 +588,16 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
         return;
     }
     // Playing: the machine's time at the chosen speed.
+    let dt = ctx.input(|i| f64::from(i.stable_dt)).min(0.1);
     if sim.playing {
-        let dt = ctx.input(|i| f64::from(i.stable_dt)).min(0.1);
         sim.time = (sim.time + dt * sim.speed.clamp(*SPEEDS.start(), *SPEEDS.end())).min(sim.total);
         if sim.time >= sim.total {
             sim.playing = false;
         }
+        ctx.request_repaint();
+    }
+    sim.animate(dt);
+    if !sim.chips.is_empty() {
         ctx.request_repaint();
     }
     let keep = card(app, ctx, &mut sim);
@@ -575,9 +682,14 @@ fn display_tab(app: &SolveApp, ui: &mut egui::Ui, sim: &mut Sim) {
         check(ui, "Show spindle direction", &mut d.spindle);
     });
     crate::ui_kit::section(ui, "cam_sim_playback", "Playback", true, |ui| {
-        // A slider, logarithmic so the slow end has room: 1× to 100×.
+        // A slider, logarithmic so the slow end has room: from a twentieth of the machine's
+        // speed, to watch a cut closely, to 500×.
         crate::ui_kit::row(ui, app.tr_label("Speed"), |ui| {
-            let config = crate::ui_kit::Slider { logarithmic: true, format: |v| format!("{v:.0}×"), ..Default::default() };
+            let config = crate::ui_kit::Slider {
+                logarithmic: true,
+                format: |v| if v < 1.0 { format!("{v:.2}×") } else { format!("{v:.0}×") },
+                ..Default::default()
+            };
             crate::ui_kit::slider(ui, &mut sim.speed, SPEEDS, config)
         });
     });
@@ -689,6 +801,15 @@ fn op_stats(op: &SimOp) -> OpStats {
 /// The part's top over each node of the stock's grid, from the display meshes of the bodies the
 /// setup machines (display only: Comparison colouring).
 fn part_map(app: &SolveApp, sim: &Sim) -> HeightMap {
+    let mesh = work_mesh(app, sim, |name| {
+        let part = if sim.bodies.is_empty() { app.session.body_visible(name) } else { sim.bodies.iter().any(|b| b == name) };
+        part && !sim.not_part.iter().any(|b| b == name)
+    });
+    HeightMap::top_of_mesh(sim.map.grid, sim.map.bottom, &mesh)
+}
+
+/// The display meshes of the bodies `keep` takes, by name, in the setup's work coordinates.
+fn work_mesh(app: &SolveApp, sim: &Sim, keep: impl Fn(&str) -> bool) -> cam::collision::TriMesh {
     let st = crate::open_meshing::shown_world(app);
     let mut mesh = cam::collision::TriMesh { vertices: Vec::new(), triangles: Vec::new() };
     let to_work = |p: [f64; 3]| -> P3 {
@@ -697,8 +818,7 @@ fn part_map(app: &SolveApp, sim: &Sim) -> HeightMap {
     };
     for body in &st.bodies {
         let name = body.name.to_string();
-        let part = if sim.bodies.is_empty() { app.session.body_visible(&name) } else { sim.bodies.contains(&name) };
-        if !part || sim.not_part.contains(&name) {
+        if !keep(&name) {
             continue;
         }
         // Handed to the CAM crate whole: it reads the triangles (`HeightMap::top_of_mesh`).
@@ -706,7 +826,7 @@ fn part_map(app: &SolveApp, sim: &Sim) -> HeightMap {
         let solidcraft_engine::geom::Mesh { positions, triangles: corners, .. } = &*m;
         mesh.append(positions.iter().map(|p| to_work([p.x, p.y, p.z])), corners);
     }
-    HeightMap::top_of_mesh(sim.map.grid, sim.map.bottom, &mesh)
+    mesh
 }
 
 /// Fusion's playback bar over the view: to the start, the operation before, a move back,
@@ -795,6 +915,8 @@ pub fn paint(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Pr
         paint_tool(sim, &sim.ops[oi].tool, tip, painter, proj, &t);
     }
     painter.add(egui::Shape::mesh(near));
+    paint_chips(sim, painter, proj, &t);
+    paint_kerf(sim, painter, proj, &t);
     if sim.display.toolpath {
         paint_toolpath(sim, painter, proj, &t);
     }
@@ -918,13 +1040,30 @@ fn paint_stock(sim: &Sim, proj: &crate::viewport::Proj, t: &solidcraft_theme::To
                 // A wall is made by the cut beside it, so it takes that cut's colour; the stock's
                 // own outside below a cut is uncut (it drew the first pass's colour down to the
                 // stock's bottom, as if cut right through).
-                let side = shade(n.map_or(uncut, colour_of), 0.7);
+                let side = shade(n.map_or(uncut, colour_of), if normal[0] != 0.0 { 0.72 } else { 0.6 });
                 quad(mesh, [[a[0], a[1], z], [b[0], b[1], z], [b[0], b[1], low], [a[0], a[1], low]], side);
             }
         }
         let up = depth(proj, sim.world([x, y, z + 1.0])) < depth(proj, sim.world([x, y, z]));
         if up {
-            quad(mesh, [[x - hx, y - hy, z], [x + hx, y - hy, z], [x + hx, y + hy, z], [x - hx, y + hy, z]], colour);
+            // Lit by its slope (from the neighbours' heights), so ball and bull-nose scallops,
+            // ramps and the steps between passes show as they would on the part.
+            let h = |di: isize, dj: isize| {
+                let (ii, jj) = (i as isize + di, j as isize + dj);
+                if ii < 0 || jj < 0 || ii >= g.nx as isize || jj >= g.ny as isize {
+                    return z;
+                }
+                let n = sim.map.z[g.index(ii as usize, jj as usize)];
+                if n <= bottom + 1e-9 { z } else { n }
+            };
+            let gx = (h(1, 0) - h(-1, 0)) / (2.0 * g.step[0].max(1e-9));
+            let gy = (h(0, 1) - h(0, -1)) / (2.0 * g.step[1].max(1e-9));
+            let n = [-gx, -gy, 1.0];
+            let len = (n[0] * n[0] + n[1] * n[1] + 1.0).sqrt();
+            let light = [-0.35, -0.45, 0.82];
+            let lambert = ((n[0] * light[0] + n[1] * light[1] + n[2] * light[2]) / len).clamp(0.0, 1.0);
+            let lit = shade(colour, (0.55 + 0.55 * lambert) as f32);
+            quad(mesh, [[x - hx, y - hy, z], [x + hx, y - hy, z], [x + hx, y + hy, z], [x - hx, y + hy, z]], lit);
         }
     }
     // Seen from below, the stock's flat bottom is nearest of all: drawn last, over the walls
@@ -967,6 +1106,40 @@ fn paint_toolpath(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Pr
     }
 }
 
+/// Fabrication: what a cutter has cut so far, drawn on the sheet's top as Fusion's cutting
+/// simulation draws it, flat (2D) and as wide as the kerf, in the operation's colour.
+fn paint_kerf(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj, t: &solidcraft_theme::Tokens) {
+    let top = sim.max[2];
+    for (oi, op) in sim.ops.iter().enumerate() {
+        let Some(kerf) = op.kerf else { continue };
+        let colour = palette(t, oi);
+        let mut last: Option<P3> = None;
+        for &(p, at, rapid) in &op.samples {
+            if at > sim.time {
+                break;
+            }
+            let flat = [p[0], p[1], top];
+            if let (Some(a), false) = (last, rapid) {
+                let (Some(sa), Some(sb)) = (proj.to_screen_xyz(sim.world(a)), proj.to_screen_xyz(sim.world(flat))) else {
+                    last = Some(flat);
+                    continue;
+                };
+                // The kerf's width on screen, measured across the move where it starts.
+                let (dx, dy) = (flat[0] - a[0], flat[1] - a[1]);
+                let len = dx.hypot(dy);
+                let width = if len > 1e-9 {
+                    let side = [a[0] - dy / len * kerf, a[1] + dx / len * kerf, top];
+                    proj.to_screen_xyz(sim.world(side)).map_or(1.0, |s| s.distance(sa))
+                } else {
+                    1.0
+                };
+                painter.line_segment([sa, sb], Stroke::new(width.max(1.0), colour));
+            }
+            last = Some(flat);
+        }
+    }
+}
+
 /// The tool at its tip: flutes, shaft and an original two-step holder, as cylinders along the
 /// tool axis.
 fn paint_tool(sim: &Sim, tool: &Tool, tip: P3, painter: &egui::Painter, proj: &crate::viewport::Proj, t: &solidcraft_theme::Tokens) {
@@ -1002,6 +1175,55 @@ fn paint_tool(sim: &Sim, tool: &Tool, tip: P3, painter: &egui::Painter, proj: &c
         }
         let hull = convex_hull(low.iter().chain(&high).copied().collect());
         painter.add(egui::Shape::convex_polygon(hull, colour.gamma_multiply(alpha), Stroke::new(1.0, shade(colour, 0.6).gamma_multiply(alpha))));
+        // Lit round its side: each strip by how it faces the light, the side toward the light
+        // brightest, as a turned metal part looks.
+        let light = [-0.5, -0.7, 0.5];
+        let eye = |u: f64| -> P3 { std::array::from_fn(|i| world_tip[i] + radius * (u.cos() * ax[i] + u.sin() * ay[i])) };
+        let lifted = |p: P3, h: f64| -> P3 { std::array::from_fn(|i| p[i] + h * az[i]) };
+        let mut strips = egui::epaint::Mesh::default();
+        for k in 0..24 {
+            let (u0, u1) = (k as f64 / 24.0 * std::f64::consts::TAU, (k + 1) as f64 / 24.0 * std::f64::consts::TAU);
+            let um = (u0 + u1) / 2.0;
+            let n: P3 = std::array::from_fn(|i| um.cos() * ax[i] + um.sin() * ay[i]);
+            // Only the strips facing the eye.
+            let mid = eye(um);
+            let out: P3 = std::array::from_fn(|i| mid[i] + n[i] * radius * 0.5);
+            if depth(proj, out) > depth(proj, mid) {
+                continue;
+            }
+            let lambert = (n[0] * light[0] + n[1] * light[1] + n[2] * light[2]).max(0.0) as f32;
+            let c = shade(colour, 0.6 + 0.6 * lambert).gamma_multiply(alpha);
+            let pts = [lifted(eye(u0), z0), lifted(eye(u1), z0), lifted(eye(u1), z1), lifted(eye(u0), z1)];
+            let screen: Option<Vec<Pos2>> = pts.iter().map(|p| proj.to_screen_xyz(*p)).collect();
+            if let Some(q) = screen {
+                let base = strips.vertices.len() as u32;
+                for p in q {
+                    strips.colored_vertex(p, c);
+                }
+                strips.add_triangle(base, base + 1, base + 2);
+                strips.add_triangle(base, base + 2, base + 3);
+            }
+        }
+        painter.add(egui::Shape::mesh(strips));
+        // The flutes: helices that turn with the spindle while the program plays.
+        if z0 == 0.0 {
+            for f in 0..tool.flutes.clamp(1, 6) {
+                let start = sim.spin + f as f64 / f64::from(tool.flutes.clamp(1, 6)) * std::f64::consts::TAU;
+                let line: Vec<Pos2> = (0..=12)
+                    .filter_map(|k| {
+                        let h = z1 * k as f64 / 12.0;
+                        let u = start - h / (radius * 3.0).max(1e-3);
+                        let p = eye(u);
+                        let n: P3 = std::array::from_fn(|i| u.cos() * ax[i] + u.sin() * ay[i]);
+                        let out: P3 = std::array::from_fn(|i| p[i] + n[i] * radius * 0.5);
+                        (depth(proj, out) < depth(proj, p)).then(|| lifted(p, h)).and_then(|p| proj.to_screen_xyz(p))
+                    })
+                    .collect();
+                if line.len() > 1 {
+                    painter.add(egui::Shape::line(line, Stroke::new(1.5, shade(colour, 0.45).gamma_multiply(alpha))));
+                }
+            }
+        }
         painter.add(egui::Shape::convex_polygon(convex_hull(high), shade(colour, 1.15).gamma_multiply(alpha), Stroke::NONE));
     }
 }
@@ -1011,6 +1233,25 @@ fn paint_tool(sim: &Sim, tool: &Tool, tip: P3, painter: &egui::Painter, proj: &c
 fn shade(c: Color32, f: f32) -> Color32 {
     let m = |x: u8| (f32::from(x) * f).round().clamp(0.0, 255.0) as u8;
     Color32::from_rgba_unmultiplied(m(c.r()), m(c.g()), m(c.b()), c.a())
+}
+
+/// The chips flying off the cutter, in the stock's colour, fading as they fall.
+fn paint_chips(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj, t: &solidcraft_theme::Tokens) {
+    if !sim.display.stock {
+        return;
+    }
+    let colour = shade(t.warning, 0.8);
+    for c in &sim.chips {
+        if let Some(p) = proj.to_screen_xyz(sim.world(c.at)) {
+            let fade = (c.life / 0.9).clamp(0.0, 1.0);
+            painter.circle_filled(p, 1.2 + 1.3 * fade, colour.gamma_multiply(0.4 + 0.6 * fade));
+        }
+    }
+}
+
+/// A speed as the slider shows it: whole multiples from 1×, two places below.
+fn shown_speed(v: f64) -> f64 {
+    if v >= 1.0 { v.round() } else { (v * 100.0).round() / 100.0 }
 }
 
 fn cross2(a: egui::Vec2, b: egui::Vec2) -> f32 {
@@ -1131,6 +1372,18 @@ mod tests {
         assert!((sim.collisions[0].0 - 3.0).abs() < 1e-9);
         assert!(sim.removed() > 0.0);
         assert_eq!(sim.stats[0].moves, 3);
+    }
+
+    /// A holder wider than the tool, 1 mm above its tip, meets the stock when the tool goes in
+    /// 2 mm.
+    #[test]
+    fn a_holder_that_reaches_the_stock_is_a_collision() {
+        let mut r = reply();
+        r["operations"][0]["holder"] = serde_json::json!({ "diameter": 20.0, "length": 30.0, "stick_out": 1.0 });
+        let mut sim = Sim::from_reply(&r).unwrap();
+        sim.time = sim.total;
+        sim.cut_to_playhead();
+        assert!(sim.collisions.iter().any(|(_, what)| what.contains("holder")), "{:?}", sim.collisions);
     }
 
     /// Halfway along the cut, the tool's tip is halfway and only the first half is cut.

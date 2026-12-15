@@ -215,6 +215,7 @@ fn round_trip_program() -> Program {
             ],
             ..Toolpath::default()
         },
+        copy: None,
     });
     p.operations.push(ProgramOp {
         name: "Drill 1".into(),
@@ -231,6 +232,7 @@ fn round_trip_program() -> Program {
             ],
             ..Toolpath::default()
         },
+        copy: None,
     });
     p
 }

@@ -44,8 +44,10 @@ pub mod browser_search;
 mod browser_search_tests;
 mod brush_3d;
 pub mod cam_field_menu;
+pub mod cam_post_library;
 pub mod cam_post_window;
 pub mod cam_simulate;
+pub mod cam_simulate_turning;
 pub mod canvas;
 mod card_resize;
 pub mod cli_link;
@@ -83,12 +85,15 @@ pub mod dialogs;
 pub mod dialogs_align;
 pub mod dialogs_appearance;
 pub mod dialogs_assembly;
+pub mod dialogs_cam_3d;
 pub mod dialogs_cam_chains;
+pub mod dialogs_cam_items;
 pub mod dialogs_capture;
 pub mod dialogs_cell_grid;
 pub mod dialogs_combine;
 pub mod dialogs_constrain;
 pub mod dialogs_coupling;
+pub mod dialogs_cutting;
 pub mod dialogs_dogbone;
 pub mod dialogs_end_cap;
 pub mod dialogs_end_plate;
@@ -107,6 +112,7 @@ pub mod dialogs_midsurface;
 pub mod dialogs_motion;
 pub mod dialogs_move;
 mod dialogs_new_component;
+pub mod dialogs_offset_curve;
 pub mod dialogs_package;
 pub mod dialogs_part_size;
 pub mod dialogs_parts;
@@ -123,6 +129,7 @@ pub mod dialogs_sweep;
 pub mod dialogs_tab_slot;
 mod dialogs_thread;
 pub mod dialogs_tool_library;
+pub mod dialogs_turning;
 pub mod dialogs_urdf;
 pub mod dialogs_view_dxf;
 pub mod dialogs_weld;
@@ -135,6 +142,7 @@ pub mod documents;
 #[cfg(test)]
 mod documents_close_tests;
 pub mod drag_extrude;
+pub(crate) mod drag_scope;
 pub mod drag_snap;
 pub mod easyprint_ui;
 pub mod edit_clipboard;
@@ -211,6 +219,7 @@ pub mod log_file;
 mod look_at_tests;
 #[cfg(test)]
 mod manage_dialogs_tests;
+pub(crate) mod manufacture_turning;
 pub(crate) mod manufacture_workspace;
 mod material_card_review;
 mod material_editor;
@@ -303,6 +312,8 @@ mod file_picker;
 pub(crate) mod frame_watch;
 #[cfg(test)]
 mod history_off_thread_tests;
+#[cfg(test)]
+mod insert_design_ahead_tests;
 mod move_preview;
 pub use file_load::running_summary as file_load_running_summary;
 pub use file_picker::{FilePickerFuture, FilesPickerFuture, OpenFilter};
@@ -328,6 +339,8 @@ mod file_load_ui_tests;
 #[cfg(test)]
 mod fillet_spline_handle_tests;
 pub(crate) mod import_report;
+#[cfg(test)]
+mod joint_drive_ahead_tests;
 mod module_host;
 mod modules;
 pub mod mouse_gesture;
@@ -650,6 +663,9 @@ pub struct UiState {
     pub pick_mode: solidcraft_engine::PickMode,
     /// 0: shaded with edges, 1: shaded, 2: wireframe, 3: shaded with hidden edges.
     pub visual_style: u8,
+    /// What a left drag on a part moves (`assembly.drag_scope`, the Navigation Bar's Drag): kept
+    /// for the session.
+    pub drag_scope: solidcraft_engine::schema::drag_scope::DragScope,
     /// A soft shadow on the ground under the model (seen from above).
     pub ground_shadow: bool,
     /// The world's up axis (Z or Y; #3): the camera, axis view, home view and ground follow it.
@@ -724,6 +740,7 @@ impl Default for UiState {
             lasso_select: false,
             pick_mode: Default::default(),
             visual_style: 0,
+            drag_scope: Default::default(),
             ground_shadow: false, // PureCAD: no ground shadow by default, as other CAD tools draw a plain view.
             up_axis: Default::default(),
             agent_cursor: Default::default(),
@@ -761,6 +778,10 @@ pub struct Services {
     pub easyprint_upload: Option<easyprint_ui::Upload>,
     /// Adapter names and descriptive labels from the desktop renderer's chosen backends.
     pub graphics_adapters: Vec<(String, String)>,
+    /// The graphics card saved in Preferences when the window's adapter was chosen (empty:
+    /// Automatic); a card chosen since applies at the next start. None: the host did not say
+    /// (tests, the browser), and the saved choice is taken as the window's.
+    pub graphics_adapter_at_start: Option<String>,
     /// Graphics API that opened the current window; the saved preference applies next start.
     pub graphics_backend: Option<&'static str>,
     /// An explicit process override is controlling the API instead of the saved preference.
@@ -2738,6 +2759,7 @@ impl SolveApp {
                     self.cancel_view_animation();
                     self.viewport.spin = v.get("on").and_then(Value::as_bool).unwrap_or(!self.viewport.spin);
                 }
+                crate::drag_scope::COMMAND => crate::drag_scope::applied(self, v),
                 "view.visual_style" => {
                     if let Some(index) = v.get("index").and_then(Value::as_u64).and_then(|n| u8::try_from(n).ok()) {
                         self.ui.visual_style = index;
@@ -3738,6 +3760,7 @@ impl SolveApp {
         // place, so the ribbon keeps its tab however the menu was opened (#10540).
         let choice = match id {
             "view.visual_style" => Some(context_menu::Target::VisualStyle),
+            crate::drag_scope::COMMAND => Some(context_menu::Target::DragScope),
             "view.apply" => Some(context_menu::Target::RestoreView),
             "view.frame" => Some(context_menu::Target::SetViewOrientation),
             "view.tool" => Some(context_menu::Target::ViewTool),
@@ -4963,15 +4986,18 @@ impl SolveApp {
     /// hidden Origin hidden. A dialog editing a feature that refers to an origin plane (a Mirror
     /// in YZ) draws that one plane while it is open ([`viewport::origin_planes`]). While a dialog
     /// picks an axis ([`SolveApp::picking_axis`]) the origin axes are shown the same way (#28555).
-    /// Measure never brings a hidden Origin back (#31093).
+    /// Measure (#31093) and Joint (#32218) never bring a hidden Origin back.
     pub fn origin_visible(&self) -> bool {
-        self.origin_shown() || ((self.picking_plane() || self.picking_axis()) && !self.measuring())
+        self.origin_shown() || ((self.picking_plane() || self.picking_axis()) && !self.keeps_hidden_origin())
     }
 
-    /// Is Measure open? It never brings a hidden Origin back: its axes and point stay out of the
-    /// view and the pick lists, as its planes do (#31093).
-    fn measuring(&self) -> bool {
-        self.dialog.as_ref().is_some_and(|d| matches!(d.kind, dialogs::Kind::Measure { .. }))
+    /// Does the open dialog leave a hidden Origin completely hidden (planes, axes and origin
+    /// point)? Measure (#31093) and Joint (#32218) both accept planes and axes among their picks,
+    /// so without this they would force a hidden Origin back into the view whenever opened.
+    fn keeps_hidden_origin(&self) -> bool {
+        self.dialog
+            .as_ref()
+            .is_some_and(|d| matches!(d.kind, dialogs::Kind::Measure { .. } | dialogs::Kind::Assembly(dialogs_assembly::Asm::Joint(_))))
     }
 
     /// Is a dialog waiting for an axis: one whose active input takes origin axes (Circular
@@ -5006,10 +5032,10 @@ impl SolveApp {
     }
 
     /// Does the open dialog take origin planes without bringing hidden ones back? Project
-    /// (#10778), and Measure, which can measure to a plane picked in the browser but is often
-    /// started mid-sketch, where the planes only get in the way (#25368).
+    /// (#10778), Measure (#25368), and Joint (#32218), whose picks accept origin planes and axes
+    /// without forcing a hidden Origin visible.
     pub fn keeps_hidden_origin_planes(&self) -> bool {
-        self.picking_project_geometry() || self.dialog.as_ref().is_some_and(|d| matches!(d.kind, dialogs::Kind::Measure { .. }))
+        self.picking_project_geometry() || self.keeps_hidden_origin()
     }
 
     /// The field of view the view is drawn with: the `perspective_fov` preference while the view is
@@ -5856,6 +5882,8 @@ impl SolveApp {
 
     /// Per-frame logic before layout.
     pub fn logic(&mut self, ctx: &egui::Context) {
+        // The frame starts first: a frame stuck anywhere in its logic is written down (#32464).
+        frame_watch::begin(self);
         let fresh_input = take_fresh_pass_input(ctx);
         self.control_click.enabled = ctx.os() == egui::os::OperatingSystem::Mac;
         pattern_skip::update(self, ctx);
@@ -5884,7 +5912,7 @@ impl SolveApp {
         if self.pace.wakes(frame_time) {
             resume_ui::after_long_pause(ctx);
         }
-        frame_watch::begin(self);
+        frame_watch::step(self, "before the ticks");
         refused_part::next_frame(self, ctx);
         gpu::tick_tessellation(self);
         file_picker::tick(self, ctx);
@@ -6019,6 +6047,9 @@ impl SolveApp {
         }
         let watch = self.design_watch;
         control::publish_design(self, watch);
+        // The end of the logic (requests followed, updates, the design published) is a step of
+        // its own: a pass of logic alone ends here, and a frame held there is placed.
+        frame_watch::step(self, "after the logic");
         if !fresh_input {
             frame_watch::logic_only_ends(self);
         }
@@ -6409,7 +6440,7 @@ impl SolveApp {
         #[cfg(not(target_arch = "wasm32"))]
         plugin_tint::end(self, ui.ctx());
         self.frame_ms = now_ms() - t0;
-        frame_watch::end(self);
+        frame_watch::step(self, "the rest of the frame");
         render_workspace::displayed::finish(self, ui.ctx());
         documents::sync_linked_active(self);
         documents::sync_views(self);
@@ -6417,6 +6448,8 @@ impl SolveApp {
         plugin_events::tick(self, ui.ctx());
         touch_keyboard::hold(self, ui.ctx());
         self.view_windows.opening_host(opening_host);
+        // The frame ends last: a frame stuck after its panels is written down too (#32464).
+        frame_watch::end(self);
     }
 
     /// Renders the main CAD workspace UI including ribbon, sidebar browser, timeline, and 3D viewport.
@@ -6545,7 +6578,9 @@ impl SolveApp {
         issue_report::CadInput::block(self, ui, report_input);
         params_dialog::show(self, ui.ctx());
         cam_simulate::show(self, ui.ctx());
+        cam_simulate_turning::show(self, ui.ctx());
         cam_post_window::show(self, ui.ctx());
+        cam_post_library::show(self, ui.ctx());
         design_properties::show(self, ui.ctx());
         new_linked::show(self, ui.ctx());
         sketch_report::show(self, ui.ctx());

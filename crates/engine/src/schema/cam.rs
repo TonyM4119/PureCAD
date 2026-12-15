@@ -217,7 +217,8 @@ pub struct OperationParams {
     /// sketch may be left out, or 0 for none.
     #[serde(default)]
     pub chains: Option<Vec<ChainParams>>,
-    /// Contour: outside (default), inside or on the outline.
+    /// Contour: outside (default), inside or on the outline; chamfer: outside or inside; trace:
+    /// center (default), left or right of the way the outline runs.
     #[serde(default)]
     pub side: Option<String>,
     /// How deep under the stock's top (mm). Face: default down to the bodies' top.
@@ -229,6 +230,55 @@ pub struct OperationParams {
     /// Drill: peck (retract to clear chips) instead of one plunge.
     #[serde(default)]
     pub peck: Option<bool>,
+    /// Drill: what the tool does in each hole: drill (default), chip_break (pecks that back off a
+    /// little, G73), dwell (a pause at the bottom,
+    /// G82), tap (G84; G74 with `left_hand`) or bore (fed in and out, G85; G89 with a dwell).
+    #[serde(default)]
+    pub cycle: Option<String>,
+    /// Drill: hole selection, every hole of this diameter (mm) in the setup's model (its
+    /// cylindrical faces along the setup's Z), in place of a sketch's circles.
+    #[serde(default)]
+    pub hole_diameter: Option<f64>,
+    /// 3D Parallel and Steep and Shallow: the passes' direction (degrees from work X).
+    #[serde(default)]
+    pub angle: Option<f64>,
+    /// 3D: Parallel's steepest, 3D Contour's shallowest, Steep and Shallow's threshold slope
+    /// (degrees from the horizontal).
+    #[serde(default)]
+    pub slope: Option<f64>,
+    /// 3D Radial and Spiral: the center in work X and Y.
+    #[serde(default)]
+    pub center: Option<[f64; 2]>,
+    /// 3D: the further settings (scallop, pencil, rest machining, boundaries; PureCAD).
+    #[serde(default)]
+    pub surface3d: Option<super::cam_3d::Surface3dParams>,
+    /// Drill: each peck shorter than the last by this much (mm).
+    #[serde(default)]
+    pub peck_reduction: Option<f64>,
+    /// Drill: the shortest peck once reduced (mm).
+    #[serde(default)]
+    pub min_peck: Option<f64>,
+    /// Drill: the pause at the bottom of each hole (seconds) of a dwell or bore cycle.
+    #[serde(default)]
+    pub dwell: Option<f64>,
+    /// A tap's or a thread's pitch, or how far a bore's helix goes down in a turn (mm).
+    #[serde(default)]
+    pub pitch: Option<f64>,
+    /// A left-hand tap or thread.
+    #[serde(default)]
+    pub left_hand: Option<bool>,
+    /// Thread: on studs rather than inside holes.
+    #[serde(default)]
+    pub external: Option<bool>,
+    /// Circular: the circles are bosses that stay, not pockets.
+    #[serde(default)]
+    pub boss: Option<bool>,
+    /// Chamfer: its width across the top (mm).
+    #[serde(default)]
+    pub width: Option<f64>,
+    /// Chamfer: how far the tip goes below the chamfer (mm).
+    #[serde(default)]
+    pub tip_offset: Option<f64>,
     /// Contour: holding tabs, their count; 0 or none: no tabs.
     #[serde(default)]
     pub tabs: Option<u32>,
@@ -249,8 +299,9 @@ pub struct OperationParams {
     #[serde(default)]
     pub tool_name: Option<String>,
     /// The heights (Fusion's Heights tab); each `{from, offset}` with `from` one of stock_top,
-    /// stock_bottom, model_top, model_bottom, sketch, origin (retract for the clearance, top_height for the feed), or
-    /// default to go back to what the setup and the depth say.
+    /// stock_bottom, model_top, model_bottom, sketch, origin, fixture_top, fixture_bottom, another
+    /// height (clearance_height, retract, feed_height, top_height, bottom_height; not itself),
+    /// disabled (the feed only), or default to go back to what the setup and the depth say.
     #[serde(default)]
     pub clearance_height: Option<HeightParams>,
     #[serde(default)]
@@ -365,6 +416,12 @@ pub struct OperationParams {
     pub stay_down_distance: Option<f64>,
     #[serde(default)]
     pub safe_distance: Option<f64>,
+    /// A face's Transition Type: no_contact, straight_line, shortest_path or smooth.
+    #[serde(default)]
+    pub transition: Option<String>,
+    /// A face runs on by the tool's radius before it lifts out.
+    #[serde(default)]
+    pub extend_before_retract: Option<bool>,
     /// Tool feeds (mm/min): the ramps, the lead in and the lead out.
     #[serde(default)]
     pub ramp_feed: Option<f64>,
@@ -521,6 +578,41 @@ pub struct OperationRef {
     pub operation: u64,
 }
 
+/// One picked edge of a body, whose closed chain `cam.chain.loop` finds.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct ChainLoopParams {
+    /// The body's name.
+    pub body: String,
+    /// The edge's index in the body.
+    pub edge: u64,
+    /// The setup whose tool axis the chain lies across; none: the design's Z.
+    #[serde(default)]
+    pub setup: Option<u64>,
+}
+
+/// The holes of a setup's model.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct HolesParams {
+    #[serde(default)]
+    pub setup: Option<u64>,
+}
+
+/// A setup's setup sheet: a page of its stock, tools and operations for the operator.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct SetupSheetParams {
+    #[serde(default)]
+    pub setup: Option<u64>,
+    /// The HTML file to write; none: the page is only returned.
+    #[serde(default)]
+    pub path: Option<String>,
+}
+
 /// Write a setup's G-code.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -598,4 +690,71 @@ pub struct LibraryCopy {
     /// The tools' numbers (none: all of them).
     #[serde(default)]
     pub numbers: Option<Vec<u32>>,
+}
+
+/// A toolpath pattern: operations cut again at other places.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct PatternParams {
+    /// The setup (none: the operations' setup, or the last).
+    #[serde(default)]
+    pub setup: Option<u64>,
+    /// The operations it copies, by id (cut in the setup's order).
+    pub operations: Vec<u64>,
+    #[serde(default)]
+    pub name: Option<String>,
+    /// linear (default) or grid.
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// The copies' direction in work X and Y (default [1, 0]).
+    #[serde(default)]
+    pub direction: Option<[f64; 2]>,
+    /// How many copies along it, the operations as they are counted (default 2).
+    #[serde(default)]
+    pub count: Option<u32>,
+    /// The distance between copies (mm).
+    pub spacing: f64,
+    /// Grid: the second direction (default [0, 1]), count and spacing.
+    #[serde(default)]
+    pub direction2: Option<[f64; 2]>,
+    #[serde(default)]
+    pub count2: Option<u32>,
+    #[serde(default)]
+    pub spacing2: Option<f64>,
+    /// by_operation (default), preserve_order or by_tool.
+    #[serde(default)]
+    pub order: Option<String>,
+    /// Copies left out, by number (1 is the operations as they are).
+    #[serde(default)]
+    pub skipped: Vec<u32>,
+    /// A work offset per copy (G55, G56 …) in place of shifted moves.
+    #[serde(default)]
+    pub work_offsets: bool,
+}
+
+/// A setup's pattern or manual NC block, by its place in the setup's list.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct SetupItemRef {
+    #[serde(default)]
+    pub setup: Option<u64>,
+    pub index: usize,
+}
+
+/// Manual NC: G-code written into the program as it is.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct ManualNcParams {
+    #[serde(default)]
+    pub setup: Option<u64>,
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The lines, one per line of the text.
+    pub code: String,
+    /// The operation it goes before, by id (none: the program's end).
+    #[serde(default)]
+    pub before: Option<u64>,
 }

@@ -16,7 +16,10 @@ mod body_transfer_sheet;
 pub mod bom;
 mod browser_tree;
 pub mod cam;
+pub mod cam_3d;
+pub mod cam_cutting;
 pub mod cam_outline;
+pub mod cam_turning;
 pub mod newer_file;
 pub mod pbr_appearance;
 pub use body_transfer::valid_transfer_matrix;
@@ -25,6 +28,8 @@ pub mod canvas;
 mod clipboard;
 pub use clipboard::ClonePlacements;
 pub use clipboard::clone_expression;
+pub use clipboard::plane_expressions;
+pub use clipboard::remap_plane_clone;
 pub use clipboard::remap_topology;
 pub use clipboard::remap_topology_faces;
 pub mod component_color;
@@ -353,6 +358,7 @@ pub use eval::world_state_moved_reusing;
 pub use eval::world_state_moved_reusing_keeping_forms;
 pub use eval::world_state_reusing;
 pub use eval::{ArrangeGroups, arrange_groups};
+pub use eval::{BlendPick, blend_picks};
 pub use eval::{KeptEvaluation, STEP_EVALUATION_BYTES, StepEvaluationLedger, step_evaluation_bytes};
 pub use eval::{feature_operation, keeps_removed_material};
 pub use eval::{installation_now, solved_shape};
@@ -502,6 +508,12 @@ const LOST_MORE: &str = " and ";
 const LOST_SEVERAL_END: &str = "; delete each projection or project it again";
 /// The projections a lost-projections message lists by name; the rest are counted.
 const LOST_LISTED: usize = 3;
+
+/// The text holds a lost-projections message ([`DocError::LostProjections`]) wherever it sits in
+/// it: a feature's error in a reply, a list of the features that fail.
+pub fn mentions_lost_projection(text: &str) -> bool {
+    text.contains(LOST_ONE) || text.contains(LOST_SEVERAL_END)
+}
 
 /// What a sketch whose projections are lost says ([`DocError::LostProjections`]).
 fn lost_projections_message(feature: &str, links: &[LostProjection]) -> String {

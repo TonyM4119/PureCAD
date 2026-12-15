@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build and package PureCAD for Linux (<arch> is x86_64 or aarch64):
+# Build and package PureCAD for Linux (<arch> is x86_64, aarch64 or riscv64):
 #
 #   $DIST/purecad-<version>-linux-<arch>.AppImage        any distro with glibc >= the build host's
 #   $DIST/purecad-<version>-linux-<arch>.AppImage.zsync  delta updates (needs zsyncmake)
@@ -8,6 +8,12 @@
 #   $DIST/purecad-<version>-linux-<arch>.tar.gz          plain FHS-style tree (bin/, share/)
 #
 # Usage: packaging/linux/package.sh [--skip-build] [--formats "appimage deb rpm tar"]
+#
+# For a local cross-build, set CROSS_TARGET (Rust target) and CROSS_ARCH (package arch).
+# Example with a configured linker and sysroot, using QEMU_LD_PREFIX for the target loader:
+#   CROSS_TARGET=riscv64gc-unknown-linux-gnu CROSS_ARCH=riscv64 CROSS_STRIP=riscv64-linux-gnu-strip \
+#     CROSS_RUNNER=qemu-riscv64 packaging/linux/package.sh --formats "deb rpm tar"
+# Omit CROSS_RUNNER if the host can run the packaged CLI directly.
 #
 # Needs: cargo; nfpm for deb/rpm (https://nfpm.goreleaser.com); appimagetool for the AppImage
 # (downloaded into $CARGO_TARGET_DIR if missing). Build on an old distro (CI: Ubuntu 22.04,
@@ -25,7 +31,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --skip-build) SKIP_BUILD=1; shift ;;
     --formats) FORMATS="$2"; shift 2 ;;
-    -h | --help) sed -n '2,16p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,22p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -76,7 +82,15 @@ rm -rf "$WORK"
 # purecad-cli-<version>-linux-<arch>.tar.gz below.
 install -Dm755 "$BIN/purecad" "$STAGE/usr/bin/purecad"
 install -Dm755 "$BIN/purecad-cli-bundle" "$STAGE/usr/bin/purecad-cli"
-strip "$STAGE/usr/bin/purecad" "$STAGE/usr/bin/purecad-cli" 2>/dev/null || true
+# The host strip may not understand the target binaries. Report that error on a cross-build.
+strip_binaries() {
+  if [ -n "${CROSS_TARGET:-}" ]; then
+    "${CROSS_STRIP:-strip}" "$@"
+  else
+    strip "$@" 2>/dev/null || true
+  fi
+}
+strip_binaries "$STAGE/usr/bin/purecad" "$STAGE/usr/bin/purecad-cli"
 install -Dm644 "$WORK/index/PureCAD.sym.gz" "$STAGE/usr/lib/purecad/PureCAD.sym.gz"
 install -Dm644 "$ROOT/assets/platforms/linux/$APP_ID.desktop" "$STAGE/usr/share/applications/$APP_ID.desktop"
 # purecad:// links: a hidden entry of their own, so the visible one opens files as it always has.
@@ -96,7 +110,7 @@ copy_docs "$STAGE/usr/share/doc/purecad"
 CLI_DIR="$WORK/cli/purecad-cli-$VERSION-linux-$ARCH"
 mkdir -p "$CLI_DIR"
 install -m 755 "$BIN/purecad-cli" "$CLI_DIR/purecad-cli"
-strip "$CLI_DIR/purecad-cli" 2>/dev/null || true
+strip_binaries "$CLI_DIR/purecad-cli"
 copy_docs "$CLI_DIR"
 tar -C "$WORK/cli" -czf "$DIST/purecad-cli-$VERSION-linux-$ARCH.tar.gz" "purecad-cli-$VERSION-linux-$ARCH"
 echo "wrote $DIST/purecad-cli-$VERSION-linux-$ARCH.tar.gz"
@@ -171,6 +185,11 @@ if has appimage; then
   fi
 fi
 
-"$STAGE/usr/bin/purecad-cli" --version
+if [ -n "${CROSS_TARGET:-}" ] && [ -n "${CROSS_RUNNER:-}" ]; then
+  # The launcher would exec the app outside the runner. Pass its arguments to the app directly.
+  "$CROSS_RUNNER" "$STAGE/usr/bin/purecad" --cli --version
+else
+  "$STAGE/usr/bin/purecad-cli" --version
+fi
 echo "==> done"
 ls -lh "$DIST"

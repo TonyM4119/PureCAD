@@ -65,7 +65,7 @@ pub const MANUFACTURE_TABS: &[&str] =
     &["CAM MILLING", "CAM TURNING", "CAM ADDITIVE", "CAM INSPECTION", "CAM FABRICATION", "CAM UTILITIES", "CAM AUTOMATION"];
 
 /// Manufacture tabs shown but not open yet: drawn greyed out until their tools are built.
-pub const MANUFACTURE_TABS_COMING: &[&str] = &["CAM TURNING", "CAM ADDITIVE", "CAM INSPECTION", "CAM FABRICATION", "CAM UTILITIES", "CAM AUTOMATION"];
+pub const MANUFACTURE_TABS_COMING: &[&str] = &["CAM ADDITIVE", "CAM INSPECTION", "CAM UTILITIES", "CAM AUTOMATION"];
 
 pub fn manufacture_tab(tab: &str) -> bool {
     MANUFACTURE_TABS.contains(&tab)
@@ -297,8 +297,9 @@ pub(crate) fn options_items(app: &crate::SolveApp) -> Vec<crate::ui_kit::Item> {
         group.children = layouts;
         items.push(group);
         items.push(act("ui.workspaceSaveLayout", tr!(app, "ui.workspace_options.save_layout"), "save"));
-        // Off while the panels already sit as the workspace's default has them.
-        items.push(cmd(app, "layout.reset", tr!(app, "cmd.layout.reset")).with(json!({})).on(!view.default_matches));
+        // Off while the panels already sit as the workspace's default has them, unless that is
+        // the fallback shown for a saved layout that could not be restored (#32618).
+        items.push(cmd(app, "layout.reset", tr!(app, "cmd.layout.reset")).with(json!({})).on(!view.default_matches || view.restore_pending));
         items.push(Item::sep());
     }
     // The ribbon's own options, as its right-click offers them.
@@ -811,17 +812,10 @@ const INSERT_GROUP: &[&str] = &[
 /// itself after every edit, so a Solve button (and the search hit for it) only confuses; drawn 3D
 /// points are moved with the triad that appears when one is clicked, not a Move button. People
 /// reset every toolbar tab from Customize Toolbar, which asks first; the command never asks.
-/// Offset Curve has no dialog yet to pick its face, source and distance, so a ribbon button could
-/// only fail; it goes on the ribbon with its dialog. The bulk fit and explicit-knot spline
-/// commands also need data the Sketch tools cannot collect. [`destination`] gives none of these a place.
-pub const AGENT_ONLY: &[&str] = &[
-    "sketch.solve",
-    "sketch.move3d",
-    "sketch.spline.control_knots",
-    "sketch.spline.fit_tolerance",
-    "surface.offset_curve",
-    "view.toolbar_reset_all",
-];
+/// The bulk fit and explicit-knot spline commands need data the Sketch tools cannot collect.
+/// [`destination`] gives none of these a place.
+pub const AGENT_ONLY: &[&str] =
+    &["sketch.solve", "sketch.move3d", "sketch.spline.control_knots", "sketch.spline.fit_tolerance", "view.toolbar_reset_all"];
 
 pub const SECTIONS: &[Section] = &[
     Section {
@@ -1089,6 +1083,9 @@ pub const SECTIONS: &[Section] = &[
     },
     Section { tab: ASSEMBLE_MODE_TAB, panel: "POSITION", promoted: 3, ids: &["occurrence.align", "occurrence.ground", "occurrence.move"] },
     Section { tab: ASSEMBLE_MODE_TAB, panel: "MOTION", promoted: 2, ids: &["explode.create", "joint.drive"] },
+    // What a drag on a part moves (`drag_scope`), as the Navigation Bar's Drag menu: one button
+    // opening the four choices, its icon the one chosen.
+    Section { tab: ASSEMBLE_MODE_TAB, panel: "DRAG", promoted: 1, ids: &["assembly.drag_scope"] },
     Section { tab: ASSEMBLE_MODE_TAB, panel: "FINISH ASSEMBLE", promoted: 2, ids: &["assemble.finish", "assemble.cancel"] },
     Section {
         tab: "INSERT",
@@ -1423,6 +1420,37 @@ pub const SECTIONS: &[Section] = &[
     },
     Section { tab: "CAM MILLING", panel: "INSPECT", promoted: 1, ids: INSPECT_GROUP },
     Section { tab: "CAM MILLING", panel: "SELECT", promoted: 1, ids: &["select.filter"] },
+    // PureCAD's Turning tab (CAM phase 3, cmd/cam_turning.rs).
+    Section { tab: "CAM TURNING", panel: "SETUP", promoted: 1, ids: &["cam.turning.setup.new"] },
+    Section {
+        tab: "CAM TURNING",
+        panel: "TURNING",
+        promoted: 4,
+        ids: &[
+            "cam.turning.face",
+            "cam.turning.profile_roughing",
+            "cam.turning.profile_finishing",
+            "cam.turning.groove",
+            "cam.turning.thread",
+            "cam.turning.bore",
+            "cam.turning.chamfer",
+            "cam.turning.part_off",
+        ],
+    },
+    Section { tab: "CAM TURNING", panel: "ACTIONS", promoted: 3, ids: &["cam.turning.generate", "cam.turning.simulate", "cam.turning.post"] },
+    Section { tab: "CAM TURNING", panel: "MANAGE", promoted: 1, ids: &["cam.turning.tools"] },
+    // Fabrication: laser, plasma and waterjet cutting (`cam_cutting.rs`).
+    Section { tab: "CAM FABRICATION", panel: "SETUP", promoted: 1, ids: &["cam.cutting.setup", "cam.nc_program.new"] },
+    Section { tab: "CAM FABRICATION", panel: "CUTTING", promoted: 1, ids: &["cam.cutting.profile"] },
+    Section {
+        tab: "CAM FABRICATION",
+        panel: "ACTIONS",
+        promoted: 3,
+        ids: &["cam.simulate", "cam.post", "cam.generate", "cam.setup_sheet", "cam.machining_time"],
+    },
+    Section { tab: "CAM FABRICATION", panel: "MANAGE", promoted: 2, ids: &["cam.tools", "cam.cutting.tool", "cam.posts"] },
+    Section { tab: "CAM FABRICATION", panel: "INSPECT", promoted: 1, ids: INSPECT_GROUP },
+    Section { tab: "CAM FABRICATION", panel: "SELECT", promoted: 1, ids: &["select.filter"] },
 ];
 
 const LEGACY_SURFACE_CREATE: Section =
@@ -1519,6 +1547,7 @@ pub const RIBBON_LABELS: &[(&str, &str)] = &[
     ("assemble.begin", "Start"),
     ("assemble.cancel", "Cancel"),
     ("assemble.finish", "Finish"),
+    ("assembly.drag_scope", "Drag"),
     ("component.activate.parent", "Parent"),
     ("component.capture_position", "Capture Pos."),
     ("component.create", "New Comp."),
@@ -1612,6 +1641,10 @@ pub const RIBBON_LABELS: &[(&str, &str)] = &[
     ("timeline.dependents", "Dependents"),
     ("view.apply", "Restore View"),
     ("view.save", "Save View"),
+    // PureCAD's Turning tab (CAM phase 3): its promoted operations, named short.
+    ("cam.turning.profile_roughing", "Roughing"),
+    ("cam.turning.profile_finishing", "Finishing"),
+    ("cam.turning.groove", "Groove"),
 ];
 
 pub fn ribbon_button_label(command: &CommandSpec) -> &str {
@@ -3705,13 +3738,11 @@ mod tests {
         }
     }
 
-    /// No ribbon panel offers an agent-only command, even one whose spec names a ribbon place:
-    /// Offset Curve is placed under SURFACE/CREATE but has no dialog yet, so a button could only
-    /// fail. Agents, scripts and MCP still run it.
+    /// No ribbon panel offers an agent-only command, even one whose spec names a ribbon place.
+    /// Agents, scripts and MCP still run them.
     #[test]
     fn agent_only_commands_are_on_no_ribbon_panel() {
         let specs = solidcraft_engine_app::command_specs();
-        assert!(AGENT_ONLY.contains(&"surface.offset_curve"));
         for id in AGENT_ONLY {
             let spec = solidcraft_engine_app::find_command(id).unwrap_or_else(|| panic!("{id} must stay a command for agents"));
             assert_eq!(destination(spec), None, "{id}");
@@ -3720,6 +3751,21 @@ mod tests {
                 assert!(!commands.iter().any(|c| c.id == *id), "{}/{} must not offer {id}", section.tab, section.panel);
             }
         }
+    }
+
+    /// Offset Curve has its dialog (#22414), so people find it in SURFACE/CREATE's menu, with its
+    /// icon, after the promoted buttons (the buttons people already have stay as they were).
+    #[test]
+    fn offset_curve_is_in_the_surface_create_menu() {
+        let specs = solidcraft_engine_app::command_specs();
+        let command = solidcraft_engine_app::find_command("surface.offset_curve").unwrap();
+        assert!(!AGENT_ONLY.contains(&"surface.offset_curve"));
+        assert_eq!(destination(command), Some(("SURFACE", "CREATE")));
+        assert_eq!(command.icon, "surface_offset_curve");
+        let (commands, promoted) = layout("SURFACE", "CREATE", &specs).unwrap();
+        let ids: Vec<&str> = commands.iter().map(|c| c.id).collect();
+        assert_eq!(ids.get(..promoted), Some(&["surface.extrude", "surface.revolve", "surface.sweep", "surface.loft"][..]), "{ids:?}");
+        assert!(ids.iter().skip(promoted).any(|id| *id == "surface.offset_curve"), "{ids:?}");
     }
 
     /// Every view icon colour reads as a 3:1 graphic on its theme's panel, and view kinds map to

@@ -21,10 +21,19 @@
 
 pub mod geom;
 pub mod machine;
+pub mod manual;
 pub mod ops;
+// Toolpath patterns (MitCad PT1).
+pub mod pattern;
+#[cfg(test)]
+mod pattern_tests;
 pub mod plane;
 pub mod post;
 pub mod program;
+// Sort by tool (MitCad PT3).
+pub mod sort;
+#[cfg(test)]
+mod sort_tests;
 pub mod tool;
 pub mod toolpath;
 pub mod vec3;
@@ -56,6 +65,8 @@ pub use post::ChangeLines;
 // Turning on a 2-axis lathe (mitcad#1869).
 pub mod turning;
 pub use turning::{Lathe, TurnPath, TurningProgram, TurningTool, turning_dialect, turning_post};
+// Fabrication: laser, plasma and waterjet cutting (PureCAD's CAM roadmap, phase 4).
+pub mod cutting;
 
 /// Why an operation or a post run could not be made: `message` says it
 /// in words for the person using the app.
@@ -127,6 +138,7 @@ mod tests {
                 spindle: SpindleDirection::Cw,
                 coolant: Coolant::Off,
                 toolpath: path,
+                copy: None,
             });
         }
         let machine = Machine {

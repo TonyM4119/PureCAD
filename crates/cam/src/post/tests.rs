@@ -8,7 +8,7 @@ use crate::toolpath::Toolpath;
 
 /// Two operations: a circle cut with tool 1 and a hole with tool 2 under
 /// flood coolant.
-fn program() -> Program {
+pub(super) fn program() -> Program {
     let mut p = Program::new("Bracket", 15.0);
     p.operations.push(ProgramOp {
         name: "Contour 1".into(),
@@ -27,6 +27,7 @@ fn program() -> Program {
             ],
             ..Toolpath::default()
         },
+        copy: None,
     });
     p.operations.push(ProgramOp {
         name: "Drill".into(),
@@ -43,6 +44,7 @@ fn program() -> Program {
             ],
             ..Toolpath::default()
         },
+        copy: None,
     });
     p
 }
@@ -96,8 +98,27 @@ fn program_for(id: &str) -> Program {
 #[test]
 fn every_dialect_is_listed_once_by_its_id() {
     let ids: Vec<&str> = dialects().iter().map(|d| d.id()).collect();
-    assert_eq!(ids, vec!["grbl", "grblhal", "reprapfirmware", "millenniumos", "mach3", "mach4", "linuxcnc", "carvera", "carvera_air", "techno_hds"]);
-    assert!(dialect("fanuc").is_none());
+    assert_eq!(
+        ids,
+        vec![
+            "grbl",
+            "grblhal",
+            "reprapfirmware",
+            "millenniumos",
+            "mach3",
+            "mach4",
+            "linuxcnc",
+            "carvera",
+            "carvera_air",
+            "techno_hds",
+            "fanuc",
+            "haas",
+            "centroid",
+            "masso",
+            "uccnc"
+        ]
+    );
+    assert!(dialect("heidenhain").is_none());
 }
 
 #[test]
@@ -441,6 +462,11 @@ fn every_program_starts_with_the_notice_that_cam_is_experimental() {
             let settings = PostSettings { comments, line_numbers: true, ..PostSettings::default() };
             let g = post(&program_for(d.id()), d.as_ref(), &settings, None).unwrap();
             let body = g.strip_prefix("%\n").unwrap_or(&g);
+            // Fanuc's and Haas's program number comes first.
+            let body = match body.split_once('\n') {
+                Some((first, rest)) if first.starts_with('O') && first[1..].bytes().all(|b| b.is_ascii_digit()) => rest,
+                _ => body,
+            };
             let notice = match d.comment_style() {
                 CommentStyle::Parentheses => NOTICE,
                 CommentStyle::Semicolon => NOTICE_SEMICOLON,
@@ -614,6 +640,11 @@ fn golden(id: &str) -> (&'static str, &'static str) {
         "carvera" => (include_str!("golden/carvera-inch.cnc"), include_str!("golden/carvera-peck.cnc")),
         "carvera_air" => (include_str!("golden/carvera_air-inch.cnc"), include_str!("golden/carvera_air-peck.cnc")),
         "techno_hds" => (include_str!("golden/techno_hds-inch.nc"), include_str!("golden/techno_hds-peck.nc")),
+        "fanuc" => (include_str!("golden/fanuc-inch.nc"), include_str!("golden/fanuc-peck.nc")),
+        "haas" => (include_str!("golden/haas-inch.nc"), include_str!("golden/haas-peck.nc")),
+        "centroid" => (include_str!("golden/centroid-inch.nc"), include_str!("golden/centroid-peck.nc")),
+        "masso" => (include_str!("golden/masso-inch.nc"), include_str!("golden/masso-peck.nc")),
+        "uccnc" => (include_str!("golden/uccnc-inch.nc"), include_str!("golden/uccnc-peck.nc")),
         _ => panic!("no golden files for {id}"),
     }
 }
@@ -654,6 +685,9 @@ fn holes(peck: bool, chip_break: bool) -> Program {
         chip_break,
         canned_cycle: true,
         cutting: crate::tool::Cutting { spindle_rpm: 3000.0, feed: 200.0, plunge_feed: 150.0 },
+        cycle: Default::default(),
+        peck_reduction: 0.0,
+        min_peck: 0.0,
     };
     let mut p = Program::new("Holes", 15.0);
     p.operations.push(ProgramOp {
@@ -663,6 +697,7 @@ fn holes(peck: bool, chip_break: bool) -> Program {
         spindle: SpindleDirection::Cw,
         coolant: Coolant::Off,
         toolpath: crate::ops::drill(&op, &drill_tool()).unwrap(),
+        copy: None,
     });
     p
 }
@@ -800,6 +835,7 @@ fn short_arcs() -> Program {
             ],
             ..Toolpath::default()
         },
+        copy: None,
     });
     p
 }
@@ -892,4 +928,94 @@ fn techno_hds_parks_at_the_end_when_asked_and_no_other_post_reads_it() {
     );
     let bad = PostSettings { techno: crate::TechnoSettings { park: [f64::NAN, 0.0, 0.0], ..park }, ..PostSettings::default() };
     assert!(post(&p, &TechnoHds, &bad, None).is_err());
+}
+
+#[test]
+fn the_industrial_dialects_write_their_makers_dwell_and_program_number() {
+    // A 2.5 s spindle spin-up: Fanuc, Haas, MASSO and UCCNC take G4 P in
+    // whole milliseconds, Centroid in seconds.
+    let mut machine = machine(ToolChanger::Manual);
+    machine.spindle.spin_up_seconds = 2.5;
+    for (id, dwell) in [("fanuc", "G4 P2500"), ("haas", "G4 P2500"), ("masso", "G4 P2500"), ("uccnc", "G4 P2500"), ("centroid", "G4 P2.5")] {
+        let d = dialect(id).unwrap();
+        let g = post(&holes(false, false), d.as_ref(), &PostSettings::default(), Some(&machine)).unwrap();
+        assert!(g.lines().any(|l| l == dwell), "{id}: {g}");
+    }
+    // A program named by a number takes it; any other name takes 1.
+    let mut p = holes(false, false);
+    p.name = "1234".into();
+    assert!(post(&p, &Fanuc, &PostSettings::default(), None).unwrap().starts_with("%\nO1234\n"));
+    assert!(post(&p, &Haas, &PostSettings::default(), None).unwrap().starts_with("%\nO01234\n"));
+    p.name = "123456".into();
+    assert!(post(&p, &Fanuc, &PostSettings::default(), None).unwrap().starts_with("%\nO0001\n"));
+    // Fanuc and Haas write every length and feed with a decimal point.
+    let g = post(&holes(false, false), &Fanuc, &PostSettings::default(), None).unwrap();
+    assert!(g.contains("\nG1 Z-9. F150.\n"), "{g}");
+}
+
+/// The two holes of [`holes`] with another cycle.
+fn holes_with(cycle: crate::ops::HoleCycle) -> Program {
+    let mut p = holes(false, false);
+    let op = crate::ops::DrillOp {
+        points: vec![[30.0, 10.0], [10.0, 10.0]],
+        depths: crate::ops::Depths { top: 0.0, bottom: -9.0, step_down: 3.0 },
+        heights: crate::ops::Heights { clearance: 10.0, retract: 2.0 },
+        peck: false,
+        chip_break: false,
+        canned_cycle: true,
+        cutting: crate::tool::Cutting { spindle_rpm: 500.0, feed: 200.0, plunge_feed: 150.0 },
+        cycle,
+        peck_reduction: 0.0,
+        min_peck: 0.0,
+    };
+    p.operations[0].spindle_rpm = 500.0;
+    p.operations[0].toolpath = crate::ops::drill(&op, &drill_tool()).unwrap();
+    p
+}
+
+#[test]
+fn taps_dwells_and_bores_are_written_as_the_controllers_cycles() {
+    use crate::ops::HoleCycle;
+    let tap = holes_with(HoleCycle::Tap { pitch: 1.0, left_hand: false });
+    let g = post(&tap, &LinuxCnc, &cycles(), None).unwrap();
+    assert!(g.contains("\nG98 G84 X10 Y10 Z-9 R2 F500\nX30 Y10\nG80\n"), "{g}");
+    let left = holes_with(HoleCycle::Tap { pitch: 1.0, left_hand: true });
+    let g = post(&left, &Haas, &cycles(), None).unwrap();
+    assert!(g.contains("\nG98 G74 X10. Y10. Z-9. R2. F500.\nX30. Y10.\nG80\n"), "{g}");
+    // The dwell's P in the controller's unit: milliseconds on Fanuc,
+    // seconds on LinuxCNC.
+    let spot = holes_with(HoleCycle::Dwell { seconds: 0.5 });
+    let g = post(&spot, &Fanuc, &cycles(), None).unwrap();
+    assert!(g.contains("\nG98 G82 X10. Y10. Z-9. R2. P500 F150.\n"), "{g}");
+    let g = post(&spot, &LinuxCnc, &cycles(), None).unwrap();
+    assert!(g.contains("\nG98 G82 X10 Y10 Z-9 R2 P0.5 F150\n"), "{g}");
+    let bore = holes_with(HoleCycle::Bore { dwell: 1.0 });
+    let g = post(&bore, &Centroid, &cycles(), None).unwrap();
+    assert!(g.contains("\nG98 G89 X10 Y10 Z-9 R2 P1 F150\n"), "{g}");
+    let ream = holes_with(HoleCycle::Bore { dwell: 0.0 });
+    let g = post(&ream, &Mach3, &cycles(), None).unwrap();
+    assert!(g.contains("\nG98 G85 X10 Y10 Z-9 R2 F150\n"), "{g}");
+}
+
+#[test]
+fn a_dwell_without_its_cycle_is_written_as_moves_and_a_pause_and_a_tap_is_refused() {
+    use crate::ops::HoleCycle;
+    // grbl has no cycles: down, the pause, up.
+    let spot = holes_with(HoleCycle::Dwell { seconds: 0.5 });
+    let g = post(&spot, &Grbl, &cycles(), None).unwrap();
+    assert!(g.contains("\nG1 Z-9 F150\nG4 P0.5\nG0 Z2\n"), "{g}");
+    // MASSO has G82 but not G89: the bore is written out, its pause in
+    // milliseconds.
+    let bore = holes_with(HoleCycle::Bore { dwell: 1.0 });
+    let g = post(&bore, &Masso, &cycles(), None).unwrap();
+    assert!(!g.contains("G89") && g.contains("\nG1 Z-9 F150\nG4 P1000\nG1 Z2\n"), "{g}");
+    // Tapping runs only as a cycle.
+    let tap = holes_with(HoleCycle::Tap { pitch: 1.0, left_hand: false });
+    let e = post(&tap, &Grbl, &cycles(), None).unwrap_err();
+    assert!(e.message.contains("pick a controller"), "{e}");
+    let e = post(&tap, &LinuxCnc, &PostSettings::default(), None).unwrap_err();
+    assert!(e.message.contains("turn on canned cycles"), "{e}");
+    let left = holes_with(HoleCycle::Tap { pitch: 1.0, left_hand: true });
+    assert!(post(&left, &Uccnc, &cycles(), None).is_err());
+    assert!(post(&tap, &Uccnc, &cycles(), None).is_ok());
 }

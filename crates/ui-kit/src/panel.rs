@@ -317,6 +317,8 @@ pub struct Panel<'a> {
     pub reset_scroll: bool,
     pub joined: Option<super::DockEdges>,
     pub grow_key: Option<egui::Id>,
+    /// PureCAD's CAM forms: OK before Cancel, both plain, as Fusion's CAM dialogs.
+    pub ok_first: bool,
 }
 
 pub struct WorkspaceOptions<'a> {
@@ -755,6 +757,7 @@ impl<'a> Panel<'a> {
             reset_scroll: false,
             joined: None,
             grow_key: None,
+            ok_first: false,
         }
     }
 
@@ -780,6 +783,12 @@ impl<'a> Panel<'a> {
     /// this key, so the card can widen for the current language (#10620).
     pub fn grow_label(mut self, key: egui::Id) -> Self {
         self.grow_key = Some(key);
+        self
+    }
+
+    /// OK before Cancel, both plain (PureCAD's CAM forms, as Fusion's).
+    pub fn ok_first(mut self, on: bool) -> Self {
+        self.ok_first = on;
         self
     }
 
@@ -1157,6 +1166,7 @@ impl<'a> Panel<'a> {
                     corners: Some(corners),
                     secondary_left: pinned,
                     nothing_to_apply: pinned && (!valid || state.applying),
+                    ok_first: self.ok_first,
                     ..Default::default()
                 },
                 |ui| {

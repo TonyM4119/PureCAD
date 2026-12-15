@@ -43,6 +43,9 @@ pub struct PostWindow {
     keep: bool,
     /// The setup has never had Techno settings: the user defaults fill them on first show.
     fresh_park: bool,
+    /// The setup's post settings were never changed: the Post Library's defaults for the post
+    /// fill them on first show.
+    fresh_props: bool,
     /// The ⋮ menu's Edit Expression box, while open.
     expression: Option<(String, String)>,
     /// Fusion's Output folder: Post writes the program there, with no save dialog. Empty: Post
@@ -99,6 +102,7 @@ pub fn open(app: &mut SolveApp, setup: Option<u64>, operation: Option<u64>) {
         park: p.techno.park.map(|v| crate::dialogs_tool_library::shown_len(app, v)),
         keep: true,
         fresh_park: p.techno == solidcraft_engine::cam::TechnoSettings::default(),
+        fresh_props: solidcraft_engine::cam::PostSettings { techno: p.techno, ..Default::default() } == *p,
         expression: None,
         folder: String::new(),
         browse: false,
@@ -117,6 +121,22 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let title = app.tr_label("NC Program").to_string();
     let (post, cancel) = (app.tr_label("Post").to_string(), app.tr_label("Cancel").to_string());
     // A setup never given Techno settings starts from the user defaults (the ⋮ menus).
+    if std::mem::take(&mut w.fresh_props)
+        && let Some(post) = solidcraft_engine::cam::dialects().get(w.dialect)
+        && let Some(d) = crate::cam_post_library::saved_settings(ctx, post.id())
+    {
+        w.units = if d.units == solidcraft_engine::cam::Units::Inches { 1 } else { 2 };
+        w.line_numbers = d.line_numbers;
+        w.comments = d.comments;
+        w.arcs = d.arcs;
+        w.arc_tolerance = crate::dialogs_tool_library::shown_len(app, d.arc_tolerance);
+        w.tool_length_offset = match d.tool_length_offset {
+            None => 0,
+            Some(true) => 1,
+            Some(false) => 2,
+        };
+        w.canned_cycles = d.canned_cycles;
+    }
     if std::mem::take(&mut w.fresh_park) {
         for p in ["park_at_end", "park_machine_coordinates", "park_x", "park_y", "park_z"] {
             if let (Some(v), Some(mut r)) = (crate::cam_field_menu::user_default(ctx, KIND, p), park_field(&mut w, p)) {

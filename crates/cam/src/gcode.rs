@@ -8,8 +8,10 @@
 //! It reads G0, G1, G2 and G3 (arcs by I, J and K or by R, in the planes
 //! G17, G18 and G19, helices along the plane's normal), G20 and G21, G53,
 //! G54 to G59, G90 and G91, G90.1 and G91.1, the canned drilling cycles
-//! G73, G81, G82 and G83 with G98, G99 and G80 (a cycle's pecks are read
-//! as one feed to the bottom, which the controller's pecks stay within),
+//! G73, G81, G82 and G83, tapping (G84, G74) and boring (G85, G89) with
+//! G98, G99 and G80 (a cycle's pecks are read as one feed to the bottom,
+//! which the controller's pecks stay within; a feed out of the hole as
+//! the way back up, which it is in space),
 //! T and M6, F, comments in parentheses and after a semicolon, quoted
 //! texts, line numbers, `%` and checksums. Words without a move (S, the
 //! other M codes, G4, G40, G43, G43.1, G49, G61, G64, G94) are read past:
@@ -488,7 +490,7 @@ impl GcodeReader {
                 10 => self.mode = Mode::Feed,
                 20 => self.mode = Mode::Arc { ccw: false },
                 30 => self.mode = Mode::Arc { ccw: true },
-                730 | 810 | 820 | 830 => {
+                730 | 740 | 810 | 820 | 830 | 840 | 850 | 890 => {
                     self.mode = Mode::Cycle;
                     new_cycle = true;
                 }

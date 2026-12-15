@@ -47,6 +47,7 @@ pub(super) fn back_hole(bottom: f64) -> Toolpath {
     Toolpath {
         moves: vec![rapid([6.0, 0.0, 5.0]), rapid([6.0, 0.0, 1.0]), line([6.0, 0.0, bottom], 100.0), rapid([6.0, 0.0, 5.0])],
         cycles: vec![DrillCycle {
+            dwell: 0.0,
             first: 1,
             count: 3,
             kind: CycleKind::Drill,
@@ -57,6 +58,8 @@ pub(super) fn back_hole(bottom: f64) -> Toolpath {
             peck: 0.0,
             feed: 100.0,
         }],
+        dwells: Vec::new(),
+        links: Vec::new(),
     }
 }
 
@@ -82,6 +85,8 @@ pub(super) fn sub_program() -> TurningProgram {
             rapid([0.0, 5.0, 16.0]),
         ],
         cycles: Vec::new(),
+        dwells: Vec::new(),
+        links: Vec::new(),
     };
     let mut program = TurningProgram::new("Pin back", [50.0, 50.0]);
     program.hand_over = Some(HandOver { grip_z: -5.0, withdraw: 30.0, rpm: 500.0, feed: 1000.0, work_offset: 2, back_z: -20.0 });

@@ -18,6 +18,11 @@ pub enum ToolShape {
     /// A V-bit (engraving, chamfers) with its included angle (degrees) and
     /// the diameter of its flat tip (0 for a sharp point).
     VBit { angle: f64, tip_diameter: f64 },
+    /// A tapered end mill (PureCAD): the tool's diameter across at the tip,
+    /// the corner rounded by `corner_radius` (as much as the radius: a ball
+    /// tip), the sides leaning out by `taper_angle` degrees from the axis up
+    /// the flutes.
+    Tapered { taper_angle: f64, corner_radius: f64 },
 }
 
 impl ToolShape {
@@ -113,6 +118,14 @@ impl Tool {
             && !(corner_radius > 0.0 && corner_radius <= self.radius())
         {
             return Err(format!("Tool {}'s corner radius must be within its radius.", self.number));
+        }
+        if let ToolShape::Tapered { taper_angle, corner_radius } = self.shape {
+            if !(taper_angle.is_finite() && taper_angle > 0.0 && taper_angle <= 60.0) {
+                return Err(format!("Tool {}'s taper angle must be more than 0 and at most 60 degrees.", self.number));
+            }
+            if !(corner_radius.is_finite() && corner_radius >= 0.0 && corner_radius <= self.radius()) {
+                return Err(format!("Tool {}'s corner radius must be within its radius.", self.number));
+            }
         }
         Ok(())
     }

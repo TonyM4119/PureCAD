@@ -167,6 +167,15 @@ enum Profile {
         tip: f64,
         slope: f64,
     },
+    /// A tapered mill (PureCAD): flat to `flat`, a corner of `corner`
+    /// turning to the sides' lean, then the sides rising `slope` mm per mm
+    /// from `shoulder` (its distance from the axis and height).
+    Tapered {
+        flat: f64,
+        corner: f64,
+        shoulder: [f64; 2],
+        slope: f64,
+    },
 }
 
 /// A tool's cutting end as the simulation sweeps it (the module's
@@ -193,6 +202,18 @@ impl Cutter {
             }
             ToolShape::Drill { point_angle } => cone(0.0, point_angle),
             ToolShape::VBit { angle, tip_diameter } => cone(tip_diameter / 2.0, angle),
+            ToolShape::Tapered { taper_angle, corner_radius } => {
+                let t = taper_angle.clamp(0.01, 60.0).to_radians();
+                let corner = corner_radius.clamp(0.0, radius);
+                let flat = radius - corner;
+                let shoulder = [flat + corner * t.cos(), corner * (1.0 - t.sin())];
+                Profile::Tapered { flat, corner, shoulder, slope: 1.0 / t.tan() }
+            }
+        };
+        // A tapered mill sweeps as wide as it is at the top of its flutes.
+        let radius = match profile {
+            Profile::Tapered { shoulder, slope, .. } => shoulder[0] + (tool.flute_length - shoulder[1]).max(0.0) / slope,
+            _ => radius,
         };
         Cutter { radius, profile }
     }
@@ -213,6 +234,16 @@ impl Cutter {
                 }
             }
             Profile::Cone { tip, slope } => (r - tip).max(0.0) * slope,
+            Profile::Tapered { flat, corner, shoulder, slope } => {
+                if r <= flat {
+                    0.0
+                } else if r <= shoulder[0] {
+                    let d = r - flat;
+                    corner - (corner * corner - d * d).max(0.0).sqrt()
+                } else {
+                    shoulder[1] + (r - shoulder[0]) * slope
+                }
+            }
         }
     }
 

@@ -370,7 +370,8 @@ fn heights_set_where_an_operation_starts_and_stops() {
     assert!(s.doc.cam.setups[0].operations[0].heights.bottom.is_none());
     run(&mut s, "cam.operation.edit", json!({"operation": op, "bottom_height": {"from": "stock_top", "offset": 2}}));
     assert_eq!(run(&mut s, "cam.generate", json!({}))["operations"][0]["ok"], false);
-    assert!(s.execute("cam.operation.edit", &json!({"operation": op, "top_height": {"from": "retract"}})).is_err());
+    // Only the feed height can be disabled.
+    assert!(s.execute("cam.operation.edit", &json!({"operation": op, "top_height": {"from": "disabled"}})).is_err());
 }
 
 #[test]
@@ -607,6 +608,37 @@ fn bad_chains_are_refused() {
     assert_eq!(generated["operations"][1]["ok"], false);
 }
 
+/// As Fusion's Chain in Closed mode: one edge picked stands for its whole loop, on the top and
+/// on the bottom alike.
+#[test]
+fn one_edge_of_a_closed_chain_picks_its_whole_loop() {
+    let (mut s, _) = plate();
+    let id = run(&mut s, "cam.setup.new", json!({}))["setup"].clone();
+    for at in [[50.0, 0.0, 10.0], [50.0, 0.0, 0.0]] {
+        let (body, edge) = {
+            let st = s.world_state().unwrap();
+            let g: solidcraft_doc::construct::GeoRef = serde_json::from_value(json!({"type": "edge", "at": at})).unwrap();
+            let (body, edge) = solidcraft_doc::construct::edge_index_in(&st, &g).unwrap();
+            (body.name.clone(), edge)
+        };
+        let reply = run(&mut s, "cam.chain.loop", json!({"body": body, "edge": edge, "setup": id}));
+        let edges = reply["edges"].as_array().unwrap();
+        assert_eq!(edges.len(), 4, "{reply}");
+        assert_eq!(edges[0]["index"], json!(edge));
+        // Every edge of the loop lies at the picked edge's height.
+        assert!(edges.iter().all(|e| (e["mid"][2].as_f64().unwrap() - at[2]).abs() < 1e-6), "{reply}");
+    }
+    // An upright edge is level with nothing: no loop.
+    let (body, edge) = {
+        let st = s.world_state().unwrap();
+        let g: solidcraft_doc::construct::GeoRef = serde_json::from_value(json!({"type": "edge", "at": [0, 0, 5]})).unwrap();
+        let (body, edge) = solidcraft_doc::construct::edge_index_in(&st, &g).unwrap();
+        (body.name.clone(), edge)
+    };
+    assert_eq!(run(&mut s, "cam.chain.loop", json!({"body": body, "edge": edge}))["edges"], json!([]));
+    assert!(s.execute("cam.chain.loop", &json!({"body": "Nope", "edge": 0})).is_err());
+}
+
 #[test]
 fn the_chains_preview_shows_each_loop_the_way_the_tool_runs_it() {
     let (mut s, _) = plate();
@@ -657,7 +689,7 @@ fn the_heights_preview_places_each_height_over_the_stock_without_keeping_anythin
     let edited = run(&mut s, "cam.operation.heights", json!({"operation": op, "depth": 3}));
     assert!(edited["heights"].as_array().unwrap().iter().any(|h| h["name"] == "bottom" && (h["z"].as_f64().unwrap() + 3.0).abs() < 1e-9));
     assert!(s.execute("cam.operation.heights", &json!({})).is_err());
-    assert!(s.execute("cam.operation.heights", &json!({"kind": "spiral"})).is_err());
+    assert!(s.execute("cam.operation.heights", &json!({"kind": "no_such_strategy"})).is_err());
     assert!(s.execute("cam.2d.contour", &json!({"kind": "contour", "sketch": sketch})).is_err(), "kind is the preview's alone");
 }
 
@@ -890,4 +922,303 @@ fn multiple_depths_off_cuts_the_whole_depth_in_one_pass() {
     run(&mut s, "cam.operation.edit", json!({"operation": op, "step_down": 2}));
     let g = run(&mut s, "cam.generate", json!({}));
     assert!(g["operations"][0]["warning"].is_null(), "{}", g["operations"][0]);
+}
+
+/// The points of the operation `name` that `cam.generate` gave, in work millimetres.
+fn points_of(generated: &Value, name: &str) -> Vec<[f64; 3]> {
+    let op = generated["operations"].as_array().unwrap().iter().find(|o| o["name"] == name).unwrap_or_else(|| panic!("no {name}"));
+    assert_eq!(op["ok"], true, "{op}");
+    op["points"].as_array().unwrap().iter().map(|p| serde_json::from_value(p.clone()).unwrap()).collect()
+}
+
+#[test]
+fn bore_circular_and_thread_work_at_each_circle_by_its_own_diameter() {
+    // The plate's 6 mm circles at (80, 15) and (80, 45); the stock's top 1 mm over the plate.
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 1}));
+    run(&mut s, "cam.2d.bore", json!({"sketch": sketch, "depth": 6, "tool_diameter": 3, "pitch": 1}));
+    run(&mut s, "cam.2d.circular", json!({"sketch": sketch, "depth": 4, "tool_diameter": 2, "step_down": 2}));
+    run(&mut s, "cam.2d.thread", json!({"sketch": sketch, "depth": 5, "tool_diameter": 3, "pitch": 1}));
+    let names: Vec<String> = s.doc.cam.setups[0].operations.iter().map(|o| o.name.clone()).collect();
+    assert_eq!(names, ["Bore1", "Circular1", "Thread1"]);
+    let g = run(&mut s, "cam.generate", json!({}));
+    // Every cut below the top stays on or inside each hole's wall less the tool's radius.
+    for (name, reach) in [("Bore1", 1.5), ("Circular1", 2.0), ("Thread1", 1.5)] {
+        let cut: Vec<[f64; 3]> = points_of(&g, name).into_iter().filter(|p| p[2] < -1e-6).collect();
+        assert!(!cut.is_empty(), "{name}");
+        for p in &cut {
+            let d = [(80.0, 15.0), (80.0, 45.0)].iter().map(|c| (p[0] - c.0).hypot(p[1] - c.1)).fold(f64::INFINITY, f64::min);
+            assert!(d <= reach + 1e-6, "{name}: {p:?} is {d} from a hole's center");
+        }
+        // And some reach the wall.
+        assert!(cut.iter().any(|p| [(80.0, 15.0), (80.0, 45.0)].iter().any(|c| ((p[0] - c.0).hypot(p[1] - c.1) - reach).abs() < 1e-6)), "{name}");
+    }
+    // The bore goes 6 mm down, the thread's 5 mm in whole pitches.
+    let deepest = |name: &str| points_of(&g, name).iter().map(|p| p[2]).fold(f64::INFINITY, f64::min);
+    assert!((deepest("Bore1") + 6.0).abs() < 1e-6);
+    assert!((deepest("Thread1") + 5.0).abs() < 1e-6);
+    // A tool that does not fit the hole is refused with the operation's name.
+    let thread = s.doc.cam.setups[0].operations[2].id;
+    run(&mut s, "cam.operation.edit", json!({"operation": thread, "tool_diameter": 5.5}));
+    let g = run(&mut s, "cam.generate", json!({}));
+    let op = g["operations"].as_array().unwrap().iter().find(|o| o["name"] == "Thread1").unwrap();
+    assert_eq!(op["ok"], false);
+    assert!(op["error"].as_str().unwrap().contains("Thread1"), "{op}");
+    // Options a kind does not have are refused.
+    let bore = s.doc.cam.setups[0].operations[0].id;
+    assert!(s.execute("cam.operation.edit", &json!({"operation": bore, "boss": true})).is_err());
+    assert!(s.execute("cam.operation.edit", &json!({"operation": bore, "external": true})).is_err());
+}
+
+#[test]
+fn a_tap_posts_as_its_canned_cycle_and_a_left_hand_tap_turns_the_spindle_backwards() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({"dialect": "linuxcnc", "post_settings": {"canned_cycles": true}}));
+    run(&mut s, "cam.drill", json!({"sketch": sketch, "depth": 8, "cycle": "tap", "pitch": 1, "rpm": 300}));
+    let gcode = run(&mut s, "cam.post", json!({}))["gcode"].as_str().unwrap().to_string();
+    // The feed is the speed times the pitch.
+    assert!(gcode.contains(" G84 ") && gcode.contains(" F300\n"), "{gcode}");
+    let drill = s.doc.cam.setups[0].operations[0].id;
+    run(&mut s, "cam.operation.edit", json!({"operation": drill, "left_hand": true, "cycle": "tap"}));
+    let gcode = run(&mut s, "cam.post", json!({}))["gcode"].as_str().unwrap().to_string();
+    assert!(gcode.contains(" G74 ") && gcode.contains("S300 M4"), "{gcode}");
+    // Canned cycles off: tapping cannot be written as moves, so the post says why.
+    let setup = s.doc.cam.setups[0].id;
+    run(&mut s, "cam.setup.edit", json!({"setup": setup, "post_settings": {"canned_cycles": false}}));
+    let e = s.execute("cam.post", &json!({})).unwrap_err().to_string();
+    assert!(e.contains("canned cycles"), "{e}");
+    // A spot drill's dwell, written out on grbl, which has no cycles.
+    run(&mut s, "cam.operation.edit", json!({"operation": drill, "cycle": "dwell", "dwell": 0.5}));
+    let gcode = run(&mut s, "cam.post", json!({"dialect": "grbl"}))["gcode"].as_str().unwrap().to_string();
+    assert!(gcode.contains("\nG4 P0.5\n"), "{gcode}");
+    // Chip breaking: G73 where the controller has it.
+    run(&mut s, "cam.operation.edit", json!({"operation": drill, "cycle": "chip_break", "step_down": 2}));
+    run(&mut s, "cam.setup.edit", json!({"setup": setup, "post_settings": {"canned_cycles": true}}));
+    let gcode = run(&mut s, "cam.post", json!({}))["gcode"].as_str().unwrap().to_string();
+    assert!(gcode.contains(" G73 ") && gcode.contains(" Q2 "), "{gcode}");
+}
+
+#[test]
+fn slot_trace_engrave_and_chamfer_cut_a_sketchs_outlines() {
+    let (mut s, sketch) = plate();
+    // A second sketch on the top: a slot from (10, 50) to (40, 50), 8 mm wide.
+    let slots = run(&mut s, "sketch.create", json!({"plane": "XY", "offset": 10, "name": "Slots"}))["sketch"].as_u64().unwrap();
+    run(&mut s, "sketch.slot.center_to_center", json!({"p0": [10, 50], "p1": [40, 50], "width": 8}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 0}));
+    run(&mut s, "cam.2d.slot", json!({"sketch": slots, "depth": 3, "tool_diameter": 8}));
+    let profile = rect_profile(&s, sketch);
+    run(&mut s, "cam.2d.trace", json!({"sketch": sketch, "profiles": [profile], "depth": 1, "tool_diameter": 2, "side": "left"}));
+    run(&mut s, "cam.2d.engrave", json!({"sketch": sketch, "profiles": [profile]}));
+    run(&mut s, "cam.2d.chamfer", json!({"sketch": sketch, "profiles": [profile], "side": "inside", "width": 1, "tip_offset": 0.5}));
+    let ops = &s.doc.cam.setups[0].operations;
+    assert_eq!(ops.iter().map(|o| o.name.as_str()).collect::<Vec<_>>(), ["Slot1", "Trace1", "Engrave1", "2D Chamfer1"]);
+    // Engraving and chamfers take a 90 degree V-bit.
+    assert_eq!(ops[2].tool.shape, solidcraft_doc::cam::CamToolShape::VBit);
+    assert_eq!(ops[3].tool.shape, solidcraft_doc::cam::CamToolShape::VBit);
+    let g = run(&mut s, "cam.generate", json!({}));
+    // The slot: down its middle, y 50, from x 10 to 40.
+    let cut: Vec<[f64; 3]> = points_of(&g, "Slot1").into_iter().filter(|p| p[2] < -1e-6).collect();
+    assert!(cut.iter().all(|p| (p[1] - 50.0).abs() < 1e-6 && p[0] > 10.0 - 1e-6 && p[0] < 40.0 + 1e-6), "{cut:?}");
+    assert!(cut.iter().any(|p| (p[2] + 3.0).abs() < 1e-6));
+    // The trace on the left of the rectangle as the sketch runs it, a tool radius away; the
+    // engraving on it, 0.5 mm deep.
+    let floor = |name: &str, z: f64| -> Vec<[f64; 3]> { points_of(&g, name).into_iter().filter(|p| (p[2] - z).abs() < 1e-6).collect() };
+    let traced = floor("Trace1", -1.0);
+    assert!(!traced.is_empty());
+    let off = |p: &[f64; 3]| {
+        let dx = (20.0 - p[0]).max(p[0] - 60.0).max(0.0);
+        let dy = (20.0 - p[1]).max(p[1] - 40.0).max(0.0);
+        let inside = dx == 0.0 && dy == 0.0;
+        if inside { -(p[0] - 20.0).min(60.0 - p[0]).min(p[1] - 20.0).min(40.0 - p[1]) } else { dx.hypot(dy) }
+    };
+    assert!(traced.iter().all(|p| (off(p).abs() - 1.0).abs() < 1e-6), "{traced:?}");
+    assert!(floor("Engrave1", -0.5).iter().all(|p| off(p).abs() < 1e-6));
+    // The chamfer: a 90 degree point 1.5 mm down, 0.5 mm inside the edge.
+    let chamfer = floor("2D Chamfer1", -1.5);
+    assert!(!chamfer.is_empty());
+    assert!(chamfer.iter().all(|p| (off(p) + 0.5).abs() < 1e-6), "{chamfer:?}");
+}
+
+#[test]
+fn a_setup_sheet_lists_the_stock_tools_and_operations() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({"name": "Plate <top>", "stock_side": 0, "stock_top": 1}));
+    let profile = rect_profile(&s, sketch);
+    run(&mut s, "cam.2d.pocket", json!({"sketch": sketch, "profiles": [profile], "depth": 4}));
+    run(&mut s, "cam.drill", json!({"sketch": sketch, "depth": 10}));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sheet.html");
+    let sheet = run(&mut s, "cam.setup_sheet", json!({"path": path.to_string_lossy()}));
+    assert_eq!((sheet["tools"].as_u64(), sheet["operations"].as_u64()), (Some(2), Some(2)));
+    assert!(sheet["seconds"].as_f64().unwrap() > 0.0);
+    let html = sheet["html"].as_str().unwrap();
+    // The name is escaped; the stock is the plate's 100 x 60 and 11 mm.
+    assert!(html.contains("<h1>Plate &lt;top&gt;</h1>"), "{html}");
+    assert!(html.contains("<td>100 mm</td><td>60 mm</td><td>11 mm</td>"), "{html}");
+    assert!(html.contains("2D Pocket1") && html.contains("Drill1"));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), html);
+}
+
+#[test]
+fn hole_selection_finds_the_models_holes_and_drills_every_one_of_a_size() {
+    let (mut s, _) = plate();
+    // Two 4 mm holes 5 mm deep and one 8 mm hole through the 10 mm plate.
+    run(&mut s, "solid.hole", json!({"position": [60, 10, 10], "diameter": 4, "depth": 5}));
+    run(&mut s, "solid.hole", json!({"position": [60, 50, 10], "diameter": 4, "depth": 5}));
+    run(&mut s, "solid.hole", json!({"position": [10, 30, 10], "diameter": 8, "depth": 10}));
+    run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 0}));
+    let found = run(&mut s, "cam.holes", json!({}));
+    let groups = found["groups"].as_array().unwrap();
+    assert_eq!(groups.len(), 2, "{found}");
+    assert!((groups[0]["diameter"].as_f64().unwrap() - 4.0).abs() < 1e-6 && groups[0]["count"] == 2, "{found}");
+    assert!((groups[0]["deepest"].as_f64().unwrap() - 5.0).abs() < 1e-3, "{found}");
+    assert!((groups[1]["diameter"].as_f64().unwrap() - 8.0).abs() < 1e-6 && groups[1]["count"] == 1, "{found}");
+    let through: Vec<bool> = found["holes"].as_array().unwrap().iter().map(|h| h["through"].as_bool().unwrap()).collect();
+    assert_eq!(through.iter().filter(|t| **t).count(), 1, "{found}");
+    // Drill every 4 mm hole: as deep as they go, at their centres.
+    run(&mut s, "cam.drill", json!({"hole_diameter": 4, "tool_diameter": 4}));
+    let op = &s.doc.cam.setups[0].operations[0];
+    assert!(
+        matches!(op.kind, solidcraft_doc::cam::CamOperationKind::Drill { hole_diameter: Some(d), depth, .. } if (d - 4.0).abs() < 1e-9 && (depth - 5.0).abs() < 1e-3)
+    );
+    let g = run(&mut s, "cam.generate", json!({}));
+    let bottoms: Vec<[f64; 3]> = points_of(&g, "Drill1").into_iter().filter(|p| p[2] < -4.9).collect();
+    assert!(bottoms.iter().any(|p| (p[0] - 60.0).abs() < 1e-6 && (p[1] - 10.0).abs() < 1e-6), "{bottoms:?}");
+    assert!(bottoms.iter().any(|p| (p[0] - 60.0).abs() < 1e-6 && (p[1] - 50.0).abs() < 1e-6), "{bottoms:?}");
+    assert!(bottoms.iter().all(|p| (p[0] - 60.0).abs() < 1e-6));
+    // A through hole: past its bottom by the drill's point.
+    run(&mut s, "cam.drill", json!({"hole_diameter": 8, "tool_diameter": 8}));
+    let op = &s.doc.cam.setups[0].operations[1];
+    assert!(matches!(op.kind, solidcraft_doc::cam::CamOperationKind::Drill { depth, .. } if (depth - 12.4).abs() < 1e-3), "{:?}", op.kind);
+    // No hole of that size: refused.
+    assert!(s.execute("cam.drill", &json!({"hole_diameter": 5})).is_err());
+}
+
+#[test]
+fn hole_recognition_makes_a_drill_for_each_size_of_hole() {
+    let (mut s, _) = plate();
+    run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 0}));
+    // No holes yet: refused, nothing made.
+    assert!(s.execute("cam.drill.recognize", &json!({})).is_err());
+    assert!(s.doc.cam.setups[0].operations.is_empty());
+    run(&mut s, "solid.hole", json!({"position": [60, 10, 10], "diameter": 4, "depth": 5}));
+    run(&mut s, "solid.hole", json!({"position": [60, 50, 10], "diameter": 4, "depth": 5}));
+    run(&mut s, "solid.hole", json!({"position": [10, 30, 10], "diameter": 8, "depth": 10}));
+    let made = run(&mut s, "cam.drill.recognize", json!({}));
+    let ops = made["operations"].as_array().unwrap();
+    assert_eq!(ops.len(), 2, "{made}");
+    assert_eq!(ops[0]["count"], 2, "{made}");
+    let kinds: Vec<_> = s.doc.cam.setups[0].operations.iter().map(|o| (o.tool.diameter, o.kind.clone())).collect();
+    assert!(
+        matches!(kinds[0], (d, solidcraft_doc::cam::CamOperationKind::Drill { hole_diameter: Some(h), .. }) if (d - 4.0).abs() < 1e-9 && (h - 4.0).abs() < 1e-9)
+    );
+    assert!(
+        matches!(kinds[1], (d, solidcraft_doc::cam::CamOperationKind::Drill { hole_diameter: Some(h), .. }) if (d - 8.0).abs() < 1e-9 && (h - 8.0).abs() < 1e-9)
+    );
+    assert!(run(&mut s, "cam.generate", json!({}))["operations"].as_array().unwrap().iter().all(|o| o["ok"] == true));
+}
+
+#[test]
+fn a_pattern_posts_its_operations_again_at_each_copy() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 1, "dialect": "grbl"}));
+    let drill = run(&mut s, "cam.drill", json!({"sketch": sketch, "depth": 3}))["operation"].as_u64().unwrap();
+    let made = run(&mut s, "cam.pattern.new", json!({"operations": [drill], "count": 3, "spacing": 5}));
+    assert_eq!(made["copies"], 3, "{made}");
+    assert_eq!(s.doc.cam.setups[0].patterns[0].name, "Pattern1");
+    let gcode = run(&mut s, "cam.post", json!({}))["gcode"].as_str().unwrap().to_string();
+    for x in ["X80", "X85", "X90"] {
+        assert!(gcode.contains(x), "no {x} in\n{gcode}");
+    }
+    // An operation of another setup, or one in a pattern already: refused.
+    assert!(s.execute("cam.pattern.new", &json!({"operations": [drill], "count": 2, "spacing": 5})).is_err());
+    assert!(s.execute("cam.pattern.new", &json!({"operations": [987_654], "count": 2, "spacing": 5})).is_err());
+    assert!(s.execute("cam.pattern.new", &json!({"operations": [drill], "count": 2, "spacing": 5, "kind": "ring"})).is_err());
+    run(&mut s, "cam.pattern.delete", json!({"index": 0}));
+    let gcode = run(&mut s, "cam.post", json!({}))["gcode"].as_str().unwrap().to_string();
+    assert!(!gcode.contains("X85"));
+    assert!(s.execute("cam.pattern.delete", &json!({"index": 0})).is_err());
+}
+
+#[test]
+fn manual_nc_is_written_before_its_operation_and_refused_where_the_control_would_not_run_it() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 1, "dialect": "linuxcnc"}));
+    run(&mut s, "cam.2d.face", json!({"tool_diameter": 12}));
+    let drill = run(&mut s, "cam.drill", json!({"sketch": sketch, "depth": 3}))["operation"].as_u64().unwrap();
+    run(&mut s, "cam.manual_nc", json!({"code": "M0\n\n(TURN THE PART OVER)", "before": drill, "name": "Flip"}));
+    let block = &s.doc.cam.setups[0].manual[0];
+    assert_eq!((block.name.as_str(), block.before, block.lines.len()), ("Flip", Some(drill), 2));
+    let gcode = run(&mut s, "cam.post", json!({}))["gcode"].as_str().unwrap().to_string();
+    let begin = gcode.find("MANUAL CODE BEGIN").unwrap_or_else(|| panic!("no manual block in\n{gcode}"));
+    let stop = gcode[begin..].find("M0").map(|k| k + begin).unwrap();
+    let drilled = gcode.find("Drill1").unwrap();
+    assert!(gcode.find("Face1").unwrap() < begin && stop < drilled, "{gcode}");
+    // The program's end, or no code: refused.
+    assert!(s.execute("cam.manual_nc", &json!({"code": "M30"})).is_err());
+    assert!(s.execute("cam.manual_nc", &json!({"code": "  \n "})).is_err());
+    // At the end when it names no operation.
+    run(&mut s, "cam.manual_nc", json!({"code": "M5"}));
+    assert_eq!(s.doc.cam.setups[0].manual[1].name, "Manual NC2");
+    run(&mut s, "cam.manual_nc.delete", json!({"index": 0}));
+    let gcode = run(&mut s, "cam.post", json!({}))["gcode"].as_str().unwrap().to_string();
+    assert!(gcode.find("MANUAL CODE BEGIN").unwrap() > gcode.find("Drill1").unwrap());
+}
+
+#[test]
+fn sort_by_tool_saves_a_tool_change_without_moving_past_what_an_operation_needs() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 1, "dialect": "grbl"}));
+    let profile = rect_profile(&s, sketch);
+    let a = run(&mut s, "cam.2d.contour", json!({"sketch": sketch, "profiles": [profile], "side": "inside", "depth": 2, "tool_diameter": 3}))
+        ["operation"]
+        .as_u64()
+        .unwrap();
+    let b = run(&mut s, "cam.drill", json!({"sketch": sketch, "depth": 3}))["operation"].as_u64().unwrap();
+    let c =
+        run(&mut s, "cam.2d.pocket", json!({"sketch": sketch, "profiles": [profile], "depth": 2, "tool_diameter": 3}))["operation"].as_u64().unwrap();
+    let ops = &s.doc.cam.setups[0].operations;
+    assert_eq!(ops[0].tool.number, ops[2].tool.number);
+    // A stop before the pocket keeps it where it is.
+    run(&mut s, "cam.manual_nc", json!({"code": "M0", "before": c}));
+    let kept = run(&mut s, "cam.sort_by_tool", json!({}));
+    assert_eq!(kept["order"], json!([a, b, c]), "{kept}");
+    run(&mut s, "cam.manual_nc.delete", json!({"index": 0}));
+    // The pocket and the contour share a tool and the drill cuts elsewhere: the pocket moves up.
+    let sorted = run(&mut s, "cam.sort_by_tool", json!({}));
+    assert_eq!(sorted["order"], json!([a, c, b]), "{sorted}");
+    assert!(sorted["tool_changes"].as_u64() < sorted["tool_changes_before"].as_u64(), "{sorted}");
+    assert_eq!(s.doc.cam.setups[0].operations.iter().map(|o| o.id).collect::<Vec<_>>(), [a, c, b]);
+}
+
+#[test]
+fn a_tool_keeps_its_presets_and_its_holder_is_checked() {
+    let (mut s, sketch) = plate();
+    run(&mut s, "cam.setup.new", json!({"stock_side": 0, "stock_top": 0}));
+    let tool = json!({"number": 30, "diameter": 6, "flute_length": 3, "spindle_rpm": 12000, "feed": 1000, "plunge_feed": 300,
+        "length_below_holder": 3, "holder": {"name": "ER20", "diameter": 32, "length": 40},
+        "presets": [{"name": "Aluminium", "spindle_rpm": 18000, "feed": 2400, "plunge_feed": 600, "coolant": "mist"}]});
+    run(&mut s, "cam.tool.put", json!({"tool": tool}));
+    let kept = s.doc.cam.tool(30).unwrap();
+    assert_eq!(kept.extra.presets.len(), 1);
+    assert_eq!(kept.extra.presets[0].feed, 2400.0);
+    assert_eq!(kept.extra.holder.as_ref().map(|h| h.diameter), Some(32.0));
+    // A preset without a name or with a feed of zero is refused.
+    let mut bad = tool.clone();
+    bad["number"] = json!(31);
+    bad["presets"][0]["feed"] = json!(0);
+    assert!(s.execute("cam.tool.put", &json!({"tool": bad})).is_err());
+    let mut bad = tool.clone();
+    bad["number"] = json!(32);
+    bad["holder"]["diameter"] = json!(-1);
+    assert!(s.execute("cam.tool.put", &json!({"tool": bad})).is_err());
+    // 4 mm deep with the tool (3 mm of flutes) 3 mm out of a holder wider than it: the holder
+    // would run into the stock.
+    let profile = rect_profile(&s, sketch);
+    run(&mut s, "cam.2d.contour", json!({"sketch": sketch, "profiles": [profile], "depth": 4, "library_tool": 30, "step_down": 1}));
+    let g = run(&mut s, "cam.generate", json!({}));
+    // A cut deeper than the tool sticks out is refused, naming the holder.
+    let error = g["operations"][0]["error"].as_str().unwrap_or_default();
+    assert!(error.contains("holder"), "{g}");
 }

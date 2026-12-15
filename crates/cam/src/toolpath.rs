@@ -43,6 +43,14 @@ pub struct Toolpath {
     /// the simulation and the controllers without cycles).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cycles: Vec<DrillCycle>,
+    /// Pauses after some of the moves (the bottom of a hole), in the order
+    /// of the moves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dwells: Vec<Dwell>,
+    /// The moves (by index) that link the cuts at a feed: leads, transitions and the ways
+    /// between passes, drawn apart from the cutting moves (Fusion draws them green).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<usize>,
 }
 
 /// Which canned drilling cycle.
@@ -55,6 +63,18 @@ pub enum CycleKind {
     Peck,
     /// Pecks, backing off a little after each to break the chip (G73).
     ChipBreak,
+    /// In one go with a dwell at the bottom (G82): spot drilling,
+    /// counterbores, countersinks.
+    Dwell,
+    /// Right-hand tapping (G84): down at the thread's feed, the spindle
+    /// reversed at the bottom, out at the same feed.
+    Tap,
+    /// Left-hand tapping (G74), the spindle running counter-clockwise.
+    TapLeft,
+    /// Boring or reaming, fed in and fed out (G85).
+    Bore,
+    /// Boring fed in, a dwell at the bottom, fed out (G89).
+    BoreDwell,
 }
 
 impl CycleKind {
@@ -64,7 +84,28 @@ impl CycleKind {
             CycleKind::Drill => "G81",
             CycleKind::Peck => "G83",
             CycleKind::ChipBreak => "G73",
+            CycleKind::Dwell => "G82",
+            CycleKind::Tap => "G84",
+            CycleKind::TapLeft => "G74",
+            CycleKind::Bore => "G85",
+            CycleKind::BoreDwell => "G89",
         }
+    }
+
+    /// Whether the cycle pecks (a Q word).
+    pub fn pecks(&self) -> bool {
+        matches!(self, CycleKind::Peck | CycleKind::ChipBreak)
+    }
+
+    /// Whether the cycle dwells at the bottom (a P word).
+    pub fn dwells(&self) -> bool {
+        matches!(self, CycleKind::Dwell | CycleKind::BoreDwell)
+    }
+
+    /// Whether the cycle only runs as the controller's cycle: tapping
+    /// reverses the spindle at the bottom, which the moves cannot say.
+    pub fn cycle_only(&self) -> bool {
+        matches!(self, CycleKind::Tap | CycleKind::TapLeft)
     }
 }
 
@@ -85,6 +126,18 @@ pub struct DrillCycle {
     #[serde(default)]
     pub peck: f64,
     pub feed: f64,
+    /// The dwell at the bottom of each hole (seconds), for the cycles that
+    /// dwell ([`CycleKind::dwells`]).
+    #[serde(default)]
+    pub dwell: f64,
+}
+
+/// A pause of the tool where it is, after a move.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Dwell {
+    /// The index of the move it follows.
+    pub after: usize,
+    pub seconds: f64,
 }
 
 impl Toolpath {
@@ -141,7 +194,7 @@ impl Toolpath {
             }
             at = Some(m.to());
         }
-        total
+        total + self.dwells.iter().map(|d| d.seconds.max(0.0)).sum::<f64>() / 60.0
     }
 }
 
@@ -231,6 +284,7 @@ pub fn move_points(from: P3, m: &Move, tolerance: f64) -> Vec<P3> {
 pub struct PathBuilder {
     moves: Vec<Move>,
     at: Option<P3>,
+    links: Vec<usize>,
 }
 
 impl PathBuilder {
@@ -241,7 +295,16 @@ impl PathBuilder {
     /// A builder whose tool is already at `at` (the moves before are
     /// someone else's).
     pub(crate) fn starting_at(at: P3) -> Self {
-        PathBuilder { moves: Vec::new(), at: Some(at) }
+        PathBuilder { moves: Vec::new(), at: Some(at), links: Vec::new() }
+    }
+
+    /// How many moves so far.
+    pub fn len(&self) -> usize {
+        self.moves.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.moves.is_empty()
     }
 
     /// Where the tool is after the last move.
@@ -303,7 +366,17 @@ impl PathBuilder {
     }
 
     pub fn finish(self) -> Toolpath {
-        Toolpath { moves: self.moves, cycles: Vec::new() }
+        Toolpath { moves: self.moves, cycles: Vec::new(), dwells: Vec::new(), links: self.links }
+    }
+
+    /// Where a link begins: pass it to [`PathBuilder::end_link`] after the link's moves.
+    pub fn begin_link(&self) -> usize {
+        self.moves.len()
+    }
+
+    /// Marks the moves made since `from` as a link.
+    pub fn end_link(&mut self, from: usize) {
+        self.links.extend(from..self.moves.len());
     }
 }
 

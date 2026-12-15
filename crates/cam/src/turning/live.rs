@@ -343,7 +343,7 @@ impl LiveOp {
             LiveSide::Plane { c, b } => LiveSide::Plane { c: flip(c), b },
             other => other,
         };
-        LiveOp { side, path: Toolpath { moves, cycles }, ..self.clone() }
+        LiveOp { side, path: Toolpath { moves, cycles, dwells: Vec::new(), links: Vec::new() }, ..self.clone() }
     }
 
     /// Points along its moves (each move's end, arcs within `tolerance`),
@@ -1091,6 +1091,7 @@ pub fn simulate_live(part: &TurnPart, program: &TurningProgram, z_min: f64, step
                 spindle: op.direction,
                 coolant: op.coolant,
                 toolpath: live.path.clone(),
+                copy: None,
             });
         }
         let mut simulation = simulate(&milling, initial.clone(), None, |_, _| {});

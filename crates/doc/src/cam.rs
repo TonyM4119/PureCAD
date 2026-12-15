@@ -24,11 +24,15 @@ pub struct CamPlan {
     /// operation keeps its own copy, so changing the library changes no toolpath.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tools: Vec<CamTool>,
+    /// The design's lathe tools, by turret station (PureCAD, CAM phase 3): what a turning
+    /// operation's tool is picked from.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lathe_tools: Vec<crate::cam_turning::LatheTool>,
 }
 
 impl CamPlan {
     pub fn is_empty(&self) -> bool {
-        self.setups.is_empty() && self.tools.is_empty()
+        self.setups.is_empty() && self.tools.is_empty() && self.lathe_tools.is_empty()
     }
 
     pub fn tool(&self, number: u32) -> Option<&CamTool> {
@@ -56,7 +60,10 @@ impl CamPlan {
 
     /// Every id the plan holds: its setups' and their operations'.
     pub fn ids(&self) -> impl Iterator<Item = u64> + '_ {
-        self.setups.iter().flat_map(|s| std::iter::once(s.id).chain(s.operations.iter().map(|o| o.id)))
+        self.setups.iter().flat_map(|s| {
+            let turning = s.turning.iter().flat_map(|t| t.operations.iter().map(|o| o.id));
+            std::iter::once(s.id).chain(s.operations.iter().map(|o| o.id)).chain(turning)
+        })
     }
 }
 
@@ -619,6 +626,39 @@ pub struct CamSetup {
     pub retract: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub operations: Vec<CamOperation>,
+    /// Operations cut again at other places (toolpath patterns).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub patterns: Vec<CamPattern>,
+    /// G-code written as it is between operations (manual NC).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub manual: Vec<CamManualNc>,
+    /// Fusion's Operation Type Turning (PureCAD, CAM phase 3): the lathe's setup and its turning
+    /// operations; none for a milling setup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turning: Option<crate::cam_turning::TurningSetup>,
+    /// Fusion's Operation Type Cutting: a sheet cut by a laser, plasma or waterjet cutter
+    /// (`crate::cam_cutting`); none: milling.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cutting: Option<crate::cam_cutting::CamCuttingSetup>,
+}
+
+/// A toolpath pattern: its operations (by id, cut in the setup's order) again at each copy.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CamPattern {
+    pub name: String,
+    pub operations: Vec<u64>,
+    #[serde(flatten)]
+    pub pattern: solidcraft_cam::pattern::Pattern,
+}
+
+/// Manual NC: lines written into the program as they are, before an operation (by id) or, with
+/// none, at the program's end.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CamManualNc {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<u64>,
+    pub lines: Vec<String>,
 }
 
 fn default_fixture_clearance() -> f64 {
@@ -655,6 +695,10 @@ impl CamSetup {
             clearance: default_clearance(),
             retract: default_retract(),
             operations: Vec::new(),
+            patterns: Vec::new(),
+            manual: Vec::new(),
+            turning: None,
+            cutting: None,
         }
     }
 }
@@ -703,7 +747,8 @@ pub struct CamToolExtra {
     /// A bull nose's corner radius.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub corner_radius: Option<f64>,
-    /// A drill's point angle or a V-bit's included angle.
+    /// A drill's point angle or a V-bit's included angle; a tapered mill's taper angle, per side
+    /// (PureCAD).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tip_angle: Option<f64>,
     /// A V-bit's flat tip.
@@ -744,6 +789,59 @@ pub struct CamToolExtra {
     pub length_offset: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diameter_offset: Option<u32>,
+    /// Fusion's presets: named feeds and speeds (one material or job each) an operation can pick.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub presets: Vec<CamToolPreset>,
+    /// The holder the tool sits in, `length_below_holder` above the tip: checked for running into
+    /// the stock and the fixtures.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holder: Option<CamHolder>,
+    /// A laser, plasma or waterjet cutter's data (`crate::cam_cutting`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cutting: Option<crate::cam_cutting::CamCutting>,
+}
+
+/// A tool preset: its feeds and speeds under a name (Fusion's Preset).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CamToolPreset {
+    pub name: String,
+    pub spindle_rpm: f64,
+    /// Cutting feed (mm/min).
+    pub feed: f64,
+    /// Plunge feed (mm/min).
+    pub plunge_feed: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ramp_feed: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead_in_feed: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead_out_feed: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition_feed: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stepover: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stepdown: Option<f64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub coolant: String,
+}
+
+/// A tool holder, as a cylinder over the tool (mm).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CamHolder {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    pub diameter: f64,
+    pub length: f64,
+}
+
+impl CamTool {
+    /// How far the tool sticks out of its holder (mm): its length below the holder, else its
+    /// shoulder or flute length and a little more.
+    pub fn stick_out(&self) -> f64 {
+        let e = &self.extra;
+        e.length_below_holder.unwrap_or_else(|| e.shoulder_length.unwrap_or(self.flute_length) + self.diameter.max(3.0))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -756,11 +854,32 @@ pub enum CamToolShape {
     /// A V-bit or chamfer mill.
     VBit,
     Drill,
+    /// A tapered end mill (PureCAD): `diameter` at the tip, its corner rounded by the corner radius
+    /// (as much as the radius: a ball tip), its sides leaning out by the tip angle (per side).
+    TaperedMill,
+    /// Cutting tools (Fabrication): their data in [`CamToolExtra::cutting`].
+    Laser,
+    Plasma,
+    Waterjet,
 }
 
 impl CamToolShape {
-    pub const ALL: &[CamToolShape] =
-        &[CamToolShape::FlatEndMill, CamToolShape::BallEndMill, CamToolShape::BullNose, CamToolShape::VBit, CamToolShape::Drill];
+    pub const ALL: &[CamToolShape] = &[
+        CamToolShape::FlatEndMill,
+        CamToolShape::BallEndMill,
+        CamToolShape::BullNose,
+        CamToolShape::VBit,
+        CamToolShape::Drill,
+        CamToolShape::TaperedMill,
+        CamToolShape::Laser,
+        CamToolShape::Plasma,
+        CamToolShape::Waterjet,
+    ];
+
+    /// A laser, plasma or waterjet cutter rather than a milling tool.
+    pub fn cuts_sheet(self) -> bool {
+        matches!(self, CamToolShape::Laser | CamToolShape::Plasma | CamToolShape::Waterjet)
+    }
 
     pub fn id(self) -> &'static str {
         match self {
@@ -769,6 +888,10 @@ impl CamToolShape {
             CamToolShape::BullNose => "bull_nose",
             CamToolShape::VBit => "v_bit",
             CamToolShape::Drill => "drill",
+            CamToolShape::TaperedMill => "tapered_mill",
+            CamToolShape::Laser => "laser",
+            CamToolShape::Plasma => "plasma",
+            CamToolShape::Waterjet => "waterjet",
         }
     }
 
@@ -784,6 +907,10 @@ impl CamToolShape {
             CamToolShape::BullNose => "Bull nose end mill",
             CamToolShape::VBit => "Chamfer / V-bit",
             CamToolShape::Drill => "Drill",
+            CamToolShape::TaperedMill => "Tapered mill",
+            CamToolShape::Laser => "Laser cutter",
+            CamToolShape::Plasma => "Plasma cutter",
+            CamToolShape::Waterjet => "Waterjet cutter",
         }
     }
 }
@@ -831,7 +958,14 @@ impl CamTool {
             CamToolShape::BullNose => "bull nose end mill",
             CamToolShape::VBit => "V-bit",
             CamToolShape::Drill => "drill",
+            CamToolShape::TaperedMill => "tapered mill",
+            CamToolShape::Laser => "laser",
+            CamToolShape::Plasma => "plasma",
+            CamToolShape::Waterjet => "waterjet",
         };
+        if self.shape.cuts_sheet() {
+            return format!("{} mm kerf {what}", trim(self.diameter));
+        }
         format!("Ø{} mm {what}", trim(self.diameter))
     }
 
@@ -875,6 +1009,12 @@ impl CamTool {
                 ToolShape::VBit { angle: self.extra.tip_angle.unwrap_or(90.0), tip_diameter: self.extra.tip_diameter.unwrap_or(0.0) }
             }
             CamToolShape::Drill => ToolShape::Drill { point_angle: self.extra.tip_angle.unwrap_or(118.0) },
+            CamToolShape::TaperedMill => ToolShape::Tapered {
+                taper_angle: self.extra.tip_angle.unwrap_or(3.0),
+                corner_radius: self.extra.corner_radius.unwrap_or(0.0).min(self.diameter / 2.0),
+            },
+            // A cutter never runs a milling operation: drawn as a flat end the kerf wide.
+            CamToolShape::Laser | CamToolShape::Plasma | CamToolShape::Waterjet => ToolShape::FlatEndMill,
         };
         solidcraft_cam::Tool {
             number: self.number,
@@ -1043,6 +1183,9 @@ pub enum CamOperationKind {
         /// Width of a pass (mm); none: the CAM crate's default for the tool.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stepover: Option<f64>,
+        /// Fusion's Stock Contours: where the material to face is; none: the whole stock.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stock_contours: Option<CamProfiles>,
     },
     /// Cut round outlines, outside or inside them or on them.
     Contour {
@@ -1075,7 +1218,237 @@ pub enum CamOperationKind {
         depth: f64,
         #[serde(default)]
         peck: bool,
+        /// What the tool does in each hole; drilling when left out.
+        #[serde(default, skip_serializing_if = "CamHoleCycle::is_drill")]
+        cycle: CamHoleCycle,
+        /// Hole selection: every hole of this diameter (mm) in the setup's model, found from its
+        /// cylindrical faces each time, rather than a sketch's circles.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hole_diameter: Option<f64>,
     },
+    /// Bore holes larger than the tool down a helix (PureCAD's CAM roadmap, phase 1).
+    Bore {
+        /// The sketch whose circles are bored, each at its own diameter.
+        sketch: u64,
+        depth: f64,
+        /// How far the helix goes down in a turn (mm); none: a quarter of the tool's diameter.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pitch: Option<f64>,
+    },
+    /// Circular pockets, or bosses, cut by whole circles level by level.
+    Circular {
+        sketch: u64,
+        depth: f64,
+        /// The circles are bosses that stay, not pockets.
+        #[serde(default, skip_serializing_if = "is_false")]
+        boss: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stepover: Option<f64>,
+    },
+    /// Mill threads at a sketch's circles: inside holes, or on studs when `external`.
+    Thread {
+        sketch: u64,
+        /// The thread's length down from the top (mm).
+        depth: f64,
+        pitch: f64,
+        #[serde(default, skip_serializing_if = "is_false")]
+        external: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        left_hand: bool,
+    },
+    /// Cut slots down their middle: their outlines (two sides and two round ends) or center lines.
+    Slot { geometry: CamProfiles, depth: f64 },
+    /// Run the tool along outlines, on them or beside them; with a V-bit, engraving.
+    Trace {
+        geometry: CamProfiles,
+        depth: f64,
+        #[serde(default, skip_serializing_if = "TraceSide::is_center")]
+        side: TraceSide,
+    },
+    /// Chamfer the top edges of outlines with a V-bit or chamfer mill.
+    Chamfer {
+        geometry: CamProfiles,
+        #[serde(default)]
+        side: ContourSide,
+        /// The chamfer's width across the top (mm).
+        width: f64,
+        /// How far the tip goes below the chamfer (mm).
+        #[serde(default)]
+        tip_offset: f64,
+    },
+    /// A 3D toolpath over the bodies' surfaces (PureCAD). Cut against the bodies' mesh within the
+    /// operation's tolerance, as Fusion's 3D operations are: the one place CAM decides with a mesh
+    /// (`xtask/src/mesh_decisions.rs`, `crates/engine/src/cmd/cam_surface.rs`).
+    Surface3d {
+        method: Surface3dMethod,
+        /// The distance between passes (mm); none: the method's default for the tool.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stepover: Option<f64>,
+        /// Parallel and Steep and Shallow: the passes' direction (degrees from work X).
+        #[serde(default, skip_serializing_if = "is_zero")]
+        angle: f64,
+        /// Parallel: cut only where the surface is at most this steep; 3D Contour: only where it
+        /// is at least this steep; Steep and Shallow: where waterlines give way to passes (degrees
+        /// from the horizontal).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        slope: Option<f64>,
+        /// Radial and Spiral: the center in work X and Y; none: the middle of the bodies.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        center: Option<[f64; 2]>,
+        /// How far under the stock's top; none: down to the bodies' bottom.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        depth: Option<f64>,
+        /// The rest of the 3D operations' settings (PureCAD's CAM phase 2: scallop, pencil, rest
+        /// machining, boundaries, more of steep and shallow, radial and spiral).
+        #[serde(default, skip_serializing_if = "crate::cam_3d::Surface3dOptions::is_default")]
+        options: crate::cam_3d::Surface3dOptions,
+    },
+    /// Fabrication's 2D Profile: closed outlines cut through by a laser, plasma or waterjet cutter
+    /// (the operation's tool), outer outlines outside and holes inside (`crate::cam_cutting`).
+    ProfileCut {
+        geometry: CamProfiles,
+        /// Where the kerf is compensated: in the program, in the control (G41), both, or off.
+        #[serde(default)]
+        compensation: solidcraft_cam::cutting::Compensation,
+        lead_in: solidcraft_cam::cutting::CutLead,
+        lead_out: solidcraft_cam::cutting::CutLead,
+        /// The least distance from a pierce to its outline (mm).
+        #[serde(default, skip_serializing_if = "is_zero")]
+        pierce_clearance: f64,
+        /// Holes cut slower.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        small_holes: Option<solidcraft_cam::cutting::SmallHoles>,
+    },
+}
+
+/// The ways a 3D operation runs over the bodies' surfaces.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Surface3dMethod {
+    /// 3D Pocket: levels of offset loops, clearing the stock down round the bodies.
+    #[default]
+    Pocket,
+    /// 3D Adaptive: levels cleared at a steady engagement.
+    Adaptive,
+    /// Parallel: passes back and forth over the surface.
+    Parallel,
+    /// 3D Contour: waterlines round the walls.
+    Contour,
+    /// Steep and Shallow: waterlines on steep walls, passes on shallow areas.
+    SteepShallow,
+    /// Horizontal: the flat floors only.
+    Horizontal,
+    /// Radial: rays out from a center.
+    Radial,
+    /// Spiral: one pass round and out from a center.
+    Spiral,
+    /// Scallop: passes a constant distance apart along the surface (PureCAD).
+    Scallop,
+    /// Pencil: along the inside corners the tool touches two surfaces in (PureCAD).
+    Pencil,
+}
+
+impl Surface3dMethod {
+    pub const ALL: &[Surface3dMethod] = &[
+        Surface3dMethod::Pocket,
+        Surface3dMethod::Adaptive,
+        Surface3dMethod::Parallel,
+        Surface3dMethod::Contour,
+        Surface3dMethod::SteepShallow,
+        Surface3dMethod::Horizontal,
+        Surface3dMethod::Radial,
+        Surface3dMethod::Spiral,
+        Surface3dMethod::Scallop,
+        Surface3dMethod::Pencil,
+    ];
+
+    /// Its id in commands and saved designs.
+    pub fn id(self) -> &'static str {
+        match self {
+            Surface3dMethod::Pocket => "pocket",
+            Surface3dMethod::Adaptive => "adaptive",
+            Surface3dMethod::Parallel => "parallel",
+            Surface3dMethod::Contour => "contour",
+            Surface3dMethod::SteepShallow => "steep_shallow",
+            Surface3dMethod::Horizontal => "horizontal",
+            Surface3dMethod::Radial => "radial",
+            Surface3dMethod::Spiral => "spiral",
+            Surface3dMethod::Scallop => "scallop",
+            Surface3dMethod::Pencil => "pencil",
+        }
+    }
+
+    /// The name operations of it are given ("Parallel1").
+    pub fn label(self) -> &'static str {
+        match self {
+            Surface3dMethod::Pocket => "3D Pocket",
+            Surface3dMethod::Adaptive => "3D Adaptive",
+            Surface3dMethod::Parallel => "Parallel",
+            Surface3dMethod::Contour => "3D Contour",
+            Surface3dMethod::SteepShallow => "Steep and Shallow",
+            Surface3dMethod::Horizontal => "Horizontal",
+            Surface3dMethod::Radial => "Radial",
+            Surface3dMethod::Spiral => "Spiral",
+            Surface3dMethod::Scallop => "Scallop",
+            Surface3dMethod::Pencil => "Pencil",
+        }
+    }
+
+    /// Whether it roughs (a flat end mill, clearing levels) rather than finishes (a ball).
+    pub fn roughs(self) -> bool {
+        matches!(self, Surface3dMethod::Pocket | Surface3dMethod::Adaptive | Surface3dMethod::Horizontal)
+    }
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// What a drilling operation does in each hole.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CamHoleCycle {
+    /// Drilling, in one go or pecking.
+    #[default]
+    Drill,
+    /// Pecking, backing off a little after each peck to break the chip (G73) rather than
+    /// coming out of the hole.
+    ChipBreak,
+    /// In one go and a pause at the bottom (seconds): spot drills, counterbores.
+    Dwell { seconds: f64 },
+    /// Tapping at the speed times the pitch (mm), right- or left-hand.
+    Tap {
+        pitch: f64,
+        #[serde(default)]
+        left_hand: bool,
+    },
+    /// Boring or reaming, fed in and out, with a pause at the bottom (seconds; 0 none).
+    Bore {
+        #[serde(default)]
+        dwell: f64,
+    },
+}
+
+impl CamHoleCycle {
+    pub fn is_drill(&self) -> bool {
+        *self == CamHoleCycle::Drill
+    }
+}
+
+/// Where a trace's tool runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TraceSide {
+    #[default]
+    Center,
+    Left,
+    Right,
+}
+
+impl TraceSide {
+    pub fn is_center(&self) -> bool {
+        *self == TraceSide::Center
+    }
 }
 
 impl CamOperationKind {
@@ -1086,6 +1459,86 @@ impl CamOperationKind {
             CamOperationKind::Pocket { .. } => "pocket",
             CamOperationKind::Adaptive { .. } => "adaptive",
             CamOperationKind::Drill { .. } => "drill",
+            CamOperationKind::Bore { .. } => "bore",
+            CamOperationKind::Circular { .. } => "circular",
+            CamOperationKind::Thread { .. } => "thread",
+            CamOperationKind::Slot { .. } => "slot",
+            CamOperationKind::Trace { .. } => "trace",
+            CamOperationKind::Chamfer { .. } => "chamfer",
+            CamOperationKind::Surface3d { .. } => "surface3d",
+            CamOperationKind::ProfileCut { .. } => "profile_cut",
+        }
+    }
+
+    /// The outlines it cuts, for the kinds that cut a sketch's profiles and chains.
+    pub fn geometry(&self) -> Option<&CamProfiles> {
+        match self {
+            CamOperationKind::Contour { geometry, .. }
+            | CamOperationKind::Pocket { geometry, .. }
+            | CamOperationKind::Adaptive { geometry, .. }
+            | CamOperationKind::Slot { geometry, .. }
+            | CamOperationKind::Trace { geometry, .. }
+            | CamOperationKind::Chamfer { geometry, .. }
+            | CamOperationKind::ProfileCut { geometry, .. } => Some(geometry),
+            CamOperationKind::Face { stock_contours, .. } => stock_contours.as_ref(),
+            _ => None,
+        }
+    }
+
+    pub fn geometry_mut(&mut self) -> Option<&mut CamProfiles> {
+        match self {
+            CamOperationKind::Contour { geometry, .. }
+            | CamOperationKind::Pocket { geometry, .. }
+            | CamOperationKind::Adaptive { geometry, .. }
+            | CamOperationKind::Slot { geometry, .. }
+            | CamOperationKind::Trace { geometry, .. }
+            | CamOperationKind::Chamfer { geometry, .. }
+            | CamOperationKind::ProfileCut { geometry, .. } => Some(geometry),
+            // A face's stock contours, made when first picked.
+            CamOperationKind::Face { stock_contours, .. } => {
+                Some(stock_contours.get_or_insert_with(|| CamProfiles { sketch: 0, profiles: all_profiles(), chains: Vec::new() }))
+            }
+            _ => None,
+        }
+    }
+
+    /// The sketch whose circles it works at, for the kinds that work at circles.
+    pub fn circles_sketch(&self) -> Option<u64> {
+        match self {
+            CamOperationKind::Drill { sketch, .. }
+            | CamOperationKind::Bore { sketch, .. }
+            | CamOperationKind::Circular { sketch, .. }
+            | CamOperationKind::Thread { sketch, .. } => Some(*sketch),
+            _ => None,
+        }
+    }
+
+    pub fn circles_sketch_mut(&mut self) -> Option<&mut u64> {
+        match self {
+            CamOperationKind::Drill { sketch, .. }
+            | CamOperationKind::Bore { sketch, .. }
+            | CamOperationKind::Circular { sketch, .. }
+            | CamOperationKind::Thread { sketch, .. } => Some(sketch),
+            _ => None,
+        }
+    }
+
+    /// How deep under the stock's top it cuts (mm), for the kinds that have a depth.
+    pub fn depth_mut(&mut self) -> Option<&mut f64> {
+        match self {
+            CamOperationKind::Contour { depth, .. }
+            | CamOperationKind::Pocket { depth, .. }
+            | CamOperationKind::Adaptive { depth, .. }
+            | CamOperationKind::Drill { depth, .. }
+            | CamOperationKind::Bore { depth, .. }
+            | CamOperationKind::Circular { depth, .. }
+            | CamOperationKind::Thread { depth, .. }
+            | CamOperationKind::Slot { depth, .. }
+            | CamOperationKind::Trace { depth, .. } => Some(depth),
+            CamOperationKind::Face { .. }
+            | CamOperationKind::Chamfer { .. }
+            | CamOperationKind::Surface3d { .. }
+            | CamOperationKind::ProfileCut { .. } => None,
         }
     }
 }
@@ -1123,6 +1576,19 @@ pub enum HeightFrom {
     Retract,
     /// Feed only: the top height.
     TopHeight,
+    /// Another height of the same operation: its clearance, feed or bottom height.
+    ClearanceHeight,
+    FeedHeight,
+    BottomHeight,
+    /// The fixtures' highest and lowest point (none: the stock's bottom).
+    FixtureTop,
+    FixtureBottom,
+    /// Feed only: no feed height; the tool feeds in from the retract height.
+    Disabled,
+    /// The top and the bottom of the holes a bore, circular or thread works at: the circles'
+    /// plane, and as deep under the stock's top as the operation's depth.
+    HoleTop,
+    HoleBottom,
 }
 
 impl HeightFrom {
@@ -1135,6 +1601,14 @@ impl HeightFrom {
         HeightFrom::Origin,
         HeightFrom::Retract,
         HeightFrom::TopHeight,
+        HeightFrom::ClearanceHeight,
+        HeightFrom::FeedHeight,
+        HeightFrom::BottomHeight,
+        HeightFrom::FixtureTop,
+        HeightFrom::FixtureBottom,
+        HeightFrom::Disabled,
+        HeightFrom::HoleTop,
+        HeightFrom::HoleBottom,
     ];
 
     pub fn id(self) -> &'static str {
@@ -1147,6 +1621,14 @@ impl HeightFrom {
             HeightFrom::Origin => "origin",
             HeightFrom::Retract => "retract",
             HeightFrom::TopHeight => "top_height",
+            HeightFrom::ClearanceHeight => "clearance_height",
+            HeightFrom::FeedHeight => "feed_height",
+            HeightFrom::BottomHeight => "bottom_height",
+            HeightFrom::FixtureTop => "fixture_top",
+            HeightFrom::FixtureBottom => "fixture_bottom",
+            HeightFrom::Disabled => "disabled",
+            HeightFrom::HoleTop => "hole_top",
+            HeightFrom::HoleBottom => "hole_bottom",
         }
     }
 
@@ -1349,6 +1831,36 @@ pub struct CamLinking {
     /// Fusion's Allow Rapid Retract turned off: retracts at the plunge feed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_rapid_retract: bool,
+    /// Fusion's Transition Type, how a face moves over to the next row while it stays down;
+    /// none (older designs): straight across, staying down whatever Keep Tool Down says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition: Option<CamTransition>,
+    /// Fusion's Extend Before Retract: a face runs on by the tool's radius before it lifts out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub extend_before_retract: bool,
+}
+
+/// Fusion's Transition Type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CamTransition {
+    NoContact,
+    StraightLine,
+    ShortestPath,
+    Smooth,
+}
+
+impl CamTransition {
+    pub const ALL: &[CamTransition] = &[CamTransition::NoContact, CamTransition::StraightLine, CamTransition::ShortestPath, CamTransition::Smooth];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            CamTransition::NoContact => "no_contact",
+            CamTransition::StraightLine => "straight_line",
+            CamTransition::ShortestPath => "shortest_path",
+            CamTransition::Smooth => "smooth",
+        }
+    }
 }
 
 fn is_climb(d: &CutDirection) -> bool {
@@ -1594,7 +2106,7 @@ mod tests {
                 stepover: None,
             },
         });
-        let plan = CamPlan { setups: vec![setup], tools: CamTool::starter_set() };
+        let plan = CamPlan { setups: vec![setup], tools: CamTool::starter_set(), lathe_tools: Vec::new() };
         let json = serde_json::to_value(&plan).unwrap();
         assert_eq!(json["setups"][0]["operations"][0]["type"], "pocket");
         let back: CamPlan = serde_json::from_value(json).unwrap();

@@ -69,12 +69,12 @@ jobs:
         if: steps.sccache.outcome == 'failure'
         run: echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"
       - name: Build the corpus test with the loopback kernel
-        run: cargo test --locked --profile ci -p solidcraft-cli --features kernel-loopback --test naming_corpus --no-run
+        run: cargo test --locked --profile ci -p purecad-cli --features kernel-loopback --test naming_corpus --no-run
       # Its pass or fail is CI's nightly verdict on the corpus; this job's is the next step's.
       - name: Run the corpus on solidcore and on the loopback
         continue-on-error: true
         run: |
-          cargo test --locked --profile ci -p solidcraft-cli --features kernel-loopback --test naming_corpus -- \
+          cargo test --locked --profile ci -p purecad-cli --features kernel-loopback --test naming_corpus -- \
             --exact corpus_designs_name_alike_every_build_and_fail_where_a_reference_is_gone --nocapture
       - name: Every design identical on the loopback
         if: ${{ !cancelled() }}

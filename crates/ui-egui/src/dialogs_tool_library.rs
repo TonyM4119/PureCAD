@@ -5,7 +5,7 @@
 // PureCAD: CAM keeps the platform's maths, as crates/cam does (see its lib.rs).
 #![allow(clippy::disallowed_methods)]
 use serde_json::{Value, json};
-use solidcraft_engine::doc::cam::{CamTool, CamToolExtra, CamToolShape};
+use solidcraft_engine::doc::cam::{CamHolder, CamTool, CamToolExtra, CamToolPreset, CamToolShape};
 
 use crate::SolveApp;
 use crate::cam_field_menu::{choice_row, expr_row, text_row};
@@ -45,6 +45,8 @@ const LOCAL_LIBRARY: &str = "Library";
 /// A tool's fields as typed: lengths and feeds in the design's units.
 #[derive(Clone, Debug, Default)]
 pub struct ToolFields {
+    /// A laser, plasma or waterjet cutter's data, kept as it is (Fabrication edits it).
+    pub cutting: Option<solidcraft_engine::doc::cam_cutting::CamCutting>,
     pub number: String,
     pub name: String,
     /// An index into [`CamToolShape::ALL`].
@@ -91,6 +93,15 @@ pub struct ToolFields {
     /// Which of the ramp spindle speed and the lead-in, lead-out, transition and ramp feeds still
     /// follow the value they come from (shown as it, kept unset), as Fusion's fx fields do.
     pub follows: Follows,
+    /// The tool's presets (Fusion's), and the one picked: 0 none, else 1 + its index.
+    pub presets: Vec<CamToolPreset>,
+    pub preset: usize,
+    /// The name a new preset is saved under.
+    pub preset_name: String,
+    /// The holder; empty: none.
+    pub holder_name: String,
+    pub holder_diameter: String,
+    pub holder_length: String,
 }
 
 /// The fields that follow another until they are typed: each is shown as the value it follows.
@@ -238,6 +249,13 @@ pub fn tool_fields(app: &SolveApp, t: &CamTool) -> ToolFields {
             transition: e.transition_feed.is_none(),
             ramp_feed: e.ramp_feed.is_none(),
         },
+        presets: e.presets.clone(),
+        preset: 0,
+        preset_name: String::new(),
+        holder_name: e.holder.as_ref().map(|h| h.name.clone()).unwrap_or_default(),
+        holder_diameter: len(e.holder.as_ref().map(|h| h.diameter)),
+        holder_length: len(e.holder.as_ref().map(|h| h.length)),
+        cutting: e.cutting.clone(),
     }
     .derived(app)
 }
@@ -304,8 +322,60 @@ pub fn tool_from_fields(app: &SolveApp, f: &ToolFields) -> Result<CamTool, Strin
             coolant: COOLANTS.get(f.coolant).map_or_else(String::new, |c| c.0.to_string()),
             length_offset: count("Length Offset", &f.length_offset)?,
             diameter_offset: count("Diameter Offset", &f.diameter_offset)?,
+            presets: f.presets.clone(),
+            holder: match (optional("Holder Diameter", &f.holder_diameter)?, optional("Holder Length", &f.holder_length)?) {
+                (Some(diameter), Some(length)) => Some(CamHolder { name: f.holder_name.trim().to_string(), diameter, length }),
+                (None, None) => None,
+                _ => return Err(app.tr_label("Give the holder both a diameter and a length").to_string()),
+            },
+            cutting: f.cutting.clone(),
         },
     })
+}
+
+/// The cutting data shown as a preset: the speeds, the feeds that are set and the coolant.
+fn preset_of(app: &SolveApp, f: &ToolFields, name: &str) -> Option<CamToolPreset> {
+    let feed = |text: &str| feed_mm(app, text).filter(|v| *v > 0.0);
+    let own = |follows: bool, text: &str| if follows { None } else { feed(text) };
+    Some(CamToolPreset {
+        name: name.trim().to_string(),
+        spindle_rpm: plain(&f.rpm).filter(|v| *v > 0.0)?,
+        feed: feed(&f.feed)?,
+        plunge_feed: feed(&f.plunge_feed)?,
+        ramp_feed: own(f.follows.ramp_feed, &f.ramp_feed),
+        lead_in_feed: own(f.follows.lead_in, &f.lead_in_feed),
+        lead_out_feed: own(f.follows.lead_out, &f.lead_out_feed),
+        transition_feed: own(f.follows.transition, &f.transition_feed),
+        stepover: if f.use_stepover { mm(app, &f.stepover).filter(|v| *v > 0.0) } else { None },
+        stepdown: if f.use_stepdown { mm(app, &f.stepdown).filter(|v| *v > 0.0) } else { None },
+        coolant: COOLANTS.get(f.coolant).map_or_else(String::new, |c| c.0.to_string()),
+    })
+}
+
+/// Puts a preset's speeds, feeds and coolant in the fields; a feed it leaves unset follows the
+/// one it comes from again.
+fn apply_preset(app: &SolveApp, f: &mut ToolFields, p: &CamToolPreset) {
+    f.rpm = format!("{}", p.spindle_rpm);
+    f.feed = shown_feed(app, p.feed);
+    f.plunge_feed = shown_feed(app, p.plunge_feed);
+    let set = |slot: &mut String, follows: &mut bool, v: Option<f64>, from: f64| {
+        *follows = v.is_none();
+        *slot = shown_feed(app, v.unwrap_or(from));
+    };
+    set(&mut f.ramp_feed, &mut f.follows.ramp_feed, p.ramp_feed, p.plunge_feed);
+    set(&mut f.lead_in_feed, &mut f.follows.lead_in, p.lead_in_feed, p.feed);
+    set(&mut f.lead_out_feed, &mut f.follows.lead_out, p.lead_out_feed, p.feed);
+    set(&mut f.transition_feed, &mut f.follows.transition, p.transition_feed, p.feed);
+    if let Some(v) = p.stepover {
+        f.stepover = shown_len(app, v);
+        f.use_stepover = true;
+    }
+    if let Some(v) = p.stepdown {
+        f.stepdown = shown_len(app, v);
+        f.use_stepdown = true;
+    }
+    f.coolant = COOLANTS.iter().position(|c| c.0 == p.coolant).unwrap_or(f.coolant);
+    derive(app, f, "");
 }
 
 fn library_name(f: &LibraryForm) -> Option<String> {
@@ -481,23 +551,23 @@ fn paint_glyph(painter: &egui::Painter, rect: egui::Rect, shape: CamToolShape, i
     // The shank, then the fluted body a little wider.
     painter.rect_filled(egui::Rect::from_min_max(egui::pos2(c - w * 0.7, top), egui::pos2(c + w * 0.7, mid)), 1.0, ink.gamma_multiply(0.6));
     let body_end = match shape {
-        CamToolShape::FlatEndMill | CamToolShape::BullNose => bottom,
+        CamToolShape::FlatEndMill | CamToolShape::BullNose | CamToolShape::TaperedMill => bottom,
         CamToolShape::BallEndMill => bottom - w,
-        CamToolShape::VBit | CamToolShape::Drill => bottom - w * 1.6,
+        CamToolShape::VBit | CamToolShape::Drill | CamToolShape::Laser | CamToolShape::Plasma | CamToolShape::Waterjet => bottom - w * 1.6,
     };
     painter.rect_filled(egui::Rect::from_min_max(egui::pos2(c - w, mid), egui::pos2(c + w, body_end)), 1.0, ink);
     match shape {
         CamToolShape::BallEndMill => {
             painter.circle_filled(egui::pos2(c, body_end), w, ink);
         }
-        CamToolShape::VBit | CamToolShape::Drill => {
+        CamToolShape::VBit | CamToolShape::Drill | CamToolShape::Laser | CamToolShape::Plasma | CamToolShape::Waterjet => {
             painter.add(egui::Shape::convex_polygon(
                 vec![egui::pos2(c - w, body_end), egui::pos2(c + w, body_end), egui::pos2(c, bottom)],
                 ink,
                 egui::Stroke::NONE,
             ));
         }
-        CamToolShape::FlatEndMill | CamToolShape::BullNose => {}
+        CamToolShape::FlatEndMill | CamToolShape::BullNose | CamToolShape::TaperedMill => {}
     }
 }
 
@@ -732,7 +802,7 @@ fn tool_editor(app: &mut SolveApp, ui: &mut egui::Ui, f: &mut LibraryForm, heigh
             let labels = [
                 app.tr_label("General"),
                 app.tr_label("Cutter"),
-                app.tr_label("Shaft"),
+                app.tr_label("Shaft and holder"),
                 app.tr_label("Cutting data"),
                 app.tr_label("Post processor"),
             ];
@@ -841,22 +911,28 @@ fn paint_tool_picture(app: &SolveApp, ui: &egui::Ui, rect: egui::Rect, f: &ToolF
     let r = d / 2.0;
     let tip_h = match shape {
         CamToolShape::BallEndMill => r,
-        CamToolShape::VBit | CamToolShape::Drill => {
+        CamToolShape::VBit | CamToolShape::Drill | CamToolShape::Laser | CamToolShape::Plasma | CamToolShape::Waterjet => {
             let angle = plain(&f.tip_angle).unwrap_or(if shape == CamToolShape::Drill { 118.0 } else { 90.0 }).clamp(10.0, 170.0);
             r / (angle.to_radians() / 2.0).tan()
         }
-        CamToolShape::FlatEndMill | CamToolShape::BullNose => 0.0,
+        CamToolShape::FlatEndMill | CamToolShape::BullNose | CamToolShape::TaperedMill => 0.0,
     }
     .min(flute);
-    p.rect_filled(egui::Rect::from_two_pos(at(-r, tip_h), at(r, flute)), 0.0, gold);
+    if shape == CamToolShape::TaperedMill {
+        // The sides lean out by the taper angle up the flutes.
+        let lean = flute * plain(&f.tip_angle).unwrap_or(3.0).clamp(0.0, 60.0).to_radians().tan();
+        p.add(egui::Shape::convex_polygon(vec![at(-r, 0.0), at(r, 0.0), at(r + lean, flute), at(-r - lean, flute)], gold, egui::Stroke::NONE));
+    } else {
+        p.rect_filled(egui::Rect::from_two_pos(at(-r, tip_h), at(r, flute)), 0.0, gold);
+    }
     match shape {
         CamToolShape::BallEndMill => {
             p.circle_filled(at(0.0, r), r as f32 * scale, gold);
         }
-        CamToolShape::VBit | CamToolShape::Drill => {
+        CamToolShape::VBit | CamToolShape::Drill | CamToolShape::Laser | CamToolShape::Plasma | CamToolShape::Waterjet => {
             p.add(egui::Shape::convex_polygon(vec![at(-r, tip_h), at(r, tip_h), at(0.0, 0.0)], gold, egui::Stroke::NONE));
         }
-        CamToolShape::FlatEndMill | CamToolShape::BullNose => {}
+        CamToolShape::FlatEndMill | CamToolShape::BullNose | CamToolShape::TaperedMill => {}
     }
     p.circle_filled(tip, 3.5, visuals.text_color());
     // The grid's size.
@@ -887,8 +963,12 @@ fn editor(app: &SolveApp, ui: &mut egui::Ui, tab: usize, f: &mut ToolFields) -> 
             let shape = CamToolShape::ALL.get(f.shape).copied().unwrap_or_default();
             enter |= text_row(ui, "Flutes", &mut f.flutes, "2").0;
             enter |= expr_row(ui, "Tool Diameter", &mut f.diameter);
-            if shape == CamToolShape::BullNose {
+            if matches!(shape, CamToolShape::BullNose | CamToolShape::TaperedMill) {
                 enter |= expr_row(ui, "Corner Radius", &mut f.corner_radius);
+            }
+            // A tapered mill's taper, per side, kept as its tip angle (PureCAD).
+            if shape == CamToolShape::TaperedMill {
+                enter |= text_row(ui, "Taper Angle (degrees)", &mut f.tip_angle, "3").0;
             }
             if matches!(shape, CamToolShape::VBit | CamToolShape::Drill) {
                 enter |= text_row(ui, "Tip Angle (degrees)", &mut f.tip_angle, if shape == CamToolShape::Drill { "118" } else { "90" }).0;
@@ -899,11 +979,19 @@ fn editor(app: &SolveApp, ui: &mut egui::Ui, tab: usize, f: &mut ToolFields) -> 
             enter |= expr_row(ui, "Flute Length", &mut f.flute_length);
             enter |= expr_row(ui, "Shoulder Length", &mut f.shoulder_length);
             enter |= expr_row(ui, "Overall Length", &mut f.overall_length);
-            enter |= expr_row(ui, "Length Below Holder", &mut f.length_below_holder);
         }),
-        2 => section(ui, "cam_tool_shaft", "Shaft", &mut |ui| {
-            enter |= expr_row(ui, "Shaft Diameter", &mut f.shaft_diameter);
-        }),
+        2 => {
+            section(ui, "cam_tool_shaft", "Shaft", &mut |ui| {
+                enter |= expr_row(ui, "Shaft Diameter", &mut f.shaft_diameter);
+            });
+            // Fusion's Holder: checked for running into the stock and the fixtures.
+            section(ui, "cam_tool_holder", "Holder", &mut |ui| {
+                enter |= text_row(ui, "Holder Name", &mut f.holder_name, "").0;
+                enter |= expr_row(ui, "Holder Diameter", &mut f.holder_diameter);
+                enter |= expr_row(ui, "Holder Length", &mut f.holder_length);
+                enter |= expr_row(ui, "Length Below Holder", &mut f.length_below_holder);
+            });
+        }
         3 => cutting_data(app, ui, f, false),
         _ => section(ui, "cam_tool_post", "Post processor", &mut |ui| {
             enter |= text_row(ui, "Tool Number", &mut f.number, "").0;
@@ -942,6 +1030,42 @@ pub fn cutting_data(app: &SolveApp, ui: &mut egui::Ui, f: &mut ToolFields, in_op
     let rpm = plain(&f.rpm).unwrap_or(0.0);
     let flutes = f.flutes.trim().parse::<f64>().unwrap_or(0.0);
     let d = mm(app, &f.diameter).unwrap_or(0.0);
+    // Fusion's Preset: picking one puts its feeds and speeds in; dim while the tool has none.
+    let mut names: Vec<String> = vec![app.tr_label("(none)").to_string()];
+    names.extend(f.presets.iter().map(|p| p.name.clone()));
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let was = f.preset;
+    ui.add_enabled_ui(!f.presets.is_empty(), |ui| choice_row(ui, "Preset", "cam_tool_preset", &mut f.preset, &names));
+    if f.preset != was
+        && let Some(p) = f.preset.checked_sub(1).and_then(|i| f.presets.get(i)).cloned()
+    {
+        apply_preset(app, f, &p);
+    }
+    // The library keeps the presets: the values shown saved under a name, or the picked one
+    // taken out.
+    if !in_operation {
+        crate::ui_kit::section(ui, "cam_tool_presets", "Presets", true, |ui| {
+            text_row(ui, "Preset name", &mut f.preset_name, "");
+            ui.horizontal(|ui| {
+                let name = f.preset_name.trim().to_string();
+                if crate::ui_kit::button(ui, app.tr_label("Save as preset"), crate::ui_kit::Button::Enabled(!name.is_empty())).clicked()
+                    && let Some(p) = preset_of(app, f, &name)
+                {
+                    match f.presets.iter().position(|x| x.name == name) {
+                        Some(i) => f.presets[i] = p,
+                        None => f.presets.push(p),
+                    }
+                    f.preset = f.presets.iter().position(|x| x.name == name).map_or(0, |i| i + 1);
+                }
+                if crate::ui_kit::button(ui, app.tr_label("Delete preset"), crate::ui_kit::Button::Enabled(f.preset > 0)).clicked() {
+                    if let Some(i) = f.preset.checked_sub(1).filter(|i| *i < f.presets.len()) {
+                        f.presets.remove(i);
+                    }
+                    f.preset = 0;
+                }
+            });
+        });
+    }
     crate::ui_kit::section(ui, "cam_tool_speed", "Speed", true, |ui| {
         text_row(ui, "Spindle speed (rpm)", &mut f.rpm, "");
         if text_row(ui, &format!("{} ({surface_unit})", app.tr_label("Surface speed")), &mut f.surface_speed, "").1

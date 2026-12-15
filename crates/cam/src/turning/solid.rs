@@ -269,6 +269,11 @@ fn cutter_reach(shape: &ToolShape, r: f64, h: f64) -> f64 {
             let t = (angle.to_radians() / 2.0).tan();
             (0.5 * tip_diameter + h * t).min(r)
         }
+        // A tapered mill (PureCAD): its tip's width here; the sides lean out above.
+        ToolShape::Tapered { corner_radius, .. } => {
+            let cr = corner_radius.clamp(0.0, r);
+            if h >= cr { r } else { r - cr + (cr * cr - (cr - h).powi(2)).max(0.0).sqrt() }
+        }
     }
 }
 

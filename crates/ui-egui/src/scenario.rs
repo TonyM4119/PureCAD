@@ -264,6 +264,10 @@ impl Harness {
         // the scenarios and tests read upstream's, which they were written for.
         h.app.preferences.browser_bodies_folders = crate::prefs::BodiesFolders::Several;
         h.app.preferences.browser_hide_features_folder = false;
+        // Test-owned plugins folder, empty until a test fills it: never the plugins the developer
+        // has installed, which would join every test's Plugins menu, ribbon and panels. A test
+        // with plugins of its own names their folder (`use_plugins_dir`).
+        h.app.session.plugin_state.plugins_dir = Some(h.dir.join("plugins"));
         WIDTHS.with(|m| m.borrow_mut().clear());
         h.install();
         h.ctx.enable_accesskit();

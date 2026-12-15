@@ -57,6 +57,9 @@ pub struct State {
     pub picked: Option<(u64, serde_json::Value)>,
     /// The simulation being played (Simulate), drawn in place of the toolpaths.
     pub sim: Option<crate::cam_simulate::Sim>,
+    /// A turning setup's simulation being played (PureCAD, CAM phase 3), drawn in place of the
+    /// toolpaths.
+    pub turn_sim: Option<crate::cam_simulate_turning::TurnSim>,
     /// Setups whose eyes are off (by id): their stock and toolpaths are not drawn.
     pub hidden: std::collections::BTreeSet<u64>,
     /// Operations whose eyes are on (by id). As Fusion's, an operation's eye starts off: its
@@ -67,6 +70,8 @@ pub struct State {
     pub picked_op: Option<u64>,
     /// The NC Program window, while Post Process has it open.
     pub post: Option<crate::cam_post_window::PostWindow>,
+    /// The Post Library window, while open.
+    pub post_library: Option<crate::cam_post_library::PostLibrary>,
 }
 
 /// Whether the toolpath of operation `op` in setup `setup` is shown: it still exists, its
@@ -75,7 +80,8 @@ pub fn toolpath_shown(app: &SolveApp, setup: u64, op: u64) -> bool {
     let m = &app.manufacture;
     !m.hidden.contains(&setup)
         && (m.shown.contains(&op) || m.picked_op == Some(op))
-        && app.session.doc.cam.setup(setup).is_some_and(|s| s.operations.iter().any(|o| o.id == op && !o.suppressed))
+        && (app.session.doc.cam.setup(setup).is_some_and(|s| s.operations.iter().any(|o| o.id == op && !o.suppressed))
+            || crate::manufacture_turning::op_live(app, setup, op))
 }
 
 /// A stock outline and work axes from a `cam.generate` or `cam.setup.preview` reply.
@@ -118,6 +124,8 @@ pub struct GeneratedOp {
     pub error: Option<String>,
     /// Each move's end, in world millimetres, and whether the move there is a rapid.
     pub points: Vec<([f64; 3], bool)>,
+    /// Whether the move to each point links the cuts (a lead or a transition), as `points`.
+    pub links: Vec<bool>,
     pub seconds: f64,
     /// How many moves the toolpath has.
     pub moves: usize,
@@ -138,6 +146,7 @@ impl Generated {
                     name: op["name"].as_str().unwrap_or_default().to_string(),
                     error: op["error"].as_str().map(str::to_string),
                     points: points.iter().zip(rapid).filter_map(|(p, r)| v3(p).map(|p| (placed.world(p), r.as_bool().unwrap_or(false)))).collect(),
+                    links: op["link"].as_array().map(|l| l.iter().map(|v| v.as_bool().unwrap_or(false)).collect()).unwrap_or_default(),
                     seconds: op["time"].as_f64().unwrap_or_default(),
                     moves: op["moves"].as_u64().unwrap_or_default() as usize,
                 }
@@ -152,9 +161,13 @@ impl Generated {
     }
 }
 
-/// Generate, Post Process and Machining Time: run at once from the ribbon. Returns whether `id`
+/// Generate, Post Process, Setup Sheet and Machining Time: run at once from the ribbon. Returns whether `id`
 /// was one of them.
 pub fn start_action(app: &mut SolveApp, id: &str) -> bool {
+    // PureCAD: the Turning tab's Generate, Simulate and Post Process.
+    if crate::manufacture_turning::start_action(app, id) {
+        return true;
+    }
     match id {
         "cam.generate" => {
             generate(app, None);
@@ -177,7 +190,34 @@ pub fn start_action(app: &mut SolveApp, id: &str) -> bool {
             }
             true
         }
-        "cam.post" => {
+        "cam.setup_sheet" => {
+            // Asks where to save the page, for the setup picked in the browser (none: the last).
+            let setup = app.manufacture.picked.as_ref().map(|(id, _)| *id).or_else(|| app.session.doc.cam.setups.last().map(|s| s.id));
+            let name = setup.and_then(|id| app.session.doc.cam.setup(id)).map_or_else(|| "Setup".to_string(), |s| s.name.clone());
+            let params = setup.map_or_else(|| serde_json::json!({}), |id| serde_json::json!({ "setup": id }));
+            app.pick_save_command(&format!("{name} setup sheet.html"), &["html"], "cam.setup_sheet", params);
+            true
+        }
+        "cam.posts" => {
+            crate::cam_post_library::open(app);
+            true
+        }
+        "cam.drill.recognize" => {
+            // Fusion's Hole Recognition: a Drill for each size of hole, in the setup picked in
+            // the browser (none: the last).
+            let setup = app.manufacture.picked.as_ref().map(|(id, _)| *id);
+            let params = setup.map_or_else(|| serde_json::json!({}), |id| serde_json::json!({ "setup": id }));
+            match app.run("cam.drill.recognize", params) {
+                Ok(reply) => {
+                    let ops = reply["operations"].as_array().map(Vec::as_slice).unwrap_or_default();
+                    let holes: u64 = ops.iter().filter_map(|o| o["count"].as_u64()).sum();
+                    app.set_status(tr!(app, "manufacture.holes_recognized", count = &ops.len().to_string(), holes = &holes.to_string()), false);
+                }
+                Err(why) => app.set_status(why, true),
+            }
+            true
+        }
+        "cam.post" | "cam.nc_program.new" => {
             // The NC Program window, for what is picked in the browser.
             let setup = app.manufacture.picked.as_ref().map(|(id, _)| *id);
             let operation = app.manufacture.picked_op;
@@ -190,6 +230,12 @@ pub fn start_action(app: &mut SolveApp, id: &str) -> bool {
 
 /// Generate a setup's toolpaths (none: the last setup) and keep them for the view.
 pub fn generate(app: &mut SolveApp, setup: Option<u64>) {
+    // A turning setup's toolpaths come from the lathe's own commands.
+    let target = setup.or_else(|| app.session.doc.cam.setups.last().map(|s| s.id));
+    if target.is_some_and(|id| crate::manufacture_turning::is_turning(app, id)) {
+        crate::manufacture_turning::generate(app, target);
+        return;
+    }
     let params = setup.map_or_else(|| serde_json::json!({}), |id| serde_json::json!({ "setup": id }));
     match app.run("cam.generate", params) {
         Ok(reply) => {
@@ -233,6 +279,9 @@ pub fn setups_items(app: &SolveApp) -> Vec<crate::ui_kit::Item> {
 
 /// A setup's right-click menu, as Fusion's (what PureCAD can do yet).
 pub fn setup_items(app: &SolveApp, id: u64) -> Vec<crate::ui_kit::Item> {
+    if let Some(items) = crate::manufacture_turning::setup_items(app, id) {
+        return items;
+    }
     use crate::context_menu::{act, cmd};
     use crate::ui_kit::Item;
     let p = serde_json::json!({ "setup": id });
@@ -249,6 +298,13 @@ pub fn setup_items(app: &SolveApp, id: u64) -> Vec<crate::ui_kit::Item> {
                 new_op("cam.2d.adaptive", "2D Adaptive Clearing", "cam_2d_adaptive"),
                 new_op("cam.2d.pocket", "2D Pocket", "cam_2d_pocket"),
                 new_op("cam.2d.contour", "2D Contour", "cam_2d_contour"),
+                new_op("cam.2d.slot", "Slot", "cam_slot"),
+                new_op("cam.2d.trace", "Trace", "cam_trace"),
+                new_op("cam.2d.thread", "Thread", "cam_thread"),
+                new_op("cam.2d.bore", "Bore", "cam_bore"),
+                new_op("cam.2d.circular", "Circular", "cam_circular"),
+                new_op("cam.2d.engrave", "Engrave", "cam_engrave"),
+                new_op("cam.2d.chamfer", "2D Chamfer", "cam_2d_chamfer"),
                 new_op("cam.drill", "Drill", "cam_drill"),
             ],
         ),
@@ -259,6 +315,7 @@ pub fn setup_items(app: &SolveApp, id: u64) -> Vec<crate::ui_kit::Item> {
         act("ui.camPost", "Post Process", "cam_post").with(p.clone()),
         Item::sep(),
         cmd(app, "cam.setup_sheet", "Setup Sheet"),
+        cmd(app, "cam.sort_by_tool", "Sort by Tool").with(p.clone()),
         act("ui.camClear", "Clear Toolpath", "cam_delete_passes").with(p.clone()),
         act("ui.camTime", "Machining Time", "cam_machining_time").with(p.clone()),
         act("ui.camShow", "Show All", "eye").with(p.clone()),
@@ -273,6 +330,9 @@ pub fn setup_items(app: &SolveApp, id: u64) -> Vec<crate::ui_kit::Item> {
 
 /// An operation's right-click menu, as Fusion's (what PureCAD can do yet).
 pub fn operation_items(app: &SolveApp, id: u64) -> Vec<crate::ui_kit::Item> {
+    if let Some(items) = crate::manufacture_turning::operation_items(app, id) {
+        return items;
+    }
     use crate::context_menu::{act, cmd};
     use crate::ui_kit::Item;
     let p = serde_json::json!({ "operation": id });
@@ -301,6 +361,16 @@ pub fn operation_items(app: &SolveApp, id: u64) -> Vec<crate::ui_kit::Item> {
     ]
 }
 
+/// The menu of a setup's pattern or manual NC block: delete it.
+pub fn item_items(app: &SolveApp, setup: u64, pattern: bool, index: usize) -> Vec<crate::ui_kit::Item> {
+    let p = serde_json::json!({ "setup": setup, "index": index });
+    if pattern {
+        vec![crate::context_menu::cmd(app, "cam.pattern.delete", "Delete Pattern").with(p)]
+    } else {
+        vec![crate::context_menu::cmd(app, "cam.manual_nc.delete", "Delete Manual NC").with(p)]
+    }
+}
+
 /// The menu of a row under an operation, as Fusion's: Edit, and on the tool's row Edit Tool.
 pub fn operation_part_items(id: u64, part: &str) -> Vec<crate::ui_kit::Item> {
     use crate::context_menu::act;
@@ -316,6 +386,9 @@ pub fn operation_part_items(id: u64, part: &str) -> Vec<crate::ui_kit::Item> {
 /// Collapse All Children and New Operation for a setup.
 pub fn menu_action(app: &mut SolveApp, id: &str, p: &serde_json::Value) {
     use serde_json::Value;
+    if crate::manufacture_turning::menu_action(app, id, p) {
+        return;
+    }
     let setup = p.get("setup").and_then(Value::as_u64);
     let operation = p.get("operation").and_then(Value::as_u64);
     let setups = &app.session.doc.cam.setups;
@@ -517,6 +590,10 @@ pub fn paint_toolpaths(app: &SolveApp, painter: &egui::Painter, proj: &crate::vi
     paint_chains(app, painter, proj);
     paint_positions(app, painter, proj);
     // While Simulate plays, it draws the stock, toolpath and tool itself.
+    if app.manufacture.turn_sim.is_some() {
+        crate::cam_simulate_turning::paint(app, painter, proj);
+        return;
+    }
     if app.manufacture.sim.is_some() {
         crate::cam_simulate::paint(app, painter, proj);
         return;
@@ -538,6 +615,7 @@ pub fn paint_toolpaths(app: &SolveApp, painter: &egui::Painter, proj: &crate::vi
     let at = |p: [f64; 3]| proj.to_screen_xyz(p);
     let cut = egui::Stroke::new(1.5, fade(t.accent));
     let rapid = egui::Stroke::new(1.0, fade(t.warning));
+    let link = egui::Stroke::new(1.5, fade(t.form_success));
     // A deleted setup's toolpaths go with it.
     if app.session.doc.cam.setup(g.setup).is_none() {
         return;
@@ -545,11 +623,14 @@ pub fn paint_toolpaths(app: &SolveApp, painter: &egui::Painter, proj: &crate::vi
     // A deleted, suppressed or hidden operation's toolpath is not drawn.
     for op in g.operations.iter().filter(|op| toolpath_shown(app, g.setup, op.id)) {
         let mut last: Option<egui::Pos2> = None;
-        for &(p, is_rapid) in &op.points {
+        for (k, &(p, is_rapid)) in op.points.iter().enumerate() {
             let here = at(p);
             if let (Some(a), Some(b)) = (last, here) {
                 if is_rapid {
                     painter.extend(egui::Shape::dashed_line(&[a, b], rapid, 4.0, 3.0));
+                } else if op.links.get(k).copied().unwrap_or(false) {
+                    // Fusion's: the leads and transitions green, the cuts blue.
+                    painter.line_segment([a, b], link);
                 } else {
                     painter.line_segment([a, b], cut);
                 }
@@ -654,6 +735,10 @@ pub fn pick_setup(app: &mut SolveApp, id: u64) {
         app.manufacture.picked = None;
         return;
     }
+    if crate::manufacture_turning::is_turning(app, id) {
+        app.manufacture.picked = crate::manufacture_turning::preview(app, id).map(|reply| (id, reply));
+        return;
+    }
     app.manufacture.picked = app.run("cam.setup.preview", serde_json::json!({ "setup": id })).ok().map(|reply| (id, reply));
 }
 
@@ -667,7 +752,7 @@ pub fn pick_operation(app: &mut SolveApp, id: u64) {
 
 /// Whether `id` is an operation's (not a setup's).
 fn is_operation(app: &SolveApp, id: u64) -> bool {
-    app.session.doc.cam.setups.iter().any(|s| s.operations.iter().any(|o| o.id == id))
+    app.session.doc.cam.setups.iter().any(|s| s.operations.iter().any(|o| o.id == id)) || crate::manufacture_turning::setup_of(app, id).is_some()
 }
 
 /// A click in the view with nothing open lets go of the picked setup and operation.
@@ -760,12 +845,21 @@ mod tests {
         assert!(crate::workspace::visible_tabs(&h.app).contains(&"MODEL"));
     }
 
-    /// Only Milling opens for now; the other CAM tabs are listed but say they are coming.
+    /// Milling, Turning (CAM phase 3) and Fabrication open; the other CAM tabs are listed but
+    /// say they are coming.
     #[test]
     fn only_milling_opens_and_the_other_cam_tabs_are_coming() {
         let mut h = Harness::new();
         crate::workspace::enter(&mut h.app, "manufacture").unwrap();
         assert_eq!(super::tab_unavailable(&h.app, "CAM MILLING"), None);
+        // PureCAD, CAM phase 3: Turning opens too, with its working commands.
+        assert_eq!(super::tab_unavailable(&h.app, "CAM TURNING"), None);
+        let turning: Vec<_> = solidcraft_engine::command_specs().into_iter().filter(|c| c.tab == "CAM TURNING").collect();
+        assert!(turning.len() >= 12, "{}", turning.len());
+        for command in turning {
+            assert!(!crate::toolbar::coming_soon(&h.app, command), "{}", command.id);
+        }
+        assert_eq!(super::tab_unavailable(&h.app, "CAM FABRICATION"), None);
         for tab in crate::workspace::MANUFACTURE_TABS_COMING {
             assert!(super::tab_unavailable(&h.app, tab).is_some(), "{tab}");
         }
@@ -781,9 +875,33 @@ mod tests {
             "cam.2d.contour",
             "cam.2d.pocket",
             "cam.2d.adaptive",
+            "cam.2d.slot",
+            "cam.2d.trace",
+            "cam.2d.thread",
+            "cam.2d.bore",
+            "cam.2d.circular",
+            "cam.2d.engrave",
+            "cam.2d.chamfer",
             "cam.drill",
+            "cam.3d.adaptive",
+            "cam.3d.pocket",
+            "cam.3d.steep_shallow",
+            "cam.3d.parallel",
+            "cam.3d.contour",
+            "cam.3d.horizontal",
+            "cam.3d.spiral",
+            "cam.3d.radial",
+            "cam.3d.scallop",
+            "cam.3d.pencil",
+            "cam.pattern.new",
+            "cam.manual_nc",
             "cam.generate",
+            "cam.simulate",
             "cam.post",
+            "cam.nc_program.new",
+            "cam.drill.recognize",
+            "cam.posts",
+            "cam.setup_sheet",
             "cam.machining_time",
             "cam.tools",
         ];
@@ -793,6 +911,61 @@ mod tests {
         for command in solidcraft_engine::command_specs().into_iter().filter(|c| c.tab == "CAM MILLING") {
             assert_eq!(crate::toolbar::coming_soon(&h.app, command), !WORKING.contains(&command.id), "{}", command.id);
         }
+        // Fabrication's buttons all work: its own and the actions it shares with Milling.
+        let specs = solidcraft_engine::command_specs();
+        for panel in ["SETUP", "CUTTING", "ACTIONS", "MANAGE"] {
+            let (commands, _) = crate::workspace::layout("CAM FABRICATION", panel, &specs).unwrap();
+            assert!(!commands.is_empty(), "{panel}");
+            for command in commands {
+                assert!(!crate::toolbar::coming_soon(&h.app, command), "{}", command.id);
+            }
+        }
         assert_eq!(serde_json::to_value(&h.app.session.doc).unwrap(), before);
+    }
+    /// The 3D operations' Geometry tab (machining boundary, rest machining) and Passes rows reach
+    /// the command as its `surface3d` settings, and the operation keeps them (PureCAD's CAM phase
+    /// 2).
+    #[test]
+    fn a_3d_forms_boundary_rest_and_passes_reach_the_operation() {
+        use crate::dialogs::Kind;
+        use crate::dialogs_manufacture::{Cam, OpTab, commands, start};
+        use solidcraft_engine::doc::cam::CamOperationKind;
+        use solidcraft_engine::doc::cam_3d::{BoundaryMode, Containment, RestSource};
+        let mut h = Harness::new();
+        h.app.session.execute("solid.box", &serde_json::json!({"length": 40, "width": 30, "height": 10})).unwrap();
+        h.app.session.execute("cam.setup.new", &serde_json::json!({})).unwrap();
+        for id in ["cam.3d.scallop", "cam.3d.pencil", "cam.3d.steep_shallow", "cam.3d.radial"] {
+            let Some((Kind::Cam(Cam::Operation(mut f)), inputs)) = start(&h.app, id) else { panic!("{id} opens no form") };
+            // Fusion's tabs: Tool, Geometry, Heights, Passes, Linking.
+            assert_eq!(OpTab::of(f.op).len(), 5, "{id}");
+            f.surface.boundary = BoundaryMode::ALL.iter().position(|b| *b == BoundaryMode::Silhouette).unwrap();
+            f.surface.containment = Containment::ALL.iter().position(|c| *c == Containment::Inside).unwrap();
+            f.surface.rest = RestSource::ALL.iter().position(|r| *r == RestSource::PreviousOperations).unwrap();
+            f.surface.overlap = "1.5".into();
+            f.surface.stepovers = "2".into();
+            f.surface.end_angle = "90".into();
+            let cam = Cam::Operation(f);
+            let cmds = commands(&h.app, &cam, &inputs, &serde_json::Map::new()).unwrap();
+            let (cmd, args) = cmds.last().unwrap();
+            assert_eq!(cmd, id);
+            assert_eq!(args["surface3d"]["boundary"], "silhouette", "{args}");
+            assert_eq!(args["surface3d"]["containment"], "inside");
+            h.app.session.execute(cmd, args).unwrap();
+            let op = h.app.session.doc.cam.setups[0].operations.last().unwrap();
+            let CamOperationKind::Surface3d { options, .. } = &op.kind else { panic!("{id} made no 3D operation") };
+            assert_eq!(
+                (options.boundary, options.containment, options.rest),
+                (BoundaryMode::Silhouette, Containment::Inside, RestSource::PreviousOperations)
+            );
+            match id {
+                "cam.3d.pencil" => assert_eq!(options.stepovers, 2),
+                "cam.3d.steep_shallow" => assert_eq!(options.overlap, 1.5),
+                "cam.3d.radial" => assert_eq!(options.end_angle, Some(90.0)),
+                _ => {}
+            }
+            // Opened again, the form shows what was kept.
+            let again = crate::dialogs_cam_3d::fields(&h.app, Some(op));
+            assert_eq!(again.containment, 0);
+        }
     }
 }

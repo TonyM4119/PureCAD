@@ -14,8 +14,8 @@ use crate::CamError;
 use crate::tool::{Cutting, Tool};
 
 pub use contour::{ContourOp, Side, contour};
-pub use drill::{DrillOp, drill};
-pub use face::{FaceOp, face};
+pub use drill::{DrillOp, HoleCycle, drill};
+pub use face::{FaceLinks, FaceOp, Transition, face};
 pub use pocket::{PocketOp, pocket};
 
 // Entries, tabs, leads, adaptive clearing and rest clean-up (phase 2 of
@@ -42,6 +42,37 @@ pub use raster::{RasterOp, raster};
 pub use roughing::{Roughing3dOp, roughing};
 pub use surface::{Contact, Surface, SurfaceCutter};
 pub use waterline::{WaterlineOp, waterline};
+
+// More 3D finishing: radial, spiral, horizontal, steep and shallow (PureCAD's
+// CAM roadmap, phase 2).
+pub mod finish3d;
+
+pub use finish3d::{RoundFinishOp, SteepShallowOp, horizontal, radial, spiral, steep_and_shallow};
+
+// Round features, slots and traces, chamfers and engraving (PureCAD's CAM
+// roadmap, phase 1).
+pub mod chamfer;
+pub mod circular;
+pub mod profile_cut;
+pub mod trace;
+
+pub use chamfer::{ChamferOp, chamfer, chamfer_placement};
+pub use circular::{BoreOp, Circle, CircularOp, ThreadOp, bore, circular, thread_mill};
+pub use profile_cut::{Cut, ProfileCutOp, profile_cut, profile_cuts};
+pub use trace::{SlotOp, TraceOp, TraceSide, slot, slot_center, trace};
+
+// Scallop and pencil finishing, rest machining and boundaries for the 3D
+// operations (PureCAD's CAM roadmap, phase 2: 3D finishing).
+pub mod boundary3d;
+pub mod pencil;
+pub mod rest3d;
+pub mod scallop;
+pub(crate) mod surface_grid;
+
+pub use boundary3d::{offset_region, silhouette};
+pub use pencil::{PencilOp, pencil};
+pub use rest3d::{left_by_tool, rest_only};
+pub use scallop::{ScallopOp, scallop};
 
 /// The depths an operation cuts between: from `top` down to `bottom` in
 /// passes of at most `step_down`.

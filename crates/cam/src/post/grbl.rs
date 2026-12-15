@@ -53,6 +53,11 @@ impl PostProcessor for Grbl {
     fn label(&self) -> &'static str {
         "grbl"
     }
+    /// Manual G-code (MitCad PT4): the header holds only the modes and the
+    /// work offset, written again after a block.
+    fn manual_control(&self) -> Option<crate::manual::Control> {
+        Some(crate::manual::Control::Fanuc)
+    }
     fn stream_commands(&self) -> &'static str {
         REALTIME
     }
@@ -102,6 +107,11 @@ impl PostProcessor for GrblHal {
     }
     fn label(&self) -> &'static str {
         "grblHAL"
+    }
+    /// Manual G-code (MitCad PT4): the header holds only the modes and the
+    /// work offset, written again after a block.
+    fn manual_control(&self) -> Option<crate::manual::Control> {
+        Some(crate::manual::Control::Fanuc)
     }
     fn canned_cycles(&self) -> CycleStyle {
         CycleStyle::Modal

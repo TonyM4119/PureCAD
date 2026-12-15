@@ -24,35 +24,14 @@ const MILLING: &str = "CAM MILLING";
 
 pub static COMMANDS: &[CommandSpec] = &[
     // SETUP
-    cam_planned!("cam.nc_program.new", "Create NC Program").at(MILLING, "SETUP").icon("cam_nc_program"),
     cam_planned!("cam.folder.new", "New Folder").at(MILLING, "SETUP").icon("cam_new_folder"),
-    cam_planned!("cam.pattern.new", "New Pattern").at(MILLING, "SETUP").icon("cam_pattern"),
-    cam_planned!("cam.manual_nc", "Manual NC").at(MILLING, "SETUP").icon("cam_manual_nc"),
     cam_planned!("cam.probe_wcs", "Probe WCS").at(MILLING, "SETUP").icon("cam_probe_wcs"),
     cam_planned!("cam.data.insert", "Insert Manufacturing Data").at(MILLING, "SETUP").icon("cam_insert_data"),
     cam_planned!("cam.model.new", "Create Manufacturing Model").at(MILLING, "SETUP").icon("cam_manufacturing_model"),
-    // 2D
-    cam_planned!("cam.2d.slot", "Slot").at(MILLING, "2D").icon("cam_slot"),
-    cam_planned!("cam.2d.trace", "Trace").at(MILLING, "2D").icon("cam_trace"),
-    cam_planned!("cam.2d.thread", "Thread").at(MILLING, "2D").icon("cam_thread"),
-    cam_planned!("cam.2d.bore", "Bore").at(MILLING, "2D").icon("cam_bore"),
-    cam_planned!("cam.2d.circular", "Circular").at(MILLING, "2D").icon("cam_circular"),
-    cam_planned!("cam.2d.engrave", "Engrave").at(MILLING, "2D").icon("cam_engrave"),
-    cam_planned!("cam.2d.chamfer", "2D Chamfer").at(MILLING, "2D").icon("cam_2d_chamfer"),
     // 3D
-    cam_planned!("cam.3d.adaptive", "3D Adaptive Roughing").at(MILLING, "3D").icon("cam_3d_adaptive"),
-    cam_planned!("cam.3d.pocket", "3D Offset Roughing (Pocket)").at(MILLING, "3D").icon("cam_3d_pocket"),
     cam_planned!("cam.3d.roughing_3plus2", "3+2 Roughing").at(MILLING, "3D").icon("cam_3d_tilted"),
-    cam_planned!("cam.3d.steep_shallow", "Steep and Shallow").at(MILLING, "3D").icon("cam_steep_shallow"),
     cam_planned!("cam.3d.flat", "Flat").at(MILLING, "3D").icon("cam_flat"),
-    cam_planned!("cam.3d.parallel", "Parallel").at(MILLING, "3D").icon("cam_parallel"),
-    cam_planned!("cam.3d.scallop", "Scallop").at(MILLING, "3D").icon("cam_scallop"),
-    cam_planned!("cam.3d.contour", "3D Contour").at(MILLING, "3D").icon("cam_3d_contour"),
     cam_planned!("cam.3d.ramp", "Ramp").at(MILLING, "3D").icon("cam_ramp"),
-    cam_planned!("cam.3d.pencil", "Pencil").at(MILLING, "3D").icon("cam_pencil"),
-    cam_planned!("cam.3d.horizontal", "Horizontal").at(MILLING, "3D").icon("cam_horizontal"),
-    cam_planned!("cam.3d.spiral", "Spiral").at(MILLING, "3D").icon("cam_spiral"),
-    cam_planned!("cam.3d.radial", "Radial").at(MILLING, "3D").icon("cam_radial"),
     cam_planned!("cam.3d.morphed_spiral", "Morphed Spiral").at(MILLING, "3D").icon("cam_morphed_spiral"),
     cam_planned!("cam.3d.project", "Project").at(MILLING, "3D").icon("cam_project"),
     cam_planned!("cam.3d.blend", "Blend").at(MILLING, "3D").icon("cam_blend"),
@@ -62,7 +41,6 @@ pub static COMMANDS: &[CommandSpec] = &[
     cam_planned!("cam.3d.deburr", "Deburr").at(MILLING, "3D").icon("cam_deburr"),
     cam_planned!("cam.3d.geodesic", "Geodesic").at(MILLING, "3D").icon("cam_geodesic"),
     // DRILLING
-    cam_planned!("cam.drill.recognize", "Hole Recognition").at(MILLING, "DRILLING").icon("cam_hole_recognition"),
     // MULTI-AXIS
     cam_planned!("cam.multi_axis.rotary_pocket", "Rotary Offset Roughing (Pocket)").at(MILLING, "MULTI-AXIS").icon("cam_rotary_pocket"),
     cam_planned!("cam.multi_axis.roughing", "Multi-Axis Roughing").at(MILLING, "MULTI-AXIS").icon("cam_multi_axis_roughing"),
@@ -80,13 +58,11 @@ pub static COMMANDS: &[CommandSpec] = &[
     cam_planned!("cam.toolpath.entry_positions", "Move Entry Positions").at(MILLING, "MODIFY").icon("cam_entry_positions"),
     // ACTIONS
     cam_planned!("cam.simulate.machine", "Simulate with Machine").at(MILLING, "ACTIONS").icon("cam_simulate_machine"),
-    cam_planned!("cam.setup_sheet", "Setup Sheet").at(MILLING, "ACTIONS").icon("cam_setup_sheet"),
     // MANAGE
     cam_planned!("cam.form_mill", "Form Mill").at(MILLING, "MANAGE").icon("cam_form_mill"),
     cam_planned!("cam.solid_holder", "Solid Holder").at(MILLING, "MANAGE").icon("cam_solid_holder"),
     cam_planned!("cam.stock_materials", "Stock Materials Library").at(MILLING, "MANAGE").icon("cam_stock_materials"),
     cam_planned!("cam.machines", "Machine Library").at(MILLING, "MANAGE").icon("cam_machine_library"),
-    cam_planned!("cam.posts", "Post Library").at(MILLING, "MANAGE").icon("cam_post_library"),
     cam_planned!("cam.templates", "Template Library").at(MILLING, "MANAGE").icon("cam_template_library"),
     cam_planned!("cam.tasks", "Task Manager").at(MILLING, "MANAGE").icon("cam_task_manager"),
     cam_planned!("cam.defaults.export", "Export Defaults").at(MILLING, "MANAGE").icon("cam_export_defaults"),

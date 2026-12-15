@@ -1,32 +1,35 @@
-# SolidCraft: instructions for agents
+# PureCAD: instructions for agents
 
-SolidCraft: clean-room Rust parametric CAD. Hard rules and skill router. Humans: CONTRIBUTING.md.
+PureCAD: Rust parametric CAD to replace Fusion, forked from SolidCraft (MIT/Apache-2.0). Owner: TonyM4119. Rules and skill router; skills keep SolidCraft's names, and where they disagree, this file wins.
 
-## Start here
-Work: ROADMAP.md, CONTRIBUTING.md ("Where help is wanted most"), `help wanted`, `good first issue`, `needs-triage`. Architecture: `docs/architecture.md`.
+## Goal
+Close Fusion, open PureCAD, keep working: Fusion's workflows, dialogs and field names; its files open.
 
-## Hard rules (what enforces each)
-- Title-bar items, new modes, non-kit UI, gamed checks: never accepted; ask the owner first: `.agents/skills/solidcraft-contributing/SKILL.md`.
-- Platform integrations need maintainer approval: `.agents/skills/solidcraft-packaging/SKILL.md`.
-- Never copy other products' code, icons, text or templates; never drive or take data from commercial CAD. `.agents/skills/solidcraft-ground-rules/SKILL.md`.
-- No GPL/LGPL/AGPL code, not even reading it (OpenCASCADE, FreeCAD, SolveSpace, CadQuery, LibreCAD, QCAD): `cargo xtask licences --check`.
-- Original/openly licensed assets only, with ATTRIBUTION.md rows; read `assets/AGENTS.md` before icon work: `cargo xtask assets`, `cargo xtask icons`.
+## Legal rules (never break)
+- Keep SolidCraft's and vendored projects' licences and credits (LICENSE-MIT, LICENSE-APACHE, ATTRIBUTION.md, `vendor/`). PureCAD's brand: LICENSE-BRAND-PURECAD.
+- No GPL/LGPL/AGPL code, not even reading it (OpenCASCADE, FreeCAD, SolveSpace, CadQuery, LibreCAD, QCAD, BrazenWorks): `cargo xtask licences --check`.
+- Never copy Autodesk's (or other vendors') code, icons, artwork, fonts, help text, tooltips, templates or post processors (.cps). Screenshots of Fusion are references only, never committed.
+- Assets are original or openly licensed, each with an ATTRIBUTION.md row: `cargo xtask assets`, `cargo xtask icons`; read `assets/AGENTS.md` first.
+- Reading Fusion files (.f3d, its CAM XML) is allowed, for interoperability: formats may be learned from the owner's own files. Never commit Fusion-made files or data taken from them; test fixtures are made by hand.
+
+## Code rules (what enforces each)
 - Never crash: no unwrap/expect/panic/unsafe outside tests; errors use `Result`; input is hostile: clippy `-D warnings`, `hostile_params_never_panic`.
-- Model decisions (operations, bodies, face/edge picks and names, depths, nearness) use exact geometry; meshes only for display, export, previews, mesh bodies (`xtask/mesh-decisions/` only shrinks): `cargo xtask mesh-decisions`.
+- Model decisions use exact geometry; meshes for display, export, previews, mesh bodies, and CAM's 3D toolpaths and stock comparison within a tolerance (`crates/engine/src/cmd/cam_surface.rs` only): `cargo xtask mesh-decisions`.
 - Everything is a command; programmatic calls never open dialogs: `.agents/skills/solidcraft-commands/SKILL.md`.
-- All geometry maths goes in `solidcore/`, from every crate; feature crates keep only choices: `.agents/skills/solidcraft-layers/SKILL.md`.
-- Only `crates/kernel` uses truck; solidcore only via the adapter, except `cad-values`, `cad-mesh` and its open maths crates: `cargo xtask layers`/`app-geometry`, `solidcore/docs/layers.md`.
-- One outer UI container, one camera path (`navigation::handle`), colours from theme tokens: `cargo xtask ui-containers`.
-- Rust-only app code; builds for wasm: `cargo xtask wasm`, `cargo xtask web-offline-test`.
-- Name: SolidCraft; old name: `docs/compatibility.md`.
-- Sort message catalogs, `mod` lines and languages: `cargo xtask lists`. No generated-file edits (`docs/features.md`, `THIRD-PARTY-LICENSES.txt`).
+- All geometry maths goes in `solidcore/`; only `crates/kernel` uses truck: `cargo xtask layers`/`app-geometry`, `solidcore/docs/layers.md`.
+- One outer UI container, one camera path (`navigation::handle`), colours from theme tokens: `cargo xtask ui-containers`. CAM dialogs follow Fusion's look (title "KIND : NAME", icon tabs, OK before Cancel); others keep PureCAD's.
+- Rust-only app code; builds for wasm: `cargo xtask wasm`.
+- Sorted catalogs, `mod` lines and languages; new UI strings in `assets/locales/pending/<slug>.json`: `cargo xtask lists`. No edits to generated files (`docs/features.md`, `THIRD-PARTY-LICENSES.txt`).
 - One new file per design-format change in `crates/doc/src/format/pending/`: `scripts/test-format-pending.sh`.
-- Commands need I/O schemas (soon required; `crates/engine/src/schema/unconverted.txt` only shrinks): `.agents/skills/solidcraft-commands/SKILL.md`.
-- New UI strings go in `assets/locales/pending/<slug>.json`, ATTRIBUTION rows in `attribution/pending/<slug>.md`: `cargo xtask lists`.
-- UX defaults change only after a maintainer talk (legacy value, tool options, `Changes a default:`); "fixes" check settings: `.agents/skills/solidcraft-repro-first/SKILL.md`.
-- Regression tests in existing area files, never per-bug files (#3226).
-- Check open PRs, claim by draft (lowest number wins), one topic, English, newcomer-readable title, own screenshots for visible UI/model changes: `.agents/skills/solidcraft-contributing/SKILL.md`.
-- Before pushing: `cargo xtask ci`, which runs what your change needs. `cargo xtask skills` checks router and both skill folders.
+- Features no one has proven on a machine carry the CAM "Untested" tag until the owner marks them proven.
+- Regression tests in existing area files; test expectations change only with a reason.
+- Names: product PureCAD; crates, binaries and ids keep `solidcraft-*`.
+
+## Working with the owner
+- Branch per topic; never force-push; ask before merging into main or publishing a release.
+- Commits as TonyM4119 (`99081986+TonyM4119@users.noreply.github.com`).
+- Before pushing: `cargo xtask ci`, or say which checks ran and which the owner should run.
+- SolidCraft's team process (claims, maintainer approvals, PR templates, maintainer talks before default changes) does not apply; ask the owner instead.
 
 ## Skills: read the one for your task
 Dev: `.agents/skills/` (`.claude/skills` symlink; Windows: Developer Mode, `git config core.symlinks true`). MCP: `skills/`.

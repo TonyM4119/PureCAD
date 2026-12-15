@@ -65,7 +65,7 @@ pub enum Entity {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Curve {
     pub shape: Shape,
-    /// Construction or centre line, or a curve projected from the model.
+    /// Construction or centre line.
     pub construction: bool,
     /// Projected (or linked) from the model or another sketch.
     pub reference: bool,
@@ -126,7 +126,8 @@ fn sketch(d: &SketchDetail, name: String, timeline_index: Option<i64>) -> Option
                 }
                 Curve {
                     shape,
-                    construction: c.is_construction == Some(true) || c.is_center_line == Some(true) || c.is_reference == Some(true),
+                    // A projected curve makes profiles as a drawn one does, as in Fusion.
+                    construction: c.is_construction == Some(true) || c.is_center_line == Some(true),
                     reference: c.is_reference == Some(true) || c.is_linked == Some(true),
                 }
             }),

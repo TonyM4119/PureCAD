@@ -60,6 +60,7 @@ fn flange_program() -> TurningProgram {
             rapid([0.0, 10.0, 5.0]),
         ],
         cycles: vec![DrillCycle {
+            dwell: 0.0,
             first: 1,
             count: 7,
             kind: CycleKind::Drill,
@@ -70,6 +71,8 @@ fn flange_program() -> TurningProgram {
             peck: 0.0,
             feed: 100.0,
         }],
+        dwells: Vec::new(),
+        links: Vec::new(),
     };
     let slot = Toolpath {
         moves: vec![
@@ -81,11 +84,14 @@ fn flange_program() -> TurningProgram {
             rapid([5.0, 10.0, 5.0]),
         ],
         cycles: Vec::new(),
+        dwells: Vec::new(),
+        links: Vec::new(),
     };
     let s = round_at(15.0, 90.0);
     let cross = Toolpath {
         moves: vec![rapid([s, -10.0, 20.0]), rapid([s, -10.0, 16.0]), line([s, -10.0, 10.0], 80.0), rapid([s, -10.0, 20.0])],
         cycles: vec![DrillCycle {
+            dwell: 0.0,
             first: 1,
             count: 3,
             kind: CycleKind::Peck,
@@ -96,6 +102,8 @@ fn flange_program() -> TurningProgram {
             peck: 2.0,
             feed: 80.0,
         }],
+        dwells: Vec::new(),
+        links: Vec::new(),
     };
     let wrapped = Toolpath {
         moves: vec![
@@ -107,6 +115,8 @@ fn flange_program() -> TurningProgram {
             rapid([10.0, -15.0, 17.0]),
         ],
         cycles: Vec::new(),
+        dwells: Vec::new(),
+        links: Vec::new(),
     };
     let finish = TurnPath {
         moves: vec![TurnMove::Rapid { to: [12.0, 2.0] }, TurnMove::Line { to: [12.0, -20.0], feed: 0.1 }, TurnMove::Rapid { to: [20.0, -20.0] }],

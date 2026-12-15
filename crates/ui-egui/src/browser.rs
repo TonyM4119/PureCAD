@@ -366,6 +366,7 @@ use std::sync::{Arc, Weak};
 use egui::{Color32, FontId, Pos2, Rect, Sense, Stroke, pos2, vec2};
 use serde_json::{Value, json};
 use solidcraft_engine::Sel;
+use solidcraft_engine::doc::ids::ObjectId;
 use solidcraft_engine::doc::{BrowserEntry, Document, FeatureKind};
 
 use crate::browser_search::Placed;
@@ -438,7 +439,7 @@ pub struct TreeState {
     /// Motion links picked in the tree, as `joint.list` numbers them (#6825).
     pub picked_links: Vec<usize>,
     /// Folders picked in the feature history (features use the engine selection).
-    pub picked_timeline_groups: Vec<u64>,
+    pub picked_timeline_groups: Vec<solidcraft_engine::doc::ids::ObjectId>,
     /// Last feature-history item clicked, for Shift ranges (`f:<id>` or `g:<id>`).
     pub timeline_anchor: Option<String>,
     /// Which part of the design the History bar shows (`timeline_scope`).
@@ -634,7 +635,7 @@ pub fn redefine_sketch(app: &mut SolveApp, id: u64) {
     app.tree.redefine_draft = Some(crate::sketch_attachment_ui::Draft::new(app, id));
 }
 
-fn find_group(app: &SolveApp, id: u64) -> Option<&solidcraft_engine::doc::BrowserGroup> {
+fn find_group(app: &SolveApp, id: ObjectId) -> Option<&solidcraft_engine::doc::BrowserGroup> {
     app.session.doc.browser_groups.iter().find(|g| g.id == id)
 }
 
@@ -752,7 +753,7 @@ fn offer_bodies(app: &mut SolveApp, names: &[String], take: Take) -> bool {
 /// The bodies in a group (none for sketch and plane groups). In a placement (`placed`) they are
 /// the bodies that placement shows, under their placed names; `state` is the one `placed` was
 /// indexed from.
-fn group_bodies(app: &SolveApp, state: &solidcraft_engine::doc::ModelState, id: u64, placed: Placed<'_>) -> Vec<String> {
+fn group_bodies(app: &SolveApp, state: &solidcraft_engine::doc::ModelState, id: ObjectId, placed: Placed<'_>) -> Vec<String> {
     if find_group(app, id).is_none_or(|g| g.folder != "bodies") {
         return Vec::new();
     }
@@ -765,7 +766,7 @@ fn group_bodies(app: &SolveApp, state: &solidcraft_engine::doc::ModelState, id: 
 
 /// Whether a group, the groups inside it and every item in them all show. If they do, Alt-click
 /// on the group's eye and the group's menu hide them all. If not, they show them all (#26012).
-pub(crate) fn group_contents_shown(app: &SolveApp, id: u64, scope: &str) -> bool {
+pub(crate) fn group_contents_shown(app: &SolveApp, id: ObjectId, scope: &str) -> bool {
     let path = scope_path(scope);
     let state = app.session.model.state();
     // In a placement, one index names every body (`WorldNames`), not a scan of the design each.
@@ -774,7 +775,7 @@ pub(crate) fn group_contents_shown(app: &SolveApp, id: u64, scope: &str) -> bool
 }
 
 /// [`group_contents_shown`] with the placement's names already indexed (`placed`).
-fn group_contents_shown_placed(app: &SolveApp, id: u64, scope: &str, placed: Placed<'_>) -> bool {
+fn group_contents_shown_placed(app: &SolveApp, id: ObjectId, scope: &str, placed: Placed<'_>) -> bool {
     let doc = &app.session.doc;
     doc.browser_groups
         .iter()
@@ -796,7 +797,7 @@ fn group_item_shown(app: &SolveApp, g: &solidcraft_engine::doc::BrowserGroup, ke
 }
 
 /// Show everything in a group, or hide it all when all of it shows, as one undo step (#26012).
-pub fn toggle_group_contents(app: &mut SolveApp, id: u64, scope: &str) {
+pub fn toggle_group_contents(app: &mut SolveApp, id: ObjectId, scope: &str) {
     let show = !group_contents_shown(app, id, scope);
     let _ = app.run("browser.visibility", json!({ "tree_folders": [format!("{scope}/g{id}")], "contents": true, "visible": show }));
 }
@@ -858,7 +859,7 @@ pub fn toggle_sketches_folder(app: &mut SolveApp, component: u64, scope: &str) {
     let _ = app.run("browser.visibility", json!({ "tree_folders": [format!("{scope}/sketches")], "contents": true, "visible": show }));
 }
 
-pub fn group_name(app: &SolveApp, id: u64) -> Option<String> {
+pub fn group_name(app: &SolveApp, id: ObjectId) -> Option<String> {
     find_group(app, id).map(|g| g.name.clone())
 }
 
@@ -880,7 +881,7 @@ pub(crate) fn scope_shows(app: &SolveApp, scope: &str, component: u64) -> bool {
 
 /// Paste on a Bodies or Sketches folder or group: copied (or cut) bodies, or copied sketches and
 /// features, go into its component (that placement), and into the group.
-fn paste_item(app: &SolveApp, component: u64, scope: &str, folder: &str, group: Option<u64>) -> Item {
+fn paste_item(app: &SolveApp, component: u64, scope: &str, folder: &str, group: Option<ObjectId>) -> Item {
     let mut item = Item::action("ui.paste", "Paste", "paste")
         .key(&crate::ui_kit::chord_label("Ctrl+V"))
         .with(json!({ "component": component, "path": scope_path(scope), "group": group, "folder": folder }));
@@ -889,7 +890,7 @@ fn paste_item(app: &SolveApp, component: u64, scope: &str, folder: &str, group: 
 }
 
 /// The menu of a group row.
-pub fn group_items(app: &SolveApp, id: u64, scope: &str) -> Vec<Item> {
+pub fn group_items(app: &SolveApp, id: ObjectId, scope: &str) -> Vec<Item> {
     let Some(g) = find_group(app, id) else { return Vec::new() };
     let mut v = Vec::new();
     // Paste beside Rename, as the clipboard sits beside Delete and Rename in every menu.
@@ -1106,10 +1107,10 @@ fn pick_folder(app: &mut SolveApp, key: &str) {
 
 /// The group whose row was clicked last (its key ends in `/g<id>`), while that pick still holds
 /// and the group exists: F2 renames it (#10005).
-pub(crate) fn picked_group(app: &SolveApp) -> Option<u64> {
+pub(crate) fn picked_group(app: &SolveApp) -> Option<ObjectId> {
     let pick = app.tree.picked_folder.as_ref().filter(|pick| pick.current(app))?;
     let id = pick.key.rsplit_once("/g")?.1.parse().ok()?;
-    find_group(app, id).map(|g| g.id)
+    find_group(app, ObjectId::numbered(id)).map(|g| g.id)
 }
 
 /// The saved view whose row was clicked last, while that pick holds and the view exists: F2
@@ -1157,7 +1158,7 @@ pub fn selection_group(app: &SolveApp, target: &Target) -> Option<Value> {
 
 /// The group holding an item in a component's folder, then the groups holding that one, out to the
 /// folder.
-fn group_chain(app: &SolveApp, component: u64, folder: &str, key: &str) -> Vec<u64> {
+fn group_chain(app: &SolveApp, component: u64, folder: &str, key: &str) -> Vec<ObjectId> {
     let doc = &app.session.doc;
     std::iter::successors(doc.group_of_item(component, folder, key).map(|g| g.id), |id| doc.browser_group(*id).and_then(|g| g.parent))
         .take(solidcraft_engine::doc::MAX_GROUP_NESTING + 1)
@@ -1171,12 +1172,12 @@ pub fn group_action(app: &mut SolveApp, action: &str, p: &Value) {
             let folder = p.get("folder").and_then(Value::as_str).unwrap_or("bodies");
             let comp = p.get("component").and_then(Value::as_u64).unwrap_or(0);
             let items = p.get("items").cloned().unwrap_or(json!([]));
-            let parent = p.get("parent").and_then(Value::as_u64);
+            let parent = p.get("parent").and_then(ObjectId::from_json);
             // The placement whose menu it was (`path`): its rows fold under its own key, `o:<ids>`.
             let path: Vec<u64> =
                 p.get("path").and_then(Value::as_array).map(|ids| ids.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
             if let Ok(r) = app.run("browser.group", json!({ "component": comp, "folder": folder, "items": items, "parent": parent }))
-                && let Some(g) = r.get("group").and_then(Value::as_u64)
+                && let Some(g) = r.get("group").and_then(ObjectId::from_json)
             {
                 // The new group shows open, in its open folder and group, under its placement's
                 // row and the placements above that one, which start closed (#27732).
@@ -2284,10 +2285,14 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
         .cam
         .setups
         .iter()
-        .map(|s| (s.id, s.name.clone(), s.operations.iter().map(|o| (o.id, o.name.clone(), o.suppressed)).collect()))
+        .map(|s| {
+            // A turning setup's operations (PureCAD, CAM phase 3) after any milling ones.
+            let turning = s.turning.iter().flat_map(|t| t.operations.iter().map(|o| (o.id, o.name.clone(), o.suppressed)));
+            (s.id, s.name.clone(), s.operations.iter().map(|o| (o.id, o.name.clone(), o.suppressed)).chain(turning).collect())
+        })
         .collect();
     // Each operation's kind icon, tool line and whether it has a contour selection.
-    let details: std::collections::BTreeMap<u64, (&'static str, String, bool)> = app
+    let mut details: std::collections::BTreeMap<u64, (&'static str, String, bool)> = app
         .session
         .doc
         .cam
@@ -2302,6 +2307,29 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
                 K::Pocket { .. } => "cam_2d_pocket",
                 K::Adaptive { .. } => "cam_2d_adaptive",
                 K::Drill { .. } => "cam_drill",
+                K::Bore { .. } => "cam_bore",
+                K::Circular { .. } => "cam_circular",
+                K::Thread { .. } => "cam_thread",
+                K::Slot { .. } => "cam_slot",
+                K::Trace { .. } if o.tool.shape == Shape::VBit => "cam_engrave",
+                K::Trace { .. } => "cam_trace",
+                K::Chamfer { .. } => "cam_2d_chamfer",
+                K::ProfileCut { .. } => "cam_2d_contour",
+                K::Surface3d { method, .. } => {
+                    use solidcraft_engine::doc::cam::Surface3dMethod as M;
+                    match method {
+                        M::Pocket => "cam_3d_pocket",
+                        M::Adaptive => "cam_3d_adaptive",
+                        M::Parallel => "cam_parallel",
+                        M::Contour => "cam_3d_contour",
+                        M::SteepShallow => "cam_steep_shallow",
+                        M::Horizontal => "cam_horizontal",
+                        M::Radial => "cam_radial",
+                        M::Spiral => "cam_spiral",
+                        M::Scallop => "cam_scallop",
+                        M::Pencil => "cam_pencil",
+                    }
+                }
             };
             let shape = match o.tool.shape {
                 Shape::FlatEndMill => "flat",
@@ -2309,6 +2337,10 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
                 Shape::BullNose => "bull nose",
                 Shape::VBit => "V-bit",
                 Shape::Drill => "drill",
+                Shape::TaperedMill => "tapered",
+                Shape::Laser => "Laser",
+                Shape::Plasma => "Plasma",
+                Shape::Waterjet => "Waterjet",
             };
             let tool = format!(
                 "#{} - Ø{} {} ({})",
@@ -2320,6 +2352,7 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
             (o.id, (icon, tool, !matches!(o.kind, K::Face { .. })))
         })
         .collect();
+    details.extend(crate::manufacture_turning::op_details(app));
     for (id, name, ops) in setups {
         let key = format!("manufacture:setup:{id}");
         let open = is_open(app, &key, true);
@@ -2355,6 +2388,17 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
         if !open {
             continue;
         }
+        // Its patterns and manual NC blocks, after its operations.
+        let items: Vec<(bool, usize, String)> = app
+            .session
+            .doc
+            .cam
+            .setup(id)
+            .map(|s| {
+                let patterns = s.patterns.iter().enumerate().map(|(k, p)| (true, k, p.name.clone()));
+                patterns.chain(s.manual.iter().enumerate().map(|(k, m)| (false, k, m.name.clone()))).collect()
+            })
+            .unwrap_or_default();
         for (op, label, suppressed) in ops {
             let key = format!("manufacture:operation:{op}");
             let generated = app.manufacture.generated.as_ref().and_then(|g| g.operations.iter().find(|o| o.id == op));
@@ -2413,6 +2457,14 @@ fn cam_setup_rows(app: &mut SolveApp, rows: &mut Rows<'_>, acts: &mut Actions) {
                 } else if let Some(p) = r.secondary {
                     acts.menu = Some((p, Target::CamOperationPart { id: op, part: part.to_string() }));
                 }
+            }
+        }
+        for (pattern, index, label) in items {
+            let key = format!("manufacture:{}:{id}:{index}", if pattern { "pattern" } else { "manual" });
+            let icon = if pattern { "cam_pattern" } else { "cam_manual_nc" };
+            let r = node_row(rows, Spec { key: &key, ..Default::default() }, Row { depth: 3, icon, label: &label, name: true, ..Default::default() });
+            if let Some(p) = r.secondary {
+                acts.menu = Some((p, Target::CamItem { setup: id, pattern, index }));
             }
         }
     }
@@ -4160,7 +4212,7 @@ struct ItemDrag {
     folder: &'static str,
     keys: Vec<String>,
     /// Groups dragged by their rows (alone: a drag carries items or groups).
-    groups: Vec<u64>,
+    groups: Vec<ObjectId>,
 }
 
 impl ItemDrag {
@@ -4209,7 +4261,7 @@ fn arrange(doc: &solidcraft_engine::doc::Document, comp: u64, folder: &str, pref
         comp: u64,
         folder: &str,
         prefix: &str,
-        id: u64,
+        id: ObjectId,
         left: usize,
         take: &mut dyn FnMut(&str) -> Option<Row>,
     ) -> Option<cache::Group> {
@@ -4227,7 +4279,7 @@ fn arrange(doc: &solidcraft_engine::doc::Document, comp: u64, folder: &str, pref
     }
     let order = doc.ordered_entries(comp, folder, None);
     // Groups first, so an item in a group is never also listed loose.
-    let mut groups: std::collections::HashMap<u64, cache::Group> = std::collections::HashMap::new();
+    let mut groups: std::collections::HashMap<ObjectId, cache::Group> = std::collections::HashMap::new();
     for e in &order {
         if let BrowserEntry::Group(id) = e {
             groups.extend(build(doc, comp, folder, prefix, *id, solidcraft_engine::doc::MAX_GROUP_NESTING, &mut take).map(|g| (*id, g)));
@@ -4273,6 +4325,15 @@ fn folder_label(folder: &str) -> &'static str {
         "sketches" => "Sketches",
         _ => "Construction",
     }
+}
+
+/// What an item's eye says while it is on but the folder or group `key` around it is hidden, so
+/// the item still isn't drawn (#31170).
+pub(crate) fn hidden_by_folder(app: &SolveApp, key: &str) -> String {
+    let last = key.rsplit_once('/').map_or(key, |(_, last)| last);
+    let group = last.strip_prefix('g').and_then(|id| id.parse::<u64>().ok()).and_then(|id| find_group(app, ObjectId::numbered(id)));
+    let folder = group.map_or_else(|| solidcraft_ui_text::tr_label(folder_label(last)), |g| g.name.as_str());
+    tr!("browser.hidden_by_folder", folder = folder)
 }
 
 fn folder_static(folder: &str) -> &'static str {
@@ -4443,7 +4504,7 @@ fn folder_level(
     fstatic: &'static str,
     prefix: &str,
     level: &[cache::Row],
-    holder: Option<u64>,
+    holder: Option<ObjectId>,
     depth: usize,
     top: &[BrowserEntry],
     faded: bool,
@@ -4628,7 +4689,7 @@ fn entry_row(
     folder: &'static str,
     e: &Entry,
     depth: usize,
-    group: Option<u64>,
+    group: Option<ObjectId>,
     top: &[BrowserEntry],
     // A placement or folder above is hidden: the row fades, its eye stays its own.
     parent_hidden: bool,
@@ -4670,6 +4731,10 @@ fn entry_row(
     let built_key = built_key.filter(|_| !built.is_empty());
     let (selected, mark) = acts.lit.row(app, e);
     let visible = e.is_visible(app);
+    let eye_note = (visible && parent_hidden && (comp == 0 || path.is_some()))
+        .then(|| app.session.item_hiding_folder(&solidcraft_engine::Session::folder_scope(path.unwrap_or(&[])), comp, folder, &e.key))
+        .flatten()
+        .map(|key| hidden_by_folder(app, &key));
     let locked = match &e.sel {
         Some(Sel::Body { name }) => app.session.visibility.locked_bodies.contains(name),
         _ => e.locked,
@@ -4720,6 +4785,7 @@ fn entry_row(
             depth,
             fold: pattern_key.map(|_| patterns_open).or(built_key.as_ref().map(|_| built_open)),
             eye: Some(visible),
+            eye_note: eye_note.as_deref(),
             icon: e.icon,
             kind_tip: e.tip,
             label: marked.as_deref().unwrap_or(&e.label),
@@ -4960,8 +5026,8 @@ enum DropAction {
         comp: u64,
         folder: &'static str,
         keys: Vec<String>,
-        groups: Vec<u64>,
-        group: Option<u64>,
+        groups: Vec<ObjectId>,
+        group: Option<ObjectId>,
         before: Option<BrowserEntry>,
     },
     /// Out of groups, in this order of the folder's top level.
@@ -4969,7 +5035,7 @@ enum DropAction {
         comp: u64,
         folder: &'static str,
         keys: Vec<String>,
-        groups: Vec<u64>,
+        groups: Vec<ObjectId>,
         order: Vec<BrowserEntry>,
     },
     /// Into another component (bodies and sketches), dropped on the row of the placement `path`:
@@ -5000,7 +5066,7 @@ fn entry_json(e: &BrowserEntry) -> Value {
 }
 
 /// Items (strings) and groups (numbers), as the browser commands take them.
-fn entries_json(keys: &[String], groups: &[u64]) -> Vec<Value> {
+fn entries_json(keys: &[String], groups: &[ObjectId]) -> Vec<Value> {
     keys.iter().map(|k| json!(k)).chain(groups.iter().map(|g| json!(g))).collect()
 }
 

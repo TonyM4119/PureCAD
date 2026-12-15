@@ -49,6 +49,8 @@ pub struct ChainForm {
     pub tolerance: String,
     /// Made from picks in this dialog: it goes when they are all taken out.
     pub picked: bool,
+    /// A closed chain's first picked edge has brought its loop (as Fusion's Chain does).
+    pub looped: bool,
 }
 
 /// The contour selection: its chains, the one whose options are shown (new picks go into it),
@@ -169,6 +171,45 @@ pub fn sync(app: &SolveApp, c: &mut Chains, input: &mut SelInput) {
     }
 }
 
+/// As Fusion's Chain in Closed mode: the first edge picked into a closed chain (in its window,
+/// or clicked straight into the list) brings the rest of its loop, so the whole chain shows picked.
+pub fn close_loop(app: &mut SolveApp, c: &mut Chains, input: &mut SelInput, setup: Option<u64>) {
+    for i in 0..c.list.len() {
+        close_one(app, c, i, input, setup);
+    }
+}
+
+/// [`close_loop`] for chain `i`: in its window, or an edge clicked straight into the list.
+fn close_one(app: &mut SolveApp, c: &mut Chains, i: usize, input: &mut SelInput, setup: Option<u64>) {
+    let Some(ch) = c.list.get_mut(i) else { return };
+    if ch.items.is_empty() {
+        ch.looped = false;
+    }
+    if ch.kind != ChainKind::Edges || ch.open || ch.looped || !ch.saved.is_empty() {
+        return;
+    }
+    let [Sel::Edge { body, index, .. }] = ch.items.as_slice() else { return };
+    let (body, index) = (body.clone(), *index);
+    ch.looped = true;
+    let mut args = json!({ "body": body, "edge": index });
+    if let Some(setup) = setup {
+        args["setup"] = json!(setup);
+    }
+    let Ok(reply) = app.session.execute("cam.chain.loop", &args) else { return };
+    for e in reply["edges"].as_array().into_iter().flatten() {
+        let (Some(i), Some(m)) = (e["index"].as_u64().and_then(|i| usize::try_from(i).ok()), e["mid"].as_array()) else { continue };
+        if i == index {
+            continue;
+        }
+        let at = |k: usize| m.get(k).and_then(Value::as_f64).unwrap_or_default();
+        let sel = Sel::Edge { body: body.clone(), index: i, point: cad_values::Vec3::new(at(0), at(1), at(2)) };
+        if !input.items.contains(&sel) {
+            input.items.push(sel.clone());
+        }
+        ch.items.push(sel);
+    }
+}
+
 fn label(app: &SolveApp, list: &[ChainForm], i: usize) -> String {
     let Some(ch) = list.get(i) else { return String::new() };
     if !ch.name.trim().is_empty() {
@@ -191,42 +232,80 @@ fn label(app: &SolveApp, list: &[ChainForm], i: usize) -> String {
 pub fn rows(app: &SolveApp, ui: &mut egui::Ui, c: &mut Chains, input: &mut SelInput, open_chains: bool, beside: Option<egui::Rect>) -> bool {
     let enter = false;
     let t = solidcraft_theme::Tokens::get();
-    ui.horizontal_wrapped(|ui| {
-        for (mode, text) in [(ChainKind::Faces, "Face contours"), (ChainKind::Edges, "Chain"), (ChainKind::Silhouette, "Silhouette")] {
-            let pressed = crate::ui_kit::button(ui, app.tr_label(text), crate::ui_kit::Button::Small);
+    // Fusion's selection box: the list of chains, and under it the toolbar: a button for each
+    // way to pick (each opens its window), then move up, move down, remove and edit for the
+    // chain selected in the list.
+    let start = ui.cursor().min;
+    let backdrop = ui.painter().add(egui::Shape::Noop);
+    ui.add_space(t.space_4);
+    let mut action: Option<(usize, i32)> = None;
+    let width = ui.available_width() - t.space_8;
+    for i in 0..c.list.len() {
+        let text = label(app, &c.list, i);
+        let selected = c.open == Some(i);
+        ui.horizontal(|ui| {
+            ui.add_space(t.space_4);
+            let row = egui::vec2(width.max(t.control_height * 3.0), t.control_height);
+            if ui.add_sized(row, egui::Button::selectable(selected, text)).clicked() {
+                c.open = if selected { None } else { Some(i) };
+            }
+        });
+    }
+    if c.list.is_empty() {
+        // An empty list keeps its height, as Fusion's.
+        ui.add_space(t.control_height);
+    }
+    let size = egui::vec2(t.control_height, t.control_height);
+    let free = c.editing.is_none();
+    ui.horizontal(|ui| {
+        ui.add_space(t.space_4);
+        let kinds: &[(ChainKind, &str, &str)] = if open_chains {
+            &[
+                (ChainKind::Faces, "cam_face", "Face contours"),
+                (ChainKind::Edges, "chain", "Chain"),
+                (ChainKind::Silhouette, "silhouette", "Silhouette"),
+            ]
+        } else {
+            &[(ChainKind::Faces, "cam_face", "Face contours"), (ChainKind::Edges, "chain", "Chain")]
+        };
+        for &(mode, icon, text) in kinds {
+            let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+            let pressed = ui.add_enabled_ui(free, |ui| crate::ui_kit::full_colour_icon_button_at(ui, rect, icon, app.tr_label(text))).inner;
             crate::ui_kit::Container::tooltip(&pressed, app.tr_label(mode_tip(mode)));
-            if pressed.clicked() && c.editing.is_none() {
+            if pressed.clicked() && free {
                 let tolerance = crate::dialogs_tool_library::shown_len(app, 0.01);
                 c.list.push(ChainForm { kind: mode, picked: true, tolerance, ..Default::default() });
                 c.open = Some(c.list.len() - 1);
                 c.editing = Some((c.list.len() - 1, None));
             }
         }
-    });
-    if c.list.is_empty() {
-        crate::ui_kit::text(ui, app.tr_label("Pick profiles, edges or faces in the view"), crate::ui_kit::Text::Hint("cam_chains_empty"));
-    }
-    let mut action: Option<(usize, i32)> = None;
-    for i in 0..c.list.len() {
-        let text = label(app, &c.list, i);
-        let selected = c.open == Some(i);
-        ui.horizontal(|ui| {
-            let row = egui::vec2((ui.available_width() - t.control_height * 6.0).max(t.control_height * 3.0), t.control_height);
-            if ui.add_sized(row, egui::Button::selectable(selected, text)).clicked() {
-                c.open = if selected { None } else { Some(i) };
-            }
-            let editable = c.list.get(i).is_some_and(|ch| ch.kind != ChainKind::Sketch);
-            for (glyph, tip, enabled, step) in
-                [("↑", "Move up", i > 0, -1), ("↓", "Move down", i + 1 < c.list.len(), 1), ("×", "Remove", true, 0), ("⚙", "Edit", editable, 2)]
+        ui.add_space(t.space_8);
+        let at = c.open.filter(|i| *i < c.list.len());
+        let editable = at.and_then(|i| c.list.get(i)).is_some_and(|ch| ch.kind != ChainKind::Sketch);
+        for (glyph, tip, enabled, step) in [
+            ("↑", "Move up", at.is_some_and(|i| i > 0), -1),
+            ("↓", "Move down", at.is_some_and(|i| i + 1 < c.list.len()), 1),
+            ("×", "Remove", at.is_some(), 0),
+            ("⚙", "Edit", editable, 2),
+        ] {
+            let pressed = crate::ui_kit::button(ui, glyph, crate::ui_kit::Button::Enabled(enabled && free));
+            crate::ui_kit::Container::tooltip(&pressed, app.tr_label(tip));
+            if pressed.clicked()
+                && let Some(i) = at
             {
-                let pressed = crate::ui_kit::button(ui, glyph, crate::ui_kit::Button::Enabled(enabled && c.editing.is_none()));
-                crate::ui_kit::Container::tooltip(&pressed, app.tr_label(tip));
-                if pressed.clicked() {
-                    action = Some((i, step));
-                }
+                action = Some((i, step));
             }
-        });
-    }
+        }
+    });
+    ui.add_space(t.space_4);
+    let rect = egui::Rect::from_min_max(start, egui::pos2(start.x + width + t.space_8, ui.min_rect().bottom()));
+    ui.painter().set(
+        backdrop,
+        egui::Shape::Vec(vec![
+            egui::Shape::rect_filled(rect, t.control_radius, t.control_fill),
+            egui::Shape::rect_stroke(rect, t.control_radius, egui::Stroke::new(1.0, t.border), egui::StrokeKind::Inside),
+        ]),
+    );
     match action {
         Some((i, 0)) => {
             let gone = c.list.remove(i);
@@ -445,7 +524,9 @@ mod tests {
         let mut input = SelInput::new("ui.cam.geometry", crate::selection::PROFILES, true);
         let ctx = egui::Context::default();
         for _ in 0..3 {
-            let _ = ctx.run_ui(Default::default(), |ui| chain_window(&h.app, ui.ctx(), &mut c, &mut input, true, None));
+            let mut out = ctx.run_ui(Default::default(), |ui| chain_window(&h.app, ui.ctx(), &mut c, &mut input, true, None));
+            // No painter takes the frame's textures here.
+            out.textures_delta.clear();
         }
         assert!(c.editing.is_some());
         assert_eq!(c.list.len(), 1);

@@ -1515,6 +1515,8 @@ mod tests {
             cutting: cutting(),
             direction: Direction::Climb,
             adaptive: Some(Adaptive { max_engagement: 40.0 }),
+            regions: Vec::new(),
+            links: crate::ops::FaceLinks::default(),
         };
         let p = adaptive_face(&op, &tool, op.adaptive.as_ref().unwrap()).unwrap();
         let material = Region::new(Contour::rectangle([0.0, 0.0], [60.0, 30.0]), vec![]);
