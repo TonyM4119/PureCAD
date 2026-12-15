@@ -4935,6 +4935,16 @@ pub fn migrate(mut p: Prefs) -> Prefs {
         }
         p.sketch_exit_view_migrated = true;
     }
+    // Every file saved while SolidCraft's own keys were the default Keyboard profile carries
+    // `solidcraft`, chosen or not; it reads as the new default, Fusion, once. Another profile
+    // chosen (NX, Onshape…) stays, and so do the user's own keys, which sit above any profile.
+    // SolidCraft chosen from then on stays.
+    if !p.keyboard_profile_migrated {
+        if p.keyboard_profile == crate::keyboard_profiles::SOLIDCRAFT {
+            p.keyboard_profile = crate::keyboard_profiles::DEFAULT.into();
+        }
+        p.keyboard_profile_migrated = true;
+    }
     let valid_resource = |(kind, id): &(String, String)| !kind.is_empty() && kind.len() <= 64 && !id.is_empty() && id.len() <= 4096;
     p.render_library_favorites = p.render_library_favorites.into_iter().filter(valid_resource).take(256).collect();
     p.render_library_recent = p.render_library_recent.into_iter().filter(valid_resource).take(32).collect();
@@ -5166,6 +5176,7 @@ pub fn lenient(saved: &serde_json::Value) -> Prefs {
         o.insert("navigator_texture_migrated".into(), serde_json::Value::Bool(false));
         o.insert("escape_twice_migrated".into(), serde_json::Value::Bool(false));
         o.insert("sketch_exit_view_migrated".into(), serde_json::Value::Bool(false));
+        o.insert("keyboard_profile_migrated".into(), serde_json::Value::Bool(false));
         for (k, v) in src.iter().take(1000) {
             // Keys this version doesn't have are ignored anyway.
             if !o.contains_key(k) && !LEGACY_PANEL_FIELDS.contains(&k.as_str()) {
@@ -15636,6 +15647,28 @@ mod tests {
             lenient(&json!({"sketch_exit_view": "keep", "sketch_exit_view_migrated": true, "msaa": "lots"})).sketch_exit_view,
             SketchExitView::Keep
         );
+    }
+
+    #[test]
+    fn fusions_keys_are_the_default_profile_once_for_older_preferences() {
+        assert_eq!(Prefs::default().keyboard_profile, "fusion");
+        // Saved while SolidCraft's own keys were the default: every such file says `solidcraft`,
+        // chosen or not, so it reads as Fusion once, on the strict read and on the lenient one.
+        assert_eq!(lenient(&json!({"keyboard_profile": "solidcraft"})).keyboard_profile, "fusion");
+        assert_eq!(lenient(&json!({"keyboard_profile": "solidcraft", "msaa": "lots"})).keyboard_profile, "fusion");
+        assert!(lenient(&json!({"keyboard_profile": "solidcraft"})).keyboard_profile_migrated, "the migration is recorded");
+        assert_eq!(lenient(&json!({"keyboard_profile": "nx"})).keyboard_profile, "nx", "another profile chosen stays");
+        assert_eq!(lenient(&json!({"keyboard_profile": "onshape", "msaa": "lots"})).keyboard_profile, "onshape");
+        // SolidCraft chosen after the migration stays.
+        assert_eq!(
+            lenient(&json!({"keyboard_profile": "solidcraft", "keyboard_profile_migrated": true, "msaa": "lots"})).keyboard_profile,
+            "solidcraft"
+        );
+        let mut app = SolveApp::new(solidcraft_engine::Session::default(), Default::default());
+        app.preferences.keyboard_profile = "solidcraft".into();
+        let mut restored = SolveApp::new(solidcraft_engine::Session::default(), Default::default());
+        restored.load_prefs(&app.prefs());
+        assert_eq!(restored.preferences.keyboard_profile, "solidcraft", "chosen after the migration, it stays after a restart");
     }
 
     #[test]

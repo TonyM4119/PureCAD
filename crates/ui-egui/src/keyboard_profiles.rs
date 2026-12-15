@@ -27,7 +27,11 @@ use crate::keymap;
 include!(concat!(env!("OUT_DIR"), "/keyboard_profiles.rs"));
 
 /// The `keyboard_profile` preference for SolidCraft's own keys, with no profile applied.
-pub const DEFAULT: &str = "solidcraft";
+pub const SOLIDCRAFT: &str = "solidcraft";
+
+/// The `keyboard_profile` preference out of the box: Fusion's keys, so that a Fusion user can
+/// switch with little to learn. SolidCraft's own keys stay one choice away ([`SOLIDCRAFT`]).
+pub const DEFAULT: &str = "fusion";
 
 /// A profile file's largest key list for one command, as for the user's own keys.
 const MAX_KEYS: usize = 8;

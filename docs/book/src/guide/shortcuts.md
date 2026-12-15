@@ -48,8 +48,16 @@ if that happens; recording is cancelled if the app loses focus.
 | Ctrl+3 | Left View | Ctrl+4 | Right View |
 | Ctrl+5 | Top View | Ctrl+6 | Bottom View |
 | Ctrl+7 | Isometric View | Home | Home View |
-| End | Fit: frame the selection, or everything shown; with a drawing open, the sheet | | |
+| F6, End | Fit: frame the selection, or everything shown; with a drawing open, the sheet | Ctrl+B | Compute All |
+| Shift+J | As-Built Joint | Shift+N | Component Colors |
+| Ctrl+Alt+B | Browser Tree (show or hide) | Ctrl+Alt+N | Navigation Bar (show or hide) |
+| Shift+H, Ctrl+Shift+A | Toggle Assistant | Ctrl+G | Generate (Manufacture) |
 | Ctrl+Alt+O | Open View in New Window | Ctrl+Alt+W | Move View to Window (next window) |
+
+These are the keys of the default **Keyboard profile**, Fusion (see [Keyboard profiles](#keyboard-profiles)).
+With **SolidCraft** chosen there instead, F6 is not on Fit's row (it still fits, as the window's own
+key), Ctrl+B is Print Face, and Shift+J, Shift+N, Shift+H, Ctrl+G, Ctrl+Alt+B and Ctrl+Alt+N have no
+command.
 
 L, R and C start their tool family (lines, rectangles, circles) in the variant you used last, as
 the family's toolbar button does: after a Midpoint Line, L starts a Midpoint Line again. Pick
@@ -115,12 +123,15 @@ Help › Keyboard Shortcuts in the app lists the current bindings, including any
 ### Keyboard profiles
 
 If you already know another CAD tool's keys, pick that tool in **Keyboard profile** at the top of
-File › Keyboard Shortcuts. A profile adds the other tool's keys to SolidCraft's own commands. A
+File › Keyboard Shortcuts. **Fusion (default)** is chosen out of the box; **SolidCraft** is
+SolidCraft's own keys. Preferences saved before Fusion became the default, which carried SolidCraft
+whether it was chosen or not, read as Fusion once; a profile chosen after that, and every key you
+changed yourself, stays. A profile adds the other tool's keys to SolidCraft's own commands. A
 command keeps its SolidCraft key too, unless the profile gives that key to another command. Keys
 with no SolidCraft command are left out, and a profile never adds commands.
 
 Your own keys always win. A key you change is a change from the profile: it stays when you choose
-another profile or go back to **SolidCraft (default)**, and **Reset** on its row goes back to the
+another profile or go back to **SolidCraft**, and **Reset** on its row goes back to the
 profile's key. Under each command's name the list says **From** and the profile's name, or
 **Changed by you**. When the profile would take a key SolidCraft keeps for itself (Save, Open,
 Close, Preferences, Undo and the other keys in the window table above), or a key one of your own
@@ -139,6 +150,11 @@ T, O, I, P, X and D). Each profile adds:
 | Blender | 0, . | Home, Fit | Blender's . frames the selection; SolidCraft fits as End does |
 | Blender | Shift+7 | Normal to Selection | |
 | Fusion | Shift+N | Component Colors | |
+| Fusion | Shift+J | As-Built Joint | |
+| Fusion | Ctrl+B | Compute All | Print Face loses Ctrl+B |
+| Fusion | F6 | Fit | F6 fits in every profile; here Fit's row and tooltip name it, End still fits |
+| Fusion | Shift+H | Toggle Assistant | Ctrl+Shift+A still works |
+| Fusion | Ctrl+G | Generate (Manufacture) | |
 | Fusion | Ctrl+Alt+B | Browser Tree (show or hide) | |
 | Fusion | Ctrl+Alt+N | Navigation Bar (show or hide) | |
 | Inventor | S | Create Sketch | Search Commands loses S |
