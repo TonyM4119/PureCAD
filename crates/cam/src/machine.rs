@@ -124,6 +124,9 @@ pub struct Machine {
     /// (`turning::lathe`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lathe: Option<crate::turning::Lathe>,
+    /// A mill's rotary axes (3+2 indexed machining, [`crate::kinematics`]); none: three axes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kinematics: Option<crate::kinematics::Kinematics>,
 }
 
 /// Where the work offset is on the machine: the machine position of the
@@ -247,6 +250,7 @@ mod tests {
             tool_changer: ToolChanger::Manual,
             park: Some([0.0, 780.0, 0.0]),
             lathe: None,
+            kinematics: None,
         }
     }
 
@@ -260,6 +264,7 @@ mod tests {
             coolant: Coolant::Off,
             toolpath: Toolpath { moves, ..Toolpath::default() },
             copy: None,
+            orientation: None,
         });
         p
     }

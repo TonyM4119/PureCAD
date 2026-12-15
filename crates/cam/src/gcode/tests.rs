@@ -216,6 +216,7 @@ fn round_trip_program() -> Program {
             ..Toolpath::default()
         },
         copy: None,
+        orientation: None,
     });
     p.operations.push(ProgramOp {
         name: "Drill 1".into(),
@@ -233,6 +234,7 @@ fn round_trip_program() -> Program {
             ..Toolpath::default()
         },
         copy: None,
+        orientation: None,
     });
     p
 }
@@ -249,6 +251,7 @@ fn machine(changer: ToolChanger) -> Machine {
         tool_changer: changer,
         park: Some([5.0, 790.0, -2.0]),
         lathe: None,
+        kinematics: None,
     }
 }
 
