@@ -1005,6 +1005,17 @@ fn paint_stock(sim: &Sim, proj: &crate::viewport::Proj, t: &solidcraft_theme::To
         look(palette(t, index))
     };
     let (hx, hy) = (g.step[0] / 2.0, g.step[1] / 2.0);
+    // Each node's column: half a step round it, cut at the stock's outline, so the stock shows
+    // its true size (an edge node's half a step outside made it larger, and a tool running
+    // alongside a wall looked buried in it).
+    let (x_min, x_max, y_min, y_max) = (g.x(0), g.x(g.nx.saturating_sub(1)), g.y(0), g.y(g.ny.saturating_sub(1)));
+    let cell = |i: usize, j: usize| -> (f64, f64, f64, f64) {
+        let (x, y) = (g.x(i), g.y(j));
+        if g.nx < 2 || g.ny < 2 {
+            return (x - hx, x + hx, y - hy, y + hy);
+        }
+        ((x - hx).max(x_min), (x + hx).min(x_max), (y - hy).max(y_min), (y + hy).min(y_max))
+    };
     let bottom = sim.map.bottom;
     let mut order: Vec<(f64, usize, usize)> = Vec::with_capacity(g.nodes());
     for j in 0..g.ny {
@@ -1045,13 +1056,14 @@ fn paint_stock(sim: &Sim, proj: &crate::viewport::Proj, t: &solidcraft_theme::To
         }
         let mesh = &mut meshes[usize::from(split.is_some_and(|s| d < s))];
         let (x, y) = (g.x(i), g.y(j));
+        let (xl, xh, yl, yh) = cell(i, j);
         let colour = colour_of(k);
         // The four sides: down to the neighbour, or to the stock's bottom at the edge.
         let neighbours = [
-            (i.checked_sub(1).map(|i| g.index(i, j)), [[x - hx, y + hy], [x - hx, y - hy]], [-1.0, 0.0]),
-            ((i + 1 < g.nx).then(|| g.index(i + 1, j)), [[x + hx, y - hy], [x + hx, y + hy]], [1.0, 0.0]),
-            (j.checked_sub(1).map(|j| g.index(i, j)), [[x - hx, y - hy], [x + hx, y - hy]], [0.0, -1.0]),
-            ((j + 1 < g.ny).then(|| g.index(i, j + 1)), [[x + hx, y + hy], [x - hx, y + hy]], [0.0, 1.0]),
+            (i.checked_sub(1).map(|i| g.index(i, j)), [[xl, yh], [xl, yl]], [-1.0, 0.0]),
+            ((i + 1 < g.nx).then(|| g.index(i + 1, j)), [[xh, yl], [xh, yh]], [1.0, 0.0]),
+            (j.checked_sub(1).map(|j| g.index(i, j)), [[xl, yl], [xh, yl]], [0.0, -1.0]),
+            ((j + 1 < g.ny).then(|| g.index(i, j + 1)), [[xh, yh], [xl, yh]], [0.0, 1.0]),
         ];
         for (n, [a, b], normal) in neighbours {
             let low = n.map_or(bottom, |n| sim.map.z[n]);
@@ -1083,7 +1095,7 @@ fn paint_stock(sim: &Sim, proj: &crate::viewport::Proj, t: &solidcraft_theme::To
             let light = [-0.35, -0.45, 0.82];
             let lambert = ((n[0] * light[0] + n[1] * light[1] + n[2] * light[2]) / len).clamp(0.0, 1.0);
             let lit = shade(colour, (0.55 + 0.55 * lambert) as f32);
-            quad(mesh, [[x - hx, y - hy, z], [x + hx, y - hy, z], [x + hx, y + hy, z], [x - hx, y + hy, z]], lit);
+            quad(mesh, [[xl, yl, z], [xh, yl, z], [xh, yh, z], [xl, yh, z]], lit);
         }
     }
     // Seen from below, the stock's flat bottom is nearest of all: drawn last, over the walls
@@ -1094,8 +1106,8 @@ fn paint_stock(sim: &Sim, proj: &crate::viewport::Proj, t: &solidcraft_theme::To
             if sim.map.z[g.index(i, j)] <= bottom + 1e-9 {
                 continue;
             }
-            let (x, y) = (g.x(i), g.y(j));
-            quad(&mut meshes[1], [[x - hx, y - hy, bottom], [x - hx, y + hy, bottom], [x + hx, y + hy, bottom], [x + hx, y - hy, bottom]], under);
+            let (xl, xh, yl, yh) = cell(i, j);
+            quad(&mut meshes[1], [[xl, yl, bottom], [xl, yh, bottom], [xh, yh, bottom], [xh, yl, bottom]], under);
         }
     }
     meshes

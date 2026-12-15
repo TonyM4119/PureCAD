@@ -1709,6 +1709,12 @@ fn float_preview(
     {
         y = y.max((bottom(keep) + layout.metrics.gap).min((bottom(cap) - layout.metrics.header_height).max(cap.origin.y)));
     }
+    // A tall docked panel (a side column's height) floats shorter where it would run off the
+    // workspace's bottom, so it can be dropped anywhere, not only at the top: never below its
+    // least height, the drop moving up instead.
+    let least = service.registry().get(&panel.kind)?.min_size;
+    let y = y.min((bottom(cap) - least.height).max(cap.origin.y));
+    let size = Size { width: size.width.min((right(cap) - x).max(least.width)), height: size.height.min((bottom(cap) - y).max(least.height)) };
     let destination = Destination::NewSection { section, index, location: SectionLocation::Floating { origin: Point { x, y } }, size };
     let candidate = move_action(service, layout, instance, &destination, false)?;
     let proposed = project_reserved(service, layout, candidate.clone())?;
