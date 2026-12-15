@@ -64,8 +64,8 @@ fn two_distance_fillet_applies_both_fields_and_flips_the_faces() {
     h.run(&json!([
         {"call":"ui.resize","params":{"width":1280,"height":720}},
         {"start":"solid.fillet"},
-        {"click":{"handle":"dialog:Type"}},
-        {"click":{"handle":"dialog:Type:ui.fillet_two_distance"}},
+        {"click":{"handle":"dialog:ui.fillet_radius_type"}},
+        {"click":{"handle":"dialog:ui.fillet_radius_type:ui.fillet_two_distance"}},
         {"click":{"handle":"dialog:ui.distance_1"}},
         {"key":"A","cmd":true},
         {"text":"5 mm"},

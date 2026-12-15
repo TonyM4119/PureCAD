@@ -184,6 +184,10 @@ const FILLET_CURVATURE: usize = 3;
 /// curvature continuous round, which is Constant radius at Curvature (G2).
 const FILLET_SHOWN_TYPES: [usize; 5] = [0, 1, 2, 4, 5];
 
+/// The label of the row that lists [`FILLET_SHOWN_TYPES`] (PureCAD: named as Fusion users look
+/// for it, its first three choices in Fusion's order).
+const FILLET_RADIUS_TYPE: &str = "ui.fillet_radius_type";
+
 /// The continuity levels of a constant round, as the active kernel builds them
 /// (`Construction::Fillet`): Tangent (G1), the circular round (the default, not sent), and
 /// Curvature (G2), `type: curvature`, in solidcore. `saved` stays shown.
@@ -1279,28 +1283,25 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
             }
         }
         Kind::Fillet { radius, chamfer, chain, ctype, distance2, angle, flip, setback } => {
+            // PureCAD: Fusion's order: the edges (above), how the size is given (Radius Type), the
+            // size, its continuity, Tangent Chain, the radius points of a variable round, then how
+            // corners and face limits are handled, and last the Options. What each row saves is
+            // unchanged.
             if *chamfer {
                 render(host, [Field::choice("ch_type", "Chamfer Type", ctype, &CHAMFER_TYPES)]);
             }
             let mut rtype = fillet_type(&d.extra);
             if !*chamfer {
                 let previous = rtype;
-                // The Type row lists the section types; how a constant round meets its faces,
-                // tangent (the circular round) or curvature continuous, is the Continuity row's.
+                // The Radius Type row lists the section types; how a constant round meets its
+                // faces, tangent (the circular round) or curvature continuous, is the Continuity
+                // row's, below the size.
                 let labels = FILLET_SHOWN_TYPES.map(|k| FILLET_TYPES[k].0);
                 let mut shown = shown_fillet_type(rtype);
-                render(host, [Field::choice("fi_type", "Type", &mut shown, &labels).with_help(tr!("ui.fillet_types_tip"))]);
+                render(host, [Field::choice("fi_type", FILLET_RADIUS_TYPE, &mut shown, &labels).with_help(tr!("ui.fillet_types_tip"))]);
                 let picked = FILLET_SHOWN_TYPES.get(shown).copied().unwrap_or(FILLET_CONSTANT);
                 if picked != shown_type_index(rtype) {
                     rtype = picked;
-                }
-                if matches!(rtype, FILLET_CONSTANT | FILLET_CURVATURE) {
-                    let mut level = if rtype == FILLET_CURVATURE { 2 } else { 1 };
-                    let note = tr!("ui.fillet_continuity_curvature_note");
-                    let levels = fillet_levels(level);
-                    let help = crate::dialogs_surface::continuity_help(levels, Some(note));
-                    solidcraft_ui_intent::continuity::field("fi_continuity", "Continuity", &mut level, levels, &help, |field| render(host, [field]));
-                    rtype = if level >= 2 { FILLET_CURVATURE } else { FILLET_CONSTANT };
                 }
                 if previous != rtype {
                     choose_fillet_type(&mut d.extra, rtype, radius, &fillet_radius_default(app));
@@ -1323,10 +1324,17 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
             // A chamfer of two distances: the row the keyboard is in is the distance its arrow and
             // the canvas box follow.
             let mut editing = host.value_has_focus().then_some(0usize);
-            if !*chamfer && rtype == 0 {
-                fillet_fit_rows(app, host, &mut d.extra);
-                enter |= fillet_corner_rows(host, &app.session, &mut d.extra, &d.inputs, radius, setback);
-                fillet_turn_row(host, &mut d.extra);
+            if !*chamfer && matches!(rtype, FILLET_CONSTANT | FILLET_CURVATURE) {
+                let before = rtype;
+                let mut level = if rtype == FILLET_CURVATURE { 2 } else { 1 };
+                let note = tr!("ui.fillet_continuity_curvature_note");
+                let levels = fillet_levels(level);
+                let help = crate::dialogs_surface::continuity_help(levels, Some(note));
+                solidcraft_ui_intent::continuity::field("fi_continuity", "Continuity", &mut level, levels, &help, |field| render(host, [field]));
+                rtype = if level >= 2 { FILLET_CURVATURE } else { FILLET_CONSTANT };
+                if before != rtype {
+                    choose_fillet_type(&mut d.extra, rtype, radius, &fillet_radius_default(app));
+                }
             }
             if *chamfer && *ctype == 1 {
                 enter |= render(host, [Field::positive("distance_2", "Distance 2", distance2, "")]);
@@ -1345,12 +1353,21 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
             if *chamfer && *ctype > 0 {
                 render(host, [Field::toggle("flip", "Flip", flip)]);
             }
+            render(host, [Field::toggle("tangent_chain", "Tangent Chain", chain).with_help(tr!("ui.fillet_options_tip"))]);
+            if !*chamfer && matches!(rtype, 2 | 4) {
+                enter |= variable_fillet_rows(host, &app.session, &mut d.extra, rtype, radius, &mut d.mode_drafts.fillet_stations);
+            }
+            if !*chamfer && rtype == 0 {
+                enter |= fillet_corner_rows(host, &app.session, &mut d.extra, &d.inputs, radius, setback);
+                fillet_fit_rows(app, host, &mut d.extra);
+                fillet_turn_row(host, &mut d.extra);
+            }
             // A round bigger than a face beside its edge keeps that face's far edge (#30466), the
             // default for a new fillet; off, it rolls past it, as a fillet saved before the
             // option does. Kept in `extra` as solid.fillet's `overflow`.
             let kept_edges = d.extra.get("overflow").and_then(Value::as_str) != Some("roll_past");
             let mut keep_edges = kept_edges;
-            let mut options = vec![Field::toggle("tangent_chain", "Tangent Chain", chain).with_help(tr!("ui.fillet_options_tip"))];
+            let mut options = Vec::new();
             if !*chamfer {
                 // Greyed where it has no effect yet: a fillet other than a constant round of the
                 // radius asked, or several edges picked at once, rolls past (#30612, #30568). It
@@ -1370,9 +1387,6 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
             render(host, [Field::section("fillet_options", "Options", true, options)]);
             if keep_edges != kept_edges {
                 d.extra.insert("overflow".into(), json!(if keep_edges { "keep_edges" } else { "roll_past" }));
-            }
-            if !*chamfer && matches!(rtype, 2 | 4) {
-                enter |= variable_fillet_rows(host, &app.session, &mut d.extra, rtype, radius, &mut d.mode_drafts.fillet_stations);
             }
         }
         Kind::PatternRect { .. } => {
@@ -3274,12 +3288,15 @@ mod tests {
         h.step(&json!({"click":{"handle":"dialog:ui.fillet_color_edges"}})).unwrap();
         assert!(h.app.preferences.hover_edge_lit);
         assert_eq!(h.app.dialog.as_ref().unwrap().extra.get("type"), Some(&json!("curvature")));
+        // PureCAD: Tangent Chain stands among the main rows (Fusion's order), so folding Options
+        // hides only what is left there.
         h.step(&json!({"click":{"handle":"dialog:section:Options"}})).unwrap();
         h.frames(2);
-        assert!(scenario::handle_at("dialog:Tangent Chain").is_none());
-        h.step(&json!({"click":{"handle":"dialog:section:Options"}})).unwrap();
-        h.frames(2);
+        assert!(scenario::handle_at("dialog:ui.fillet_color_edges").is_none());
         assert!(scenario::handle_at("dialog:Tangent Chain").is_some());
+        h.step(&json!({"click":{"handle":"dialog:section:Options"}})).unwrap();
+        h.frames(2);
+        assert!(scenario::handle_at("dialog:ui.fillet_color_edges").is_some());
     }
     /// #15939: with Tangent Chain unticked, one picked edge is rounded alone, not with the edges
     /// that run on from it smoothly. A 40 x 30 x 20 box with one upright edge rounded: its top
@@ -3486,10 +3503,10 @@ mod tests {
     /// Constant radius at Curvature (G2) in the Continuity row, any other a Type.
     fn choose_type(h: &mut Harness, label: &str) {
         if label == FILLET_TYPES[FILLET_CURVATURE].0 {
-            choose(h, "Type", FILLET_TYPES[FILLET_CONSTANT].0);
+            choose(h, FILLET_RADIUS_TYPE, FILLET_TYPES[FILLET_CONSTANT].0);
             choose(h, "Continuity", "Curvature (G2)");
         } else {
-            choose(h, "Type", label);
+            choose(h, FILLET_RADIUS_TYPE, label);
             if label == FILLET_TYPES[FILLET_CONSTANT].0 {
                 choose(h, "Continuity", "Tangent (G1)");
             }
@@ -3660,7 +3677,7 @@ mod tests {
         assert_eq!(parameters(&h)["fit"], json!("taper"));
         choose(&mut h, "ui.fillet_fit", "ui.fillet_fit_exact");
         assert!(parameters(&h).get("fit").is_none());
-        choose(&mut h, "Type", "Chord length");
+        choose(&mut h, FILLET_RADIUS_TYPE, "Chord length");
         assert!(scenario::handle_at("dialog:ui.fillet_fit").is_none(), "a fitted radius is for Constant radius only");
     }
 
@@ -3690,7 +3707,7 @@ mod tests {
         choose(&mut h, "ui.fillet_turn", "ui.fillet_turn_auto");
         assert!(parameters(&h).get("turn").is_none(), "the default is not sent");
         choose(&mut h, "ui.fillet_turn", "ui.fillet_turn_swept");
-        choose(&mut h, "Type", "Chord length");
+        choose(&mut h, FILLET_RADIUS_TYPE, "Chord length");
         assert!(parameters(&h).get("turn").is_none() && scenario::handle_at("dialog:ui.fillet_turn").is_none(), "Turns is for Constant radius only");
     }
 
@@ -3893,7 +3910,7 @@ mod tests {
         assert!(scenario::handle_at("dialog:ui.fillet_setback").is_none());
         // Other types omit the patch from the command and hide its controls.
         choose(&mut h, "ui.corners", "Curvature (G2)");
-        choose(&mut h, "Type", "Chord length");
+        choose(&mut h, FILLET_RADIUS_TYPE, "Chord length");
         let p = parameters(&h);
         assert!(p.get("corner").is_none() && p.get("setbacks").is_none(), "{p}");
         assert!(scenario::handle_at("dialog:ui.corners").is_none());
@@ -4159,7 +4176,7 @@ mod tests {
         assert!(h.app.dialog.as_ref().unwrap().preview_enabled);
         assert_eq!(parameters(&h), original);
         assert!(scenario::handle_at("dialog:End Radius").is_none());
-        choose(&mut h, "Type", "Variable radius");
+        choose(&mut h, FILLET_RADIUS_TYPE, "Variable radius");
         assert!(scenario::handle_at("dialog:End Radius").is_some(), "the section shows, open, once its type is chosen");
         assert!(
             scenario::handle_at("dialog:ui.fillet_smooth_radius").is_some(),
