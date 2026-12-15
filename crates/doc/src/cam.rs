@@ -2016,6 +2016,30 @@ pub struct CamMorePasses {
     pub smoothing: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feed_optimization: Option<CamFeedOptimization>,
+    /// Face: the rows' direction (degrees from work X; kept, the rows still run along X).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass_direction: Option<f64>,
+    /// Face: how far the rows run on past the area at each end (mm), beyond the tool's radius.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass_extension: Option<f64>,
+    /// Face: how far the area to face reaches past the stock all round (mm).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stock_offset: Option<f64>,
+    /// 2D Adaptive: a first slot of this width (mm) before the clearing (kept).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot_clearing: Option<f64>,
+    /// 2D Adaptive: the areas cut in order of their size (kept).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub order_by_area: bool,
+    /// 2D Pocket: spiral passes that morph from the middle to the walls (kept).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub morphed_spiral: bool,
+    /// 2D Pocket: cusps between passes allowed for fewer of them (kept).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stepover_cusps: bool,
+    /// Contour and Pocket: leads on every finishing pass, not only the last (kept).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub leads_all_finishing: bool,
 }
 
 fn is_roll(c: &CornerMode) -> bool {
@@ -2064,8 +2088,135 @@ pub struct CamOperation {
     pub passes: CamPasses,
     #[serde(default, skip_serializing_if = "CamPositions::is_empty")]
     pub positions: CamPositions,
+    /// The operation's own tool orientation and origin (Fusion's Tool Orientation group on the
+    /// Geometry tab); none: the setup's work axes and origin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_orientation: Option<CamToolOrientation>,
     #[serde(flatten)]
     pub kind: CamOperationKind,
+}
+
+/// Which way an operation's own tool axis points (Fusion's Tool Orientation choices).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolOrientationMode {
+    /// The setup's work axes, as they are.
+    #[default]
+    Setup,
+    /// The design's own axes.
+    Model,
+    /// Tool Z along [`CamToolOrientation::first`], X along [`CamToolOrientation::second`].
+    ZX,
+    /// Tool Z along the first pick, Y along the second.
+    ZY,
+    /// Tool X along the first pick, Y along the second.
+    XY,
+    /// A placed component's axes ([`CamToolOrientation::placement`]).
+    CoordinateSystem,
+}
+
+impl ToolOrientationMode {
+    pub const ALL: &[ToolOrientationMode] = &[
+        ToolOrientationMode::Setup,
+        ToolOrientationMode::Model,
+        ToolOrientationMode::ZX,
+        ToolOrientationMode::ZY,
+        ToolOrientationMode::XY,
+        ToolOrientationMode::CoordinateSystem,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            ToolOrientationMode::Setup => "setup",
+            ToolOrientationMode::Model => "model",
+            ToolOrientationMode::ZX => "z_x",
+            ToolOrientationMode::ZY => "z_y",
+            ToolOrientationMode::XY => "x_y",
+            ToolOrientationMode::CoordinateSystem => "coordinate_system",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<ToolOrientationMode> {
+        ToolOrientationMode::ALL.iter().copied().find(|m| m.id() == id)
+    }
+
+    /// The setup's way of giving the same axes, for the modes that pick them.
+    pub fn wcs(self) -> Option<WcsMode> {
+        match self {
+            ToolOrientationMode::Setup => None,
+            ToolOrientationMode::Model => Some(WcsMode::Model),
+            ToolOrientationMode::ZX => Some(WcsMode::ZX),
+            ToolOrientationMode::ZY => Some(WcsMode::ZY),
+            ToolOrientationMode::XY => Some(WcsMode::XY),
+            ToolOrientationMode::CoordinateSystem => Some(WcsMode::CoordinateSystem),
+        }
+    }
+}
+
+/// Where an operation's own origin is (Fusion's Origin choices under Tool Orientation).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolOriginMode {
+    /// The setup's work origin.
+    #[default]
+    Setup,
+    /// The design's origin (0, 0, 0).
+    ModelOrigin,
+    /// A point picked on the model ([`CamToolOrientation::origin_pick`]).
+    Point,
+    /// A point of the stock's box in the operation's axes ([`CamToolOrientation::box_point`]).
+    StockBox,
+    /// The same point of the model's box.
+    ModelBox,
+}
+
+impl ToolOriginMode {
+    pub const ALL: &[ToolOriginMode] =
+        &[ToolOriginMode::Setup, ToolOriginMode::ModelOrigin, ToolOriginMode::Point, ToolOriginMode::StockBox, ToolOriginMode::ModelBox];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            ToolOriginMode::Setup => "setup",
+            ToolOriginMode::ModelOrigin => "model_origin",
+            ToolOriginMode::Point => "point",
+            ToolOriginMode::StockBox => "stock_box",
+            ToolOriginMode::ModelBox => "model_box",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<ToolOriginMode> {
+        ToolOriginMode::ALL.iter().copied().find(|m| m.id() == id)
+    }
+}
+
+/// An operation's own tool axis and origin: 3+2 machining from one setup, the tool tilted to a
+/// face and locked there for the operation.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CamToolOrientation {
+    #[serde(default)]
+    pub orientation: ToolOrientationMode,
+    /// The axis picks of [`ToolOrientationMode::ZX`], `ZY` and `XY` (found again on each
+    /// generate, as the setup's); none: the model's axis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first: Option<crate::construct::GeoRef>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flip_first: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second: Option<crate::construct::GeoRef>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flip_second: bool,
+    /// [`ToolOrientationMode::CoordinateSystem`]: the placed component (occurrence ids from the
+    /// root); empty: the design's origin.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub placement: Vec<u64>,
+    #[serde(default)]
+    pub origin: ToolOriginMode,
+    /// [`ToolOriginMode::StockBox`] and [`ToolOriginMode::ModelBox`]: which point of the box.
+    #[serde(default)]
+    pub box_point: StockPoint,
+    /// [`ToolOriginMode::Point`]: a vertex, an edge or a face, found again on each generate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin_pick: Option<crate::construct::GeoRef>,
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -2100,6 +2251,7 @@ mod tests {
             },
             passes: CamPasses { tolerance: Some(0.005), roughing: Some(CamRadialPasses { count: 2, stepover: 3.0 }), ..Default::default() },
             positions: CamPositions::default(),
+            tool_orientation: None,
             kind: CamOperationKind::Pocket {
                 geometry: CamProfiles { sketch: 2, profiles: ProfileSel::All, chains: Vec::new() },
                 depth: 5.0,

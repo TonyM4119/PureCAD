@@ -43,6 +43,7 @@ mod cam;
 mod cam_3d;
 mod cam_chains;
 mod cam_cutting;
+mod cam_orientation;
 mod cam_surface;
 mod cam_turning;
 mod cam_ui;
