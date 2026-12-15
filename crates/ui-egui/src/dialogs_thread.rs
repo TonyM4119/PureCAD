@@ -51,6 +51,7 @@ thread_local! {
     static NUMBERS: Kept<(ThreadItem, bool), Rc<[Numbers]>> = const { RefCell::new(VecDeque::new()) };
     static ENTRIES: Kept<ThreadItem, CatalogueItem> = const { RefCell::new(VecDeque::new()) };
     static HOLE_SERIES: Kept<(), Rc<[ThreadItem]>> = const { RefCell::new(VecDeque::new()) };
+    static HOLE_SERIES_TAPERED: Kept<bool, Rc<[ThreadItem]>> = const { RefCell::new(VecDeque::new()) };
     static THREADS: Kept<String, Option<ScrewThread>> = const { RefCell::new(VecDeque::new()) };
     static PROFILES: Kept<String, Option<ThreadProfile>> = const { RefCell::new(VecDeque::new()) };
     static DRILLS: Kept<(String, Option<String>), Option<Drill>> = const { RefCell::new(VecDeque::new()) };
@@ -438,7 +439,42 @@ pub(crate) fn tapped_size(doc: &Document, source: &str) -> Result<ScrewThread, S
 /// size chosen. Series Custom lists no sizes: the Thread dialog's Profile, Diameter, Pitch and
 /// Angle rows make its designation ([`custom_rows`]), starting at the diameter of the size chosen
 /// before.
+/// Whether the thread `designation` names (a text parameter or expression by the size it comes to
+/// now) is a taper thread (NPT, Rc): a Taper Tapped hole's rather than a Tapped one's.
+pub(crate) fn names_taper_thread(doc: &Document, designation: &str) -> bool {
+    thread(&evaluated_designation(doc, designation)).is_some_and(|t| t.taper.is_some())
+}
+
+/// The series a tapped hole of a taper thread (`taper`) or of a parallel one lists: those with at
+/// least one such size for a hole. Custom makes parallel threads only.
+fn hole_series_tapered(taper: bool) -> Rc<[ThreadItem]> {
+    kept(&HOLE_SERIES_TAPERED, 2, taper, |&taper| {
+        hole_series()
+            .iter()
+            .copied()
+            .filter(|&series| {
+                if threads::is_custom(series) {
+                    return !taper;
+                }
+                sizes(series, true).iter().any(|size| thread(size).is_some_and(|t| t.taper.is_some() == taper))
+            })
+            .collect()
+    })
+}
+
+/// A tapped hole's first size of the kind `taper` asks for: the default series' first for a
+/// parallel thread, the first taper series' first taper size for a taper one. Used when Hole Tap
+/// Type changes between Tapped and Taper Tapped.
+pub(crate) fn first_tapped_size(taper: bool) -> Option<(ThreadItem, String)> {
+    let series = if taper { hole_series_tapered(true).first().copied()? } else { solidcraft_engine::doc::thread_forms::default_series() };
+    let size = sizes(series, true).iter().find(|size| thread(size).is_some_and(|t| t.taper.is_some() == taper)).cloned()?;
+    Some((series, size))
+}
+
 pub(crate) fn hole_rows(host: &mut impl ToolBody, doc: &Document, opts: &mut HoleOpts) -> bool {
+    // PureCAD: Taper Tapped lists the series of taper threads, Tapped the others, as Fusion's
+    // Hole Tap Type splits them.
+    let taper = names_taper_thread(doc, &opts.thread);
     let before = opts.thread.clone();
     // The designation names its series (a text parameter or expression by the size it comes to
     // now); while one is being typed, the series chosen last stays.
@@ -448,7 +484,7 @@ pub(crate) fn hole_rows(host: &mut impl ToolBody, doc: &Document, opts: &mut Hol
         opts.thread_series = ThreadItem::Custom;
     }
     let mut series = opts.thread_series;
-    if series_row(host, "hole_thread_series", &hole_series(), &mut series) {
+    if series_row(host, "hole_thread_series", &hole_series_tapered(taper), &mut series) {
         opts.thread_series = series;
         opts.custom_thread = None;
         opts.custom_rows = None;

@@ -1414,7 +1414,17 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
                 crate::dialogs_hole::preview_section(doc, form, *to_object, choice, &eval)
             };
             let mut extent = if to_object_on(&d.inputs) { 1 } else { usize::from(opts.all) * 2 };
-            let mut tap = if opts.tapped { 2 } else { usize::from(opts.clearance) };
+            // Taper Tapped is a tapped hole of a taper thread (NPT, Rc): which one the form is
+            // follows from the thread its designation names, so nothing new is saved.
+            let was_taper = opts.tapped && crate::dialogs_thread::names_taper_thread(doc, &opts.thread);
+            let mut tap = if was_taper {
+                3
+            } else if opts.tapped {
+                2
+            } else {
+                usize::from(opts.clearance)
+            };
+            let old_tap = tap;
             let extent_preview = |i| preview(Choice::Extents(i));
             let kind_preview = |i| preview(Choice::Type(i));
             let tap_preview = |i| preview(Choice::Tap(i));
@@ -1440,7 +1450,7 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
                     HoleChoices {
                         label: "Hole Tap Type",
                         selected: &mut tap,
-                        options: &["Simple", "ui.hole_clearance", "Tapped"],
+                        options: &["Simple", "ui.hole_clearance", "Tapped", "ui.hole_taper_tapped"],
                         preview: &tap_preview,
                     },
                 ),
@@ -1449,7 +1459,21 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
             opts.all = extent == 2;
             d.mode_drafts.object(&mut d.inputs, &mut d.active, TO_OBJECT, extent == 1);
             opts.clearance = tap == 1;
-            opts.tapped = tap == 2;
+            opts.tapped = tap >= 2;
+            // Between Tapped and Taper Tapped, the thread changes to a size of the other kind.
+            if tap >= 2 && tap != old_tap {
+                let taper = tap == 3;
+                let current = crate::dialogs_thread::names_taper_thread(doc, &opts.thread);
+                if current != taper
+                    && let Some((series, size)) = crate::dialogs_thread::first_tapped_size(taper)
+                {
+                    opts.thread_series = series;
+                    opts.thread = size;
+                    opts.custom_thread = None;
+                    opts.custom_rows = None;
+                    opts.thread_class = None;
+                }
+            }
             if opts.multiple {
                 for (key, value) in [("all_points", all_points), ("flip", flip)] {
                     if value || d.extra.contains_key(key) {
