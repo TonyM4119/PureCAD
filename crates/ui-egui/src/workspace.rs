@@ -1312,17 +1312,19 @@ pub const SECTIONS: &[Section] = &[
         ],
     },
     // Sketch dimensions are driven by parameters, so they are one click away while sketching.
-    Section { tab: "SKETCH", panel: "CONFIGURE", promoted: 2, ids: CONFIGURE },
-    Section { tab: "SKETCH", panel: "INSPECT", promoted: 1, ids: &["sketch.inspect", "inspect.measure"] },
+    // Fusion's sketch tab: three Configure buttons, two Inspect, three Insert, one Finish Sketch;
+    // the rest in each drop-down.
+    Section { tab: "SKETCH", panel: "CONFIGURE", promoted: 3, ids: CONFIGURE },
+    Section { tab: "SKETCH", panel: "INSPECT", promoted: 2, ids: &["inspect.measure", "sketch.inspect"] },
     // What can be brought into a sketch first; the rest of Insert follows, as on the design tabs.
     Section {
         tab: "SKETCH",
         panel: "INSERT",
-        promoted: 1,
+        promoted: 3,
         ids: &["sketch.insert_dxf", "sketch.insert_svg", "canvas.insert", "canvas.decal", "canvas.edit", "sketch.insert_airfoil"],
     },
     Section { tab: "SKETCH", panel: "SELECT", promoted: 1, ids: &["select.filter"] },
-    Section { tab: "SKETCH", panel: "FINISH SKETCH", promoted: 2, ids: &["sketch.finish", "sketch.cancel"] },
+    Section { tab: "SKETCH", panel: "FINISH SKETCH", promoted: 1, ids: &["sketch.finish", "sketch.cancel"] },
     // New Sketch leads the tab, as on MODEL: a sheet part starts from a sketch (#3250).
     Section { tab: "SHEET METAL", panel: "SKETCH", promoted: 1, ids: &["sketch.create"] },
     Section {

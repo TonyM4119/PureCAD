@@ -687,26 +687,23 @@ fn paint_heights(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport
     }
 }
 
-/// The chain being edited: its loops over the model, and on each an arrow the way the tool
-/// runs it (Fusion's red arrow).
-fn paint_chains(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Proj) {
-    let editing = match app.dialog.as_ref().map(|d| &d.kind) {
+/// Whether an operation's chain is being edited (its window open in the Geometry tab).
+fn editing_chain(app: &SolveApp) -> bool {
+    match app.dialog.as_ref().map(|d| &d.kind) {
         Some(crate::dialogs::Kind::Cam(crate::dialogs_manufacture::Cam::Operation(f))) => f.chains.editing.is_some(),
         _ => false,
-    };
-    if !editing {
-        return;
     }
-    let Some(reply) = app.manufacture.chains.as_ref() else { return };
-    let t = solidcraft_theme::Tokens::get();
+}
+
+/// Each chain loop's arrow on screen: its middle, the way it points and its length. As Fusion's,
+/// a fixed size whatever the zoom, set off the line on the tool's side so it does not hide the
+/// edge.
+fn chain_arrows(app: &SolveApp, proj: &crate::viewport::Proj) -> Vec<(egui::Pos2, egui::Vec2, f32)> {
+    let Some(reply) = app.manufacture.chains.as_ref() else { return Vec::new() };
+    let size = solidcraft_theme::Tokens::get().control_height * 1.2;
     let loops = reply["chains"].as_array().into_iter().flatten().flat_map(|c| c["loops"].as_array().into_iter().flatten());
+    let mut out = Vec::new();
     for l in loops {
-        let points: Vec<[f64; 3]> = serde_json::from_value(l["points"].clone()).unwrap_or_default();
-        let screen: Vec<egui::Pos2> = points.iter().filter_map(|p| proj.to_screen_xyz(*p)).collect();
-        if screen.len() < 2 {
-            continue;
-        }
-        painter.add(egui::Shape::line(screen, egui::Stroke::new(2.5, t.accent)));
         let at: Option<[f64; 3]> = serde_json::from_value(l["arrow"]["at"].clone()).ok();
         let dir: Option<[f64; 3]> = serde_json::from_value(l["arrow"]["dir"].clone()).ok();
         let (Some(at), Some(dir)) = (at, dir) else { continue };
@@ -716,22 +713,73 @@ fn paint_chains(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport:
         if !way.x.is_finite() || !way.y.is_finite() {
             continue;
         }
-        // A fixed size on screen, whatever the zoom, and as Fusion's, set off the line on the
-        // tool's side so it does not hide the edge.
-        let size = t.control_height * 1.2;
-        let out: Option<[f64; 3]> = serde_json::from_value(l["arrow"]["out"].clone()).ok();
-        let off = out
+        let out_dir: Option<[f64; 3]> = serde_json::from_value(l["arrow"]["out"].clone()).ok();
+        let off = out_dir
             .and_then(|o| proj.to_screen_xyz([at[0] + o[0], at[1] + o[1], at[2] + o[2]]))
             .map(|p| egui::Vec2::from(cam_plane::unit_f32((p - a).into())))
             .filter(|v| v.x.is_finite() && v.y.is_finite())
             .unwrap_or(egui::Vec2::ZERO);
-        let a = a + off * size * 0.6;
-        let start = a - way * size * 0.5;
-        let end = a + way * size * 0.5;
-        let side = egui::vec2(-way.y, way.x) * size * 0.3;
-        let stroke = egui::Stroke::new(3.0, t.error);
-        painter.line_segment([start, end], stroke);
-        painter.add(egui::Shape::convex_polygon(vec![end + way * size * 0.25, end - side, end + side], t.error, egui::Stroke::NONE));
+        out.push((a + off * size * 0.7, way, size));
+    }
+    out
+}
+
+/// The chain being edited: its loops over the model, and on each an arrow the way the tool
+/// runs it (Fusion's red arrow). A click on an arrow turns it round ([`click_chain_arrow`]).
+fn paint_chains(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Proj) {
+    if !editing_chain(app) {
+        return;
+    }
+    let Some(reply) = app.manufacture.chains.as_ref() else { return };
+    let t = solidcraft_theme::Tokens::get();
+    let loops = reply["chains"].as_array().into_iter().flatten().flat_map(|c| c["loops"].as_array().into_iter().flatten());
+    for l in loops {
+        let points: Vec<[f64; 3]> = serde_json::from_value(l["points"].clone()).unwrap_or_default();
+        let screen: Vec<egui::Pos2> = points.iter().filter_map(|p| proj.to_screen_xyz(*p)).collect();
+        if screen.len() >= 2 {
+            painter.add(egui::Shape::line(screen, egui::Stroke::new(2.5, t.accent)));
+        }
+    }
+    let hover = painter.ctx().input(|i| i.pointer.hover_pos());
+    for (a, way, size) in chain_arrows(app, proj) {
+        let hot = hover.is_some_and(|p| p.distance(a) <= size * 0.7);
+        if hot {
+            painter.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        let size = if hot { size * 1.15 } else { size };
+        // One solid arrow: a broad shaft and a wide head, edged in the panel colour so it reads
+        // over the model and the grid alike.
+        let across = egui::vec2(-way.y, way.x);
+        let tail = a - way * size * 0.55;
+        let neck = a + way * size * 0.1;
+        let tip = a + way * size * 0.6;
+        let (shaft, head) = (across * size * 0.11, across * size * 0.34);
+        let shaft_points = vec![tail - shaft, neck - shaft, neck + shaft, tail + shaft];
+        let head_points = vec![tip, neck + head, neck - head];
+        let edge = egui::Stroke::new(1.5, t.panel);
+        for (points, stroke) in [(&shaft_points, edge), (&head_points, edge), (&shaft_points, egui::Stroke::NONE), (&head_points, egui::Stroke::NONE)]
+        {
+            painter.add(egui::Shape::convex_polygon(points.clone(), t.error, stroke));
+        }
+    }
+}
+
+/// A click on a chain's arrow turns it round, as Fusion's: a contour's side changes (outside
+/// and inside), any other chain's direction (climb and conventional).
+pub fn click_chain_arrow(app: &mut SolveApp, ui: &egui::Ui, proj: &crate::viewport::Proj) {
+    if !active(app) || crate::ui_kit::input_blocked() || !editing_chain(app) {
+        return;
+    }
+    let clicked = ui.input(|i| i.pointer.primary_clicked().then(|| i.pointer.interact_pos()).flatten());
+    let Some(pos) = clicked else { return };
+    if !ui.max_rect().contains(pos) || crate::shell::covered(app, pos) || app.viewport.dialog_rect.is_some_and(|r| r.contains(pos)) {
+        return;
+    }
+    if !chain_arrows(app, proj).iter().any(|(a, _, size)| pos.distance(*a) <= size * 0.7) {
+        return;
+    }
+    if let Some(crate::dialogs::Kind::Cam(crate::dialogs_manufacture::Cam::Operation(f))) = app.dialog.as_mut().map(|d| &mut d.kind) {
+        f.flip_chain_arrow();
     }
 }
 

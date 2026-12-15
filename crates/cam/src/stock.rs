@@ -184,6 +184,9 @@ enum Profile {
 pub struct Cutter {
     pub radius: f64,
     profile: Profile,
+    /// How far inside its radius a node must be to be cut (mm): 0 cuts a node the side of the
+    /// tool only touches.
+    slack: f64,
 }
 
 impl Cutter {
@@ -215,7 +218,15 @@ impl Cutter {
             Profile::Tapered { shoulder, slope, .. } => shoulder[0] + (tool.flute_length - shoulder[1]).max(0.0) / slope,
             _ => radius,
         };
-        Cutter { radius, profile }
+        Cutter { radius, profile, slack: 0.0 }
+    }
+
+    /// This cutter, taking off only nodes more than `slack` (mm) inside its side: a tool run
+    /// alongside a wall, as a contour round the part is, leaves the wall's nodes where they are
+    /// instead of shaving them by the toolpath's rounding (Simulate).
+    pub fn with_slack(self, slack: f64) -> Cutter {
+        let slack = if slack.is_finite() { slack.clamp(0.0, self.radius * 0.1) } else { 0.0 };
+        Cutter { slack, ..self }
     }
 
     /// The cutting end's height above the tip at `r` from the axis (`r`
@@ -494,7 +505,8 @@ impl HeightMap {
         let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
         let stretch = Stretch { a, u, uu: u[0] * u[0] + u[1] * u[1] };
         let lowest_tip = a[2].min(b[2]);
-        let rr = r * r;
+        let reach = (r - cutter.slack).max(0.0);
+        let rr = reach * reach;
         let area = g.cell_area();
         for j in j0..=j1 {
             let qy = g.y(j) - a[1];

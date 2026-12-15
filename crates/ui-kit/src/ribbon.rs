@@ -242,8 +242,20 @@ pub fn gallery_width(cells: usize, labels: bool, small_icons: bool) -> f32 {
     } else if labels {
         GALLERY_WIDTH + gallery_columns(true, cells).saturating_sub(3) as f32 * 27.0
     } else {
-        gallery_columns(false, cells) as f32 * 27.0
+        // Without labels the cells are the buttons' size, as Fusion's constraints are.
+        gallery_columns(false, cells) as f32 * ICON_CELL_STEP
     }
+}
+
+/// Without labels (and not the small-icon ribbon): a gallery cell's step, size and picture, the
+/// size of the buttons beside it.
+const ICON_CELL_STEP: f32 = 34.0;
+const ICON_CELL: egui::Vec2 = egui::Vec2::new(32.0, 36.0);
+const ICON_CELL_PICTURE: f32 = 26.0;
+
+/// The picture's side in a gallery cell.
+fn cell_picture(labels: bool, small_icons: bool) -> f32 {
+    if !labels && !small_icons { ICON_CELL_PICTURE } else { 15.0 }
 }
 
 /// Cell `index` of a gallery whose top left corner is `at` (the group's top).
@@ -252,7 +264,7 @@ pub fn gallery_cell(at: Pos2, index: usize, labels: bool, small_icons: bool) -> 
         let rows = if labels { SMALL_ICON_ROWS } else { 1 };
         (index / rows, index % rows, if labels { 3.0 } else { 10.0 }, vec2(26.0, 21.0))
     } else if !labels {
-        (index, 0, 6.0, vec2(27.0, 23.0))
+        return Rect::from_min_size(at + vec2(index as f32 * ICON_CELL_STEP, 0.0), ICON_CELL);
     } else if index < 6 {
         // The default six keep their 3 x 2 places; pinned ones fill further columns top to bottom.
         (index % 3, index / 3, 6.0, vec2(27.0, 23.0))
@@ -957,6 +969,9 @@ pub fn show(ui: &mut egui::Ui, row: &Row, rect: Rect, more_items: &mut dyn FnMut
                     }
                 } else if resp.hovered() && c.enabled {
                     (t.hover, t.border)
+                } else if !labels && !row.small_icons {
+                    // Frameless beside the buttons, as they are.
+                    (t.toolbar, egui::Color32::TRANSPARENT)
                 } else {
                     (t.panel, t.border)
                 };
@@ -966,7 +981,8 @@ pub fn show(ui: &mut egui::Ui, row: &Row, rect: Rect, more_items: &mut dyn FnMut
                     solidcraft_ui_registry::publish_rect(h.reveal, cell);
                 }
                 crate::tint::button(&painter, cell, t.radius_sm, fill, c.enabled);
-                crate::tint::icon(&painter, Rect::from_center_size(cell.center(), vec2(15.0, 15.0)), c.icon, if c.enabled { 1.0 } else { 0.35 });
+                let side = cell_picture(labels, row.small_icons);
+                crate::tint::icon(&painter, Rect::from_center_size(cell.center(), vec2(side, side)), c.icon, if c.enabled { 1.0 } else { 0.35 });
                 for prefix in h.cell {
                     solidcraft_ui_registry::publish_target(&handle(prefix, c.id), cell);
                 }

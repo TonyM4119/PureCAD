@@ -346,8 +346,10 @@ impl Sim {
         if op.axes.is_some() {
             return;
         }
-        let cutter = Cutter::of(&op.tool);
-        let (radius, flutes) = (op.tool.diameter / 2.0, op.tool.flute_length);
+        // A wall the tool only runs alongside (a contour round the part) is not shaved by the
+        // toolpath's rounding: as Fusion's, the part's walls stay the stock's.
+        let cutter = Cutter::of(&op.tool).with_slack(SIDE_SLACK);
+        let (radius, flutes) = (op.tool.diameter / 2.0 - SIDE_SLACK, op.tool.flute_length);
         let name = op.name.clone();
         // Above the flutes, the shaft and holder take nothing off: stock there before the move
         // is a hit.
@@ -355,7 +357,7 @@ impl Sim {
         let shaft = at.is_some() && self.highest_within(tip, radius) > tip[2] + flutes + 1e-3;
         // The holder, wider than the tool, from its stick-out up: stock there before the move is
         // a hit.
-        let holder = at.is_some() && op.holder.is_some_and(|(hr, reach)| self.highest_within(tip, hr) > tip[2] + reach + 1e-3);
+        let holder = at.is_some() && op.holder.is_some_and(|(hr, reach)| self.highest_within(tip, hr - SIDE_SLACK) > tip[2] + reach + 1e-3);
         let removals = self.map.cut_move(&cutter, from, m);
         if let Some((mi, when)) = at
             && !self.reported.contains(&(oi, mi))
@@ -536,6 +538,10 @@ fn samples(moves: &[Move], times: &[f64]) -> Vec<(P3, f64, bool)> {
     }
     out
 }
+
+/// How far inside the tool's side a stock node must be for Simulate to cut it, or for the shaft
+/// or holder to meet it (mm): a toolpath's rounding, not the material.
+const SIDE_SLACK: f64 = 0.02;
 
 /// The uncut stock on a grid `across` nodes along its longer side.
 /// The stock grid's nodes across its longest side for an Accuracy level (0 to 9, snapping, as

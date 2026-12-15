@@ -151,8 +151,9 @@ macro_rules! layout_preferences {
             /// Show the ribbon's panel drop-downs as a grid of large icons, their names in the tooltips,
             /// instead of the shared menu's rows (#4739, #25167).
             ribbon_icon_grid: bool = false, PAGE_LAYOUT;
-            /// Show command names beneath ribbon icons, independently of workspace layout.
-            ribbon_labels: bool = true, PAGE_LAYOUT;
+            /// Show command names beneath ribbon icons, independently of workspace layout. Off in
+            /// PureCAD: icons only, as Fusion's ribbon is.
+            ribbon_labels: bool = false, PAGE_LAYOUT;
             /// After a ribbon panel menu is open, hover another panel to switch to its menu.
             ribbon_menus_follow_hover: bool = false, PAGE_LAYOUT;
             /// Leave the commands the ribbon shows as buttons (pinned ones) out of its panel drop-downs,

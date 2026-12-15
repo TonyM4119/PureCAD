@@ -4929,6 +4929,12 @@ pub fn migrate(mut p: Prefs) -> Prefs {
     // Every file saved while Keep was the default "When a sketch ends" carries `keep`, chosen or
     // not; it reads as the new default, Unless turned (Fusion's Finish Sketch), once. Keep chosen
     // from then on stays.
+    // Every file saved while names under the ribbon's icons were the default carries them on;
+    // the ribbon is icons only now, as Fusion's, once. On again from then on stays.
+    if !p.ribbon_labels_migrated {
+        p.ribbon_labels = false;
+        p.ribbon_labels_migrated = true;
+    }
     if !p.sketch_exit_view_migrated {
         if p.sketch_exit_view == SketchExitView::Keep {
             p.sketch_exit_view = SketchExitView::UnlessRotated;
@@ -5176,6 +5182,7 @@ pub fn lenient(saved: &serde_json::Value) -> Prefs {
         o.insert("navigator_texture_migrated".into(), serde_json::Value::Bool(false));
         o.insert("escape_twice_migrated".into(), serde_json::Value::Bool(false));
         o.insert("sketch_exit_view_migrated".into(), serde_json::Value::Bool(false));
+        o.insert("ribbon_labels_migrated".into(), serde_json::Value::Bool(false));
         o.insert("keyboard_profile_migrated".into(), serde_json::Value::Bool(false));
         for (k, v) in src.iter().take(1000) {
             // Keys this version doesn't have are ignored anyway.

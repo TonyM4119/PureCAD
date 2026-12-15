@@ -1019,6 +1019,16 @@ impl OpTab {
 }
 
 impl OperationForm {
+    /// A click on the chain's arrow in the view, as Fusion's: a contour cuts on the other side
+    /// (outside and inside; on the line it runs the other way), anything else runs the other way.
+    pub fn flip_chain_arrow(&mut self) {
+        if self.op == Op::Contour && self.side < 2 {
+            self.side = 1 - self.side;
+        } else {
+            self.direction = 1 - self.direction.min(1);
+        }
+    }
+
     fn shown(&self) -> OpTab {
         OpTab::of(self.op).get(self.tab).copied().unwrap_or(OpTab::Tool)
     }
