@@ -1148,13 +1148,19 @@ fn two_picked_lines_are_sent_as_live_references_and_restored_in_the_editor() {
 }
 
 #[test]
-fn sketch_pattern_tools_are_promoted_together_and_open_from_the_toolbar() {
+fn sketch_pattern_tools_are_in_create_and_open_from_the_toolbar() {
     let mut h = Harness::new();
     h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
     let panels = crate::toolbar_custom::panel_lists("SKETCH");
-    let (_, cmds, promoted) = panels.iter().find(|(panel, ..)| *panel == "PATTERN").unwrap();
-    let ids: Vec<_> = cmds.iter().take(*promoted).map(|c| c.id).collect();
-    assert_eq!(ids, ["sketch.mirror", "sketch.pattern.circular", "sketch.pattern.rectangular"]);
+    // Fusion's layout (sketch-ribbon): Mirror is a Create button and the two patterns follow it
+    // in Create's drop-down, where they used to be the Pattern group's buttons.
+    let (_, cmds, promoted) = panels.iter().find(|(panel, ..)| *panel == "CREATE").unwrap();
+    assert!(cmds.iter().take(*promoted).any(|c| c.id == "sketch.mirror"));
+    assert!(["sketch.pattern.circular", "sketch.pattern.rectangular"].iter().all(|id| cmds.iter().skip(*promoted).any(|c| c.id == *id)));
+    let ids = ["sketch.mirror", "sketch.pattern.circular", "sketch.pattern.rectangular"];
+    for id in ids {
+        crate::toolbar_custom::pin(&mut h.app, "SKETCH", id).unwrap();
+    }
     for id in ids {
         h.settle();
         h.step(&json!({"click":{"handle":format!("toolbar:{id}")}})).unwrap();

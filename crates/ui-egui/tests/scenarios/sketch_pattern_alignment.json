@@ -6,6 +6,8 @@
   {"call":"engine.execute","params":{"command":"sketch.line","params":{"points":[[0,-30],[12,-14]],"ids":["guide2"]}}},
   {"call":"engine.execute","params":{"command":"sketch.constraint.fix","params":{"entities":["guide1","guide2"],"fixed":true}}},
   {"call":"ui.view","params":{"view":"top"}},
+  {"note":"Rectangular Pattern is in Sketch › Create's drop-down, as in Fusion."},
+  {"click":{"handle":"panel:SKETCH:CREATE"}},
   {"click":{"handle":"toolbar:sketch.pattern.rectangular"}},
   {"click":{"sketch":[7,5]}},
   {"click":{"handle":"dialog:Direction"}},

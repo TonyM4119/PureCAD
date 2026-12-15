@@ -1951,7 +1951,7 @@ impl<'n> RibbonPanels<'n> {
                 panel,
                 key: format!("{tab}:{panel}"),
                 label: resolve(label),
-                tip: format!("{} ({})", app.tr_label(panel), (large.len() + gallery.len()).max(commands.len())),
+                tip: format!("{} ({})", app.tr_label(crate::workspace::tab_label(panel)), (large.len() + gallery.len()).max(commands.len())),
                 icon: large.first().or(gallery.first()).map(|b| b.pinned).or(first_command).map(|c| c.icon),
                 enabled: !commands.is_empty() || panel == "SELECT",
                 commands,
@@ -2150,8 +2150,12 @@ pub(crate) fn ribbon_panels(app: &SolveApp, tab: &str) -> Vec<PanelList> {
         .into_iter()
         .filter(|(panel, _, _)| panel_shown(app, tab, panel))
         .map(|(panel, mut cmds, promote)| {
-            let promote =
-                if tab == "SKETCH" && panel == "CREATE" && !app.preferences.sketch_construction_lines { promote.saturating_sub(1) } else { promote };
+            // Hidden construction-line tools give up their buttons rather than another command's.
+            let promote = if app.preferences.sketch_construction_lines {
+                promote
+            } else {
+                promote - cmds.iter().take(promote).filter(|c| solidcraft_engine::cmd::construction_line_mode(c.id).is_some()).count()
+            };
             if !app.preferences.sketch_construction_lines {
                 cmds.retain(|c| solidcraft_engine::cmd::construction_line_mode(c.id).is_none());
             }
@@ -2822,17 +2826,29 @@ pub(crate) fn menu_parts(app: &SolveApp, tab: &str, panel: &str, commands: &[&'s
         return items;
     }
     if tab == "SKETCH" && panel == "CREATE" {
-        for family in crate::sketch_families::FAMILIES {
-            let variants = variants(family.commands);
-            if !variants.is_empty() {
-                items.push(MenuPart::Family { key: family.label, label: family.label, variants });
+        // Fusion's order in groups (`SKETCH_CREATE_MENU`), then every other tool; a family's
+        // submenu stands where its first variant comes.
+        let groups = crate::workspace::SKETCH_CREATE_MENU.iter().map(|group| variants(group)).chain(std::iter::once(commands.to_vec()));
+        let mut placed: Vec<&str> = Vec::new();
+        for group in groups {
+            let mut started = false;
+            for command in group {
+                let family = crate::sketch_families::family(command.id);
+                let key = family.map_or(command.id, |f| f.label);
+                if placed.contains(&key) {
+                    continue;
+                }
+                placed.push(key);
+                if !started && !items.is_empty() {
+                    items.push(MenuPart::Separator);
+                }
+                started = true;
+                items.push(match family {
+                    Some(family) => MenuPart::Family { key: family.label, label: family.label, variants: variants(family.commands) },
+                    None => MenuPart::Command(command),
+                });
             }
         }
-        let mut rest = commands.iter().copied().filter(|command| crate::sketch_families::family(command.id).is_none()).peekable();
-        if !items.is_empty() && rest.peek().is_some() {
-            items.push(MenuPart::Separator);
-        }
-        items.extend(rest.map(MenuPart::Command));
         return items;
     }
     let grouped = if panel == "CONSTRUCT" && !app.preferences.construct_menu_groups {
@@ -6491,6 +6507,68 @@ mod dropdown_tests {
         }
     }
 
+    /// Sketch › Create's drop-down follows Fusion's Create menu (sketch-ribbon): shapes, then
+    /// Mirror and the patterns, Project/Include, Sketch Dimension, and every other tool last, each
+    /// command once.
+    #[test]
+    fn sketch_create_drop_down_follows_fusions_order() {
+        let h = crate::scenario::Harness::new();
+        let specs = solidcraft_engine_app::command_specs();
+        let (commands, _) = crate::workspace::layout("SKETCH", "CREATE", &specs).unwrap();
+        let parts = menu_parts(&h.app, "SKETCH", "CREATE", &commands);
+        let names: Vec<&str> = parts
+            .iter()
+            .map(|part| match part {
+                MenuPart::Command(c) => c.id,
+                MenuPart::Family { key, .. } => key,
+                MenuPart::Separator => "|",
+                MenuPart::Heading(heading) => heading,
+            })
+            .collect();
+        let expected = [
+            "Line",
+            "Rectangle",
+            "Circle",
+            "Arc",
+            "Polygon",
+            "sketch.ellipse",
+            "Slot",
+            "Spline",
+            "sketch.conic",
+            "sketch.point",
+            "sketch.text",
+            "|",
+            "sketch.mirror",
+            "sketch.pattern.circular",
+            "sketch.pattern.rectangular",
+            "|",
+            "sketch.project",
+            "sketch.intersect",
+            "sketch.include_3d",
+            "sketch.project_to_surface",
+            "sketch.intersection_curve",
+            "sketch.spun_profile",
+            "sketch.isoparametric_curve",
+            "sketch.fit_curves_to_section",
+            "|",
+            "sketch.dimension",
+            "|",
+        ];
+        assert_eq!(names.get(..expected.len()), Some(&expected[..]), "{names:?}");
+        let mut listed: Vec<&str> = parts
+            .iter()
+            .flat_map(|part| match part {
+                MenuPart::Command(c) => vec![c.id],
+                MenuPart::Family { variants, .. } => variants.iter().map(|c| c.id).collect(),
+                _ => Vec::new(),
+            })
+            .collect();
+        let mut all: Vec<&str> = commands.iter().map(|c| c.id).collect();
+        listed.sort_unstable();
+        all.sort_unstable();
+        assert_eq!(listed, all, "every Create command once");
+    }
+
     /// With `ribbon_menus_skip_pinned`, a drop-down leaves out the commands the ribbon shows as
     /// buttons, in the list and in the grid; a panel too narrow for its buttons lists them again.
     #[test]
@@ -8821,6 +8899,9 @@ mod ribbon_gallery_tests {
         let mut h = Harness::new();
         h.call("ui.resize", json!({"width":1800,"height":900}));
         h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
+        // Constraints has no large button of its own since sketch-ribbon (Sketch Dimension went
+        // to Create): pin AutoConstrain as one to drag the cell onto.
+        crate::toolbar_custom::pin(&mut h.app, "SKETCH", "sketch.auto_constrain").unwrap();
         h.frames(3);
         let id = crate::workspace::CONSTRAINT_GALLERY[0];
         let cell_handle = format!("ribbon:constraint:{id}");
@@ -8829,12 +8910,12 @@ mod ribbon_gallery_tests {
         let cell = rect_of(&cell_handle).unwrap();
         let count = || crate::scenario::handles("ribbon:constraint:").len();
         let original_count = count();
-        h.step(&json!({"drag":[{"handle":button_handle},{"handle":"toolbar:sketch.dimension"}]})).unwrap();
+        h.step(&json!({"drag":[{"handle":button_handle},{"handle":"toolbar:sketch.auto_constrain"}]})).unwrap();
         h.frames(3);
         assert!(rect_of(&cell_handle).is_none());
         let full = rect_of(&button).unwrap();
         assert!(full.height() > cell.height());
-        assert!(full.left() < rect_of("button:sketch.dimension").unwrap().left());
+        assert!(full.left() < rect_of("button:sketch.auto_constrain").unwrap().left());
         assert_eq!(count(), original_count - 1);
         let next = format!("ribbon:constraint:{}", crate::workspace::CONSTRAINT_GALLERY[1]);
         assert_eq!(rect_of(&next).unwrap().top(), cell.top());
@@ -8842,7 +8923,7 @@ mod ribbon_gallery_tests {
         h.frames(3);
         assert_eq!(rect_of(&cell_handle), Some(cell));
         assert_eq!(count(), original_count);
-        h.step(&json!({"drag":[{"handle":button_handle},{"handle":"toolbar:sketch.dimension"}]})).unwrap();
+        h.step(&json!({"drag":[{"handle":button_handle},{"handle":"toolbar:sketch.auto_constrain"}]})).unwrap();
         h.frames(3);
         assert!(rect_of(&cell_handle).is_none());
         let saved = crate::toolbar_custom::export(&h.app);
@@ -8868,7 +8949,8 @@ mod ribbon_gallery_tests {
         assert!(rect_of(&cell_handle).is_none());
         crate::toolbar_custom::reset(&mut h.app, "SKETCH");
         h.frames(3);
-        assert_eq!(rect_of(&cell_handle), Some(cell));
+        // The reset also takes AutoConstrain off, so the gallery starts further left.
+        assert_eq!(rect_of(&cell_handle).map(|r| r.size()), Some(cell.size()));
         assert_eq!(count(), original_count);
     }
 
@@ -8882,13 +8964,14 @@ mod ribbon_gallery_tests {
         h.frames(3);
         let cell = vec2(24.0, 20.0);
         // Standard: the large buttons and the constraint gallery people know, nothing else.
+        // (Concentric and Extend are standard since sketch-ribbon; Break is not.)
         assert!(rect_of("button:sketch.ellipse").is_none());
-        assert!(rect_of("button:sketch.constraint.concentric").is_none());
+        assert!(rect_of("button:sketch.break").is_none());
         let trim = rect_of("button:sketch.trim").map(|r| r.height());
         assert!(trim.is_some_and(|h| h > cell.y));
         h.app.preferences.ribbon_small_icons = true;
         h.frames(3);
-        for id in ["sketch.ellipse", "sketch.extend", "sketch.constraint.concentric", "sketch.intersect"] {
+        for id in ["sketch.ellipse", "sketch.break", "sketch.constraint.concentric", "sketch.intersect"] {
             assert_eq!(rect_of(&format!("button:{id}")).map(|r| r.size()), Some(cell), "{id}");
         }
         assert_eq!(rect_of("button:sketch.trim").map(|r| r.height()), trim);
@@ -8945,12 +9028,20 @@ mod ribbon_gallery_tests {
             assert!(cell.left() > dimension.right());
             cells.push(cell);
         }
-        for row in cells.chunks(3) {
+        // The first six in two rows of three; the other six (sketch-ribbon: every constraint, as
+        // in Fusion) a column of two at a time to their right.
+        for row in cells[..6].chunks(3) {
             assert!(row.windows(2).all(|pair| pair[0].right() < pair[1].left() && pair[0].top() == pair[1].top()));
         }
         for col in 0..3 {
             assert_eq!(cells[col].left(), cells[col + 3].left());
             assert!(cells[col].bottom() < cells[col + 3].top());
+        }
+        for (i, pair) in cells[6..].chunks(2).enumerate() {
+            let previous = if i == 0 { cells[2] } else { cells[6 + 2 * (i - 1)] };
+            assert_eq!((pair[0].top(), pair[1].top()), (cells[0].top(), cells[3].top()));
+            assert_eq!(pair[0].left(), pair[1].left());
+            assert!(previous.right() < pair[0].left());
         }
         h.step(&json!({"click":{"handle":"ribbon:constraint:sketch.constraint.equal"}})).unwrap();
         assert_eq!(h.app.tool.as_ref().map(|t| t.cmd), Some("sketch.constraint.equal"));
@@ -8963,7 +9054,7 @@ mod ribbon_gallery_tests {
         assert!(rect_of("ribbon:constraint:sketch.constraint.equal").is_some());
     }
 
-    /// Constraints the user pins join the small-cell grid after the default six, in pin order,
+    /// Constraints the user pins join the small-cell grid after the default twelve, in pin order,
     /// and the grid grows a column; the preference off keeps them full-size buttons.
     #[test]
     fn pinned_constraints_are_small_grid_cells() {
@@ -8973,29 +9064,31 @@ mod ribbon_gallery_tests {
         h.frames(3);
         let first = rect_of(&format!("ribbon:constraint:{}", crate::workspace::CONSTRAINT_GALLERY[0])).unwrap();
         let last = rect_of(&format!("ribbon:constraint:{}", crate::workspace::CONSTRAINT_GALLERY[5])).unwrap();
-        for id in ["sketch.constraint.midpoint", "sketch.constraint.fix"] {
+        // The gallery has every constraint glyph since sketch-ribbon (it pinned Midpoint and Fix,
+        // which are now defaults); Horizontal and Vertical alone are in the drop-down.
+        for id in ["sketch.constraint.horizontal", "sketch.constraint.vertical"] {
             crate::toolbar_custom::pin(&mut h.app, "SKETCH", id).unwrap();
         }
         h.frames(3);
-        let midpoint = rect_of("ribbon:constraint:sketch.constraint.midpoint").unwrap();
-        let fix = rect_of("ribbon:constraint:sketch.constraint.fix").unwrap();
-        assert_eq!(midpoint.size(), first.size());
-        // Eight cells in two rows of four: the defaults keep their places, the pins fill column four.
+        let horizontal = rect_of("ribbon:constraint:sketch.constraint.horizontal").unwrap();
+        let vertical = rect_of("ribbon:constraint:sketch.constraint.vertical").unwrap();
+        assert_eq!(horizontal.size(), first.size());
+        // Fourteen cells in two rows of seven: the defaults keep their places, the pins fill column seven.
         assert_eq!(rect_of(&format!("ribbon:constraint:{}", crate::workspace::CONSTRAINT_GALLERY[0])), Some(first));
         assert_eq!(
-            (midpoint.top(), midpoint.left() - 27.0),
-            (first.top(), rect_of(&format!("ribbon:constraint:{}", crate::workspace::CONSTRAINT_GALLERY[2])).unwrap().left())
+            (horizontal.top(), horizontal.left() - 27.0),
+            (first.top(), rect_of(&format!("ribbon:constraint:{}", crate::workspace::CONSTRAINT_GALLERY[10])).unwrap().left())
         );
-        assert_eq!((fix.top(), fix.left()), (last.top(), midpoint.left()));
-        h.step(&json!({"click":{"handle":"ribbon:constraint:sketch.constraint.midpoint"}})).unwrap();
-        assert_eq!(h.app.tool.as_ref().map(|t| t.cmd), Some("sketch.constraint.midpoint"));
+        assert_eq!((vertical.top(), vertical.left()), (last.top(), horizontal.left()));
+        h.step(&json!({"click":{"handle":"ribbon:constraint:sketch.constraint.horizontal"}})).unwrap();
+        assert_eq!(h.app.tool.as_ref().map(|t| t.cmd), Some("sketch.constraint.horizontal"));
         h.step(&json!({"key":"Escape"})).unwrap();
         // Dimension is not a constraint cell, and the old full-size buttons are a preference away.
         assert!(rect_of("ribbon:constraint:sketch.dimension").is_none());
         h.app.preferences.pinned_constraints_in_grid = false;
         h.frames(3);
-        assert!(rect_of("ribbon:constraint:sketch.constraint.midpoint").is_none());
-        assert!(rect_of("button:sketch.constraint.midpoint").unwrap().height() > first.height());
+        assert!(rect_of("ribbon:constraint:sketch.constraint.horizontal").is_none());
+        assert!(rect_of("button:sketch.constraint.horizontal").unwrap().height() > first.height());
         assert_eq!(rect_of(&format!("ribbon:constraint:{}", crate::workspace::CONSTRAINT_GALLERY[5])).map(|r| r.size()), Some(last.size()));
     }
 
