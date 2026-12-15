@@ -2124,7 +2124,24 @@ fn dialog_action_items(app: &SolveApp) -> Vec<Item> {
 }
 
 fn view_gizmo_items(app: &SolveApp) -> Vec<Item> {
-    let mut items = vec![set_as_item(app), Item::sep()];
+    // As Fusion's view cube menu: Home, the projection, the Home view, the orientation, then
+    // the navigator's own types.
+    let mut items = vec![act("ui.goHome", solidcraft_ui_text::tr_label("Go Home"), "home"), Item::sep()];
+    items.extend(crate::view_gizmo::projection_items(app));
+    items.push(Item::sep());
+    items.extend(crate::view_gizmo::home_items(app));
+    items.push(Item::sep());
+    items.push(set_as_item(app));
+    items.push(
+        act("view.frame", solidcraft_ui_text::tr_label("Reset Front and Top"), "camera").with(json!({"reset": true})).on(app
+            .session
+            .doc
+            .view_frame
+            .is_some()),
+    );
+    items.push(Item::sep());
+    items.push(crate::view_gizmo::size_item(app));
+    items.push(Item::sep());
     items.extend(crate::view_gizmo::menu_items(app));
     items
 }

@@ -76,6 +76,8 @@ macro_rules! navigation_preferences {
             navigator_fit: bool = false, PAGE_NAVIGATION;
             /// The custom view gizmo has the Home button beside it.
             navigator_home: bool = true, PAGE_NAVIGATION;
+            /// The view cube's size as a factor of its usual size (its menu's Cube Size).
+            navigator_scale: f32 = 1.0, PAGE_NAVIGATION;
             /// View orientation widget: the cube (PureCAD default), the signed axes or a custom body.
             navigator_style: NavigatorStyle = NavigatorStyle::default(), PAGE_NAVIGATION;
             /// The custom view gizmo's colours: the theme's (themed) or the body's own (modeled).

@@ -214,6 +214,20 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui, rect: Rect) {
     if active {
         painter.circle(fit.center(), 6.0 * scale, if fit_hover { t.accent_soft } else { t.navigator_face }, Stroke::new(1.0, t.navigator_border));
     }
+    // A settings button under the right arrow opens the cube's menu (projection, Home view,
+    // orientation, size), the same as a right-click on the cube.
+    let settings = Rect::from_center_size(c + vec2(67.0, 40.0) * scale, vec2(18.0, 18.0) * scale);
+    crate::scenario::publish_handle("navigation_cube:settings", settings.center());
+    let menu = ui
+        .interact(settings, ui.scope_id().with("navigation_cube_settings"), Sense::click())
+        .backing_on_hover_text(solidcraft_ui_text::tr_label("View settings"));
+    if active {
+        let ink = if menu.hovered() { t.accent } else { t.navigator_border };
+        crate::icons::paint_icon(&painter, settings.shrink(2.0 * scale), "settings", f32::from(ink.a()) / 255.0);
+    }
+    if menu.clicked() && app.dialog.is_none() {
+        crate::context_menu::open_for(app, settings.left_bottom(), crate::context_menu::Target::ViewGizmo);
+    }
     // The axes along the cube's edges from its front-left-bottom corner, each running past the
     // cube to its letter, in the full axis colours (as Fusion's view cube); they follow the
     // selected up-axis frame.

@@ -8429,8 +8429,21 @@ pub(crate) fn section_clip(
 pub(crate) fn axis_view_size(style: crate::prefs::NavigatorStyle) -> f32 {
     match style {
         crate::prefs::NavigatorStyle::Axes => 116.0,
-        crate::prefs::NavigatorStyle::Cube | crate::prefs::NavigatorStyle::Custom => navigator_controls::SIZE,
+        crate::prefs::NavigatorStyle::Cube | crate::prefs::NavigatorStyle::Custom => navigator_controls::SIZE * navigator_scale(),
     }
+}
+
+/// Preferences: the view cube's size (its menu's Cube Size), as a factor of the usual size. The
+/// layout reads it where it has no app, so each layout pass copies the preference here.
+static NAVIGATOR_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+
+fn navigator_scale() -> f32 {
+    let scale = f32::from_bits(NAVIGATOR_SCALE.load(std::sync::atomic::Ordering::Relaxed));
+    if scale.is_finite() { scale.clamp(0.5, 2.0) } else { 1.0 }
+}
+
+pub(crate) fn set_navigator_scale(scale: f32) {
+    NAVIGATOR_SCALE.store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
 }
 // Keep command panels anchored independently of the navigator's display size.
 pub const AXIS_VIEW_CLEARANCE: f32 = 168.0;
@@ -15263,6 +15276,7 @@ pub(crate) fn scene_palette(dark: bool, mode: solidcraft_theme::ColorVision) -> 
 
 pub(crate) fn refresh_layout(app: &mut SolveApp, ctx: &egui::Context) {
     app.viewport.axis_glide = None;
+    set_navigator_scale(app.preferences.navigator_scale);
     if let Some(rect) = app.viewport.rect {
         if app.universal_panel_frame().is_some() {
             let Ok(usable) = control_region(app, rect).and_then(|steady| Ok((steady, window_region(app, rect)?))) else {
@@ -15300,8 +15314,15 @@ pub(crate) fn refresh_layout(app: &mut SolveApp, ctx: &egui::Context) {
                     false,
                 )
             };
-            let beside = crate::shell::navigator_clears(app).into_iter().reduce(|a, b| if b.left() < a.left() { b } else { a });
-            app.viewport.layout = Some(layout.axis_left_of(beside).beneath(&full));
+            // The view cube stays in the top-right corner as Fusion's; the other navigators keep
+            // moving left of a dialog that takes the view's full height.
+            let layout = if crate::view_gizmo::style(app) == crate::prefs::NavigatorStyle::Cube {
+                layout.axis_pinned()
+            } else {
+                let beside = crate::shell::navigator_clears(app).into_iter().reduce(|a, b| if b.left() < a.left() { b } else { a });
+                layout.axis_left_of(beside)
+            };
+            app.viewport.layout = Some(layout.beneath(&full));
             if !crate::view_tiles::shown(app) {
                 ease_axis_view(app, ctx);
             }

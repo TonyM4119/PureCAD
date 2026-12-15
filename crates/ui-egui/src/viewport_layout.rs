@@ -244,6 +244,29 @@ impl Layout {
         self
     }
 
+    /// Pin the view cube to the view's top-right corner, as Fusion's: below OK and Cancel and a
+    /// navigation bar on the top edge, but never moved aside for a panel or a list drawn over
+    /// the view. Only the axis view moves: call [`Self::beneath`] afterwards.
+    pub(crate) fn axis_pinned(mut self) -> Self {
+        if !self.axis_view.is_positive() {
+            return self;
+        }
+        let clearance = solidcraft_theme::Tokens::get().space_4;
+        let size = self.axis_view.size();
+        let mut top = self.viewport.top() + clearance;
+        if self.confirm.is_positive() {
+            top = top.max(self.confirm.bottom() + CORNER_GAP);
+        }
+        if self.navigation.is_positive() && self.navigation.center().y < self.viewport.center().y {
+            top = top.max(self.navigation.bottom() + CORNER_GAP);
+        }
+        let pinned = Rect::from_min_size(pos2(self.viewport.right() - clearance - size.x, top), size);
+        if self.viewport.contains_rect(pinned) {
+            self.axis_view = pinned;
+        }
+        self
+    }
+
     /// Keep the controls placed without the floating dialogs, and count `full` (the region
     /// with them) for the room, the fit middle and the usable contour (#24928).
     pub(crate) fn beneath(mut self, full: &crate::panel_runtime::HostUsableRegion) -> Self {
