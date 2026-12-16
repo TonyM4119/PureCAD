@@ -153,7 +153,7 @@
         failed = true;
         bar.hidden = true;
         const why = String(error && error.message ? error.message : error).replace(/\.+$/, "");
-        text.textContent = `SolidCraft failed to start: ${why}. Reload the page to try again.`;
+        text.textContent = `PureCAD failed to start: ${why}. Reload the page to try again.`;
       };
       addEventListener("error", (e) => fail(e.error || e.message));
       addEventListener("unhandledrejection", (e) => fail(e.reason));

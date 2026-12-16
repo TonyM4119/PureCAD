@@ -69,6 +69,8 @@ KEEP = [
     # crate names (solidcraft-engine, solidcraft-web, ...): added by crate_names()
     r"solidcraft/\d+",  # the design format tag
     r"tangency-labs/solidcore[\w./-]*",
+    # browser storage keys the web app's Rust code also reads and writes (src/main.rs)
+    r"solidcraft\.loading-tone",
 ]
 
 RENAMES = [
