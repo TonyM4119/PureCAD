@@ -131,6 +131,7 @@ fn candidates(doc: &mut Document, c: &Construct, all: &[Construct], place: &Hash
                                 direction_only: false,
                                 pivot: None,
                                 through_axis: true,
+                                auto_base: false,
                             },
                         });
                     }
