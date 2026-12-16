@@ -916,6 +916,7 @@ pub const SECTIONS: &[Section] = &[
             "solid.hole",
             "solid.pattern.rectangular",
             "solid.cell_grid",
+            "solid.living_hinge",
             "solid.pattern.circular",
             "solid.pattern.path",
             "solid.mirror",
