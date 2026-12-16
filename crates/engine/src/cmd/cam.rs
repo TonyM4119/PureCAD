@@ -379,6 +379,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .read_only()
         .params("setup?: id → seconds, operations: [{id, name, seconds}]"),
     CommandSpec::new("cam.holes", "Find Holes", crate::checked!("cam.holes", holes_found))
+        .icon("cam_hole_recognition")
         .contract(&HOLES)
         .noundo()
         .read_only()
