@@ -498,7 +498,9 @@ fn a_narrow_tree_row_keeps_the_instance_number_of_a_long_part_name() {
         let name = format!("SHCS {end}");
         let label = format!("{name} [M6×{length}]");
         let keep = Some((name.as_str(), end.as_str()));
-        let narrow = shown(173.0, keep, &label);
+        // PureCAD's interface font runs wider than SolidCraft's: 185 points, not 173, is the
+        // width where the name is cut and the size and instance number still fit.
+        let narrow = shown(185.0, keep, &label);
         assert!(narrow.ends_with(&end), "{narrow}");
         assert_eq!(shown(280.0, keep, &label), label);
         // When just the bracketed size is clipped, keep the same text as any other row.
