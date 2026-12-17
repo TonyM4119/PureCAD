@@ -355,7 +355,7 @@ rm -f "$DMG"
 MNT="$(mktemp -d)"
 hdiutil attach -readonly -nobrowse -mountpoint "$MNT" "$DMG"
 MOUNTED_MNT="$MNT"
-ls -la "$MNT" "$MNT/SolidCraft.app/Contents" "$MNT/SolidCraft.app/Contents/MacOS" "$MNT/SolidCraft.app/Contents/Resources"
+ls -la "$MNT" "$MNT/PureCAD.app/Contents" "$MNT/PureCAD.app/Contents/MacOS" "$MNT/PureCAD.app/Contents/Resources"
 test -L "$MNT/Applications" && test "$(readlink "$MNT/Applications")" = /Applications
 # The window's look: Finder layout, background art and the volume icon.
 test -s "$MNT/.DS_Store" && test -s "$MNT/.VolumeIcon.icns"
@@ -371,16 +371,16 @@ cmp "$ROOT/assets/icons/app/macos/exports/icon.icns" "$MNT/PureCAD.app/Contents/
 cmp "$ROOT/assets/icons/app/macos/exports/Assets.car" "$MNT/PureCAD.app/Contents/Resources/Assets.car"
 cmp "$ROOT/assets/platforms/macos/README.txt" "$MNT/README.txt"
 for app_bin in \
-  "$MNT/SolidCraft.app/Contents/MacOS/SolidCraft" \
-  "$MNT/SolidCraft.app/Contents/MacOS/solidcraft-cli" \
-  "$MNT/SolidCraft.app/Contents/PlugIns/SolidCraftThumbnail.appex/Contents/MacOS/solidcraft-thumbnail-extension" \
-  "$MNT/SolidCraft.app/Contents/PlugIns/SolidCraftPreview.appex/Contents/MacOS/solidcraft-preview-extension"; do
+  "$MNT/PureCAD.app/Contents/MacOS/PureCAD" \
+  "$MNT/PureCAD.app/Contents/MacOS/purecad-cli" \
+  "$MNT/PureCAD.app/Contents/PlugIns/PureCADThumbnail.appex/Contents/MacOS/purecad-thumbnail-extension" \
+  "$MNT/PureCAD.app/Contents/PlugIns/PureCADPreview.appex/Contents/MacOS/purecad-preview-extension"; do
   assert_macho_archs "$app_bin" "$ARCH"
 done
 test -s "$MNT/PureCAD.app/Contents/Resources/Licenses/THIRD-PARTY-LICENSES.txt"
 # Not --strict: the mounted HFS volume adds Finder info, which strict verification rejects.
-codesign --verify --deep --verbose=2 "$MNT/SolidCraft.app"
-smoke_version "$MNT/SolidCraft.app/Contents/MacOS/SolidCraft"
+codesign --verify --deep --verbose=2 "$MNT/PureCAD.app"
+smoke_version "$MNT/PureCAD.app/Contents/MacOS/PureCAD"
 hdiutil detach "$MNT"
 rmdir "$MNT" 2>/dev/null || true
 MOUNTED_MNT=""
@@ -399,7 +399,7 @@ if [ "$NOTARIZE" = 1 ]; then
   MNT="$(mktemp -d)"
   hdiutil attach -readonly -nobrowse -mountpoint "$MNT" "$DMG"
   MOUNTED_MNT="$MNT"
-  spctl --assess --type execute --verbose=4 "$MNT/SolidCraft.app"
+  spctl --assess --type execute --verbose=4 "$MNT/PureCAD.app"
   hdiutil detach "$MNT"
   rmdir "$MNT" 2>/dev/null || true
   MOUNTED_MNT=""
@@ -409,9 +409,9 @@ fi
 echo "==> building $CLI_ZIP"
 CLI_DIR="$WORK/purecad-cli-$VERSION-macos-$ARCH"
 mkdir -p "$CLI_DIR"
-cp "$WORK/bin/solidcraft-cli" "$CLI_DIR/"
-assert_macho_archs "$CLI_DIR/solidcraft-cli" "$ARCH"
-sign_code "$CLI_DIR/solidcraft-cli" "$MACOS_BUNDLE_ID.cli" "$SCRIPT_DIR/cli-entitlements.plist"
+cp "$WORK/bin/purecad-cli" "$CLI_DIR/"
+assert_macho_archs "$CLI_DIR/purecad-cli" "$ARCH"
+sign_code "$CLI_DIR/purecad-cli" "$MACOS_BUNDLE_ID.cli" "$SCRIPT_DIR/cli-entitlements.plist"
 copy_docs "$CLI_DIR"
 rm -f "$CLI_ZIP"
 ditto -c -k --keepParent "$CLI_DIR" "$CLI_ZIP"
@@ -421,6 +421,6 @@ if [ "$NOTARIZE" = 1 ]; then
   notarize "$CLI_ZIP"
 fi
 
-smoke_version "$CLI_DIR/solidcraft-cli"
+smoke_version "$CLI_DIR/purecad-cli"
 echo "==> done"
 ls -lh "$DMG" "$CLI_ZIP"
