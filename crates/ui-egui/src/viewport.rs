@@ -15462,7 +15462,15 @@ pub(crate) fn refresh_layout(app: &mut SolveApp, ctx: &egui::Context) {
             // The view cube stays in the top-right corner as Fusion's; the other navigators keep
             // moving left of a dialog that takes the view's full height.
             let layout = if crate::view_gizmo::style(app) == crate::prefs::NavigatorStyle::Cube {
-                layout.axis_pinned(app.shell.ribbon_overlay)
+                let chrome: Vec<egui::Rect> = app
+                    .shell
+                    .cards
+                    .iter()
+                    .copied()
+                    .chain(app.shell.ribbon_overlay)
+                    .chain(app.shell.top_bar_overlays.iter().flatten().copied())
+                    .collect();
+                layout.axis_pinned(&chrome)
             } else {
                 let beside = crate::shell::navigator_clears(app).into_iter().reduce(|a, b| if b.left() < a.left() { b } else { a });
                 layout.axis_left_of(beside)
