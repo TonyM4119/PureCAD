@@ -783,14 +783,20 @@ pub fn allocate_layout(layout: &Layout, registry: &PanelRegistry, env: &Allocati
             let top = |height: f32| {
                 origin.y.clamp(env.capacity.origin.y, (env.capacity.origin.y + env.capacity.size.height - height).max(env.capacity.origin.y))
             };
-            let y = if section.collapsed && registry.get(&layout.instance(instance)?.kind)?.features.collapse_keeps_bottom {
+            let (y, height) = if section.collapsed && registry.get(&layout.instance(instance)?.kind)?.features.collapse_keeps_bottom {
                 let expanded = Section { collapsed: false, ..section.clone() };
                 let limit = section_height_limit(layout, registry, &expanded, env)?;
                 let full = section.size.height.min(env.capacity.size.height).clamp(limit.min, limit.max);
-                (top(full) + full - height)
-                    .clamp(env.capacity.origin.y, (env.capacity.origin.y + env.capacity.size.height - height).max(env.capacity.origin.y))
+                let y = (top(full) + full - height)
+                    .clamp(env.capacity.origin.y, (env.capacity.origin.y + env.capacity.size.height - height).max(env.capacity.origin.y));
+                (y, height)
             } else {
-                top(height)
+                // Where it was put, shorter where it would run off the bottom (its content then
+                // scrolls), never below its least height: moving it up instead pulled a tall card
+                // (the Sketch palette) back to the top, so it could only move sideways.
+                let bottom = env.capacity.origin.y + env.capacity.size.height;
+                let y = origin.y.clamp(env.capacity.origin.y, (bottom - height_limit.min).max(env.capacity.origin.y));
+                (y, height.min(bottom - y).max(height_limit.min))
             };
             let y = keep_float_clear(env, x, y, width, height) - scroll.y;
             push_allocation(&mut result, section, instance, x, y, width, height)?;
