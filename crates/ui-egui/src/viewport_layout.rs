@@ -247,7 +247,7 @@ impl Layout {
     /// Pin the view cube to the view's top-right corner, as Fusion's: below OK and Cancel and a
     /// navigation bar on the top edge, but never moved aside for a panel or a list drawn over
     /// the view. Only the axis view moves: call [`Self::beneath`] afterwards.
-    pub(crate) fn axis_pinned(mut self) -> Self {
+    pub(crate) fn axis_pinned(mut self, ribbon: Option<Rect>) -> Self {
         if !self.axis_view.is_positive() {
             return self;
         }
@@ -264,6 +264,11 @@ impl Layout {
         // a short obstacle touching the top above the cube's column. A tall one hanging from
         // the top (an open list, a docked panel) is drawn over the cube instead.
         let (left, right) = (self.viewport.right() - clearance - size.x, self.viewport.right() - clearance);
+        // The ribbon floats over the view's top (with the command search in it): the cube sits
+        // clear below it, as Fusion's sits below its toolbar.
+        if let Some(r) = ribbon.filter(|r| r.left() < right && r.right() > left && r.top() < self.viewport.center().y) {
+            top = top.max(r.bottom() + clearance * 2.0);
+        }
         for o in self.panel_obstacles.iter().flatten() {
             let r = crate::panel_runtime::egui_rect(*o);
             let band = r.top() <= self.viewport.top() + 2.0 && r.height() < self.viewport.height() * 0.3;
