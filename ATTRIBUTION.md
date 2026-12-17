@@ -845,6 +845,7 @@ Original SolidCraft drawings, Open for owner review; no runtime assignments.
 | docs/book/src/media/files/menu.light.png | SolidCraft contributors | screenshot of SolidCraft 0.29.0 itself (`--sample`, light theme, software renderer) showing the File menu, with original numbered callouts (digits set in DejaVu Sans Bold), captured with examples/demo/doc_shots.py --light | MIT OR Apache-2.0 |
 | assets/locales/pending/constraint-glyph-size.json | SolidCraft contributors | Original constraint glyph size preference label and help text | MIT OR Apache-2.0 |
 | crates/look/icons/design/svg/model/plane_auto.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
+| crates/look/icons/design/svg/model/favorite_look.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
 | crates/look/icons/design/svg/model/end_cap.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
 | crates/look/icons/design/svg/model/end_cap_inward.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
 | crates/look/icons/design/svg/model/end_cap_outward.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
