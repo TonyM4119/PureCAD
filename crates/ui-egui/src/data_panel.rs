@@ -559,7 +559,7 @@ fn rows(app: &mut SolveApp, ui: &mut egui::Ui, acts: &mut Acts, entries: &[Entry
             PartFace::Folder { count: "" }
         } else {
             let key = e.path.to_string_lossy().to_string();
-            PartFace::Part { picture: crate::parts_library::thumb(&mut app.data_panel.pictures, &key, e.stamp()), badge }
+            PartFace::Part { picture: crate::parts_library::thumb(&mut app.data_panel.pictures, &key, e.stamp()), badge, sizes: None }
         };
         let r = crate::ui_kit::data_row(ui, &e.name, &detail, face, selected, accent);
         crate::scenario::publish_handle(&format!("data:{}", e.name), r.rect.center());
