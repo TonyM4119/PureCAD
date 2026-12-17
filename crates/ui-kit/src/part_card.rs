@@ -189,7 +189,7 @@ pub fn data_row(ui: &mut Ui, name: &str, detail: &str, face: PartFace<'_>, selec
     let side = height - t.space_8 * 2.0;
     let picture = egui::Rect::from_min_size(rect.min + vec2(t.space_8, t.space_8), vec2(side * 1.4, side));
     match face {
-        PartFace::Part { picture: art, badge } => {
+        PartFace::Part { picture: art, badge, .. } => {
             crate::file_preview(ui, response.id.with("preview"), picture, art, response.hovered(), 1.0);
             if let Some(badge) = badge {
                 pill(&painter, picture.left_top() + vec2(t.space_4, t.space_4), badge, accent.color);
