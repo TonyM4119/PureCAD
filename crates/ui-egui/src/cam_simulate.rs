@@ -928,7 +928,16 @@ pub fn paint(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Pr
     let tool = sim.display.tool.then(|| sim.at(sim.time)).flatten();
     // The stock behind the tool, the tool, then the stock in front of it: the tool used to be
     // drawn over everything, showing through the material it was cutting behind.
-    let split = tool.map(|(_, _, tip)| depth(proj, sim.world(tip)));
+    // The tool as a segment up its axis (tip to holder top, world): each stock column is in
+    // front of it when nearer than the tool's own point at that column's height. One depth (the
+    // tip's) drew the stock behind the holder over it, so the tool was cut off or vanished as
+    // the view turned.
+    let split = tool.map(|(oi, _, tip)| {
+        let op = &sim.ops[oi];
+        let r = (op.tool.diameter / 2.0).max(0.1);
+        let reach = op.tool.length.max(op.tool.flute_length.max(r)) + r * 6.0;
+        (sim.world(tip), sim.tool_axes(oi)[2], reach)
+    });
     let [far, near] = if sim.display.stock { paint_stock(sim, proj, &t, split) } else { Default::default() };
     painter.add(egui::Shape::mesh(far));
     if let Some((oi, _, tip)) = tool {
@@ -964,7 +973,13 @@ fn depth(proj: &crate::viewport::Proj, p: P3) -> f64 {
 /// The stock as a field of columns, one per node, drawn far to near: each column's top in the
 /// colour of what cut it, and its sides that face the eye where the neighbour is lower. Two
 /// meshes: the columns farther than `split` (the tool's depth), then the nearer ones.
-fn paint_stock(sim: &Sim, proj: &crate::viewport::Proj, t: &solidcraft_theme::Tokens, split: Option<f64>) -> [egui::epaint::Mesh; 2] {
+fn paint_stock(sim: &Sim, proj: &crate::viewport::Proj, t: &solidcraft_theme::Tokens, split: Option<(P3, P3, f64)>) -> [egui::epaint::Mesh; 2] {
+    // The tool's depth beside a point: its axis's nearest point to it, along the axis only.
+    let tool_depth = |p: P3| -> Option<f64> {
+        let (tip, up, reach) = split?;
+        let along = ((p[0] - tip[0]) * up[0] + (p[1] - tip[1]) * up[1] + (p[2] - tip[2]) * up[2]).clamp(0.0, reach);
+        Some(depth(proj, std::array::from_fn(|i| tip[i] + up[i] * along)))
+    };
     let mut meshes: [egui::epaint::Mesh; 2] = Default::default();
     let g = sim.map.grid;
     if g.nx == 0 || g.ny == 0 {
@@ -1054,7 +1069,8 @@ fn paint_stock(sim: &Sim, proj: &crate::viewport::Proj, t: &solidcraft_theme::To
         if z <= bottom + 1e-9 {
             continue;
         }
-        let mesh = &mut meshes[usize::from(split.is_some_and(|s| d < s))];
+        let top = sim.world([g.x(i), g.y(j), sim.map.z[k]]);
+        let mesh = &mut meshes[usize::from(tool_depth(top).is_some_and(|s| d < s))];
         let (x, y) = (g.x(i), g.y(j));
         let (xl, xh, yl, yh) = cell(i, j);
         let colour = colour_of(k);

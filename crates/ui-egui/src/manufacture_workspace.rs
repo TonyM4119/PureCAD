@@ -754,8 +754,10 @@ fn paint_chains(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport:
         let neck = a + way * size * 0.1;
         let tip = a + way * size * 0.6;
         let (shaft, head) = (across * size * 0.11, across * size * 0.34);
-        let shaft_points = vec![tail - shaft, neck - shaft, neck + shaft, tail + shaft];
-        let head_points = vec![tip, neck + head, neck - head];
+        // Wound as the old arrow's head (tip, then the minus side): egui fills a convex polygon
+        // only one way round, and the other way drew nothing.
+        let shaft_points = vec![tail + shaft, neck + shaft, neck - shaft, tail - shaft];
+        let head_points = vec![tip, neck - head, neck + head];
         let edge = egui::Stroke::new(1.5, t.panel);
         for (points, stroke) in [(&shaft_points, edge), (&head_points, edge), (&shaft_points, egui::Stroke::NONE), (&head_points, egui::Stroke::NONE)]
         {
