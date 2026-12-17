@@ -244,7 +244,7 @@ fn cli_mcp_http_rejects_missing_or_wrong_token_and_shares_warm_session_across_cl
 fn http_session_designs_preserve_each_clients_model_and_save_path() {
     let dir = TempDir::new("separate-designs");
     let info_path = dir.path().join("mcp-info.json");
-    let child = Command::new(env!("CARGO_BIN_EXE_solidcraft-cli"))
+    let child = Command::new(env!("CARGO_BIN_EXE_purecad-cli"))
         .args(["mcp", "--headless", "--http-session-designs", "--allow-path"])
         .arg(dir.path())
         .args(["--http", "127.0.0.1:0", "--http-info-file"])
