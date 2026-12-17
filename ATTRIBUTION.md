@@ -846,6 +846,8 @@ Original SolidCraft drawings, Open for owner review; no runtime assignments.
 | assets/locales/pending/constraint-glyph-size.json | SolidCraft contributors | Original constraint glyph size preference label and help text | MIT OR Apache-2.0 |
 | crates/look/icons/design/svg/model/plane_auto.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
 | crates/look/icons/design/svg/model/favorite_look.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
+| crates/look/icons/design/svg/flat/line_width_ideal.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
+| crates/look/icons/design/svg/flat/line_width_paper.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
 | crates/look/icons/design/svg/model/end_cap.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
 | crates/look/icons/design/svg/model/end_cap_inward.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
 | crates/look/icons/design/svg/model/end_cap_outward.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
