@@ -1081,6 +1081,35 @@ mod tests {
         assert!(h.app.ui.dimension_hide_design_unit, "ui.set keeps the palette's display choice");
     }
 
+    /// The palette dragged by its title into the view, down and to the left, floats where it was
+    /// let go: its top follows the pointer down, not back up to the column's top (#PureCAD drag).
+    #[test]
+    fn palette_dragged_into_the_view_floats_where_it_is_let_go() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.run("sketch.create", json!({"plane": "XY"})).unwrap();
+        h.settle();
+        h.frames(3);
+        let before = crate::scenario::rect_of("sketch_palette:outer").expect("the palette shows");
+        let grip = egui::pos2(before.left() + 14.0, before.top() + 14.0);
+        for (dx, dy) in [(-300.0_f32, 0.0_f32), (-300.0, 150.0), (-200.0, 300.0)] {
+            let now = crate::scenario::rect_of("sketch_palette:outer").unwrap();
+            let start = egui::pos2(now.left() + 14.0, now.top() + 14.0);
+            let end = egui::pos2(grip.x + dx, grip.y + dy);
+            h.step(&json!({"drag": [[start.x, start.y], [end.x, end.y]], "steps": 12})).unwrap();
+            h.settle();
+            h.frames(3);
+            let after = crate::scenario::rect_of("sketch_palette:outer").unwrap();
+            let zone = {
+                let layout = h.app.panel_runtime().unwrap().layout().layout();
+                layout.containing(&solidcraft_engine::panels::InstanceId::new(INSTANCE_ID).unwrap()).unwrap().location.zone()
+            };
+            eprintln!("drag by ({dx}, {dy}) from {start:?} to {end:?}: card {after:?} (was {before:?}), zone {zone:?}");
+            assert_eq!(zone, solidcraft_engine::panels::Zone::Floating, "let go in the view, it floats");
+            assert!((after.top() - (end.y - 14.0)).abs() < 40.0, "its top follows the pointer: {after:?} for a drop at {end:?}");
+            assert!((after.left() - (end.x - 14.0)).abs() < 40.0, "its left follows the pointer: {after:?} for a drop at {end:?}");
+        }
+    }
+
     #[test]
     fn existing_sketch_open_view_is_a_palette_option_with_stay_default() {
         let mut h = crate::scenario::Harness::new();
