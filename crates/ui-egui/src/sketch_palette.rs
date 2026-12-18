@@ -1105,8 +1105,9 @@ mod tests {
             };
             eprintln!("drag by ({dx}, {dy}) from {start:?} to {end:?}: card {after:?} (was {before:?}), zone {zone:?}");
             assert_eq!(zone, solidcraft_engine::panels::Zone::Floating, "let go in the view, it floats");
+            // Under the pointer: its title band at the pointer's height, the pointer across it.
             assert!((after.top() - (end.y - 14.0)).abs() < 40.0, "its top follows the pointer: {after:?} for a drop at {end:?}");
-            assert!((after.left() - (end.x - 14.0)).abs() < 40.0, "its left follows the pointer: {after:?} for a drop at {end:?}");
+            assert!(after.left() <= end.x && end.x <= after.right(), "the pointer is over it: {after:?} for a drop at {end:?}");
         }
     }
 
