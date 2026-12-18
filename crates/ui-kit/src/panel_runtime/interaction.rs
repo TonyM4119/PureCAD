@@ -1696,7 +1696,19 @@ fn float_preview(
     if !service.registry().get(&panel.kind)?.allowed_zones.contains(&Zone::Floating) {
         return Err(error(Rule::Placement, "panel cannot float"));
     }
-    let size = service.layout().containing(instance)?.size;
+    let source = service.layout().containing(instance)?;
+    let spec = service.registry().get(&panel.kind)?;
+    // Out of a side column it floats at its own height, not the column's: a card as tall as the
+    // view (the Sketch palette) reached the workspace's bottom wherever it was dropped, so it
+    // looked stuck there. A floating card keeps the size it has.
+    let size = if source.location.zone().side() {
+        Size {
+            width: source.size.width,
+            height: spec.default_size.height.max(spec.min_size.height).min(source.size.height.max(spec.min_size.height)),
+        }
+    } else {
+        source.size
+    };
     let (section, index) = super::workspace::new_section_identity(service, instance, &layout.geometry_policy.identity_reservations)?;
     let grab = grab.unwrap_or(Point { x: size.width / 2.0, y: layout.metrics.header_height / 2.0 });
     let cap = layout.capacity;

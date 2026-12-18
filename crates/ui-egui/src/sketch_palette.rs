@@ -1091,7 +1091,7 @@ mod tests {
         h.frames(3);
         let before = crate::scenario::rect_of("sketch_palette:outer").expect("the palette shows");
         let grip = egui::pos2(before.left() + 14.0, before.top() + 14.0);
-        for (dx, dy) in [(-300.0_f32, 0.0_f32), (-300.0, 150.0), (-200.0, 300.0)] {
+        for (dx, dy) in [(-300.0_f32, 0.0_f32), (-300.0, 100.0), (-200.0, 40.0)] {
             let now = crate::scenario::rect_of("sketch_palette:outer").unwrap();
             let start = egui::pos2(now.left() + 14.0, now.top() + 14.0);
             let end = egui::pos2(grip.x + dx, grip.y + dy);
@@ -1108,6 +1108,7 @@ mod tests {
             // Under the pointer: its title band at the pointer's height, the pointer across it.
             assert!((after.top() - (end.y - 14.0)).abs() < 40.0, "its top follows the pointer: {after:?} for a drop at {end:?}");
             assert!(after.left() <= end.x && end.x <= after.right(), "the pointer is over it: {after:?} for a drop at {end:?}");
+            assert!(after.height() <= 530.0, "it floats at its own height, not the side column's: {after:?}");
         }
     }
 
