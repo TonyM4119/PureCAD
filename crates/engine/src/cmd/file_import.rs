@@ -1120,7 +1120,7 @@ pub(crate) fn add_design_in(s: &mut Session, design: &solidcraft_io::NativeDesig
                 s.refresh();
                 plane.name_picks(&s.model.state());
             }
-            FeatureKind::ConstructionAxis { def } => {
+            FeatureKind::ConstructionAxis { def, .. } => {
                 s.refresh();
                 let st = s.model.state();
                 def.refs_mut().into_iter().for_each(|r| r.name_picks(&st));

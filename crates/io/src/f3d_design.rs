@@ -474,7 +474,15 @@ fn build(
                     }
                     None => None,
                 };
-                FeatureKind::Extrude { sketch: SketchId(sketch), profiles: choice.profiles.clone(), extent: ext, operation, targets, thin }
+                FeatureKind::Extrude {
+                    sketch: SketchId(sketch),
+                    profiles: choice.profiles.clone(),
+                    extent: ext,
+                    operation,
+                    targets,
+                    target_features: Vec::new(),
+                    thin,
+                }
             }
             Some(t) => {
                 let axis = axes.get(&e.name).cloned().ok_or_else(|| format!("{}: its axis was not found", e.name))?;
@@ -497,6 +505,7 @@ fn build(
                     angle,
                     operation,
                     targets,
+                    target_features: Vec::new(),
                     angle2,
                     symmetric,
                     convention: solidcraft_doc::RevolveConvention::SketchNormal,
@@ -744,6 +753,7 @@ fn move_bodies(doc: &mut Document, m: &Move, place: &HashMap<u64, i64>, body_of:
     };
     let kind = FeatureKind::Move {
         bodies: bodies.iter().map(|b| b.as_str().into()).collect(),
+        body_features: Vec::new(),
         translate: [length(m.translate[0]), length(m.translate[1]), length(m.translate[2])],
         rotate_axis,
         rotate_about: None,
@@ -797,6 +807,9 @@ fn edges(doc: &mut Document, t: &Edges, swap: bool, body_of: &HashMap<i64, Strin
                     flip: g.flipped != swap,
                     body: Some(body.into()),
                     tangent_chain: g.tangent_chain,
+                    // As the import built chamfers before v0.68 (SolidCraft's new `exact`
+                    // measure changes only knife edges); the owner decides if it should change.
+                    measure: solidcraft_doc::ChamferMeasure::AsBefore,
                 }
             }
         };
