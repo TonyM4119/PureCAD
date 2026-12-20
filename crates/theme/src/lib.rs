@@ -2313,7 +2313,9 @@ mod tests {
     fn tab_pills_keep_white_ink_except_on_yellow() {
         let dark = super::Tokens::dark();
         let sketch = super::TabAccent::for_ramp(&dark, super::AccentRamp::Sketch);
-        assert_eq!(sketch.pill(&dark), (egui::Color32::from_rgb(0x11, 0x87, 0x42), dark.on_accent), "Dark's green deepens slightly for white");
+        // PureCAD: its Sketch tab is blue (#2f7ad8 in Dark, `tab_accents_match_approved_palette`), which
+        // the pill deepens to #2d75cf for white ink, as SolidCraft's green deepens to #118742.
+        assert_eq!(sketch.pill(&dark), (egui::Color32::from_rgb(0x2d, 0x75, 0xcf), dark.on_accent), "Dark's blue deepens slightly for white");
         for (is_dark, t) in [(false, super::Tokens::light()), (true, dark)] {
             for tab in super::AccentRamp::ALL {
                 let accent = super::TabAccent::for_ramp(&t, tab);
