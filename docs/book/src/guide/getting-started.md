@@ -119,12 +119,12 @@ To build SolidCraft from source, install
 
 ```sh
 git clone https://github.com/tangency-labs/solidcraft && cd solidcraft
-cargo run --release -p solidcraft -- --sample   # opens with a sample part
+cargo run --release -p purecad -- --sample   # opens with a sample part
 ```
 
 `solidcraft part.step` opens a STEP, IGES, 3MF, STL or OBJ file as a new design, and
 `solidcraft design.sc` opens a saved design. Windows builds cross-compile from Linux with
-`cargo xwin build --release --target x86_64-pc-windows-msvc -p solidcraft`.
+`cargo xwin build --release --target x86_64-pc-windows-msvc -p purecad`.
 
 ## Web
 

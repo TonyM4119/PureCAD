@@ -45,12 +45,12 @@ Tip: For command line convenience, symlink the executable to your `usr/local/bin
 sudo ln -s /Applications/SolidCraft.app/Contents/MacOS/SolidCraft /usr/local/bin/SolidCraft
 sudo ln -s /Applications/SolidCraft.app/Contents/MacOS/solidcraft-cli /usr/local/bin/solidcraft-cli
 ```
-`SolidCraft` and `solidcraft-cli` will now work natively in the terminal.
+`SolidCraft` and `purecad-cli` will now work natively in the terminal.
 
 ## Linux AppImage
 
 The first time you open the AppImage it adds a menu entry and icons under `~/.local/share`
-(`applications/io.tangencylabs.solidcraft.desktop`, `icons/hicolor`), so the desktop shows the
+(`applications/io.github.tonym4119.purecad.desktop`, `icons/hicolor`), so the desktop shows the
 right name and icon. It adds nothing if [appimaged](https://github.com/probonopd/go-appimage)
 already made an entry for the file, or if a launcher such as Gear Lever or AppImageLauncher
 started it (and removes the entry SolidCraft added before). To
@@ -84,7 +84,7 @@ A SolidCraft remote added before the project moved to `docs.solidcraft.io` (from
 
 Earlier releases used the application ID `ai.storyteller.solidcraft`. If you installed that from the SolidCraft remote,
 `flatpak update --user` reports it as end-of-life and offers to replace it with
-`io.tangencylabs.solidcraft`; accept, and your settings and autosaves move with it. If you
+`io.github.tonym4119.purecad`; accept, and your settings and autosaves move with it. If you
 installed a `.flatpak` bundle, install the new bundle, launch it once (it copies your settings),
 then run `flatpak uninstall --user ai.storyteller.solidcraft` (see the
 [compatibility notes](https://github.com/tangency-labs/solidcraft/blob/main/docs/compatibility.md#linux-app-id)).
@@ -92,7 +92,7 @@ then run `flatpak uninstall --user ai.storyteller.solidcraft` (see the
 Alternatively, download the release's `.flatpak` file for your architecture and run
 `flatpak install --user ./solidcraft-VERSION-linux-ARCH.flatpak`. The bundle supplies the
 Flathub runtime repository address; installation still needs internet access to fetch any
-missing runtime. Launch with `flatpak run io.tangencylabs.solidcraft`, rather than looking for
+missing runtime. Launch with `flatpak run io.github.tonym4119.purecad`, rather than looking for
 a host `solidcraft` binary. Files chosen through Open/Save use the desktop file-chooser portal;
 command-line paths outside Documents may need a specific additional filesystem permission.
 
@@ -293,12 +293,12 @@ Setting it back to `true` undoes it.
 
 ## Name and compatibility
 
-The desktop executable is `solidcraft`, the CLI is `solidcraft-cli`, and designs are saved as
+The desktop executable is `solidcraft`, the CLI is `purecad-cli`, and designs are saved as
 `.sc` (`.solidcraft` designs from earlier releases still open, and Save keeps their name). Designs, settings and setups from builds released under the previous product name keep
 working (see the [compatibility notes](https://github.com/tangency-labs/solidcraft/blob/main/docs/compatibility.md)).
 
 SolidCraft was renamed from an earlier working name, and that name is gone: the `solidcraft`
-and `solidcraft-cli` programs, `.sc` designs, `SOLIDCRAFT_*` environment variables, settings
+and `purecad-cli` programs, `.sc` designs, `SOLIDCRAFT_*` environment variables, settings
 folders and the `solidcraft` MCP server all use the current name. Designs saved by earlier
 builds still open, whatever their file extension. Every compatibility shim is listed in the
 [compatibility notes](https://github.com/tangency-labs/solidcraft/blob/main/docs/compatibility.md).

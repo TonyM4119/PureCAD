@@ -1,17 +1,17 @@
 # Command-line reference
 
-`solidcraft-cli` runs the same commands as the app, without a window. [Getting started](getting-started.md#cli)
+`purecad-cli` runs the same commands as the app, without a window. [Getting started](getting-started.md#cli)
 shows the basics; this page covers the options of `snapshot`, `run` and `eval`.
 
 ## Pictures with `snapshot`
 
-`snapshot` looks at the model from the iso view. `--view NAME` takes another standard view (`front`, `back`, `top`, `bottom`, `left`, `right`) or the name of a view saved in the design with `view.save`. A standard view's name comes first, in any letter case, so a view saved as `Top` is not reached by `--view Top` (`view.save` warns about such a name). `--camera JSON` takes any camera, as the MCP `screenshot` tool does (its conventions are in [the MCP page](mcp.md#camera-and-close-up-recipe)). A script that applies a view itself with `view.apply` sets the camera too. The ground grid lies on Z 0, so it cuts through a part that straddles it: `--no-grid` leaves it out of the picture, and `--no-axes` the origin's axes. `--transparent` saves the picture on a transparent background instead of the gradient. Where nothing is drawn the picture is fully transparent; the model is fully opaque, and its anti-aliased edges and see-through bodies are partly transparent. The picture is drawn twice to recover the alpha, so it takes about twice as long. The grid and the axes stay unless `--no-grid` and `--no-axes` leave them out. The picture is drawn on the GPU with the viewport's own pipelines, so it shows what the window would (a surface analysis such as `inspect.zebra` included); a machine without a GPU uses a software one (Mesa's lavapipe on Linux, WARP on Windows), and with neither (a Mac without usable Metal, a Linux box without Mesa's Vulkan) the CPU rasterizer draws it, without surface analysis colours, and the reply's `renderer` says `cpu` with a warning. `SOLIDCRAFT_GPU=auto|hardware|software|cpu` chooses (`hardware` and `software` fail rather than fall to the CPU), and `solidcraft-cli gpu` lists the adapters and the tier a snapshot would use.
+`snapshot` looks at the model from the iso view. `--view NAME` takes another standard view (`front`, `back`, `top`, `bottom`, `left`, `right`) or the name of a view saved in the design with `view.save`. A standard view's name comes first, in any letter case, so a view saved as `Top` is not reached by `--view Top` (`view.save` warns about such a name). `--camera JSON` takes any camera, as the MCP `screenshot` tool does (its conventions are in [the MCP page](mcp.md#camera-and-close-up-recipe)). A script that applies a view itself with `view.apply` sets the camera too. The ground grid lies on Z 0, so it cuts through a part that straddles it: `--no-grid` leaves it out of the picture, and `--no-axes` the origin's axes. `--transparent` saves the picture on a transparent background instead of the gradient. Where nothing is drawn the picture is fully transparent; the model is fully opaque, and its anti-aliased edges and see-through bodies are partly transparent. The picture is drawn twice to recover the alpha, so it takes about twice as long. The grid and the axes stay unless `--no-grid` and `--no-axes` leave them out. The picture is drawn on the GPU with the viewport's own pipelines, so it shows what the window would (a surface analysis such as `inspect.zebra` included); a machine without a GPU uses a software one (Mesa's lavapipe on Linux, WARP on Windows), and with neither (a Mac without usable Metal, a Linux box without Mesa's Vulkan) the CPU rasterizer draws it, without surface analysis colours, and the reply's `renderer` says `cpu` with a warning. `SOLIDCRAFT_GPU=auto|hardware|software|cpu` chooses (`hardware` and `software` fail rather than fall to the CPU), and `purecad-cli gpu` lists the adapters and the tier a snapshot would use.
 
 ```sh
-solidcraft-cli snapshot part.sc --out photo.png --view Photo
-solidcraft-cli snapshot part.sc --out close-up.png --no-grid --no-axes --camera '{"target": [30, -20, 0], "yaw": 0.6, "pitch": 0.25, "distance": 60}'
-solidcraft-cli snapshot part.sc --out cut-out.png --transparent --no-grid --no-axes
-solidcraft-cli snapshot assembly.sc --out parts.png --labels bodies --no-grid --no-axes
+purecad-cli snapshot part.sc --out photo.png --view Photo
+purecad-cli snapshot part.sc --out close-up.png --no-grid --no-axes --camera '{"target": [30, -20, 0], "yaw": 0.6, "pitch": 0.25, "distance": 60}'
+purecad-cli snapshot part.sc --out cut-out.png --transparent --no-grid --no-axes
+purecad-cli snapshot assembly.sc --out parts.png --labels bodies --no-grid --no-axes
 ```
 
 `--labels bodies` names visible bodies in the picture, or numbers them when their names do not fit. In an assembly it uses the placed part's name. The JSON reply gives `labelled` bodies with their labels and the `[x, y]` pixel each leader points to, `unlabelled` bodies that have visible pixels but no room for a label, and `hidden` bodies that are shown in the design but have no visible pixels in this view. Pixel coordinates start at the top left. Bodies turned off in the design are left out.
@@ -37,9 +37,9 @@ the other side, `XY`, `XZ` or `YZ` for a plane through the origin, or the comman
 
 ```sh
 # The pin the cut would remove, inside the plate it stops 6 mm short of.
-solidcraft-cli snapshot plate.sc --out preview.png --tool Pin
-solidcraft-cli snapshot plate.sc --out cut.png --tool Pin --section z=12
-solidcraft-cli snapshot plate.sc --out glass.png --body "Plate:opacity=0.25" --body "Pin:color=#1a7f4b"
+purecad-cli snapshot plate.sc --out preview.png --tool Pin
+purecad-cli snapshot plate.sc --out cut.png --tool Pin --section z=12
+purecad-cli snapshot plate.sc --out glass.png --body "Plate:opacity=0.25" --body "Pin:color=#1a7f4b"
 ```
 
 A body drawn see-through is drawn see-through everywhere a picture is drawn, not only here:
@@ -82,7 +82,7 @@ follows curved faces, as `file.export`'s `quality` does: a chord tolerance of 2e
 can come out the same. The default is `standard`.
 
 ```sh
-solidcraft-cli run --in part.sc --out part.stl --quality fine
+purecad-cli run --in part.sc --out part.stl --quality fine
 ```
 
 `--flat-faces compact` and `--curved-faces chord` make a mesh `--out` smaller, as `file.export`'s
@@ -92,7 +92,7 @@ the chord tolerance alone, without being shaped to a smallest angle. Both keep t
 default to `shaped`. A `--out` in another format, such as STEP, is written as before.
 
 ```sh
-solidcraft-cli run --in part.sc --out part.3mf --flat-faces compact --curved-faces chord
+purecad-cli run --in part.sc --out part.3mf --flat-faces compact --curved-faces chord
 ```
 
 ## Setting parameters for a run
@@ -105,13 +105,13 @@ any `--param`. The name must already be a parameter of the design (or of one of 
 one the script sets itself, so a typo fails the run and names the parameter, rather than adding a new
 one. A parameter the script sets with `parameters.add` (or `parameters.change`) takes the value given
 instead of the script's at the first step that sets it, so a plain JSON command script can be a template
-whose sizes come from the command line; a later `parameters.change` in the script still changes it: `solidcraft-cli run cabinet.json --param "W=900 mm"`. A script
+whose sizes come from the command line; a later `parameters.change` in the script still changes it: `purecad-cli run cabinet.json --param "W=900 mm"`. A script
 given as `--in` runs as it loads, before any override, so overrides are refused there. A missing `=`, an
 empty name or expression, or an expression that does not evaluate fails the run with the command's own
 message, and nothing is written. `eval` takes the same two options.
 
 ```sh
-solidcraft-cli run part.sc --param width=30mm --param depth=width/2 --out part.step
+purecad-cli run part.sc --param width=30mm --param depth=width/2 --out part.step
 ```
 
 `--param-check warn|strict` checks each step against its command's parameter contract, for the
@@ -130,8 +130,8 @@ PowerShell's `>` re-encodes a program's output, as UTF-16 or as UTF-8 with a byt
 depending on its settings, and strict JSON readers such as Python's `json.load` then refuse it.
 
 ```sh
-cargo run --release -p solidcraft-cli -- run examples/bracket.json --results --json-out results.json
-cargo run --release -p solidcraft-cli -- eval examples/bracket.json --json-out measures.json
+cargo run --release -p purecad-cli -- run examples/bracket.json --results --json-out results.json
+cargo run --release -p purecad-cli -- eval examples/bracket.json --json-out measures.json
 ```
 
 To find the slow steps of a script, `--timings` prints how long each command took instead of
@@ -145,7 +145,7 @@ Chrome trace. `--profile` works on a design or STEP file too. With
 prints a plain array.
 
 ```sh
-cargo run --release -p solidcraft-cli -- run examples/bracket.json --profile
+cargo run --release -p purecad-cli -- run examples/bracket.json --profile
 ```
 
 ## A design as a script
@@ -154,8 +154,8 @@ A design's history turns into a script that rebuilds it, which makes a bug that 
 on one design a one-file reproduction:
 
 ```sh
-cargo run --release -p solidcraft-cli -- script part.sc --out repro.json
-cargo run --release -p solidcraft-cli -- eval repro.json               # the same part
+cargo run --release -p purecad-cli -- script part.sc --out repro.json
+cargo run --release -p purecad-cli -- eval repro.json               # the same part
 ```
 
 The script starts with the user parameters (`parameters.add`) and the design's units, sheet

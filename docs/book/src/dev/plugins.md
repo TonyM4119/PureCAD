@@ -200,7 +200,7 @@ export!(Plugin);
 ```
 
 `commands::run` takes a command id and its parameters as JSON and returns its reply as JSON.
-`solidcraft-cli commands` lists every command with its parameters, and `solidcraft-cli exec <id>
+`purecad-cli commands` lists every command with its parameters, and `purecad-cli exec <id>
 '{...}'` tries one on an empty design. When a command refuses its input (a body that is not there,
 a wall too thick for its part), `commands::run` returns the error and the design stays as it was
 before that command: the plugin can try something else. Returning an error from the entry (or `?`
