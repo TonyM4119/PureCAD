@@ -342,6 +342,7 @@ fn arrange_fields(d: &mut Dialog) -> Vec<Field<'_>> {
                 labels: &super::ARRANGE_FACE,
                 icons: &super::ARRANGE_FACE_ICONS,
                 selected: face,
+                off: None,
             },
         ));
         out.push(
