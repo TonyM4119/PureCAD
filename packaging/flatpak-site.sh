@@ -132,8 +132,15 @@ done
 flatpak build-update-repo --title="PureCAD" --comment='Official PureCAD releases' \
   --description='Official Flatpak repository for PureCAD' \
   --homepage="https://github.com/$GITHUB_REPOSITORY" --default-branch=stable "$repo_dir"
-test -s "$repo_dir/summary"
-cat >"$site/flatpak/purecad.flatpakrepo" <<META
+# Flatpak clients also read the index. An empty one can abort remote-add even
+# when the unindexed summary is intact.
+for name in summary summary.idx; do
+  if [ ! -s "$repo_dir/$name" ]; then
+    echo "error: Flatpak repository has a missing or empty $name" >&2
+    exit 1
+  fi
+done
+cat >"$site/flatpak/solidcraft.flatpakrepo" <<META
 [Flatpak Repo]
 Title=PureCAD
 Comment=Official PureCAD releases

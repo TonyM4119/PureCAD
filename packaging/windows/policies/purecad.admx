@@ -12,10 +12,11 @@
   <resources minRequiredRevision="1.0" />
   <supportedOn>
     <definitions>
-      <definition name="SUPPORTED_PureCAD_0_44" displayName="$(string.SUPPORTED_PureCAD_0_44)" />
-      <definition name="SUPPORTED_PureCAD_0_46" displayName="$(string.SUPPORTED_PureCAD_0_46)" />
-      <definition name="SUPPORTED_PureCAD_0_51" displayName="$(string.SUPPORTED_PureCAD_0_51)" />
-      <definition name="SUPPORTED_PureCAD_0_54" displayName="$(string.SUPPORTED_PureCAD_0_54)" />
+      <definition name="SUPPORTED_SolidCraft_0_44" displayName="$(string.SUPPORTED_SolidCraft_0_44)" />
+      <definition name="SUPPORTED_SolidCraft_0_46" displayName="$(string.SUPPORTED_SolidCraft_0_46)" />
+      <definition name="SUPPORTED_SolidCraft_0_51" displayName="$(string.SUPPORTED_SolidCraft_0_51)" />
+      <definition name="SUPPORTED_SolidCraft_0_54" displayName="$(string.SUPPORTED_SolidCraft_0_54)" />
+      <definition name="SUPPORTED_SolidCraft_0_70" displayName="$(string.SUPPORTED_SolidCraft_0_70)" />
     </definitions>
   </supportedOn>
   <categories>
@@ -64,9 +65,16 @@
         <text id="UpdateFeedUrl" valueName="UpdateFeedUrl" maxLength="2048" required="true" />
       </elements>
     </policy>
-    <policy name="DefaultUnits" class="Both" displayName="$(string.DefaultUnits)" explainText="$(string.DefaultUnits_Explain)" presentation="$(presentation.DefaultUnits)" key="Software\Policies\PureCAD">
-      <parentCategory ref="PureCAD" />
-      <supportedOn ref="SUPPORTED_PureCAD_0_46" />
+    <policy name="UpdateMaxVersion" class="Both" displayName="$(string.UpdateMaxVersion)" explainText="$(string.UpdateMaxVersion_Explain)" presentation="$(presentation.UpdateMaxVersion)" key="Software\Policies\SolidCraft">
+      <parentCategory ref="SolidCraft" />
+      <supportedOn ref="SUPPORTED_SolidCraft_0_70" />
+      <elements>
+        <text id="UpdateMaxVersion" valueName="UpdateMaxVersion" maxLength="128" required="true" />
+      </elements>
+    </policy>
+    <policy name="DefaultUnits" class="Both" displayName="$(string.DefaultUnits)" explainText="$(string.DefaultUnits_Explain)" presentation="$(presentation.DefaultUnits)" key="Software\Policies\SolidCraft">
+      <parentCategory ref="SolidCraft" />
+      <supportedOn ref="SUPPORTED_SolidCraft_0_46" />
       <elements>
         <enum id="DefaultUnits" valueName="DefaultUnits" required="true">
           <item displayName="$(string.DefaultUnits_mm)">
