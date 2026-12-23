@@ -869,7 +869,7 @@ fn polygon_offset(sk: &mut Sketch, doc: &mut Document, plan: &OffsetPlan, curve_
     for (c, _, o) in &pairs {
         trial.add_constraint(ConstraintKind::Parallel { a: *c, b: *o }, None).map_err(|e| e.to_string())?;
     }
-    trial.offsets.push(solidcraft_doc::sketch::OffsetChain { sources, outputs: outputs.clone(), distance: d, closed: true, topology: None });
+    trial.offsets.push(solidcraft_doc::sketch::OffsetChain { sources, outputs: outputs.clone(), distance: d, closed: true, free_ends: false, topology: None });
     trial.refresh_offsets().map_err(|e| e.to_string())?;
     let output = outputs.first().cloned().ok_or("the offset has no lines")?;
     let param = match model_param_valued(doc, &plan.expression.clone().unwrap_or_default(), "mm", d.abs()) {

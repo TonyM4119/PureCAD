@@ -660,6 +660,8 @@ fn pattern(
         body_name_start: None,
         features: features.clone(),
         pattern: kind,
+        faces: Vec::new(),
+        faces_body: None,
         bodies: bodies.clone(),
         placements: Vec::new(),
         components: Vec::new(),
@@ -792,6 +794,7 @@ fn edges(doc: &mut Document, t: &Edges, swap: bool, body_of: &HashMap<i64, Strin
                 // The imported design is checked against the file's own solids; roll past is how
                 // the import's fillets were built when those checks were set.
                 overflow: solidcraft_doc::FilletOverflow::RollPast,
+                saved_radii: Vec::new(),
             },
             size => {
                 let (distance, distance2, angle) = match size {
@@ -810,6 +813,8 @@ fn edges(doc: &mut Document, t: &Edges, swap: bool, body_of: &HashMap<i64, Strin
                     // As the import built chamfers before v0.68 (SolidCraft's new `exact`
                     // measure changes only knife edges); the owner decides if it should change.
                     measure: solidcraft_doc::ChamferMeasure::AsBefore,
+                    // Mitred corners, as every chamfer before v0.70's option.
+                    corner: solidcraft_doc::ChamferCorner::Mitre,
                 }
             }
         };
