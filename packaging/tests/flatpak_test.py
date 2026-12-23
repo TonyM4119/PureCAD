@@ -109,7 +109,7 @@ source "$0" "$1"
                     capture_output=True, text=True,
                 )
                 self.assertEqual(result.returncode == 0, not empty, result.stderr)
-                self.assertEqual((site / "flatpak/solidcraft.flatpakrepo").exists(), not empty)
+                self.assertEqual((site / "flatpak/purecad.flatpakrepo").exists(), not empty)
                 if empty:
                     self.assertIn(empty, result.stderr)
 

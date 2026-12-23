@@ -402,7 +402,7 @@ if ($Ui) {
   Send '{ENTER}'
   Save-Window 'wizard-5-ready'
   Send '{ENTER}'
-  for ($i = 0; $i -lt 120 -and -not ((Test-Path "$UserDir\solidcraft.exe") -and (Get-InstalledSoFar 2).Count); $i++) { Start-Sleep -Milliseconds 500 }
+  for ($i = 0; $i -lt 120 -and -not ((Test-Path "$UserDir\purecad.exe") -and (Get-InstalledSoFar 2).Count); $i++) { Start-Sleep -Milliseconds 500 }
   Save-Window 'wizard-6-finish'
   Send '{ENTER}'
   $p.WaitForExit(60000) | Out-Null

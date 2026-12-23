@@ -7,7 +7,7 @@
 # -MaxFirstFrameMs. On this runner the median was 7 to 13 seconds until the weld bead shaders of
 # #35311 made it 42 to 51, and every case still passed. One slow case does not fail it.
 #
-# Usage: tools/windows-startup-smoke.ps1 -Exe target\ci\solidcraft.exe
+# Usage: tools/windows-startup-smoke.ps1 -Exe target\ci\purecad.exe
 param([Parameter(Mandatory = $true)][string]$Exe, [int]$MaxFirstFrameMs = 25000)
 $ErrorActionPreference = 'Stop'
 

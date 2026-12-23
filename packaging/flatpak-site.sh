@@ -140,7 +140,7 @@ for name in summary summary.idx; do
     exit 1
   fi
 done
-cat >"$site/flatpak/solidcraft.flatpakrepo" <<META
+cat >"$site/flatpak/purecad.flatpakrepo" <<META
 [Flatpak Repo]
 Title=PureCAD
 Comment=Official PureCAD releases
