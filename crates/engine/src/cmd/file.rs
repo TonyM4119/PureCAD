@@ -1205,7 +1205,7 @@ fn add_rebuilt(
     let (ids, placed) = if top_level {
         let top = s.active_component;
         let ids = import::add_design_in(s, design, top)?;
-        (ids, import::Placed { component: top, occurrence: None, name: cname.clone(), components: 0, rigid_group: None })
+        (ids, import::Placed { component: top, occurrence: None, name: cname.clone(), components: 0, slot_components: Vec::new(), rigid_group: None })
     } else {
         import::add_design(s, design, &cname)?
     };
