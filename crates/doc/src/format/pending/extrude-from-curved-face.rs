@@ -6,6 +6,9 @@
 //! the field and starts at the curved face's level, preserving unknown data when saving.
 use serde_json::Value;
 
+/// In every extrude it marks: its From Object pick.
+pub const EACH_FEATURE: &[&str] = &["from"];
+
 pub fn step(v: &mut Value) -> crate::Result<()> {
     let Some(Value::Array(features)) = v.get_mut("features") else {
         return Ok(());

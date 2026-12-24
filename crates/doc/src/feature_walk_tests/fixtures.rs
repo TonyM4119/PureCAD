@@ -475,6 +475,18 @@ pub(super) fn fixtures() -> Vec<(&'static str, Value)> {
                 "joints": [{"joint": 2, "values": [0.5]}]
             }),
         ),
+        (
+            "arrange",
+            json!({"type": "arrange", "items": [{"body": "B", "down": o}], "plane": plane("arrange"), "width": "arrange.width",
+                "length": "arrange.length", "frame": "arrange.frame", "spacing": "arrange.spacing", "clearance": "arrange.clearance",
+                "grain": "arrange.grain", "height": "arrange.height",
+                "envelopes": [{"type": "face", "face": o}, {"type": "profiles", "sketch": 3, "profiles": {"type": "indices", "indices": [0]}}]}),
+        ),
+        (
+            "arrange_components",
+            json!({"type": "arrange_components", "paths": [[1], [2, 3]], "plane": plane("arrcomp"), "width": "arrcomp.width",
+                "length": "arrcomp.length", "frame": "arrcomp.frame", "spacing": "arrcomp.spacing", "height": "arrcomp.height"}),
+        ),
         ("import", json!({"type": "import", "file": "a.step", "step": ""})),
         ("mesh_convert", json!({"type": "mesh_convert", "body": "B", "tolerance": "mesh_convert.tolerance"})),
         ("mesh_reduce", json!({"type": "mesh_reduce", "body": "B", "triangle_count": 10})),

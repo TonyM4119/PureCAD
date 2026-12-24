@@ -777,6 +777,28 @@ capture_position
     Z distance = capture.z (Length)
     Angle = capture.angle (Angle)
   expressions: capture.x, capture.y, capture.z, capture.angle, capture.ox, capture.oy, capture.oz
+arrange
+  inputs:
+    Angle = arrange.angle (Angle)
+    Offset = arrange.offset (Length)
+    Sheet width = arrange.width (Length)
+    Sheet length = arrange.length (Length)
+    Frame width = arrange.frame (Length)
+    Object spacing = arrange.spacing (Length)
+    Placement clearance = arrange.clearance (Length)
+    Grain direction = arrange.grain (Angle)
+    Volume height = arrange.height (Length)
+  expressions: arrange.angle, arrange.offset, arrange.width, arrange.length, arrange.frame, arrange.spacing, arrange.clearance, arrange.grain, arrange.height, 0, 0, 0
+arrange_components
+  inputs:
+    Angle = arrcomp.angle (Angle)
+    Offset = arrcomp.offset (Length)
+    Sheet width = arrcomp.width (Length)
+    Sheet length = arrcomp.length (Length)
+    Frame width = arrcomp.frame (Length)
+    Object spacing = arrcomp.spacing (Length)
+    Volume height = arrcomp.height (Length)
+  expressions: arrcomp.angle, arrcomp.offset, arrcomp.width, arrcomp.length, arrcomp.frame, arrcomp.spacing, arrcomp.height, 0, 0, 0
 import
 mesh_convert
   inputs:

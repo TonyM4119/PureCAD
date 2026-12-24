@@ -320,6 +320,12 @@ move
   moves: rotate_axis[1], rotate_axis[2], translate[0], translate[1], translate[2]
 capture_position
   placement: capture.ox, capture.oy, capture.oz
+arrange
+  moves: envelopes[0].face[0], envelopes[0].face[1], envelopes[0].face[2], items[0].down[0], items[0].down[1], items[0].down[2], plane.axis_dir[0], plane.axis_dir[1], plane.axis_origin[0], plane.axis_origin[1], plane.axis_origin[2]
+  face points: [0, 0, 0], [0, 0, 0]
+  profiles: 3 indices
+arrange_components
+  moves: plane.axis_dir[0], plane.axis_dir[1], plane.axis_origin[0], plane.axis_origin[1], plane.axis_origin[2]
 import
 mesh_convert
 mesh_reduce
