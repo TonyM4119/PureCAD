@@ -25,7 +25,7 @@ impl egui::plugin::Plugin for LabelAtlas {
     }
 
     fn output_hook(&mut self, ctx: &egui::Context, output: &mut egui::FullOutput) {
-        let size = ctx.fonts(|f| f.font_image_size());
+        let size = ctx.fonts(|f| f.font_image_resolution());
         let normalize = vec2(1.0 / size[0].max(1) as f32, 1.0 / size[1].max(1) as f32);
         for shape in &mut output.shapes {
             if let Shape::Mesh(mesh) = &mut shape.shape
@@ -55,7 +55,7 @@ pub(crate) fn face_text(painter: &egui::Painter, face: &Facet, ink: Color32, fon
     // can grow the atlas after this mesh is created, invalidating early UVs.
     painter.ctx().add_plugin(LabelAtlas);
     let text = Shape::Text(egui::epaint::TextShape::new(Pos2::ZERO, galley, ink));
-    let atlas = painter.ctx().fonts(|f| f.font_image_size());
+    let atlas = painter.ctx().fonts(|f| f.font_image_resolution());
     let primitives = painter.ctx().tessellate(vec![egui::epaint::ClippedShape::new(Rect::EVERYTHING, text)], painter.ctx().pixels_per_point());
     for primitive in primitives {
         if let egui::epaint::Primitive::Mesh(mut mesh) = primitive.primitive {

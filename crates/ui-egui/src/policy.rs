@@ -2318,11 +2318,11 @@ mod tests {
 mod update_max_version_tests {
     #[test]
     fn update_max_version_windows_support_starts_at_0_70() {
-        let admx = include_str!("../../../packaging/windows/policies/solidcraft.admx");
+        let admx = include_str!(concat!(env!("OUT_DIR"), "/package-inputs/packaging/windows/policies/purecad.admx"));
         let policy = admx.split("<policy name=\"UpdateMaxVersion\"").nth(1).unwrap().split("</policy>").next().unwrap();
-        assert!(policy.contains("SUPPORTED_SolidCraft_0_70"));
-        let adml = include_str!("../../../packaging/windows/policies/en-US/solidcraft.adml");
-        assert!(adml.contains("id=\"SUPPORTED_SolidCraft_0_70\">SolidCraft 0.70 or later"));
+        assert!(policy.contains("SUPPORTED_PureCAD_0_70"));
+        let adml = include_str!(concat!(env!("OUT_DIR"), "/package-inputs/packaging/windows/policies/en-US/purecad.adml"));
+        assert!(adml.contains("id=\"SUPPORTED_PureCAD_0_70\">PureCAD 0.70 or later"));
     }
 
     #[test]

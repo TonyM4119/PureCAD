@@ -2974,7 +2974,7 @@ pub(crate) fn clear_of_sketch(app: &SolveApp, proj: &Proj, line: &[Pos2]) -> Vec
     let Some(sid) = app.session.active_sketch else { return vec![line.to_vec()] };
     let world = crate::open_meshing::session_world(&app.session);
     let Some(ss) = world.sketch(sid) else { return vec![line.to_vec()] };
-    gap::Curves::new(curve_lines(app, ss, false, proj)).clear_runs(line)
+    gap::Curves::new(&curve_lines(app, ss, false, proj)).clear_runs(line)
 }
 
 fn curve_lines(app: &SolveApp, ss: &solidcraft_engine::doc::SolvedSketch, typed: bool, proj: &Proj) -> Vec<Vec<Pos2>> {

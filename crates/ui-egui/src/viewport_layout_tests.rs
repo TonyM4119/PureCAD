@@ -1736,6 +1736,8 @@ fn navigator_position_moves_both_axes_and_custom_navigator_and_keeps_overlays_cl
         for style in [NavigatorStyle::Axes, NavigatorStyle::Custom] {
             let style_id = match style {
                 NavigatorStyle::Axes => "axes",
+                // PureCAD's cube is not among the styles this test walks.
+                NavigatorStyle::Cube => "cube",
                 NavigatorStyle::Custom => "custom",
             };
             h.call("ui.prefs", json!({"navigator_style": style_id}));
