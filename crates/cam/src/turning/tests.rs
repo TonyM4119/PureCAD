@@ -281,6 +281,7 @@ fn lathe() -> Machine {
             turret_body: None,
             station_bodies: Vec::new(),
         }),
+        kinematics: None,
     }
 }
 

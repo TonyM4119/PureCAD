@@ -1,0 +1,82 @@
+{
+  "en": {
+    "ui.extrude_measure": "Measured",
+    "ui.extrude_measure_half": "Each Side",
+    "ui.extrude_measure_tip": "Overall: the distance spans the whole extrusion, half on each side of the start. Each Side: the extrusion goes the full distance both ways.",
+    "ui.extrude_measure_whole": "Overall",
+    "ui.fillet_radius_type": "Radius Type",
+    "ui.hole_place_single": "Single Hole",
+    "ui.hole_place_sketch": "At Sketch Points",
+    "ui.hole_taper_tapped": "Taper Tapped"
+  },
+  "ar": {
+    "ui.extrude_measure": "القياس",
+    "ui.extrude_measure_half": "كل جانب",
+    "ui.extrude_measure_tip": "الكلي: المسافة تشمل البثق كله، نصفها على كل جانب من البداية. كل جانب: يمتد البثق المسافة كاملة في الاتجاهين.",
+    "ui.extrude_measure_whole": "الكلي",
+    "ui.fillet_radius_type": "نوع نصف القطر",
+    "ui.hole_place_single": "ثقب واحد",
+    "ui.hole_place_sketch": "عند نقاط الرسم",
+    "ui.hole_taper_tapped": "ملولب مستدق"
+  },
+  "de": {
+    "ui.extrude_measure": "Gemessen",
+    "ui.extrude_measure_half": "Je Seite",
+    "ui.extrude_measure_tip": "Gesamt: Der Abstand umfasst die ganze Extrusion, je zur Hälfte auf beiden Seiten des Starts. Je Seite: Die Extrusion geht in beide Richtungen den vollen Abstand.",
+    "ui.extrude_measure_whole": "Gesamt",
+    "ui.fillet_radius_type": "Radiustyp",
+    "ui.hole_place_single": "Einzelbohrung",
+    "ui.hole_place_sketch": "An Skizzenpunkten",
+    "ui.hole_taper_tapped": "Kegelgewinde"
+  },
+  "he": {
+    "ui.extrude_measure": "מדידה",
+    "ui.extrude_measure_half": "כל צד",
+    "ui.extrude_measure_tip": "כולל: המרחק מכסה את כל השליפה, חציו מכל צד של ההתחלה. כל צד: השליפה נמשכת את מלוא המרחק לשני הכיוונים.",
+    "ui.extrude_measure_whole": "כולל",
+    "ui.fillet_radius_type": "סוג רדיוס",
+    "ui.hole_place_single": "חור יחיד",
+    "ui.hole_place_sketch": "בנקודות סקיצה",
+    "ui.hole_taper_tapped": "תבריג חרוטי"
+  },
+  "ja": {
+    "ui.extrude_measure": "測定",
+    "ui.extrude_measure_half": "片側ごと",
+    "ui.extrude_measure_tip": "全体: 距離は押し出し全体の長さで、開始位置の両側に半分ずつ伸びます。片側ごと: 両方向にそれぞれ距離の全長だけ伸びます。",
+    "ui.extrude_measure_whole": "全体",
+    "ui.fillet_radius_type": "半径タイプ",
+    "ui.hole_place_single": "単一の穴",
+    "ui.hole_place_sketch": "スケッチ点に配置",
+    "ui.hole_taper_tapped": "テーパねじ"
+  },
+  "ko": {
+    "ui.extrude_measure": "측정",
+    "ui.extrude_measure_half": "각 측면",
+    "ui.extrude_measure_tip": "전체: 거리가 돌출 전체 길이이며 시작 위치 양쪽에 절반씩 나뉩니다. 각 측면: 양방향으로 각각 전체 거리만큼 돌출합니다.",
+    "ui.extrude_measure_whole": "전체",
+    "ui.fillet_radius_type": "반지름 유형",
+    "ui.hole_place_single": "단일 구멍",
+    "ui.hole_place_sketch": "스케치 점에",
+    "ui.hole_taper_tapped": "테이퍼 탭"
+  },
+  "vi": {
+    "ui.extrude_measure": "Đo",
+    "ui.extrude_measure_half": "Mỗi phía",
+    "ui.extrude_measure_tip": "Toàn bộ: khoảng cách là cả khối đùn, mỗi phía của điểm bắt đầu một nửa. Mỗi phía: khối đùn đi đủ khoảng cách về cả hai hướng.",
+    "ui.extrude_measure_whole": "Toàn bộ",
+    "ui.fillet_radius_type": "Kiểu bán kính",
+    "ui.hole_place_single": "Một lỗ",
+    "ui.hole_place_sketch": "Tại các điểm phác thảo",
+    "ui.hole_taper_tapped": "Ren côn"
+  },
+  "zh": {
+    "ui.extrude_measure": "测量",
+    "ui.extrude_measure_half": "每侧",
+    "ui.extrude_measure_tip": "整体：距离为整个拉伸的长度，在起点两侧各一半。每侧：向两个方向各拉伸完整距离。",
+    "ui.extrude_measure_whole": "整体",
+    "ui.fillet_radius_type": "半径类型",
+    "ui.hole_place_single": "单个孔",
+    "ui.hole_place_sketch": "在草图点处",
+    "ui.hole_taper_tapped": "锥螺纹"
+  }
+}

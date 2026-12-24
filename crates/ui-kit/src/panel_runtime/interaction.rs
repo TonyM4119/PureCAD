@@ -1696,7 +1696,19 @@ fn float_preview(
     if !service.registry().get(&panel.kind)?.allowed_zones.contains(&Zone::Floating) {
         return Err(error(Rule::Placement, "panel cannot float"));
     }
-    let size = service.layout().containing(instance)?.size;
+    let source = service.layout().containing(instance)?;
+    let spec = service.registry().get(&panel.kind)?;
+    // Out of a side column it floats at its own height, not the column's: a card as tall as the
+    // view (the Sketch palette) reached the workspace's bottom wherever it was dropped, so it
+    // looked stuck there. A floating card keeps the size it has.
+    let size = if source.location.zone().side() {
+        Size {
+            width: source.size.width,
+            height: spec.default_size.height.max(spec.min_size.height).min(source.size.height.max(spec.min_size.height)),
+        }
+    } else {
+        source.size
+    };
     let (section, index) = super::workspace::new_section_identity(service, instance, &layout.geometry_policy.identity_reservations)?;
     let grab = grab.unwrap_or(Point { x: size.width / 2.0, y: layout.metrics.header_height / 2.0 });
     let cap = layout.capacity;
@@ -1709,6 +1721,12 @@ fn float_preview(
     {
         y = y.max((bottom(keep) + layout.metrics.gap).min((bottom(cap) - layout.metrics.header_height).max(cap.origin.y)));
     }
+    // A tall docked panel (a side column's height) floats shorter where it would run off the
+    // workspace's bottom, so it can be dropped anywhere, not only at the top: never below its
+    // least height, the drop moving up instead.
+    let least = service.registry().get(&panel.kind)?.min_size;
+    let y = y.min((bottom(cap) - least.height).max(cap.origin.y));
+    let size = Size { width: size.width.min((right(cap) - x).max(least.width)), height: size.height.min((bottom(cap) - y).max(least.height)) };
     let destination = Destination::NewSection { section, index, location: SectionLocation::Floating { origin: Point { x, y } }, size };
     let candidate = move_action(service, layout, instance, &destination, false)?;
     let proposed = project_reserved(service, layout, candidate.clone())?;

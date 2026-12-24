@@ -18,6 +18,9 @@
 //! - A dwell is `G4 P` in whole milliseconds: a P without a decimal point
 //!   is milliseconds on both (on Haas a point makes it seconds).
 //! - The end sends Z home (G91 G28 Z0, then G90) and stops with M30.
+//! - 3+2 indexed machining (phase 6): Z home, then the rotary axes, then the tilted work plane
+//!   (`G68.2 X Y Z I J K`: its origin and ZXZ Euler angles), the tool length offset again,
+//!   and `G69` after (`post::indexed`).
 //! - The canned cycles with G98 and G80: drilling (G81, G83, G73), a
 //!   dwell at the bottom (G82), tapping (G84, G74) and boring (G85, G89).
 
@@ -88,6 +91,16 @@ impl PostProcessor for Fanuc {
     fn dwell_word(&self, out: &Output, seconds: f64) -> String {
         out.milliseconds(seconds)
     }
+    /// 3+2 indexed machining: `G68.2` with ZXZ Euler angles in I, J and K, `G69` to cancel.
+    fn tilted_work_plane(&self) -> bool {
+        true
+    }
+    /// Z home through the reference point, as the program's end does.
+    fn rotary_retract(&self, out: &mut Output) {
+        out.line("G91 G28 Z0");
+        out.line("G90");
+        out.forget_position();
+    }
 }
 
 impl PostProcessor for Haas {
@@ -136,5 +149,15 @@ impl PostProcessor for Haas {
     }
     fn dwell_word(&self, out: &Output, seconds: f64) -> String {
         out.milliseconds(seconds)
+    }
+    /// 3+2 indexed machining: `G68.2` with ZXZ Euler angles in I, J and K, `G69` to cancel.
+    fn tilted_work_plane(&self) -> bool {
+        true
+    }
+    /// Z home through the reference point, as the program's end does.
+    fn rotary_retract(&self, out: &mut Output) {
+        out.line("G91 G28 Z0");
+        out.line("G90");
+        out.forget_position();
     }
 }

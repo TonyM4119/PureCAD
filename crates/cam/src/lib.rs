@@ -19,7 +19,9 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+pub mod frame;
 pub mod geom;
+pub mod kinematics;
 pub mod machine;
 pub mod manual;
 pub mod ops;
@@ -139,6 +141,7 @@ mod tests {
                 coolant: Coolant::Off,
                 toolpath: path,
                 copy: None,
+                orientation: None,
             });
         }
         let machine = Machine {
@@ -152,6 +155,7 @@ mod tests {
             tool_changer: ToolChanger::Manual,
             park: None,
             lathe: None,
+            kinematics: None,
         };
         // The stock's corner at (100, 100), its top 100 mm down: the clamp
         // is 20 mm off the stock's left side and 20 mm above its top,

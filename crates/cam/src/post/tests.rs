@@ -28,6 +28,7 @@ pub(super) fn program() -> Program {
             ..Toolpath::default()
         },
         copy: None,
+        orientation: None,
     });
     p.operations.push(ProgramOp {
         name: "Drill".into(),
@@ -45,6 +46,7 @@ pub(super) fn program() -> Program {
             ..Toolpath::default()
         },
         copy: None,
+        orientation: None,
     });
     p
 }
@@ -509,6 +511,7 @@ fn machine(changer: ToolChanger) -> Machine {
         tool_changer: changer,
         park: Some([5.0, 790.0, -2.0]),
         lathe: None,
+        kinematics: None,
     }
 }
 
@@ -698,6 +701,7 @@ fn holes(peck: bool, chip_break: bool) -> Program {
         coolant: Coolant::Off,
         toolpath: crate::ops::drill(&op, &drill_tool()).unwrap(),
         copy: None,
+        orientation: None,
     });
     p
 }
@@ -836,6 +840,7 @@ fn short_arcs() -> Program {
             ..Toolpath::default()
         },
         copy: None,
+        orientation: None,
     });
     p
 }

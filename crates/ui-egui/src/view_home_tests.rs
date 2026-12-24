@@ -414,7 +414,8 @@ fn end_fits_the_selection_and_home_goes_home_except_in_a_text_field() {
     h.app.run("solid.box", json!({"length":10,"width":10,"height":10,"body_name":"Near"})).unwrap();
     h.app.run("solid.box", json!({"corner":[500,0,0],"length":10,"width":10,"height":10,"body_name":"Far"})).unwrap();
     h.settle();
-    assert_eq!(crate::keymap::keys(&h.app, "view.fit"), ["End"]);
+    // Fusion's keys, the default, name F6 first on Fit (was End alone); End still fits.
+    assert_eq!(crate::keymap::keys(&h.app, "view.fit"), ["F6", "End"]);
     assert_eq!(crate::keymap::keys(&h.app, "view.home"), ["Home"]);
     h.app.run("select.set", json!({"items":[{"type":"body","name":"Near"}]})).unwrap();
     h.app.cam.set_view(StandardView::Front);

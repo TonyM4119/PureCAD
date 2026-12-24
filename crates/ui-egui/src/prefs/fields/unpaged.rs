@@ -99,6 +99,12 @@ macro_rules! unpaged_preferences {
             /// discards them.
             #[serde(deserialize_with = "strings_that_read")]
             library_favorites: std::collections::BTreeSet<String> = Default::default();
+            /// Read with Fusion as the default Keyboard profile. Missing (false) only in preferences
+            /// saved before that, which all carry `solidcraft` whether it was chosen or not:
+            /// [`migrate`] reads that as Fusion once and sets this, so a later SolidCraft stays. The
+            /// user's own keys are not touched.
+            #[serde(default)]
+            keyboard_profile_migrated: bool = true;
             /// The user's library places, in the order their libraries are used, after the built-in library
             /// and My Library (`library_places`). Changed through `library.places.*`; no page reset
             /// discards them.
@@ -181,6 +187,17 @@ macro_rules! unpaged_preferences {
             /// the arc's centre. Off (the default): the tool is as it always was, its point snaps on the curve and
             /// shows only the pointer's coordinates.
             sketch_arc_tangent_snap: bool = false;
+            /// Read with icons only (no names under them) as the ribbon's default, as Fusion's.
+            /// Missing (false) only in preferences saved before that, which all carry
+            /// `ribbon_labels` on, chosen or not: [`migrate`] turns it off once and sets this.
+            #[serde(default)]
+            ribbon_labels_migrated: bool = true;
+            /// Read with Unless turned as the default "When a sketch ends", as Fusion's Finish Sketch.
+            /// Missing (false) only in preferences saved before that, which all carry `keep` whether
+            /// it was chosen or not: [`migrate`] reads that as Unless turned once and sets this, so a
+            /// later Keep stays.
+            #[serde(default)]
+            sketch_exit_view_migrated: bool = true;
             /// A new sketch starts with its Sketch Grid off (#28838): the choice made last in an open sketch,
             /// in the Sketch Palette or with the Display menu's Grid. Each sketch saves its own option, so one
             /// that is already there keeps it; no Preferences page shows or resets this. Off (the default): a

@@ -1261,11 +1261,12 @@ impl TrackpadZoomModifier {
 pub enum SketchExitView {
     /// Back to the view from before the sketch opened.
     Previous,
-    /// The view stays where it is (the default since #4909).
-    #[default]
+    /// The view stays where it is (the default from #4909 until PureCAD followed Fusion).
     Keep,
     /// Back to the view from before the sketch, unless the sketch view was turned: a view only
-    /// panned or zoomed goes back, a turned one stays.
+    /// panned or zoomed goes back, a turned one stays. PureCAD's default, as Fusion's Finish
+    /// Sketch goes back to the view the sketch was started from.
+    #[default]
     UnlessRotated,
 }
 
@@ -3975,7 +3976,7 @@ fn distinct_job_labels(app: &SolveApp, mut entries: Vec<(String, String)>) -> Ve
         {
             let place = solidcraft_engine::find_command(id).and_then(crate::workspace::destination).map_or_else(
                 || id.to_owned(),
-                |(tab, panel)| format!("{} › {}", app.tr_label(crate::workspace::tab_label(tab)), app.tr_label(panel)),
+                |(tab, panel)| format!("{} › {}", app.tr_label(crate::workspace::tab_label(tab)), app.tr_label(crate::workspace::tab_label(panel))),
             );
             *label = format!("{label} ({place})");
         }
@@ -5107,6 +5108,31 @@ pub fn migrate(mut p: Prefs) -> Prefs {
         p.escape_twice_finishes_sketch = false;
         p.escape_twice_migrated = true;
     }
+    // Every file saved while Keep was the default "When a sketch ends" carries `keep`, chosen or
+    // not; it reads as the new default, Unless turned (Fusion's Finish Sketch), once. Keep chosen
+    // from then on stays.
+    // Every file saved while names under the ribbon's icons were the default carries them on;
+    // the ribbon is icons only now, as Fusion's, once. On again from then on stays.
+    if !p.ribbon_labels_migrated {
+        p.ribbon_labels = false;
+        p.ribbon_labels_migrated = true;
+    }
+    if !p.sketch_exit_view_migrated {
+        if p.sketch_exit_view == SketchExitView::Keep {
+            p.sketch_exit_view = SketchExitView::UnlessRotated;
+        }
+        p.sketch_exit_view_migrated = true;
+    }
+    // Every file saved while SolidCraft's own keys were the default Keyboard profile carries
+    // `solidcraft`, chosen or not; it reads as the new default, Fusion, once. Another profile
+    // chosen (NX, Onshape…) stays, and so do the user's own keys, which sit above any profile.
+    // SolidCraft chosen from then on stays.
+    if !p.keyboard_profile_migrated {
+        if p.keyboard_profile == crate::keyboard_profiles::SOLIDCRAFT {
+            p.keyboard_profile = crate::keyboard_profiles::DEFAULT.into();
+        }
+        p.keyboard_profile_migrated = true;
+    }
     let valid_resource = |(kind, id): &(String, String)| !kind.is_empty() && kind.len() <= 64 && !id.is_empty() && id.len() <= 4096;
     p.render_library_favorites = p.render_library_favorites.into_iter().filter(valid_resource).take(256).collect();
     p.render_library_recent = p.render_library_recent.into_iter().filter(valid_resource).take(32).collect();
@@ -5345,6 +5371,9 @@ pub fn lenient(saved: &serde_json::Value) -> Prefs {
         o.insert("agent_chat_turn_limit_migrated".into(), serde_json::Value::Bool(false));
         o.insert("navigator_texture_migrated".into(), serde_json::Value::Bool(false));
         o.insert("escape_twice_migrated".into(), serde_json::Value::Bool(false));
+        o.insert("sketch_exit_view_migrated".into(), serde_json::Value::Bool(false));
+        o.insert("ribbon_labels_migrated".into(), serde_json::Value::Bool(false));
+        o.insert("keyboard_profile_migrated".into(), serde_json::Value::Bool(false));
         for (k, v) in src.iter().take(1000) {
             // Keys this version doesn't have are ignored anyway.
             if !o.contains_key(k) && !LEGACY_PANEL_FIELDS.contains(&k.as_str()) {
@@ -16091,6 +16120,43 @@ mod tests {
     }
 
     #[test]
+    fn a_sketch_ends_back_at_the_view_before_once_for_older_preferences() {
+        assert_eq!(Prefs::default().sketch_exit_view, SketchExitView::UnlessRotated);
+        // Saved while Keep was the default: every such file says `keep`, chosen or not, so it
+        // reads as Unless turned once, on the strict read and on the lenient one.
+        assert_eq!(lenient(&json!({"sketch_exit_view": "keep"})).sketch_exit_view, SketchExitView::UnlessRotated);
+        assert_eq!(lenient(&json!({"sketch_exit_view": "keep", "msaa": "lots"})).sketch_exit_view, SketchExitView::UnlessRotated);
+        assert_eq!(lenient(&json!({"sketch_exit_view": "previous"})).sketch_exit_view, SketchExitView::Previous, "a real choice stays");
+        // Keep chosen after the migration stays.
+        assert_eq!(
+            lenient(&json!({"sketch_exit_view": "keep", "sketch_exit_view_migrated": true, "msaa": "lots"})).sketch_exit_view,
+            SketchExitView::Keep
+        );
+    }
+
+    #[test]
+    fn fusions_keys_are_the_default_profile_once_for_older_preferences() {
+        assert_eq!(Prefs::default().keyboard_profile, "fusion");
+        // Saved while SolidCraft's own keys were the default: every such file says `solidcraft`,
+        // chosen or not, so it reads as Fusion once, on the strict read and on the lenient one.
+        assert_eq!(lenient(&json!({"keyboard_profile": "solidcraft"})).keyboard_profile, "fusion");
+        assert_eq!(lenient(&json!({"keyboard_profile": "solidcraft", "msaa": "lots"})).keyboard_profile, "fusion");
+        assert!(lenient(&json!({"keyboard_profile": "solidcraft"})).keyboard_profile_migrated, "the migration is recorded");
+        assert_eq!(lenient(&json!({"keyboard_profile": "nx"})).keyboard_profile, "nx", "another profile chosen stays");
+        assert_eq!(lenient(&json!({"keyboard_profile": "onshape", "msaa": "lots"})).keyboard_profile, "onshape");
+        // SolidCraft chosen after the migration stays.
+        assert_eq!(
+            lenient(&json!({"keyboard_profile": "solidcraft", "keyboard_profile_migrated": true, "msaa": "lots"})).keyboard_profile,
+            "solidcraft"
+        );
+        let mut app = SolveApp::new(solidcraft_engine::Session::default(), Default::default());
+        app.preferences.keyboard_profile = "solidcraft".into();
+        let mut restored = SolveApp::new(solidcraft_engine::Session::default(), Default::default());
+        restored.load_prefs(&app.prefs());
+        assert_eq!(restored.preferences.keyboard_profile, "solidcraft", "chosen after the migration, it stays after a restart");
+    }
+
+    #[test]
     fn the_agent_chat_limit_is_off_unless_chosen() {
         assert_eq!(Prefs::default().agent_chat_turn_limit, 0);
         assert_eq!(migrate(lenient(&json!({"agent_chat_turn_limit": 24}))).agent_chat_turn_limit, 0, "the old default reads as no limit");
@@ -17641,7 +17707,7 @@ mod settings_search_tests {
             h.call("ui.prefs", serde_json::json!({"language":"en","theme":theme}));
             let original = (h.app.preferences.sketch_exit_view, h.app.ui.pick_mode);
             for (query, target, option) in [
-                ("When a sketch ends", "prefs:sketch_exit_view:choices", "Keep"),
+                ("When a sketch ends", "prefs:sketch_exit_view:choices", "Unless turned"),
                 ("Return to the view before", "prefs:sketch_exit_view:previous", "Return to the view before"),
                 ("Keep", "prefs:sketch_exit_view:keep", "Keep"),
                 ("Unless turned", "prefs:sketch_exit_view:unless_rotated", "Unless turned"),

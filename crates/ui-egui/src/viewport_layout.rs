@@ -276,6 +276,45 @@ impl Layout {
         self
     }
 
+    /// Pin the view cube to the view's top-right corner, as Fusion's: below OK and Cancel and a
+    /// navigation bar on the top edge, but never moved aside for a panel or a list drawn over
+    /// the view. Only the axis view moves: call [`Self::beneath`] afterwards.
+    pub(crate) fn axis_pinned(mut self, chrome: &[Rect]) -> Self {
+        if !self.axis_view.is_positive() {
+            return self;
+        }
+        let clearance = solidcraft_theme::Tokens::get().space_4;
+        let size = self.axis_view.size();
+        let mut top = self.viewport.top() + clearance;
+        if self.confirm.is_positive() {
+            top = top.max(self.confirm.bottom() + CORNER_GAP);
+        }
+        if self.navigation.is_positive() && self.navigation.center().y < self.viewport.center().y {
+            top = top.max(self.navigation.bottom() + CORNER_GAP);
+        }
+        // Below the bands drawn over the view's top edge (the ribbon, the command search):
+        // a short obstacle touching the top above the cube's column. A tall one hanging from
+        // the top (an open list, a docked panel) is drawn over the cube instead.
+        let (left, right) = (self.viewport.right() - clearance - size.x, self.viewport.right() - clearance);
+        // The ribbon's cards float over the view's top (with the command search beside them):
+        // the cube sits clear below them, as Fusion's sits below its toolbar.
+        for r in chrome.iter().filter(|r| r.is_positive() && r.left() < right && r.right() > left && r.top() < self.viewport.center().y) {
+            top = top.max(r.bottom() + clearance * 2.0);
+        }
+        for o in self.panel_obstacles.iter().flatten() {
+            let r = crate::panel_runtime::egui_rect(*o);
+            let band = r.top() <= self.viewport.top() + 2.0 && r.height() < self.viewport.height() * 0.3;
+            if band && r.left() < right && r.right() > left {
+                top = top.max(r.bottom() + clearance);
+            }
+        }
+        let pinned = Rect::from_min_size(pos2(left, top), size);
+        if self.viewport.contains_rect(pinned) {
+            self.axis_view = pinned;
+        }
+        self
+    }
+
     /// Keep the controls placed without the floating dialogs, and count `full` (the region
     /// with them) for the room, the fit middle and the usable contour (#24928).
     pub(crate) fn beneath(mut self, full: &crate::panel_runtime::HostUsableRegion) -> Self {

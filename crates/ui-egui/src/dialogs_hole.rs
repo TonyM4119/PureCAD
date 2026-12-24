@@ -323,7 +323,7 @@ pub(crate) fn preview_section(
         Choice::Type(t) => *kind = t,
         Choice::Tap(i) => {
             opts.clearance = i == 1;
-            opts.tapped = i == 2;
+            opts.tapped = i >= 2;
         }
         Choice::Angled(on) => opts.angled = on,
     }

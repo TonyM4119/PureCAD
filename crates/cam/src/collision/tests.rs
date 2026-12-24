@@ -265,6 +265,7 @@ fn operation(name: &str, tool: Tool, moves: Vec<Move>) -> ProgramOp {
         coolant: crate::program::Coolant::Off,
         toolpath: crate::toolpath::Toolpath { moves, cycles: vec![], dwells: Vec::new(), links: Vec::new() },
         copy: None,
+        orientation: None,
     }
 }
 

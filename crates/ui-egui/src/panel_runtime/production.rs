@@ -1570,6 +1570,9 @@ fn registry() -> PanelResult<PanelRegistry> {
                     DOCK_TOTAL_HEIGHT + chrome_2d
                 } else if history || shots {
                     bottom_height
+                } else if sketch {
+                    // Floated, the Sketch palette shows its options without scrolling on most views.
+                    520.0
                 } else {
                     320.0
                 },

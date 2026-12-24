@@ -210,11 +210,14 @@ pub fn navigation_button_editable(ui: &mut Ui, rect: Rect, button: NavigationBut
     } else {
         rect.center().x - (metrics.icon + text.as_ref().map_or(0.0, |g| NAV_LABEL_GAP + g.size().x)) / 2.0
     };
+    // PureCAD: an idle slot's picture in the accent blue, as Fusion's coloured navigation bar;
+    // on a filled (selected) slot it takes the contrasting ink.
+    let icon_ink = if fill == NavigationFill::Active || fill == NavigationFill::Strong { ink } else { t.accent };
     icons::paint_ink(
         ui.painter(),
         Rect::from_center_size(pos2(x + metrics.icon / 2.0, rect.center().y), vec2(metrics.icon, metrics.icon)),
         button.icon,
-        ink,
+        icon_ink,
     );
     x += metrics.icon;
     if let Some(text) = text {

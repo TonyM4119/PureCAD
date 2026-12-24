@@ -48,6 +48,11 @@ pub struct ProgramOp {
     /// operations are. Written only when there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy: Option<crate::pattern::ProgramCopy>,
+    /// A tool orientation of its own (3+2 indexed machining, [`crate::frame`]): the toolpath's
+    /// moves are in this frame, placed in the program's work coordinates; none: the moves are in
+    /// the work coordinates and the tool along their Z. Written only when there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orientation: Option<crate::frame::WorkFrame>,
 }
 
 fn g54() -> u8 {

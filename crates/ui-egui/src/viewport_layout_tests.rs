@@ -162,6 +162,9 @@ fn axis_view_and_dialog(h: &mut Harness) -> (Rect, Rect, f32) {
 fn edit_frame_member_keeps_the_axis_view_to_its_left_and_takes_the_full_height() {
     let mut h = Harness::new();
     h.app.home.open = false;
+    // The view cube is pinned top-right now (Layout::axis_pinned, cam-geometry); the Axes navigator
+    // still moves aside (axis_left_of), which is what this test checks.
+    h.app.preferences.navigator_style = crate::prefs::NavigatorStyle::Axes;
     for (c, p) in [
         ("sketch.create", json!({"plane": "XY", "name": "Frame"})),
         ("sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [600, 400]})),

@@ -253,6 +253,7 @@ fn axes_lathe(y: bool, b: bool) -> Machine {
             chuck_length: 50.0,
             ..Lathe::default()
         }),
+        kinematics: None,
     }
 }
 

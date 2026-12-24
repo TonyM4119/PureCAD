@@ -27,6 +27,7 @@ fn square(name: &str, tool: u32) -> ProgramOp {
     let feed = 500.0;
     ProgramOp {
         copy: None,
+        orientation: None,
         name: name.into(),
         tool: Tool::flat_end_mill(tool, 6.0),
         spindle_rpm: 10000.0,

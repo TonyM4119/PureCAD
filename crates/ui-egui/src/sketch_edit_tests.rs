@@ -356,6 +356,8 @@ mod exit_keeps_view {
     #[test]
     fn editing_a_sketch_faces_it_and_finishing_leaves_the_view() {
         let mut app = crate::test_support::sample_app();
+        // Editing keeps the view by default now (SketchOpenView::Stay, cam-geometry): choose Face.
+        app.ui.sketch_open_view = crate::sketch_palette::SketchOpenView::Face;
         let id = super::first_sketch(&app);
         let before = app.cam;
         app.edit_sketch(id);
@@ -366,6 +368,17 @@ mod exit_keeps_view {
         app.finish_sketch();
         assert_eq!(app.cam, cam);
         assert!(app.cam_anim.is_none(), "no animation back");
+    }
+
+    #[test]
+    fn editing_a_sketch_keeps_the_view_by_default() {
+        let mut app = crate::test_support::sample_app();
+        assert_eq!(app.ui.sketch_open_view, crate::sketch_palette::SketchOpenView::Stay);
+        let id = super::first_sketch(&app);
+        let before = app.cam;
+        app.edit_sketch(id);
+        assert!(app.session.active_sketch.is_some());
+        assert_eq!(app.settled_cam(), before, "as Fusion's Edit Sketch, the view stays where it was");
     }
 }
 
@@ -612,8 +625,8 @@ mod exit_view_preference {
     }
 
     #[test]
-    fn keep_is_the_default() {
-        assert_eq!(crate::prefs::Prefs::default().sketch_exit_view, SketchExitView::Keep);
+    fn unless_rotated_is_the_default() {
+        assert_eq!(crate::prefs::Prefs::default().sketch_exit_view, SketchExitView::UnlessRotated);
     }
 
     #[test]
@@ -669,6 +682,8 @@ mod exit_view_preference {
     fn editing_a_sketch_goes_back_to_the_view_before_the_edit() {
         let mut app = crate::test_support::sample_app();
         app.preferences.sketch_exit_view = SketchExitView::Previous;
+        // Editing keeps the view by default now (SketchOpenView::Stay, cam-geometry): choose Face.
+        app.ui.sketch_open_view = crate::sketch_palette::SketchOpenView::Face;
         let id = super::first_sketch(&app);
         let before = app.cam;
         app.edit_sketch(id);
@@ -1194,7 +1209,7 @@ mod remembered_sketch_views {
 
     #[test]
     fn three_modes_keep_the_old_default_and_distinguish_finish_from_cancel() {
-        assert_eq!(crate::UiState::default().sketch_open_view, SketchOpenView::Face);
+        assert_eq!(crate::UiState::default().sketch_open_view, SketchOpenView::Stay);
         let mut h = Harness::new();
         *h.app = sample_app();
         h.app.home.open = false;
@@ -1358,16 +1373,17 @@ mod remembered_sketch_views {
     }
 
     #[test]
-    fn sketch_open_view_mode_is_session_scoped_and_keeps_face_as_default() {
+    fn sketch_open_view_mode_is_session_scoped_and_keeps_the_view_by_default() {
         use serde_json::json;
         let mut h = Harness::new();
-        assert_eq!(h.app.ui.sketch_open_view, SketchOpenView::Face);
+        assert_eq!(h.app.ui.sketch_open_view, SketchOpenView::Stay);
+        assert_eq!(serde_json::to_value(SketchOpenView::Stay).unwrap(), json!("stay"));
         assert_eq!(serde_json::to_value(SketchOpenView::Face).unwrap(), json!("face"));
         assert_eq!(serde_json::to_value(SketchOpenView::Last).unwrap(), json!("last"));
         assert_eq!(serde_json::to_value(SketchOpenView::LastFinished).unwrap(), json!("last_finished"));
         h.app.ui.sketch_open_view = SketchOpenView::Last;
         assert_eq!(h.app.ui.sketch_open_view, SketchOpenView::Last);
-        assert_eq!(crate::UiState::default().sketch_open_view, SketchOpenView::Face);
+        assert_eq!(crate::UiState::default().sketch_open_view, SketchOpenView::Stay);
     }
 }
 

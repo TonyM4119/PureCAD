@@ -1579,6 +1579,7 @@ pub fn dropdown_icons(ui: &mut Ui, id: &str, selected: &mut usize, options: &[(&
     let before = *selected;
     let (text, icon) = options.get(*selected).copied().unwrap_or(("", ""));
     let row = label(ui).to_owned();
+    let mut restore_focus = false;
     let mut trigger = dropdown_menu_width(ui, id, text, Some(icon), false, egui::PopupCloseBehavior::CloseOnClick, |ui| {
         for (index, (text, icon)) in options.iter().enumerate() {
             let response = ui.selectable_label(*selected == index, leading_icon_text(text));
@@ -1586,6 +1587,12 @@ pub fn dropdown_icons(ui: &mut Ui, id: &str, selected: &mut usize, options: &[(&
             solidcraft_ui_registry::publish_target(&format!("dialog:{row}:{text}"), response.rect);
             if response.clicked() {
                 *selected = index;
+                // As the plain dropdown's: a choice made from the keyboard closes the menu and
+                // gives the focus back to the trigger.
+                if !response.clicked_by(egui::PointerButton::Primary) {
+                    ui.close();
+                    restore_focus = true;
+                }
             }
         }
     });
@@ -1593,6 +1600,10 @@ pub fn dropdown_icons(ui: &mut Ui, id: &str, selected: &mut usize, options: &[(&
     note_choice_width(ui, &trigger, options.iter().map(|(text, _)| *text), t.space_16 + t.space_6);
     if *selected != before {
         trigger.mark_changed();
+    }
+    if restore_focus {
+        trigger.request_focus();
+        ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
     }
     trigger
 }
@@ -1613,8 +1624,20 @@ pub(super) fn leading_icon_rect(ui: &Ui, rect: egui::Rect) -> egui::Rect {
     egui::Rect::from_center_size(egui::pos2(rect.left() + ui.spacing().button_padding.x + t.space_8, rect.center().y), vec2(t.space_16, t.space_16))
 }
 
+/// The prefix that asks [`dropdown_icons`] to draw an icon in its own colours (PureCAD: Fusion's
+/// menus show coloured pictures) rather than in the text's ink.
+pub const FULL_COLOUR_ICON: &str = "colour:";
+
 fn paint_dropdown_icon(ui: &Ui, rect: egui::Rect, icon: &str) {
     let rect = leading_icon_rect(ui, rect);
+    if icon.is_empty() {
+        return;
+    }
+    if let Some(name) = icon.strip_prefix(FULL_COLOUR_ICON) {
+        crate::icons::paint_icon(ui.painter(), rect, name, 1.0);
+        solidcraft_ui_registry::publish_rect(&format!("dialog:dropdown_icon:{name}"), rect);
+        return;
+    }
     crate::icons::paint_ink(ui.painter(), rect, icon, Tokens::get().form_ink);
     solidcraft_ui_registry::publish_rect(&format!("dialog:dropdown_icon:{icon}"), rect);
 }

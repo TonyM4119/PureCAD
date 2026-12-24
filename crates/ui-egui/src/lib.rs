@@ -88,6 +88,7 @@ pub mod dialogs_assembly;
 pub mod dialogs_cam_3d;
 pub mod dialogs_cam_chains;
 pub mod dialogs_cam_items;
+pub mod dialogs_cam_orientation;
 pub mod dialogs_capture;
 pub mod dialogs_cell_grid;
 pub mod dialogs_combine;
@@ -945,7 +946,7 @@ pub(crate) struct SketchLastViews {
 impl SketchLastViews {
     fn to_open(&self, sketch: u64, mode: sketch_palette::SketchOpenView) -> Option<Camera> {
         match mode {
-            sketch_palette::SketchOpenView::Face => None,
+            sketch_palette::SketchOpenView::Stay | sketch_palette::SketchOpenView::Face => None,
             sketch_palette::SketchOpenView::Last => self.last.get(&sketch).copied(),
             sketch_palette::SketchOpenView::LastFinished => self.finished.get(&sketch).copied(),
         }
@@ -5032,7 +5033,9 @@ impl SolveApp {
             let _ = self.run("select.clear", json!({}));
         }
         if how != SketchOpen::KeepView {
-            self.open_sketch_camera(before, true);
+            // Keep the current view (the default, as Fusion's Edit Sketch) only remembers the
+            // view for when the sketch ends; the other choices turn it.
+            self.open_sketch_camera(before, self.ui.sketch_open_view != sketch_palette::SketchOpenView::Stay);
         }
     }
 

@@ -559,7 +559,8 @@ fn editing_a_hole_replaces_its_face_instead_of_adding_one() {
 
     // Rebuilding the inputs after a placement change must keep the editor's one-place rule.
     h.step(&json!({"call": "ui.editFeature", "params": {"feature": hole}})).unwrap();
-    for (current, next) in [("Single", "Multiple"), ("Multiple", "Single")] {
+    // PureCAD: the Placement choices are named as Fusion users look for them.
+    for (current, next) in [("Single Hole", "At Sketch Points"), ("At Sketch Points", "Single Hole")] {
         h.step(&json!({"widget": current, "near": "Placement"})).unwrap();
         h.step(&json!({"widget": next})).unwrap();
     }

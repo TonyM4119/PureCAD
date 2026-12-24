@@ -357,7 +357,7 @@ fn snapshot(name: &str, mesh: &Mesh, colour: Option<[u8; 3]>, faces: &BTreeMap<u
 /// marked, the corner Position submenu, then Home. Custom opens the Custom View Navigator panel,
 /// which sets it on OK.
 pub(crate) fn menu_items(app: &SolveApp) -> Vec<Item> {
-    let mut items: Vec<Item> = NavigatorStyle::ALL
+    let items: Vec<Item> = NavigatorStyle::ALL
         .into_iter()
         .map(|style| {
             let (label, icon) = match style {
@@ -372,8 +372,12 @@ pub(crate) fn menu_items(app: &SolveApp) -> Vec<Item> {
             })
         })
         .collect();
-    // Which corner of the 3D view shows the navigator (#28233): Top left, Top right (default),
-    // Bottom left, Bottom right.
+    items
+}
+
+/// Position ▸ which corner of the 3D view shows the navigator (#28233): Top left, Top right
+/// (default), Bottom left, Bottom right, the one in use marked.
+pub(crate) fn position_item(app: &SolveApp) -> Item {
     let mut position = act("ui.navigatorPositionMenu", tr!(app, "navbar.custom.position"), "move");
     position.children = NavigatorPosition::ALL
         .into_iter()
@@ -383,13 +387,61 @@ pub(crate) fn menu_items(app: &SolveApp) -> Vec<Item> {
                 .key(if app.preferences.navigator_position == corner { "current" } else { "" })
         })
         .collect();
-    items.push(Item::sep());
-    items.push(position);
-    // The design's own Home view (#19972): the camera as it is now, and back to the iso view.
-    items.push(Item::sep());
-    items.push(act("ui.setHome", "Set Current View as Home", "home"));
-    items.push(crate::context_menu::cmd(app, "view.reset_home", "Reset Home View"));
-    items
+    position
+}
+
+/// The design's own Home view (#19972): the camera as it is now, and back to the iso view.
+pub(crate) fn home_items(app: &SolveApp) -> Vec<Item> {
+    vec![act("ui.setHome", "Set Current View as Home", "home"), crate::context_menu::cmd(app, "view.reset_home", "Reset Home View")]
+}
+
+/// Orthographic, Perspective, and Perspective with orthographic faces, the one in use marked;
+/// all off while a sketch being edited keeps the view orthographic.
+pub(crate) fn projection_items(app: &SolveApp) -> Vec<Item> {
+    let locked = crate::modules::view_navigation::projection_locked(app);
+    let (perspective, faces) = (app.ui.perspective, app.ui.auto_ortho_faces);
+    [
+        ("navbar.orthographic", false, false, !perspective && !faces),
+        ("navbar.perspective", true, false, perspective && !faces),
+        ("Perspective with Orthographic Faces", true, true, faces),
+    ]
+    .into_iter()
+    .map(|(label, p, f, on)| {
+        let text =
+            if label.starts_with("navbar.") { solidcraft_ui_text::tr(label).to_string() } else { solidcraft_ui_text::tr_label(label).to_string() };
+        act("ui.projection", &text, "perspective")
+            .with(json!({ "perspective": p, "ortho_faces": f }))
+            .key(if on { "current" } else { "" })
+            .on(!locked)
+    })
+    .collect()
+}
+
+/// Cube Size ▸ Small, Medium, Large, the one in use marked.
+pub(crate) fn size_item(app: &SolveApp) -> Item {
+    let now = app.preferences.navigator_scale;
+    let mut size = act("ui.cubeSize", solidcraft_ui_text::tr_label("Cube Size"), "box");
+    size.children = [("parts_library.size_small", 0.8_f32), ("parts_library.size_medium", 1.0), ("parts_library.size_large", 1.25)]
+        .into_iter()
+        .map(|(label, scale)| {
+            act("ui.navigatorScale", solidcraft_ui_text::tr(label), "box").with(json!({ "scale": scale })).key(if (now - scale).abs() < 0.01 {
+                "current"
+            } else {
+                ""
+            })
+        })
+        .collect();
+    size
+}
+
+/// A projection picked in the navigator's menu: as the navigation bar sets it, then the
+/// orthographic-faces switch on top.
+pub(crate) fn pick_projection(app: &mut SolveApp, p: &Value) {
+    let perspective = p.get("perspective").and_then(Value::as_bool).unwrap_or(false);
+    crate::modules::view_navigation::set_projection(app, perspective);
+    if !crate::modules::view_navigation::projection_locked(app) {
+        app.ui.auto_ortho_faces = p.get("ortho_faces").and_then(Value::as_bool).unwrap_or(false);
+    }
 }
 
 /// Make the camera as it is now the design's Home view (`view.set_home`).
@@ -837,11 +889,30 @@ mod tests {
             // Test change: Set as (#6455) opens the navigator's menu and Position (#28233) sits between the types and Home.
             assert_eq!(
                 labels,
-                ["Set as", "", "Axes", "Custom", "", "Position", "", "Set Current View as Home", "Reset Home View"],
-                "Set as, the two types, Position, then Home"
+                [
+                    "Go Home",
+                    "",
+                    "Orthographic",
+                    "Perspective",
+                    "Perspective with Orthographic Faces",
+                    "",
+                    "Set Current View as Home",
+                    "Reset Home View",
+                    "",
+                    "Set as",
+                    "Reset Front and Top",
+                    "",
+                    "Cube Size",
+                    "Position",
+                    "",
+                    "Axes",
+                    "Custom"
+                ],
+                "Home, the projections, the Home view, Set as, Cube Size and Position, then the two types"
             );
-            let current: Vec<_> = rows.iter().filter(|i| i.shortcut == "current").collect();
+            let current: Vec<_> = rows.iter().filter(|i| i.shortcut == "current" && i.id == "ui.navigatorStyle").collect();
             assert_eq!(current.len(), 1);
+            assert_eq!(rows.iter().filter(|i| i.shortcut == "current" && i.id == "ui.projection").count(), 1, "one projection marked");
             assert_eq!(current[0].params.as_ref().map(|p| p["style"].clone()), Some(json!(from)));
             assert_eq!(h.call("ui.menuPick", json!({"item": pick}))["ok"], true, "{pick}");
             assert_eq!(h.app.preferences.navigator_style, to, "Axes applies at once");

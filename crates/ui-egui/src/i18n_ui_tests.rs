@@ -66,8 +66,6 @@ fn sketch_palette_profile_and_points_rows_show_their_own_translation() {
         h.app.home.open = false;
         h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
         h.frames(3);
-        let at = scenario::handle_at("sketch_palette:options_fold").unwrap();
-        h.call("ui.click", json!({"x":at.x,"y":at.y}));
         assert!(h.widget(profile).is_some(), "{lang}: the Profile row must show {profile:?}");
         assert!(h.widget(points).is_some(), "{lang}: the Points row must show {points:?}");
         assert!(h.widget("Profile").is_none(), "{lang}: must not silently fall back to English");

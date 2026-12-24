@@ -412,7 +412,9 @@ fn the_extrude_options_show_their_labels_whole() {
     let mut h = box_with_top_extrude(false);
     h.call("ui.resize", json!({"width": 1280, "height": 720}));
     h.frames(3);
-    for label in ["Thin Extrude", "Reverse Direction"] {
+    // PureCAD: Thin Extrude moved out of Options into the Type row at the top, as an icon
+    // button (Fusion's order), so only Reverse Direction is an Options label here.
+    for label in ["Reverse Direction"] {
         let mut painted = Vec::new();
         for shape in &h.shapes {
             let clip = shape.clip_rect;

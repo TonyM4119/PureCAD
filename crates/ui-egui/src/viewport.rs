@@ -9345,8 +9345,21 @@ pub(crate) fn section_clip(
 pub(crate) fn axis_view_size(style: crate::prefs::NavigatorStyle) -> f32 {
     match style {
         crate::prefs::NavigatorStyle::Axes => 116.0,
-        crate::prefs::NavigatorStyle::Cube | crate::prefs::NavigatorStyle::Custom => navigator_controls::SIZE,
+        crate::prefs::NavigatorStyle::Cube | crate::prefs::NavigatorStyle::Custom => navigator_controls::SIZE * navigator_scale(),
     }
+}
+
+/// Preferences: the view cube's size (its menu's Cube Size), as a factor of the usual size. The
+/// layout reads it where it has no app, so each layout pass copies the preference here.
+static NAVIGATOR_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+
+fn navigator_scale() -> f32 {
+    let scale = f32::from_bits(NAVIGATOR_SCALE.load(std::sync::atomic::Ordering::Relaxed));
+    if scale.is_finite() { scale.clamp(0.5, 2.0) } else { 1.0 }
+}
+
+pub(crate) fn set_navigator_scale(scale: f32) {
+    NAVIGATOR_SCALE.store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
 }
 // Keep command panels anchored independently of the navigator's display size.
 pub const AXIS_VIEW_CLEARANCE: f32 = 168.0;
@@ -14919,6 +14932,7 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
     crate::browser_canvas::paint_marks(app, &painter, &proj);
     crate::point_clouds::show(app, &painter, &proj);
     crate::manufacture_workspace::click_box_point(app, ui, &proj);
+    crate::manufacture_workspace::click_chain_arrow(app, ui, &proj);
     crate::manufacture_workspace::click_off(app, resp.clicked());
     crate::manufacture_workspace::paint_toolpaths(app, &painter, &proj);
     crate::dialogs_assembly::origins(app, &painter, &proj);
@@ -17156,6 +17170,7 @@ pub(crate) fn scene_palette(dark: bool, mode: solidcraft_theme::ColorVision) -> 
 
 pub(crate) fn refresh_layout(app: &mut SolveApp, ctx: &egui::Context) {
     app.viewport.axis_glide = None;
+    set_navigator_scale(app.preferences.navigator_scale);
     if let Some(rect) = app.viewport.rect {
         if app.universal_panel_frame().is_some() {
             let Ok(usable) = control_region(app, rect).and_then(|steady| Ok((steady, window_region(app, rect)?))) else {
@@ -17189,11 +17204,23 @@ pub(crate) fn refresh_layout(app: &mut SolveApp, ctx: &egui::Context) {
             } else {
                 crate::viewport_layout::Layout::host_with_axis_at(rect, &usable, style, position, crate::view_confirm::size(app), navigation, axis)
             };
-            let layout = if position == crate::prefs::NavigatorPosition::TopRight {
+            let layout = if position != crate::prefs::NavigatorPosition::TopRight {
+                layout
+            } else if style == crate::prefs::NavigatorStyle::Cube {
+                // The view cube stays in the top-right corner as Fusion's; the other navigators
+                // keep moving left of a dialog that takes the view's full height.
+                let chrome: Vec<egui::Rect> = app
+                    .shell
+                    .cards
+                    .iter()
+                    .copied()
+                    .chain(app.shell.ribbon_overlay)
+                    .chain(app.shell.top_bar_overlays.iter().flatten().copied())
+                    .collect();
+                layout.axis_pinned(&chrome)
+            } else {
                 let beside = crate::shell::navigator_clears(app).into_iter().reduce(|a, b| if b.left() < a.left() { b } else { a });
                 layout.axis_left_of(beside)
-            } else {
-                layout
             };
             app.viewport.layout = Some(layout.beneath(&full));
             if !crate::view_tiles::shown(app) {

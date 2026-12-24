@@ -1,0 +1,20 @@
+{
+  "en": {
+    "cmd.cam.operation.rotary": "Rotary Angles"
+  },
+  "ar": {
+    "cmd.cam.operation.rotary": "زوايا المحاور الدوارة"
+  },
+  "he": {
+    "cmd.cam.operation.rotary": "זוויות הצירים הסיבוביים"
+  },
+  "ja": {
+    "cmd.cam.operation.rotary": "回転軸の角度"
+  },
+  "vi": {
+    "cmd.cam.operation.rotary": "Góc trục quay"
+  },
+  "zh": {
+    "cmd.cam.operation.rotary": "旋转轴角度"
+  }
+}

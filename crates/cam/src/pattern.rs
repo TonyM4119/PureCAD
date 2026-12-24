@@ -323,6 +323,7 @@ pub fn expand(members: &[ProgramOp], pattern: &Pattern, safe_z: f64, work_offset
                     work_offset: (u32::from(work_offset) + copy.number - 1) as u8,
                     shift: copy.shift,
                 }),
+                orientation: member.orientation,
             },
         });
     }

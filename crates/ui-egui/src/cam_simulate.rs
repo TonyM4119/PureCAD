@@ -46,6 +46,9 @@ pub struct SimOp {
     pub holder: Option<(f64, f64)>,
     /// Fabrication: a laser, plasma or waterjet cutter's kerf (mm), its cuts drawn on the sheet.
     pub kerf: Option<f64>,
+    /// 3+2 indexed: the operation's own work axes in the world, the tool drawn along its Z. The
+    /// stock is not cut by such an operation yet (the height map holds an upright tool's cuts).
+    pub axes: Option<[P3; 3]>,
     pub moves: Vec<Move>,
     /// The time each move ends at (seconds from the program's start).
     pub times: Vec<f64>,
@@ -192,6 +195,7 @@ impl Sim {
                 tool,
                 holder: op["holder"]["diameter"].as_f64().zip(op["holder"]["stick_out"].as_f64()).map(|(d, s)| (d / 2.0, s)),
                 kerf: op["kerf"].as_f64().filter(|k| k.is_finite() && *k > 0.0),
+                axes: serde_json::from_value::<[P3; 3]>(op["axes"].clone()).ok().filter(|a| a.iter().flatten().all(|v| v.is_finite())),
                 moves,
                 times,
                 samples,
@@ -240,6 +244,12 @@ impl Sim {
         self.bodies = bodies;
         self.not_part = not_part;
         self
+    }
+
+    /// The axes the tool of operation `oi` is drawn in: its own (a tool orientation), else the
+    /// setup's.
+    fn tool_axes(&self, oi: usize) -> [P3; 3] {
+        self.ops.get(oi).and_then(|op| op.axes).unwrap_or(self.axes)
     }
 
     /// A point in work coordinates, in the model.
@@ -332,8 +342,14 @@ impl Sim {
     /// and the time to report it at).
     fn cut(&mut self, oi: usize, from: P3, m: &Move, at: Option<(usize, f64)>) {
         let Some(op) = self.ops.get(oi) else { return };
-        let cutter = Cutter::of(&op.tool);
-        let (radius, flutes) = (op.tool.diameter / 2.0, op.tool.flute_length);
+        // A tilted tool: not cut into the height map, which holds an upright tool's cuts.
+        if op.axes.is_some() {
+            return;
+        }
+        // A wall the tool only runs alongside (a contour round the part) is not shaved by the
+        // toolpath's rounding: as Fusion's, the part's walls stay the stock's.
+        let cutter = Cutter::of(&op.tool).with_slack(SIDE_SLACK);
+        let (radius, flutes) = (op.tool.diameter / 2.0 - SIDE_SLACK, op.tool.flute_length);
         let name = op.name.clone();
         // Above the flutes, the shaft and holder take nothing off: stock there before the move
         // is a hit.
@@ -341,7 +357,7 @@ impl Sim {
         let shaft = at.is_some() && self.highest_within(tip, radius) > tip[2] + flutes + 1e-3;
         // The holder, wider than the tool, from its stick-out up: stock there before the move is
         // a hit.
-        let holder = at.is_some() && op.holder.is_some_and(|(hr, reach)| self.highest_within(tip, hr) > tip[2] + reach + 1e-3);
+        let holder = at.is_some() && op.holder.is_some_and(|(hr, reach)| self.highest_within(tip, hr - SIDE_SLACK) > tip[2] + reach + 1e-3);
         let removals = self.map.cut_move(&cutter, from, m);
         if let Some((mi, when)) = at
             && !self.reported.contains(&(oi, mi))
@@ -522,6 +538,10 @@ fn samples(moves: &[Move], times: &[f64]) -> Vec<(P3, f64, bool)> {
     }
     out
 }
+
+/// How far inside the tool's side a stock node must be for Simulate to cut it, or for the shaft
+/// or holder to meet it (mm): a toolpath's rounding, not the material.
+const SIDE_SLACK: f64 = 0.02;
 
 /// The uncut stock on a grid `across` nodes along its longer side.
 /// The stock grid's nodes across its longest side for an Accuracy level (0 to 9, snapping, as
@@ -908,11 +928,20 @@ pub fn paint(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Pr
     let tool = sim.display.tool.then(|| sim.at(sim.time)).flatten();
     // The stock behind the tool, the tool, then the stock in front of it: the tool used to be
     // drawn over everything, showing through the material it was cutting behind.
-    let split = tool.map(|(_, _, tip)| depth(proj, sim.world(tip)));
+    // The tool as a segment up its axis (tip to holder top, world): each stock column is in
+    // front of it when nearer than the tool's own point at that column's height. One depth (the
+    // tip's) drew the stock behind the holder over it, so the tool was cut off or vanished as
+    // the view turned.
+    let split = tool.map(|(oi, _, tip)| {
+        let op = &sim.ops[oi];
+        let r = (op.tool.diameter / 2.0).max(0.1);
+        let reach = op.tool.length.max(op.tool.flute_length.max(r)) + r * 6.0;
+        (sim.world(tip), sim.tool_axes(oi)[2], reach)
+    });
     let [far, near] = if sim.display.stock { paint_stock(sim, proj, &t, split) } else { Default::default() };
     painter.add(egui::Shape::mesh(far));
     if let Some((oi, _, tip)) = tool {
-        paint_tool(sim, &sim.ops[oi].tool, tip, painter, proj, &t);
+        paint_tool(sim, &sim.ops[oi].tool, sim.tool_axes(oi), tip, painter, proj, &t);
     }
     painter.add(egui::Shape::mesh(near));
     paint_chips(sim, painter, proj, &t);
@@ -923,7 +952,7 @@ pub fn paint(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Pr
     if let Some((oi, _, tip)) = tool
         && sim.display.spindle
     {
-        paint_spindle(sim, &sim.ops[oi].tool, tip, painter, proj, &t);
+        paint_spindle(sim, &sim.ops[oi].tool, sim.tool_axes(oi), tip, painter, proj, &t);
     }
 }
 
@@ -944,7 +973,13 @@ fn depth(proj: &crate::viewport::Proj, p: P3) -> f64 {
 /// The stock as a field of columns, one per node, drawn far to near: each column's top in the
 /// colour of what cut it, and its sides that face the eye where the neighbour is lower. Two
 /// meshes: the columns farther than `split` (the tool's depth), then the nearer ones.
-fn paint_stock(sim: &Sim, proj: &crate::viewport::Proj, t: &solidcraft_theme::Tokens, split: Option<f64>) -> [egui::epaint::Mesh; 2] {
+fn paint_stock(sim: &Sim, proj: &crate::viewport::Proj, t: &solidcraft_theme::Tokens, split: Option<(P3, P3, f64)>) -> [egui::epaint::Mesh; 2] {
+    // The tool's depth beside a point: its axis's nearest point to it, along the axis only.
+    let tool_depth = |p: P3| -> Option<f64> {
+        let (tip, up, reach) = split?;
+        let along = ((p[0] - tip[0]) * up[0] + (p[1] - tip[1]) * up[1] + (p[2] - tip[2]) * up[2]).clamp(0.0, reach);
+        Some(depth(proj, std::array::from_fn(|i| tip[i] + up[i] * along)))
+    };
     let mut meshes: [egui::epaint::Mesh; 2] = Default::default();
     let g = sim.map.grid;
     if g.nx == 0 || g.ny == 0 {
@@ -985,6 +1020,17 @@ fn paint_stock(sim: &Sim, proj: &crate::viewport::Proj, t: &solidcraft_theme::To
         look(palette(t, index))
     };
     let (hx, hy) = (g.step[0] / 2.0, g.step[1] / 2.0);
+    // Each node's column: half a step round it, cut at the stock's outline, so the stock shows
+    // its true size (an edge node's half a step outside made it larger, and a tool running
+    // alongside a wall looked buried in it).
+    let (x_min, x_max, y_min, y_max) = (g.x(0), g.x(g.nx.saturating_sub(1)), g.y(0), g.y(g.ny.saturating_sub(1)));
+    let cell = |i: usize, j: usize| -> (f64, f64, f64, f64) {
+        let (x, y) = (g.x(i), g.y(j));
+        if g.nx < 2 || g.ny < 2 {
+            return (x - hx, x + hx, y - hy, y + hy);
+        }
+        ((x - hx).max(x_min), (x + hx).min(x_max), (y - hy).max(y_min), (y + hy).min(y_max))
+    };
     let bottom = sim.map.bottom;
     let mut order: Vec<(f64, usize, usize)> = Vec::with_capacity(g.nodes());
     for j in 0..g.ny {
@@ -1023,15 +1069,17 @@ fn paint_stock(sim: &Sim, proj: &crate::viewport::Proj, t: &solidcraft_theme::To
         if z <= bottom + 1e-9 {
             continue;
         }
-        let mesh = &mut meshes[usize::from(split.is_some_and(|s| d < s))];
+        let top = sim.world([g.x(i), g.y(j), sim.map.z[k]]);
+        let mesh = &mut meshes[usize::from(tool_depth(top).is_some_and(|s| d < s))];
         let (x, y) = (g.x(i), g.y(j));
+        let (xl, xh, yl, yh) = cell(i, j);
         let colour = colour_of(k);
         // The four sides: down to the neighbour, or to the stock's bottom at the edge.
         let neighbours = [
-            (i.checked_sub(1).map(|i| g.index(i, j)), [[x - hx, y + hy], [x - hx, y - hy]], [-1.0, 0.0]),
-            ((i + 1 < g.nx).then(|| g.index(i + 1, j)), [[x + hx, y - hy], [x + hx, y + hy]], [1.0, 0.0]),
-            (j.checked_sub(1).map(|j| g.index(i, j)), [[x - hx, y - hy], [x + hx, y - hy]], [0.0, -1.0]),
-            ((j + 1 < g.ny).then(|| g.index(i, j + 1)), [[x + hx, y + hy], [x - hx, y + hy]], [0.0, 1.0]),
+            (i.checked_sub(1).map(|i| g.index(i, j)), [[xl, yh], [xl, yl]], [-1.0, 0.0]),
+            ((i + 1 < g.nx).then(|| g.index(i + 1, j)), [[xh, yl], [xh, yh]], [1.0, 0.0]),
+            (j.checked_sub(1).map(|j| g.index(i, j)), [[xl, yl], [xh, yl]], [0.0, -1.0]),
+            ((j + 1 < g.ny).then(|| g.index(i, j + 1)), [[xh, yh], [xl, yh]], [0.0, 1.0]),
         ];
         for (n, [a, b], normal) in neighbours {
             let low = n.map_or(bottom, |n| sim.map.z[n]);
@@ -1063,7 +1111,7 @@ fn paint_stock(sim: &Sim, proj: &crate::viewport::Proj, t: &solidcraft_theme::To
             let light = [-0.35, -0.45, 0.82];
             let lambert = ((n[0] * light[0] + n[1] * light[1] + n[2] * light[2]) / len).clamp(0.0, 1.0);
             let lit = shade(colour, (0.55 + 0.55 * lambert) as f32);
-            quad(mesh, [[x - hx, y - hy, z], [x + hx, y - hy, z], [x + hx, y + hy, z], [x - hx, y + hy, z]], lit);
+            quad(mesh, [[xl, yl, z], [xh, yl, z], [xh, yh, z], [xl, yh, z]], lit);
         }
     }
     // Seen from below, the stock's flat bottom is nearest of all: drawn last, over the walls
@@ -1074,8 +1122,8 @@ fn paint_stock(sim: &Sim, proj: &crate::viewport::Proj, t: &solidcraft_theme::To
             if sim.map.z[g.index(i, j)] <= bottom + 1e-9 {
                 continue;
             }
-            let (x, y) = (g.x(i), g.y(j));
-            quad(&mut meshes[1], [[x - hx, y - hy, bottom], [x - hx, y + hy, bottom], [x + hx, y + hy, bottom], [x + hx, y - hy, bottom]], under);
+            let (xl, xh, yl, yh) = cell(i, j);
+            quad(&mut meshes[1], [[xl, yl, bottom], [xl, yh, bottom], [xh, yh, bottom], [xh, yl, bottom]], under);
         }
     }
     meshes
@@ -1142,7 +1190,8 @@ fn paint_kerf(sim: &Sim, painter: &egui::Painter, proj: &crate::viewport::Proj, 
 
 /// The tool at its tip: flutes, shaft and an original two-step holder, as cylinders along the
 /// tool axis.
-fn paint_tool(sim: &Sim, tool: &Tool, tip: P3, painter: &egui::Painter, proj: &crate::viewport::Proj, t: &solidcraft_theme::Tokens) {
+#[allow(clippy::too_many_arguments)]
+fn paint_tool(sim: &Sim, tool: &Tool, axes: [P3; 3], tip: P3, painter: &egui::Painter, proj: &crate::viewport::Proj, t: &solidcraft_theme::Tokens) {
     let r = (tool.diameter / 2.0).max(0.1);
     let flute = tool.flute_length.max(r);
     let stick = tool.length.max(flute);
@@ -1157,7 +1206,7 @@ fn paint_tool(sim: &Sim, tool: &Tool, tip: P3, painter: &egui::Painter, proj: &c
         parts.push((stick, stick + nut * 0.9, nut, shade(t.accent, 0.8)));
         parts.push((stick + nut * 0.9, stick + nut * 0.9 + body * 1.2, body, t.accent));
     }
-    let [ax, ay, az] = sim.axes;
+    let [ax, ay, az] = axes;
     let world_tip = sim.world(tip);
     for (z0, z1, radius, colour) in parts {
         let ring = |h: f64| -> Vec<Pos2> {
@@ -1259,10 +1308,19 @@ fn cross2(a: egui::Vec2, b: egui::Vec2) -> f32 {
 }
 
 /// The spindle's turn (clockwise seen from above) as an arrow round the tool, above its flutes.
-fn paint_spindle(sim: &Sim, tool: &Tool, tip: P3, painter: &egui::Painter, proj: &crate::viewport::Proj, t: &solidcraft_theme::Tokens) {
+#[allow(clippy::too_many_arguments)]
+fn paint_spindle(
+    sim: &Sim,
+    tool: &Tool,
+    axes: [P3; 3],
+    tip: P3,
+    painter: &egui::Painter,
+    proj: &crate::viewport::Proj,
+    t: &solidcraft_theme::Tokens,
+) {
     let r = (tool.diameter / 2.0).max(0.1) * 2.0;
     let h = tool.flute_length.max(r) * 1.05;
-    let [ax, ay, az] = sim.axes;
+    let [ax, ay, az] = axes;
     let at = sim.world(tip);
     // Clockwise from above: the angle falls.
     let points: Vec<Pos2> = (0..=20)
@@ -1341,6 +1399,21 @@ mod tests {
                 "times": [0.0, 1.0, 3.0],
             }],
         })
+    }
+
+    /// An operation with its own work axes (3+2 indexed) has its tool drawn along them (here
+    /// from the front: Z along -Y), and leaves the height map as it was.
+    #[test]
+    fn a_tilted_operation_is_drawn_along_its_axes_and_cuts_nothing_yet() {
+        let mut r = reply();
+        r["operations"][0]["axes"] = serde_json::json!([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]]);
+        let mut sim = Sim::from_reply(&r).unwrap();
+        assert_eq!(sim.tool_axes(0), [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]]);
+        assert_eq!(Sim::from_reply(&reply()).unwrap().tool_axes(0), sim.axes);
+        sim.time = sim.total;
+        sim.cut_to_playhead();
+        assert_eq!(sim.map.height_at(20.0, 10.0), Some(0.0));
+        assert!(sim.collisions.is_empty());
     }
 
     /// Played to the end, the slot is cut and coloured by its operation; going back to the start

@@ -180,6 +180,14 @@ pub(crate) fn run(app: &mut SolveApp, item: &Item, p: &Value, bodies: &[String],
             }
         }
         "ui.setHome" => crate::view_gizmo::set_home(app),
+        "ui.goHome" => app.animate_view("home"),
+        "ui.navigatorScale" => {
+            if let Some(scale) = p.get("scale").and_then(Value::as_f64).filter(|s| (0.5..=2.0).contains(s)) {
+                app.preferences.navigator_scale = scale as f32;
+                crate::viewport::set_navigator_scale(app.preferences.navigator_scale);
+            }
+        }
+        "ui.projection" => crate::view_gizmo::pick_projection(app, p),
         "ui.navigatorStyle" => {
             if let Some(style) = p.get("style").and_then(|s| serde_json::from_value(s.clone()).ok()) {
                 crate::view_gizmo::pick_style(app, style);

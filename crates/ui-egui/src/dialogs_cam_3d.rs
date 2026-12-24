@@ -100,7 +100,8 @@ fn rest_label(r: RestSource) -> &'static str {
     }
 }
 
-/// The Geometry tab of a 3D operation: Machining Boundary, then Rest Machining.
+/// The Geometry tab of a 3D operation: Machining Boundary, then Rest Machining (its Tool
+/// Orientation follows, `dialogs_cam_orientation`).
 pub fn geometry_rows(app: &SolveApp, ui: &mut egui::Ui, f: &mut SurfaceFields) -> bool {
     let mut enter = false;
     let check = |ui: &mut egui::Ui, label: &str, on: &mut bool| crate::cam_field_menu::check(ui, app.tr_label(label), label, on);
@@ -121,18 +122,27 @@ pub fn geometry_rows(app: &SolveApp, ui: &mut egui::Ui, f: &mut SurfaceFields) -
             check(ui, "Contact Point Boundary", &mut f.contact_point);
         }
     });
-    crate::ui_kit::section(ui, "cam_3d_rest", "Rest Machining", true, |ui| {
-        let sources: Vec<&str> = RestSource::ALL.iter().map(|r| app.tr_label(rest_label(*r))).collect();
-        choice_row(ui, "Source", "cam_3d_rest_source", &mut f.rest, &sources);
-        let rest = RestSource::ALL.get(f.rest).copied().unwrap_or_default();
-        if rest == RestSource::ToolDiameter {
-            enter |= expr_row(ui, "Tool Diameter", &mut f.rest_tool_diameter);
-            enter |= expr_row(ui, "Tool Corner Radius", &mut f.rest_corner_radius);
-        }
-        if rest != RestSource::Stock {
-            enter |= expr_row(ui, "Rest Material Thickness", &mut f.rest_threshold);
-        }
-    });
+    // Fusion's Rest Machining: a checkbox heading; off, the stock is cut as it is.
+    ui.add_space(solidcraft_theme::Tokens::get().space_4);
+    let mut on = RestSource::ALL.get(f.rest).copied().unwrap_or_default() != RestSource::Stock;
+    ui.checkbox(&mut on, egui::RichText::new(app.tr_label("Rest Machining")).strong());
+    if !on {
+        f.rest = RestSource::ALL.iter().position(|r| *r == RestSource::Stock).unwrap_or(0);
+        return enter;
+    }
+    // The sources besides the stock itself.
+    let sources: Vec<RestSource> = RestSource::ALL.iter().copied().filter(|r| *r != RestSource::Stock).collect();
+    let labels: Vec<&str> = sources.iter().map(|r| app.tr_label(rest_label(*r))).collect();
+    let was = RestSource::ALL.get(f.rest).copied().unwrap_or_default();
+    let mut shown = sources.iter().position(|r| *r == was).unwrap_or(0);
+    choice_row(ui, "Source", "cam_3d_rest_source", &mut shown, &labels);
+    let rest = sources.get(shown).copied().unwrap_or(RestSource::PreviousOperations);
+    f.rest = RestSource::ALL.iter().position(|r| *r == rest).unwrap_or(0);
+    if rest == RestSource::ToolDiameter {
+        enter |= expr_row(ui, "Tool Diameter", &mut f.rest_tool_diameter);
+        enter |= expr_row(ui, "Tool Corner Radius", &mut f.rest_corner_radius);
+    }
+    enter |= expr_row(ui, "Rest Material Thickness", &mut f.rest_threshold);
     enter
 }
 

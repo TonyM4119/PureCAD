@@ -33,8 +33,10 @@ pub(crate) const INSTANCE_ID: &str = "sketch-options";
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SketchOpenView {
-    /// The existing behaviour: turn to face the sketch if the separate look-at option is on.
+    /// Leave the view as it is, as Fusion's Edit Sketch does (PureCAD's default).
     #[default]
+    Stay,
+    /// Turn to face the sketch if the separate look-at option is on.
     Face,
     /// Use the view left at Finish or Cancel.
     Last,
@@ -43,10 +45,11 @@ pub enum SketchOpenView {
 }
 
 impl SketchOpenView {
-    pub const ALL: [Self; 3] = [Self::Face, Self::Last, Self::LastFinished];
+    pub const ALL: [Self; 4] = [Self::Stay, Self::Face, Self::Last, Self::LastFinished];
 
     pub fn label_id(self) -> &'static str {
         match self {
+            Self::Stay => "ui.palette_sketch_open_view.stay",
             Self::Face => "ui.palette_sketch_open_view.face",
             Self::Last => "ui.palette_sketch_open_view.last",
             Self::LastFinished => "ui.palette_sketch_open_view.last_finished",
@@ -906,7 +909,8 @@ pub(crate) fn shared_body(app: &mut SolveApp, ui: &mut egui::Ui) {
             crate::ui_kit::checkbox_row(ui, "construction_mode", tr!("ui.palette_construction_mode"), row_types.get(1).copied().unwrap_or(false));
         let fold_top = ui.next_widget_position().y;
         let mut content_top = None;
-        crate::ui_kit::section(ui, "more", more, false, |ui| {
+        // Open by default, as Fusion's palette shows all its options.
+        crate::ui_kit::section(ui, "more", more, true, |ui| {
             // Keep the normal palette height and canvas click area unchanged.
             let top = ui.next_widget_position().y;
             content_top = Some(top);
@@ -1218,16 +1222,45 @@ mod tests {
         assert!(h.app.ui.dimension_hide_design_unit, "ui.set keeps the palette's display choice");
     }
 
+    /// The palette dragged by its title into the view, down and to the left, floats where it was
+    /// let go: its top follows the pointer down, not back up to the column's top (#PureCAD drag).
     #[test]
-    fn existing_sketch_open_view_is_a_palette_option_with_face_default() {
+    fn palette_dragged_into_the_view_floats_where_it_is_let_go() {
         let mut h = crate::scenario::Harness::new();
-        assert_eq!(h.app.ui.sketch_open_view, SketchOpenView::Face);
         h.app.run("sketch.create", json!({"plane": "XY"})).unwrap();
         h.settle();
-        let more = crate::scenario::handle_at("sketch_palette:options_fold").expect("more sketch options");
-        h.call("ui.click", json!({"x": more.x, "y": more.y}));
+        h.frames(3);
+        let before = crate::scenario::rect_of("sketch_palette:outer").expect("the palette shows");
+        let grip = egui::pos2(before.left() + 14.0, before.top() + 14.0);
+        for (dx, dy) in [(-300.0_f32, 0.0_f32), (-300.0, 100.0), (-200.0, 40.0)] {
+            let now = crate::scenario::rect_of("sketch_palette:outer").unwrap();
+            let start = egui::pos2(now.left() + 14.0, now.top() + 14.0);
+            let end = egui::pos2(grip.x + dx, grip.y + dy);
+            h.step(&json!({"drag": [[start.x, start.y], [end.x, end.y]], "steps": 12})).unwrap();
+            h.settle();
+            h.frames(3);
+            let after = crate::scenario::rect_of("sketch_palette:outer").unwrap();
+            let zone = {
+                let layout = h.app.panel_runtime().unwrap().layout().layout();
+                layout.containing(&solidcraft_engine::panels::InstanceId::new(INSTANCE_ID).unwrap()).unwrap().location.zone()
+            };
+            eprintln!("drag by ({dx}, {dy}) from {start:?} to {end:?}: card {after:?} (was {before:?}), zone {zone:?}");
+            assert_eq!(zone, solidcraft_engine::panels::Zone::Floating, "let go in the view, it floats");
+            // Under the pointer: its title band at the pointer's height, the pointer across it.
+            assert!((after.top() - (end.y - 14.0)).abs() < 40.0, "its top follows the pointer: {after:?} for a drop at {end:?}");
+            assert!(after.left() <= end.x && end.x <= after.right(), "the pointer is over it: {after:?} for a drop at {end:?}");
+            assert!(after.height() <= 530.0, "it floats at its own height, not the side column's: {after:?}");
+        }
+    }
+
+    #[test]
+    fn existing_sketch_open_view_is_a_palette_option_with_stay_default() {
+        let mut h = crate::scenario::Harness::new();
+        assert_eq!(h.app.ui.sketch_open_view, SketchOpenView::Stay);
+        h.app.run("sketch.create", json!({"plane": "XY"})).unwrap();
+        h.settle();
         assert!(crate::scenario::handle_at("sketch_palette:open_view").is_some());
-        assert_eq!(h.app.ui.sketch_open_view, SketchOpenView::Face);
+        assert_eq!(h.app.ui.sketch_open_view, SketchOpenView::Stay);
     }
 
     #[test]
@@ -1246,9 +1279,7 @@ mod tests {
         assert_eq!(look.size(), slice.size());
         assert_eq!(look.height(), Tokens::get().form_button_height);
         assert_eq!(crate::scenario::rect_of("sketch_palette:meter").unwrap().height(), Tokens::get().space_6);
-        assert!(crate::scenario::handle_at("sketch_palette:toggle:grid").is_none());
-        let more = crate::scenario::handle_at("sketch_palette:options_fold").unwrap();
-        h.call("ui.click", json!({"x":more.x,"y":more.y}));
+        assert!(crate::scenario::handle_at("sketch_palette:toggle:grid").is_some(), "More is open by default");
         let active = h.app.session.active_sketch.unwrap();
         for &(key, _) in TOGGLES {
             let before = h.app.session.doc.to_json();
@@ -1341,9 +1372,7 @@ mod tests {
         h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
         h.settle();
         assert!(!h.app.ui.constraint_glyphs_selected_only);
-        assert!(crate::scenario::handle_at("sketch_palette:toggle:constraint_glyphs_selected_only").is_none());
-        let more = crate::scenario::handle_at("sketch_palette:options_fold").expect("more sketch options");
-        h.call("ui.click", json!({"x":more.x,"y":more.y}));
+        assert!(crate::scenario::handle_at("sketch_palette:toggle:constraint_glyphs_selected_only").is_some());
         let undo = h.app.session.undo.len();
         for selected in [true, false] {
             let at = crate::scenario::handle_at("sketch_palette:toggle:constraint_glyphs_selected_only").expect("palette option");
@@ -1630,7 +1659,7 @@ mod tests {
                 at.y < crate::scenario::rect_of("sketch_palette:finish").unwrap().top(),
                 "scale{scale} height{height}: the fold scrolls into view"
             );
-            h.call("ui.click", json!({"x":at.x,"y":at.y}));
+            // The sketch palette's More section is open by default (cam-geometry): no click to open it.
             let baseline = h.app.session.doc.to_json();
             let undo = h.app.session.undo.len();
             let vp = h.app.viewport.rect.unwrap();
@@ -1817,14 +1846,14 @@ mod tests {
         let mut h = crate::scenario::Harness::new();
         h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
         h.settle();
-        assert!(h.widget("Sketch Grid").is_none(), "More is collapsed by default");
+        assert!(h.widget("Sketch Grid").is_some(), "More is open by default");
         let at = crate::scenario::handle_at("sketch_palette:options_fold").unwrap();
         h.call("ui.click", json!({"x": at.x, "y": at.y}));
         h.settle();
-        assert!(h.widget("Sketch Grid").is_some(), "the triangle must unfold More");
+        assert!(h.widget("Sketch Grid").is_none(), "the triangle must collapse More");
         h.call("ui.click", json!({"x": at.x, "y": at.y}));
         h.settle();
-        assert!(h.widget("Sketch Grid").is_none(), "the triangle must collapse More again");
+        assert!(h.widget("Sketch Grid").is_some(), "the triangle must unfold More again");
     }
 
     #[test]

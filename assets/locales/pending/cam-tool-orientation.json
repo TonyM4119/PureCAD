@@ -1,0 +1,74 @@
+{
+  "en": {
+    "Select X & Y axes": "Select X & Y axes",
+    "Select Z axis/plane & X axis": "Select Z axis/plane & X axis",
+    "Select Z axis/plane & Y axis": "Select Z axis/plane & Y axis",
+    "Select coordinate system": "Select coordinate system",
+    "Setup WCS orientation": "Setup WCS orientation",
+    "Setup WCS origin": "Setup WCS origin",
+    "Tool Orientation": "Tool Orientation"
+  },
+  "ar": {
+    "Select X & Y axes": "اختيار المحورين X وY",
+    "Select Z axis/plane & X axis": "اختيار المحور/المستوى Z والمحور X",
+    "Select Z axis/plane & Y axis": "اختيار المحور/المستوى Z والمحور Y",
+    "Select coordinate system": "اختيار نظام إحداثيات",
+    "Setup WCS orientation": "اتجاه WCS للإعداد",
+    "Setup WCS origin": "أصل WCS للإعداد",
+    "Tool Orientation": "اتجاه الأداة"
+  },
+  "he": {
+    "Select X & Y axes": "בחירת צירי X ו-Y",
+    "Select Z axis/plane & X axis": "בחירת ציר/מישור Z וציר X",
+    "Select Z axis/plane & Y axis": "בחירת ציר/מישור Z וציר Y",
+    "Select coordinate system": "בחירת מערכת צירים",
+    "Setup WCS orientation": "כיוון WCS של ההגדרה",
+    "Setup WCS origin": "ראשית WCS של ההגדרה",
+    "Tool Orientation": "כיוון הכלי"
+  },
+  "ja": {
+    "Select X & Y axes": "X軸とY軸を選択",
+    "Select Z axis/plane & X axis": "Z軸/平面とX軸を選択",
+    "Select Z axis/plane & Y axis": "Z軸/平面とY軸を選択",
+    "Select coordinate system": "座標系を選択",
+    "Setup WCS orientation": "セットアップのWCSの向き",
+    "Setup WCS origin": "セットアップのWCS原点",
+    "Tool Orientation": "工具の向き"
+  },
+  "vi": {
+    "Select X & Y axes": "Chọn trục X và Y",
+    "Select Z axis/plane & X axis": "Chọn trục/mặt phẳng Z và trục X",
+    "Select Z axis/plane & Y axis": "Chọn trục/mặt phẳng Z và trục Y",
+    "Select coordinate system": "Chọn hệ tọa độ",
+    "Setup WCS orientation": "Hướng WCS của thiết lập",
+    "Setup WCS origin": "Gốc WCS của thiết lập",
+    "Tool Orientation": "Hướng dao"
+  },
+  "zh": {
+    "Select X & Y axes": "选择 X 轴和 Y 轴",
+    "Select Z axis/plane & X axis": "选择 Z 轴/平面和 X 轴",
+    "Select Z axis/plane & Y axis": "选择 Z 轴/平面和 Y 轴",
+    "Select coordinate system": "选择坐标系",
+    "Setup WCS orientation": "设置的 WCS 方向",
+    "Setup WCS origin": "设置的 WCS 原点",
+    "Tool Orientation": "刀具方向"
+  },
+  "de": {
+    "Select X & Y axes": "X- und Y-Achse wählen",
+    "Select Z axis/plane & X axis": "Z-Achse/Ebene und X-Achse wählen",
+    "Select Z axis/plane & Y axis": "Z-Achse/Ebene und Y-Achse wählen",
+    "Select coordinate system": "Koordinatensystem wählen",
+    "Setup WCS orientation": "WCS-Ausrichtung des Setups",
+    "Setup WCS origin": "WCS-Ursprung des Setups",
+    "Tool Orientation": "Werkzeugausrichtung"
+  },
+  "ko": {
+    "Select X & Y axes": "X 및 Y 축 선택",
+    "Select Z axis/plane & X axis": "Z 축/평면 및 X 축 선택",
+    "Select Z axis/plane & Y axis": "Z 축/평면 및 Y 축 선택",
+    "Select coordinate system": "좌표계 선택",
+    "Setup WCS orientation": "설정 WCS 방향",
+    "Setup WCS origin": "설정 WCS 원점",
+    "Tool Orientation": "공구 방향"
+  }
+}
