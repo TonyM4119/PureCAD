@@ -325,7 +325,6 @@ arrange
   face points: [0, 0, 0], [0, 0, 0]
   profiles: 3 indices
 arrange_components
-  moves: plane.axis_dir[0], plane.axis_dir[1], plane.axis_origin[0], plane.axis_origin[1], plane.axis_origin[2]
 import
 mesh_convert
 mesh_reduce
