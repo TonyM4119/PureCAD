@@ -2529,7 +2529,7 @@ mod tests {
             ),
             ("SURFACE", "EDIT", ("SURFACE", "EDIT"), &["surface.trim", "surface.untrim", "surface.extend", "surface.stitch"][..]),
         ] {
-            assert!(PLACEMENTS.contains(&(tab, panel, ribbon.0, ribbon.1)) || (tab, panel) == ribbon, "{tab}/{panel}");
+            assert!(solidcraft_engine::ribbon::PLACEMENTS.contains(&(tab, panel, ribbon.0, ribbon.1)) || (tab, panel) == ribbon, "{tab}/{panel}");
             for id in commands {
                 let command = solidcraft_engine_app::find_command(id).unwrap();
                 assert_eq!(destination(command), Some(ribbon), "{id}");
