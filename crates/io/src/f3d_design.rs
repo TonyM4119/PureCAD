@@ -815,6 +815,8 @@ fn edges(doc: &mut Document, t: &Edges, swap: bool, body_of: &HashMap<i64, Strin
                     measure: solidcraft_doc::ChamferMeasure::AsBefore,
                     // Mitred corners, as every chamfer before v0.70's option.
                     corner: solidcraft_doc::ChamferCorner::Mitre,
+                    // Cutting past the far edge, as every chamfer before v0.71's option.
+                    overflow: solidcraft_doc::FilletOverflow::RollPast,
                 }
             }
         };
