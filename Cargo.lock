@@ -3812,6 +3812,88 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c505b3e17ed6b70a7ed2e67fbb2c560ee327353556120d6e72f5232b6880d536"
 
 [[package]]
+name = "mitcad-asm"
+version = "0.79.0"
+dependencies = [
+ "mitcad-vec3",
+]
+
+[[package]]
+name = "mitcad-dump"
+version = "0.79.0"
+dependencies = [
+ "mitcad-vec3",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mitcad-f3d"
+version = "0.79.0"
+dependencies = [
+ "mitcad-asm",
+ "mitcad-f3d-design",
+ "mitcad-f3d-file",
+ "mitcad-f3d-names",
+ "mitcad-zip",
+ "serde_json",
+]
+
+[[package]]
+name = "mitcad-f3d-decode"
+version = "0.79.0"
+dependencies = [
+ "mitcad-asm",
+ "mitcad-dump",
+ "mitcad-f3d-names",
+ "mitcad-vec3",
+ "serde_json",
+]
+
+[[package]]
+name = "mitcad-f3d-design"
+version = "0.79.0"
+dependencies = [
+ "mitcad-asm",
+ "mitcad-dump",
+ "mitcad-f3d-decode",
+ "mitcad-f3d-file",
+ "mitcad-f3d-names",
+ "mitcad-vec3",
+ "mitcad-zip",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mitcad-f3d-file"
+version = "0.79.0"
+dependencies = [
+ "mitcad-vec3",
+ "mitcad-zip",
+]
+
+[[package]]
+name = "mitcad-f3d-names"
+version = "0.79.0"
+dependencies = [
+ "mitcad-asm",
+ "mitcad-dump",
+]
+
+[[package]]
+name = "mitcad-vec3"
+version = "0.79.0"
+
+[[package]]
+name = "mitcad-zip"
+version = "0.79.0"
+dependencies = [
+ "miniz_oxide 0.8.9",
+ "ruzstd",
+]
+
+[[package]]
 name = "moxcms"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5244,6 +5326,84 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "purecad"
+version = "0.71.0"
+dependencies = [
+ "block2 0.6.2",
+ "eframe",
+ "egui",
+ "hidapi",
+ "interprocess",
+ "keyring",
+ "libc",
+ "log",
+ "muda",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "pollster 0.4.0",
+ "purecad-cli",
+ "quick-xml",
+ "raw-window-handle",
+ "rfd",
+ "ron",
+ "rustix 1.1.6",
+ "rustls",
+ "serde",
+ "serde_json",
+ "signal-hook",
+ "smed-client",
+ "solidcraft-3dx-client",
+ "solidcraft-bookmarks",
+ "solidcraft-control",
+ "solidcraft-engine",
+ "solidcraft-engine-app",
+ "solidcraft-gpu",
+ "solidcraft-look",
+ "solidcraft-mcp",
+ "solidcraft-space-mouse",
+ "solidcraft-theme",
+ "solidcraft-ui-egui",
+ "solidcraft-ui-kit",
+ "solidcraft-ui-text",
+ "solidcraft-viewport",
+ "solidcraft-viewport-gpu",
+ "solidcraft-window-gpu",
+ "ureq",
+ "windows-sys 0.61.2",
+ "winit",
+ "winreg",
+ "x11rb",
+ "zbus 5.19.0",
+]
+
+[[package]]
+name = "purecad-cli"
+version = "0.71.0"
+dependencies = [
+ "cad-geom",
+ "cad-values",
+ "image",
+ "log",
+ "png",
+ "serde",
+ "serde_json",
+ "signal-hook",
+ "solidcraft-design-preview",
+ "solidcraft-engine",
+ "solidcraft-engine-app",
+ "solidcraft-exchange",
+ "solidcraft-gpu",
+ "solidcraft-kernel",
+ "solidcraft-kernel-probe",
+ "solidcraft-mcp",
+ "solidcraft-viewport",
+ "solidcraft-viewport-gpu",
+ "wat",
+ "zip",
 ]
 
 [[package]]
@@ -6686,58 +6846,6 @@ name = "solidcore-weld-values"
 version = "0.1.0"
 
 [[package]]
-name = "solidcraft"
-version = "0.71.0"
-dependencies = [
- "block2 0.6.2",
- "eframe",
- "egui",
- "hidapi",
- "interprocess",
- "keyring",
- "libc",
- "log",
- "muda",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "pollster 0.4.0",
- "quick-xml",
- "raw-window-handle",
- "rfd",
- "ron",
- "rustix 1.1.6",
- "rustls",
- "serde",
- "serde_json",
- "signal-hook",
- "smed-client",
- "solidcraft-3dx-client",
- "solidcraft-bookmarks",
- "solidcraft-cli",
- "solidcraft-control",
- "solidcraft-engine",
- "solidcraft-engine-app",
- "solidcraft-gpu",
- "solidcraft-look",
- "solidcraft-mcp",
- "solidcraft-space-mouse",
- "solidcraft-theme",
- "solidcraft-ui-egui",
- "solidcraft-ui-kit",
- "solidcraft-ui-text",
- "solidcraft-viewport",
- "solidcraft-viewport-gpu",
- "solidcraft-window-gpu",
- "ureq",
- "windows-sys 0.61.2",
- "winit",
- "winreg",
- "x11rb",
- "zbus 5.19.0",
-]
-
-[[package]]
 name = "solidcraft-3dx-client"
 version = "0.71.0"
 
@@ -6771,29 +6879,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "solidcraft-cli"
+name = "solidcraft-cam"
 version = "0.71.0"
 dependencies = [
- "cad-geom",
- "cad-values",
- "image",
- "log",
- "png",
+ "cavalier_contours",
  "serde",
  "serde_json",
- "signal-hook",
- "solidcraft-design-preview",
- "solidcraft-engine",
- "solidcraft-engine-app",
- "solidcraft-exchange",
- "solidcraft-gpu",
- "solidcraft-kernel",
- "solidcraft-kernel-probe",
- "solidcraft-mcp",
- "solidcraft-viewport",
- "solidcraft-viewport-gpu",
- "wat",
- "zip",
 ]
 
 [[package]]
@@ -6853,6 +6944,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "solidcraft-cam",
  "solidcraft-color",
  "solidcraft-derive",
  "solidcraft-feature-cam",
@@ -6919,6 +7011,7 @@ dependencies = [
  "serde_path_to_error",
  "sha2 0.10.9",
  "solidcraft-bookmarks",
+ "solidcraft-cam",
  "solidcraft-color",
  "solidcraft-control",
  "solidcraft-derive",
@@ -6995,6 +7088,14 @@ dependencies = [
  "solidcraft-kernel",
  "thiserror 2.0.21",
  "zip",
+]
+
+[[package]]
+name = "solidcraft-f3d"
+version = "0.71.0"
+dependencies = [
+ "mitcad-f3d",
+ "serde_json",
 ]
 
 [[package]]
@@ -7281,6 +7382,7 @@ dependencies = [
  "solidcraft-cadmpeg",
  "solidcraft-color",
  "solidcraft-doc",
+ "solidcraft-f3d",
  "solidcraft-feature-forms",
  "solidcraft-feature-holes",
  "solidcraft-feature-weld",
