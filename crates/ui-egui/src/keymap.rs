@@ -3361,7 +3361,6 @@ mod tests {
             ("Shift+H", "ui.assistant"),
             ("Ctrl+Alt+B", "view.browser"),
             ("Ctrl+Alt+N", "view.navigation_bar"),
-            ("Ctrl+G", "cam.generate"),
             // Sketch tools.
             ("L", "sketch.line"),
             ("R", "sketch.rectangle.two_point"),

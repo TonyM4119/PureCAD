@@ -51,12 +51,12 @@ if that happens; recording is cancelled if the app loses focus.
 | F6, End | Fit: frame the selection, or everything shown; with a drawing open, the sheet | Ctrl+B | Compute All |
 | Shift+J | As-Built Joint | Shift+N | Component Colors |
 | Ctrl+Alt+B | Browser Tree (show or hide) | Ctrl+Alt+N | Navigation Bar (show or hide) |
-| Shift+H, Ctrl+Shift+A | Toggle Assistant | Ctrl+G | Generate (Manufacture) |
+| Shift+H, Ctrl+Shift+A | Toggle Assistant | | |
 | Ctrl+Alt+O | Open View in New Window | Ctrl+Alt+W | Move View to Window (next window) |
 
 These are the keys of the default **Keyboard profile**, Fusion (see [Keyboard profiles](#keyboard-profiles)).
 With **SolidCraft** chosen there instead, F6 is not on Fit's row (it still fits, as the window's own
-key), Ctrl+B is Print Face, and Shift+J, Shift+N, Shift+H, Ctrl+G, Ctrl+Alt+B and Ctrl+Alt+N have no
+key), Ctrl+B is Print Face, and Shift+J, Shift+N, Shift+H, Ctrl+Alt+B and Ctrl+Alt+N have no
 command.
 
 L, R and C start their tool family (lines, rectangles, circles) in the variant you used last, as
@@ -154,7 +154,6 @@ T, O, I, P, X and D). Each profile adds:
 | Fusion | Ctrl+B | Compute All | Print Face loses Ctrl+B |
 | Fusion | F6 | Fit | F6 fits in every profile; here Fit's row and tooltip name it, End still fits |
 | Fusion | Shift+H | Toggle Assistant | Ctrl+Shift+A still works |
-| Fusion | Ctrl+G | Generate (Manufacture) | |
 | Fusion | Ctrl+Alt+B | Browser Tree (show or hide) | |
 | Fusion | Ctrl+Alt+N | Navigation Bar (show or hide) | |
 | Inventor | S | Create Sketch | Search Commands loses S |

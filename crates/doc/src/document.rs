@@ -8212,9 +8212,11 @@ pub struct Document {
     /// Weld graphics, independent of timeline features and bodies.
     #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "crate::weld::deserialize_records")]
     pub welds: Vec<crate::weld::WeldRecord>,
-    /// PureCAD's Manufacture workspace: the CAM setups and their operations ([`crate::cam`]).
-    #[serde(default, skip_serializing_if = "crate::cam::CamPlan::is_empty")]
-    pub cam: crate::cam::CamPlan,
+    /// The setups of PureCAD's Manufacture workspace, in designs saved while it had one (the
+    /// `cam-*` changes in `format/pending/`): nothing here reads them, and saving keeps them as
+    /// they came.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cam: Option<serde_json::Value>,
     /// The welds converted to bodies (#24180 W78), each with a base feature holding a copy of one
     /// of its beads. Left out of the file when none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -8666,7 +8668,6 @@ impl Document {
             .chain(self.notes.iter().filter_map(|n| n.id.number()))
             .chain(self.annotations.ids())
             .chain(self.welds.iter().map(|w| w.id))
-            .chain(self.cam.ids())
             .chain(self.bend_notes.iter().filter_map(|n| n.id.number()))
             .chain(a.joints.iter().map(|j| j.id))
             .chain(a.contact_sets.iter().map(|c| c.id))
@@ -8822,7 +8823,7 @@ impl Document {
             notes: Vec::new(),
             annotations: Default::default(),
             welds: Vec::new(),
-            cam: Default::default(),
+            cam: None,
             weld_bodies: Vec::new(),
             weld_symbol_look: None,
             weld_execution_class: None,
@@ -9387,7 +9388,6 @@ impl Document {
             && *plugin_data == other.plugin_data
             && *plugin_data_omissions == other.plugin_data_omissions
             && *markup_images == other.markup_images
-            // PureCAD: the CAM workspace's setups, tools and operations.
             && *cam == other.cam
             && *params == other.params
             && *user_parameter_groups == other.user_parameter_groups

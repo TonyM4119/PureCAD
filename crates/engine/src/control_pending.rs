@@ -28,20 +28,8 @@ const READ_METHODS: &[&str] = &[
 ];
 
 /// Commands that write a file and leave the design as it is. `file.save` and `file.save_as`
-/// count: they mark the design saved, but change nothing in it. So do PureCAD's tool libraries
-/// on this computer.
-const FILE_COMMANDS: &[&str] = &[
-    "assembly.propagate",
-    "cam.library.delete_tool",
-    "cam.library.from_document",
-    "cam.library.new",
-    "cam.library.put",
-    "file.export",
-    "file.save",
-    "file.save_all",
-    "file.save_as",
-    "file.save_mesh",
-];
+/// count: they mark the design saved, but change nothing in it.
+const FILE_COMMANDS: &[&str] = &["assembly.propagate", "file.export", "file.save", "file.save_all", "file.save_as", "file.save_mesh"];
 
 /// Commands that write a file only when given an `output_path`.
 #[rustfmt::skip]
@@ -80,8 +68,7 @@ pub fn command_reads_only(id: &str) -> bool {
 /// `sketch.export_dxf` or `parameters.export`) or a save writes a file; without a path an export
 /// only answers with its contents. `file.locks` lists lock files, and deletes the stale ones only
 /// when `prune_stale` is true: a write of files, never a change to the design. `motion.simulate`
-/// and `motion.load_case` given an `output_path` write their result there, and `cam.post` given a
-/// `path` its G-code.
+/// and `motion.load_case` given an `output_path` write their result there.
 pub fn command_effect(id: &str, params: &Value) -> Effect {
     let id = crate::find_command(id).map_or(id, |c| c.id);
     if id == "file.locks" {
@@ -92,11 +79,7 @@ pub fn command_effect(id: &str, params: &Value) -> Effect {
     }
     let exports = id.split('.').skip(1).any(|part| part.starts_with("export"));
     let given = |key: &str| params.get(key).is_some_and(|p| !p.is_null());
-    if FILE_COMMANDS.contains(&id)
-        || (exports && given("path"))
-        || (OUTPUT_PATH_COMMANDS.contains(&id) && given("output_path"))
-        || ((id == "cam.post" || id == "cam.nc_program.new") && given("path"))
-    {
+    if FILE_COMMANDS.contains(&id) || (exports && given("path")) || (OUTPUT_PATH_COMMANDS.contains(&id) && given("output_path")) {
         Effect::WritesFile
     } else if command_reads_only(id) || exports {
         Effect::ReadsOnly

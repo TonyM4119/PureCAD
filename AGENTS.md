@@ -14,14 +14,13 @@ Close Fusion, open PureCAD, keep working: Fusion's workflows, dialogs and field 
 
 ## Code rules (what enforces each)
 - Never crash: no unwrap/expect/panic/unsafe outside tests; errors use `Result`; input is hostile: clippy `-D warnings`, `hostile_params_never_panic`.
-- Model decisions use exact geometry; meshes for display, export, previews, mesh bodies, and CAM's 3D toolpaths and stock comparison within a tolerance (`crates/engine/src/cmd/cam_surface.rs` only): `cargo xtask mesh-decisions`.
+- Model decisions use exact geometry; meshes for display, export, previews and mesh bodies: `cargo xtask mesh-decisions`.
 - Everything is a command; programmatic calls never open dialogs: `.agents/skills/solidcraft-commands/SKILL.md`.
 - All geometry maths goes in `solidcore/`; only `crates/kernel` uses truck: `cargo xtask layers`/`app-geometry`, `solidcore/docs/layers.md`.
-- One outer UI container, one camera path (`navigation::handle`), colours from theme tokens: `cargo xtask ui-containers`. CAM dialogs follow Fusion's look (title "KIND : NAME", icon tabs, OK before Cancel); others keep PureCAD's.
+- One outer UI container, one camera path (`navigation::handle`), colours from theme tokens: `cargo xtask ui-containers`.
 - Rust-only app code; builds for wasm: `cargo xtask wasm`.
 - Sorted catalogs, `mod` lines and languages; new UI strings in `assets/locales/pending/<slug>.json`: `cargo xtask lists`. No edits to generated files (`docs/features.md`, `THIRD-PARTY-LICENSES.txt`).
 - One new file per design-format change in `crates/doc/src/format/pending/`: `scripts/test-format-pending.sh`.
-- Features no one has proven on a machine carry the CAM "Untested" tag until the owner marks them proven.
 - Regression tests in existing area files; test expectations change only with a reason.
 - Names: product PureCAD; crates, binaries and ids keep `solidcraft-*`.
 

@@ -197,13 +197,6 @@ pub fn mirrored_icon_button_at(ui: &mut Ui, rect: egui::Rect, icon: &str, label:
     icon_button_presentation(ui, rect, icon, label, None, IconPresentation::Mirrored)
 }
 
-/// An icon button whose icon keeps its own colours (shaded faces, blue cue), as a selection
-/// list's add buttons are drawn (PureCAD). Faded while the button is disabled.
-pub fn full_colour_icon_button_at(ui: &mut Ui, rect: egui::Rect, icon: &str, label: &str) -> Response {
-    let id = ui.make_persistent_id(("icon_button", icon, label));
-    icon_button_with_id(ui, id, rect, icon, label, None, IconPresentation::FullColour)
-}
-
 pub fn icon_button_colored(ui: &mut Ui, rect: egui::Rect, icon: &str, label: &str, ink: Option<egui::Color32>) -> Response {
     icon_button_presentation(ui, rect, icon, label, ink, IconPresentation::Normal)
 }
@@ -214,7 +207,6 @@ enum IconPresentation {
     Mirrored,
     Quiet,
     Bare,
-    FullColour,
 }
 
 fn icon_button_presentation(
@@ -275,13 +267,6 @@ fn icon_button_with_state(
         ui.painter().rect_filled(rect, t.control_radius, t.selected_bg);
     } else if response.hovered() && presentation != IconPresentation::Bare {
         ui.painter().rect_filled(rect, t.control_radius, t.hover);
-    }
-    if presentation == IconPresentation::FullColour {
-        let opacity = if ui.is_enabled() { 1.0 } else { 0.45 };
-        crate::icons::paint_icon(ui.painter(), rect.shrink(t.form_icon_inset), icon, opacity);
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), solidcraft_ui_text::tr_label(label)));
-        pointer_on_hover(ui, &response);
-        return response.backing_on_hover_text(solidcraft_ui_text::tr_label(label));
     }
     let paint = if presentation == IconPresentation::Mirrored { crate::icons::paint_ink_mirrored } else { crate::icons::paint_ink };
     paint(
@@ -386,8 +371,6 @@ pub struct Footer<'a> {
     /// Leave the rule on top of the band out: a section directly above shares the band's fill
     /// and draws the one rule that opens the whole pinned area.
     pub no_rule: bool,
-    /// OK before Cancel, both plain (PureCAD's CAM forms, as Fusion's).
-    pub ok_first: bool,
 }
 
 pub fn footer(ui: &mut Ui, ok_label: &str, cancel_label: &str, ok_enabled: bool, options: Footer<'_>) -> Action {
@@ -474,7 +457,7 @@ pub(super) fn draw_footer(
     stacked_height: Option<f32>,
     left: impl FnOnce(&mut Ui),
 ) -> Action {
-    let Footer { apply: apply_label, status, selected, danger, confirm, corners, secondary_left, nothing_to_apply, no_rule, ok_first } = options;
+    let Footer { apply: apply_label, status, selected, danger, confirm, corners, secondary_left, nothing_to_apply, no_rule } = options;
     let t = Tokens::get();
     let ok_enabled = ok_enabled && !ok_label.is_empty();
     // The footer is a full-width band (the card has no margin of its own): its own fill, a rule
@@ -498,8 +481,7 @@ pub(super) fn draw_footer(
     let inner = band.shrink2(vec2(inset, t.space_10));
     solidcraft_ui_registry::publish_rect("dialog:footer:actions", inner);
     let mut action = if ui.is_enabled() { keyboard(ui.ctx(), ok_enabled) } else { Action::None };
-    let mut look = ActionLook::new(ok_enabled, !nothing_to_apply, selected, danger);
-    look.plain = ok_first;
+    let look = ActionLook::new(ok_enabled, !nothing_to_apply, selected, danger);
     if apply_label.is_some() {
         let live = if confirm { !nothing_to_apply } else { look.live(Action::Apply) };
         solidcraft_ui_registry::publish_count("dialog:apply:enabled", f64::from(live && ui.is_enabled()));
@@ -512,13 +494,7 @@ pub(super) fn draw_footer(
             if stacked {
                 ui.spacing_mut().item_spacing.y = t.space_6;
             }
-            let mut labels: Vec<(&str, Action)> =
-                footer_labels(ok_label, cancel_label, apply_label.filter(|_| !confirm && !secondary_left)).collect();
-            // Laid out right to left: reversed, Cancel is rightmost and OK first.
-            if ok_first {
-                labels.reverse();
-            }
-            for (label, kind) in labels {
+            for (label, kind) in footer_labels(ok_label, cancel_label, apply_label.filter(|_| !confirm && !secondary_left)) {
                 let (mut padding, mut min_width) = action_button_space(look.primary(kind), &t);
                 if stacked {
                     padding = padding.min(inner.width() / 8.0).floor();
@@ -582,13 +558,11 @@ struct ActionLook {
     apply_enabled: bool,
     selected: Option<Action>,
     danger: bool,
-    /// OK drawn as plainly as Cancel.
-    plain: bool,
 }
 
 impl ActionLook {
     fn new(ok_enabled: bool, apply_enabled: bool, selected: Option<Action>, danger: bool) -> Self {
-        Self { ok_enabled, apply_enabled, selected, danger, plain: false }
+        Self { ok_enabled, apply_enabled, selected, danger }
     }
 
     /// Cancel always works; OK and Apply need valid inputs, and Apply also something to apply.
@@ -616,7 +590,7 @@ fn action_button(ui: &mut Ui, label: &str, kind: Action, look: &ActionLook, padd
     let live = look.live(kind);
     ui.spacing_mut().button_padding = vec2(padding, 0.0);
     let text = RichText::new(solidcraft_ui_text::tr_label(label)).size(t.font_label);
-    let tone = if primary && ok_enabled && !look.plain {
+    let tone = if primary && ok_enabled {
         if look.danger { ButtonTone::Danger } else { ButtonTone::Primary }
     } else if marked {
         ButtonTone::Selected

@@ -400,15 +400,6 @@ pub const COMMAND_GROUPS: &[&str] = &["app", "doc", "file", "plugin"];
 /// Commands outside the `file.` family that read or write files.
 const FILE_COMMANDS: &[&str] = &[
     "assembly.propagate",
-    "cam.library.delete_tool",
-    "cam.library.from_document",
-    "cam.library.new",
-    "cam.library.put",
-    "cam.nc_program.new",
-    "cam.post",
-    "cam.tool.export",
-    "cam.tool.from_library",
-    "cam.tool.import",
     "canvas.insert",
     "component.insert_design",
     "component.links",

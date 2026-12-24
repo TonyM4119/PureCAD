@@ -25,6 +25,7 @@ pub(crate) mod assembly_stability {
     #[path = "assembly_stability_tests.rs"]
     mod tests;
 }
+mod cam_tests;
 #[path = "."]
 pub(crate) mod cell_grid {
     #[path = "cell_grid_tests.rs"]
@@ -156,7 +157,6 @@ pub(crate) mod inspect {
     mod pbr_tests;
 }
 mod kernel_heal_tests;
-mod lift_cam_tests;
 #[path = "."]
 pub(crate) mod machinability {
     #[path = "machinability_tests.rs"]

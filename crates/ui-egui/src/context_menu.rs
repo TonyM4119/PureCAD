@@ -212,27 +212,6 @@ pub enum Target {
         sketch: u64,
         link: String,
     },
-    /// The Setups folder in the Manufacture browser (PureCAD).
-    CamSetups,
-    /// A CAM setup in the Manufacture browser (PureCAD).
-    CamSetup {
-        id: u64,
-    },
-    /// A CAM operation under its setup (PureCAD).
-    CamOperation {
-        id: u64,
-    },
-    /// A setup's toolpath pattern or manual NC block, by its place in the setup's list (PureCAD).
-    CamItem {
-        setup: u64,
-        pattern: bool,
-        index: usize,
-    },
-    /// A row under a CAM operation: its tool, toolpath or contour selection (PureCAD).
-    CamOperationPart {
-        id: u64,
-        part: String,
-    },
     /// A group listed under its sketch.
     SketchGroup {
         sketch: u64,
@@ -921,11 +900,6 @@ pub fn items(app: &SolveApp, target: &Target) -> Vec<Item> {
         Target::Canvas { id } => crate::browser::canvas_items(app, *id),
         Target::PointCloud { id } => crate::browser::point_cloud_items(app, *id),
         Target::SketchLink { sketch, link } => sketch_link_items(app, *sketch, link),
-        Target::CamSetups => crate::manufacture_workspace::setups_items(app),
-        Target::CamSetup { id } => crate::manufacture_workspace::setup_items(app, *id),
-        Target::CamOperation { id } => crate::manufacture_workspace::operation_items(app, *id),
-        Target::CamItem { setup, pattern, index } => crate::manufacture_workspace::item_items(app, *setup, *pattern, *index),
-        Target::CamOperationPart { id, part } => crate::manufacture_workspace::operation_part_items(*id, part),
         Target::SketchGroup { sketch, group } => sketch_group_row_items(app, *sketch, group),
         Target::Origin => crate::browser::origin_items(app),
         Target::NamedViews => vec![act("ui.newView", "New Named View", "perspective")],
@@ -958,16 +932,12 @@ pub fn items(app: &SolveApp, target: &Target) -> Vec<Item> {
             // Design, then Drawing (the owner's order), then Render: the workspaces there are. Ones still
             // to come aren't listed.
             let plugin = crate::plugin_workspaces::active_id(app).is_some();
-            let manufacturing = crate::manufacture_workspace::active(app);
             let mut items = vec![
-                act("ui.workspace.design", "Design", "ws_design")
-                    .with(json!({"workspace":"design"}))
-                    .key(if rendering || drawing || plugin || manufacturing { "" } else { "current" }),
-                // PureCAD: Manufacture comes right after Design, on the same model view.
-                act("ui.workspace.manufacture", "Manufacture", "ws_manufacture")
-                    .with(json!({"workspace":"manufacture"}))
-                    .key(if manufacturing { "current" } else { "" })
-                    .on(app.session.active_sketch.is_none() && app.tool.is_none() && app.dialog.is_none() && !app.file_load.busy()),
+                act("ui.workspace.design", "Design", "ws_design").with(json!({"workspace":"design"})).key(if rendering || drawing || plugin {
+                    ""
+                } else {
+                    "current"
+                }),
                 act("ui.workspace.drawing", "Drawing", "ws_drawing")
                     .with(json!({"workspace":"drawing"}))
                     .key(if drawing { "current" } else { "" })
@@ -3426,18 +3396,13 @@ pub fn run_item(app: &mut SolveApp, item: &Item, at: Pos2) {
         "layout.apply" | "layout.reset" | "ui.workspaceSaveLayout" | "ui.workspaceLayoutPreferences" => {
             crate::workspace::run_option(app, &item.id, p);
         }
-        "ui.camEdit" => crate::manufacture_workspace::edit(app, &p),
-        "ui.camGenerate" => crate::manufacture_workspace::generate(app, p.get("setup").and_then(Value::as_u64)),
-        "ui.camPost" | "ui.camSimulate" | "ui.camClear" | "ui.camTime" | "ui.camShow" | "ui.camHide" | "ui.camCollapse" | "ui.camNewOperation" => {
-            crate::manufacture_workspace::menu_action(app, &item.id, &p)
-        }
         "ui.librarySort" => {
             // Picked here, an order sets what the Parts Library's Sort by menu sets.
             if let Some(sort) = p.get("sort").and_then(Value::as_str).and_then(crate::prefs::LibrarySort::from_id) {
                 app.preferences.library_sort = sort;
             }
         }
-        id if matches!(id, "ui.workspace" | "ui.workspace.design" | "ui.workspace.render" | "ui.workspace.drawing" | "ui.workspace.manufacture")
+        id if matches!(id, "ui.workspace" | "ui.workspace.design" | "ui.workspace.render" | "ui.workspace.drawing")
             || id.starts_with("ui.workspace.plugin:") =>
         {
             let result = p.get("workspace").and_then(Value::as_str).map_or(Ok(()), |workspace| crate::workspace::enter(app, workspace));
@@ -4178,12 +4143,6 @@ pub fn check_target(app: &SolveApp, target: &Target) -> Result<(), String> {
         Target::ExplodedViews => crate::browser::has_exploded_views_folder(app),
         Target::ExplodedView { id } => doc.assembly.exploded.iter().any(|v| v.id == *id),
         Target::Canvas { id } => doc.canvases.iter().any(|c| c.id == *id),
-        Target::CamSetups => true,
-        Target::CamSetup { id } => doc.cam.setup(*id).is_some(),
-        Target::CamItem { setup, pattern, index } => {
-            doc.cam.setup(*setup).is_some_and(|s| *index < if *pattern { s.patterns.len() } else { s.manual.len() })
-        }
-        Target::CamOperation { id } | Target::CamOperationPart { id, .. } => doc.cam.setups.iter().flat_map(|s| &s.operations).any(|o| o.id == *id),
         Target::PointCloud { id } => doc.point_clouds.iter().any(|c| c.id == *id),
         // Shown or hidden, the browser lists it, in the Analysis folder while it has any plane.
         Target::Section { plane } => app.session.section.iter().chain(&app.session.section_hidden).any(|c| c.id == *plane),
@@ -4472,7 +4431,6 @@ fn workspace_style(item: &Item) -> Option<WorkspaceStyle> {
         "Design" => ("design", "ui.workspace_design_description", "ui.workspace_design_tabs", None),
         "Render" => ("render", "ui.workspace_render_description", "ui.workspace_render_tabs", Some(solidcraft_theme::AccentRamp::Render)),
         "Drawing" => ("drawing", "ui.workspace_drawing_description", "ui.workspace_drawing_tabs", None),
-        "Manufacture" => ("manufacture", "ui.workspace_manufacture_description", "ui.workspace_manufacture_tabs", None),
         _ => return None,
     };
     Some(WorkspaceStyle { slug, description, tabs, ramp })

@@ -67,7 +67,6 @@ pub(crate) const EVALUATION_CRATES: &[&str] = &[
     "feature-shaft-spline",
     "feature-sheet-metal",
     "feature-weld",
-    "cam",
     "weld-curved",
 ];
 /// The other files the saved model depends on, relative to the workspace root.

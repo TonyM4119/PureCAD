@@ -62,8 +62,6 @@ pub const TABLE: &[(&str, Class)] = &[
     ("profile", Class::Standalone),
     // a saved design's picture and summary for file browsers, read without the kernel (no workspace dependencies)
     ("design-preview", Class::Standalone),
-    // PureCAD: CAM from MitCad (MIT), knowing no document: outlines and meshes in, toolpaths out.
-    ("cam", Class::Standalone),
     // PureCAD: Fusion 360 designs read through Mitcad's MIT reader (vendor/mitcad), knowing no
     // document: the file's bytes in, STEP text out, which io reads like any STEP file.
     ("f3d", Class::Standalone),

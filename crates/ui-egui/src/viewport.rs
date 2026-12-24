@@ -882,16 +882,6 @@ impl Proj {
             self.rect.top() + ((1.0 - y) * 0.5 * self.rect.height() as f64) as f32,
         ))
     }
-    /// [`Proj::to_screen`] for a point given as x, y, z (generated toolpaths).
-    pub fn to_screen_xyz(&self, p: [f64; 3]) -> Option<Pos2> {
-        self.to_screen(Vec3::new(p[0], p[1], p[2]))
-    }
-    /// How far a point is into the screen (normalized depth; larger is farther), for drawing
-    /// shapes far to near.
-    pub fn depth_xyz(&self, p: [f64; 3]) -> f64 {
-        let c = self.vp.apply(Vec3::new(p[0], p[1], p[2]));
-        if c[3].abs() > 1e-12 { c[2] / c[3] } else { 0.0 }
-    }
     pub fn ray(&self, p: Pos2) -> (Vec3, Vec3) {
         let (o, d) =
             self.cam.ray((p.x - self.rect.left()) as f64, (p.y - self.rect.top()) as f64, self.rect.width() as f64, self.rect.height() as f64);
@@ -13007,9 +12997,7 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
         || app.viewport.axis_drag.is_some()
         || app.viewport.spin
         || app.cam_anim.is_some();
-    // A setup's box point under the pointer is clicked, not what is behind it.
-    let joint_handle_pointer = hover
-        .is_some_and(|p| inside && (crate::joint_handles::owns_pointer(app, &proj, p) || crate::manufacture_workspace::owns_pointer(app, &proj, p)));
+    let joint_handle_pointer = hover.is_some_and(|p| inside && crate::joint_handles::owns_pointer(app, &proj, p));
     let canvas_handle_pointer = hover.is_some_and(|p| inside && crate::browser_canvas::owns_pointer(app, &proj, p));
     // Calibration, straighten, and trace markers keep their own click path. Only Edit Canvas grips block a click here.
     let canvas_grip_pointer = (canvas_handle_pointer || app.tree.canvas_panel.as_ref().is_some_and(|p| p.edit_drag.is_some()))
@@ -14931,10 +14919,6 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
     crate::ref_images::show(app, ui, &painter, &proj);
     crate::browser_canvas::paint_marks(app, &painter, &proj);
     crate::point_clouds::show(app, &painter, &proj);
-    crate::manufacture_workspace::click_box_point(app, ui, &proj);
-    crate::manufacture_workspace::click_chain_arrow(app, ui, &proj);
-    crate::manufacture_workspace::click_off(app, resp.clicked());
-    crate::manufacture_workspace::paint_toolpaths(app, &painter, &proj);
     crate::dialogs_assembly::origins(app, &painter, &proj);
     if !crate::joint_handles::visible(app) {
         crate::dialogs_assembly::joint_glyphs(app, &painter, &proj);

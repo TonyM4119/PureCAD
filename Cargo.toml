@@ -21,7 +21,6 @@ craft-plugin-wasm = { path = "crates/craft-plugin-wasm" }
 # the one embedded script runtime: Rhai in a sandbox (docs/design/scripting.md)
 craft-script = { path = "crates/script" }
 solidcraft-geom = { path = "crates/geom" }
-solidcraft-cam = { path = "crates/cam" }
 solidcraft-math = { path = "crates/math" }
 solidcraft-smlib = { path = "crates/smlib" }
 solidcraft-profile = { path = "crates/profile" }

@@ -134,10 +134,6 @@ impl ToolBody for DesktopToolBody<'_> {
         self.ui.separator();
     }
 
-    fn desktop_ui(&mut self) -> Option<&mut egui::Ui> {
-        Some(self.ui)
-    }
-
     fn highlighted<'a>(&mut self, name: &str, lit: bool, fields: impl IntoIterator<Item = Field<'a>>) -> bool {
         if lit { paint_highlight(self.ui, name, |ui| render(ui, fields)) } else { self.show(fields) }
     }

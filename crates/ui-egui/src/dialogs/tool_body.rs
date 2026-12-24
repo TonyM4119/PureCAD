@@ -95,12 +95,6 @@ pub trait ToolBody {
     }
 
     fn separator(&mut self) {}
-
-    /// PureCAD: the desktop adapter's widget context, for the Manufacture dialogs
-    /// (`dialogs_manufacture`), which draw their tabs and rows with egui; other hosts have none.
-    fn desktop_ui(&mut self) -> Option<&mut egui::Ui> {
-        None
-    }
     fn highlighted<'a>(&mut self, _name: &str, _lit: bool, fields: impl IntoIterator<Item = Field<'a>>) -> bool {
         self.show(fields)
     }

@@ -998,16 +998,6 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
         // The cell's profile shows with the Sketch shape only.
         let shown = crate::dialogs_cell_grid::shown_picks(c);
         picks_range(host, d, &app.session, shown, PickLayout::Inline);
-    } else if let Kind::Cam(c) = &mut d.kind {
-        // PureCAD: the setup's tabs, then its picks: the origin point and stock body only when
-        // the tab and its choices use them.
-        if let Some(ui) = host.desktop_ui() {
-            crate::dialogs_manufacture::tab_strip(app, ui, c);
-        }
-        let c = &*c;
-        for rows in crate::dialogs_manufacture::shown_picks(c, d.inputs.len()) {
-            picks_range(host, d, &app.session, rows, PickLayout::Inline);
-        }
     } else if matches!(d.kind, Kind::Surface(crate::dialogs_surface::Surf::Boundary { .. })) {
         // A list of a network's curves names each curve, with its own continuity and strength (#24168).
         enter |= crate::boundary_curves::input_rows(app, d, host);
@@ -1454,7 +1444,7 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
                 solidcraft_ui_intent::continuity::field("fi_continuity", "Continuity", &mut level, levels, &help, |field| render(host, [field]));
                 rtype = if level >= 2 { FILLET_CURVATURE } else { FILLET_CONSTANT };
                 if before != rtype {
-                    choose_fillet_type(&mut d.extra, rtype, radius, &fillet_radius_default(app));
+                    choose_fillet_type(&mut d.extra, rtype, radius);
                 }
             }
             if *chamfer && *ctype == 1 {
@@ -1719,6 +1709,7 @@ fn extrude_type_row(d: &mut Dialog, host: &mut impl ToolBody) {
                 selected: &mut selected,
                 labels: &EXTRUDE_TYPES,
                 icons: &EXTRUDE_TYPE_ICONS,
+                off: None,
             },
         )],
     );
@@ -2788,11 +2779,6 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
         Kind::EndCap(k) => enter |= crate::dialogs_end_cap::rows(app, host, k, &d.inputs),
         Kind::EndPlate(k) => enter |= crate::dialogs_end_plate::rows(app, host, k, &mut d.inputs, &mut d.extra, &mut d.drag_undo),
         Kind::Dogbone(k) => enter |= crate::dialogs_dogbone::rows(app, host, k, &mut d.extra),
-        Kind::Cam(_) => {
-            if let Some(ui) = host.desktop_ui() {
-                enter |= crate::dialogs_manufacture::rows(app, ui, d);
-            }
-        }
         Kind::Pulley(k) => enter |= crate::dialogs_pulley::rows(app, host, k),
         Kind::Tspline(k) => enter |= crate::dialogs_tspline::rows(app, host, k),
         Kind::Generator(k) => enter |= crate::dialogs_generator::rows(app, host, k),

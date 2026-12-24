@@ -3,6 +3,9 @@
 Audit date: 2026-12-15, branch `fusion-parity-audit` made from `origin/cam-geometry` at
 `185facedda`. Nothing in the code was changed.
 
+**CAM.** The Manufacture workspace was taken out of PureCAD on 2026-12-23 and is kept on the
+`cam-archive` branch; the CAM rows below describe that branch.
+
 **Goal.** The owner's test is simple: a Fusion 360 user closes Fusion, opens PureCAD and carries
 on working with very little to learn. This audit lists every place where that is not yet true.
 

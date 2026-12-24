@@ -1,0 +1,60 @@
+{
+  "en": {
+    "Documents": "Documents",
+    "Go Home": "Go Home",
+    "OK": "OK",
+    "Reset Front and Top": "Reset Front and Top",
+    "Untitled": "Untitled",
+    "ui.palette_sketch_open_view.stay": "Keep the current view"
+  },
+  "ar": {
+    "Documents": "المستندات",
+    "Go Home": "الانتقال إلى العرض الرئيسي",
+    "OK": "موافق",
+    "Reset Front and Top": "إعادة تعيين الأمام والأعلى",
+    "Untitled": "بلا عنوان",
+    "ui.palette_sketch_open_view.stay": "إبقاء العرض الحالي"
+  },
+  "he": {
+    "Documents": "מסמכים",
+    "Go Home": "מעבר לתצוגת הבית",
+    "OK": "אישור",
+    "Reset Front and Top": "איפוס חזית ועליון",
+    "Untitled": "ללא שם",
+    "ui.palette_sketch_open_view.stay": "שמירת התצוגה הנוכחית"
+  },
+  "ja": {
+    "Documents": "ドキュメント",
+    "Go Home": "ホームへ移動",
+    "OK": "OK",
+    "Reset Front and Top": "前面と上面をリセット",
+    "Untitled": "無題",
+    "ui.palette_sketch_open_view.stay": "現在のビューを維持"
+  },
+  "vi": {
+    "Documents": "Tài liệu",
+    "Go Home": "Về chế độ xem chính",
+    "OK": "OK",
+    "Reset Front and Top": "Đặt lại mặt trước và mặt trên",
+    "Untitled": "Chưa đặt tên",
+    "ui.palette_sketch_open_view.stay": "Giữ chế độ xem hiện tại"
+  },
+  "zh": {
+    "Documents": "文档",
+    "Go Home": "转到主视图",
+    "OK": "确定",
+    "Reset Front and Top": "重置前视和俯视",
+    "Untitled": "未命名",
+    "ui.palette_sketch_open_view.stay": "保持当前视图"
+  },
+  "de": {
+    "Go Home": "Zur Startansicht",
+    "Reset Front and Top": "Vorne und Oben zurücksetzen",
+    "ui.palette_sketch_open_view.stay": "Aktuelle Ansicht beibehalten"
+  },
+  "ko": {
+    "Go Home": "홈으로 이동",
+    "Reset Front and Top": "정면 및 평면 재설정",
+    "ui.palette_sketch_open_view.stay": "현재 보기 유지"
+  }
+}

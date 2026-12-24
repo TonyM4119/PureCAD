@@ -320,8 +320,6 @@ pub struct Panel<'a> {
     pub pinned_top: bool,
     pub joined: Option<super::DockEdges>,
     pub grow_key: Option<egui::Id>,
-    /// PureCAD's CAM forms: OK before Cancel, both plain, as Fusion's CAM dialogs.
-    pub ok_first: bool,
 }
 
 pub struct WorkspaceOptions<'a> {
@@ -795,7 +793,6 @@ impl<'a> Panel<'a> {
             pinned_top: false,
             joined: None,
             grow_key: None,
-            ok_first: false,
         }
     }
 
@@ -838,12 +835,6 @@ impl<'a> Panel<'a> {
     /// this key, so the card can widen for the current language (#10620).
     pub fn grow_label(mut self, key: egui::Id) -> Self {
         self.grow_key = Some(key);
-        self
-    }
-
-    /// OK before Cancel, both plain (PureCAD's CAM forms, as Fusion's).
-    pub fn ok_first(mut self, on: bool) -> Self {
-        self.ok_first = on;
         self
     }
 
@@ -1241,7 +1232,6 @@ impl<'a> Panel<'a> {
                     corners: Some(corners),
                     secondary_left: pinned,
                     nothing_to_apply: pinned && (!valid || state.applying),
-                    ok_first: self.ok_first,
                     ..Default::default()
                 },
                 |ui| {
@@ -1348,7 +1338,6 @@ pub struct Window<'a> {
     left_slot: bool,
     wrap_actions: bool,
     page_header_in_titlebar: bool,
-    resizable: bool,
     takes_keyboard: bool,
 }
 
@@ -1376,15 +1365,8 @@ impl<'a> Window<'a> {
             left_slot: false,
             wrap_actions: false,
             page_header_in_titlebar: false,
-            resizable: false,
             takes_keyboard: true,
         }
-    }
-
-    /// The edges and corners can be dragged to resize the card; the body fills it and scrolls.
-    pub fn resizable(mut self) -> Self {
-        self.resizable = true;
-        self
     }
 
     /// A window that appears on its own (an offer after a file opens, a status card) leaves the
@@ -1528,16 +1510,7 @@ impl<'a> Window<'a> {
             let footer_height = stacked_height.unwrap_or(t.form_footer_height);
             egui::Frame::NONE.inner_margin(if self.body_padding { t.space_12 } else { 0.0 }).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = t.form_gap_y;
-                if self.body_padding && self.resizable {
-                    // Resizable: the body fills the height the card was dragged to.
-                    let height = (ui.available_height() - footer_height - t.space_12).max(t.space_24 * 2.0);
-                    egui::ScrollArea::vertical()
-                        .id_salt("window_body")
-                        .max_height(height)
-                        .min_scrolled_height(height)
-                        .auto_shrink([false, false])
-                        .show(ui, body);
-                } else if self.body_padding {
+                if self.body_padding {
                     let height = (dimension(ui.ctx().content_rect().height()) - t.form_header_height - footer_height - t.space_24 * 2.0).max(0.0);
                     // Offer the body all the room the screen leaves, not just the height the card
                     // had last frame: a card first laid out on a tiny page (a browser canvas not
@@ -1707,9 +1680,9 @@ impl<'a> Window<'a> {
             .id(self.id)
             .title_bar(false)
             .collapsible(false)
-            .resizable(self.resizable)
-            .min_width(if self.resizable { inner_width * 0.6 } else { inner_width })
-            .max_width(if self.resizable { dimension(ctx.content_rect().width()) } else { inner_width })
+            .resizable(false)
+            .min_width(inner_width)
+            .max_width(inner_width)
             .default_width(inner_width)
             .scroll(false)
             .frame(frame)

@@ -6877,15 +6877,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "solidcraft-cam"
-version = "0.70.0"
-dependencies = [
- "cavalier_contours",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "solidcraft-color"
 version = "0.70.0"
 
@@ -6942,7 +6933,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "solidcraft-cam",
  "solidcraft-color",
  "solidcraft-derive",
  "solidcraft-feature-cam",
@@ -7009,7 +6999,6 @@ dependencies = [
  "serde_path_to_error",
  "sha2 0.10.9",
  "solidcraft-bookmarks",
- "solidcraft-cam",
  "solidcraft-color",
  "solidcraft-control",
  "solidcraft-derive",

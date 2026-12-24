@@ -67,14 +67,3 @@ drawing_detail_rect = "rect"
 # Render workspace drafts: shared meanings; owner review remains Open.
 # Removing a look override returns the body to its material look.
 render_remove_override = "render_from_material"
-
-# PureCAD CAM turning: the nearest milling icons until turning icons of its own are drawn.
-cam_turning_bore = "cam_bore"
-cam_turning_chamfer = "cam_2d_chamfer"
-cam_turning_face = "cam_face"
-cam_turning_finishing = "cam_2d_contour"
-cam_turning_groove = "cam_slot"
-cam_turning_part_off = "cam_slot"
-cam_turning_roughing = "cam_2d_adaptive"
-cam_turning_setup = "cam_setup"
-cam_turning_thread = "cam_thread"

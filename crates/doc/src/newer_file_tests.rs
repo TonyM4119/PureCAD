@@ -227,6 +227,25 @@ fn what_truly_cant_be_read_says_why() {
     assert!(why.contains(&format!("format {}", FORMAT + 1)) && why.contains("can't read it") && why.contains("damaged"), "{why}");
 }
 
+/// A design saved while PureCAD had its Manufacture workspace: it opens without a newer-file
+/// notice, and saving it keeps the setups as they came.
+#[test]
+fn a_design_with_cam_setups_opens_unflagged_and_saving_keeps_them() {
+    let setups = json!({"setups": [{"id": 7, "name": "Setup1", "operations": [{"id": 8, "type": "contour", "depth": -6.5}]}]});
+    let mut file = saved(&design());
+    file["cam"] = setups.clone();
+    let opened = Document::from_json(&file.to_string()).unwrap();
+    assert!(opened.newer_file.is_none() && opened.load_warnings.is_empty(), "{:?}", opened.load_warnings);
+    let again = saved(&opened);
+    assert_eq!(again["cam"], setups);
+    assert_eq!(Document::from_json(&again.to_string()).unwrap(), opened);
+    // A file of that time names its CAM changes.
+    file["format_pending"] = json!(["cam-setups", "cam-turning", "cam-post-techno"]);
+    assert!(Document::from_json(&file.to_string()).unwrap().newer_file.is_none());
+    // A design without setups says nothing of them.
+    assert!(saved(&design()).get("cam").is_none());
+}
+
 #[test]
 fn a_file_this_build_fully_knows_is_not_flagged_and_damage_is_still_refused() {
     assert!(Document::from_json(&design().to_json()).unwrap().newer_file.is_none());

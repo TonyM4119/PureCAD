@@ -2,7 +2,6 @@
   "label": "Fusion",
   "provenance": "Written for SolidCraft. The keys are the defaults in the keyboard shortcuts reference of Autodesk's public Fusion help. Fusion's other documented tool keys (E, Q, H, F, M, V, S, A, J, I, L, R, C, T, O, P, X, D) are already SolidCraft's own.",
   "keys": {
-    "cam.generate": "Ctrl+G",
     "inspect.colored_components": "Shift+N",
     "joint.as_built": "Shift+J",
     "timeline.compute_all": "Ctrl+B",

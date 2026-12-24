@@ -23,7 +23,6 @@ pub mod box2;
 pub mod buffer;
 pub mod cage_profile;
 pub mod cage_symmetry;
-pub mod cam_holes;
 pub mod carried;
 pub mod chain;
 pub mod chord_step;

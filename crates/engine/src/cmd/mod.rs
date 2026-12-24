@@ -67,15 +67,6 @@ mod board_layers;
 mod bom;
 pub(crate) mod browser;
 pub use browser::camera_of as named_view_camera;
-mod cam;
-mod cam_3d;
-mod cam_chains;
-mod cam_cutting;
-mod cam_multiaxis;
-mod cam_orientation;
-mod cam_surface;
-mod cam_turning;
-mod cam_ui;
 mod cell_grid;
 pub(crate) mod clearance;
 mod clipboard;
@@ -1005,7 +996,6 @@ fn gather_command_specs() -> Vec<&'static CommandSpec> {
     v.extend(parting_draft::COMMANDS.iter());
     v.extend(vertex_chamfer::COMMANDS.iter());
     v.extend(features_more::COMMANDS.iter());
-    // Upstream's Lift Cam (solid.cam, crates/engine-cam); PureCAD's machining is `cam`.
     v.extend(family("cam"));
     v.extend(cell_grid::COMMANDS.iter());
     v.extend(living_hinge::COMMANDS.iter());
@@ -1136,12 +1126,6 @@ fn gather_command_specs() -> Vec<&'static CommandSpec> {
     v.extend(drawing_ui::COMMANDS.iter());
     v.extend(render::COMMANDS.iter());
     v.extend(render_ui::COMMANDS.iter());
-    v.extend(cam::COMMANDS.iter());
-    v.extend(cam_3d::COMMANDS.iter());
-    v.extend(cam_ui::COMMANDS.iter());
-    v.extend(cam_turning::COMMANDS.iter());
-    v.extend(cam_cutting::COMMANDS.iter());
-    v.extend(cam_multiaxis::COMMANDS.iter());
     v
 }
 

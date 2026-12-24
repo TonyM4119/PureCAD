@@ -43,11 +43,6 @@ pub mod browser_search;
 #[cfg(test)]
 mod browser_search_tests;
 mod brush_3d;
-pub mod cam_field_menu;
-pub mod cam_post_library;
-pub mod cam_post_window;
-pub mod cam_simulate;
-pub mod cam_simulate_turning;
 pub mod canvas;
 mod card_resize;
 pub mod cli_link;
@@ -85,16 +80,11 @@ pub mod dialogs;
 pub mod dialogs_align;
 pub mod dialogs_appearance;
 pub mod dialogs_assembly;
-pub mod dialogs_cam_3d;
-pub mod dialogs_cam_chains;
-pub mod dialogs_cam_items;
-pub mod dialogs_cam_orientation;
 pub mod dialogs_capture;
 pub mod dialogs_cell_grid;
 pub mod dialogs_combine;
 pub mod dialogs_constrain;
 pub mod dialogs_coupling;
-pub mod dialogs_cutting;
 pub mod dialogs_dogbone;
 pub mod dialogs_end_cap;
 pub mod dialogs_end_plate;
@@ -110,7 +100,6 @@ pub mod dialogs_insert_design;
 pub mod dialogs_insert_drawing;
 pub mod dialogs_library;
 pub mod dialogs_living_hinge;
-pub mod dialogs_manufacture;
 pub mod dialogs_midsurface;
 pub mod dialogs_motion;
 pub mod dialogs_move;
@@ -131,9 +120,7 @@ pub mod dialogs_surface;
 pub mod dialogs_sweep;
 pub mod dialogs_tab_slot;
 mod dialogs_thread;
-pub mod dialogs_tool_library;
 pub mod dialogs_tspline;
-pub mod dialogs_turning;
 pub mod dialogs_urdf;
 pub mod dialogs_view_dxf;
 pub mod dialogs_weld;
@@ -228,8 +215,6 @@ pub mod log_file;
 mod look_at_tests;
 #[cfg(test)]
 mod manage_dialogs_tests;
-pub(crate) mod manufacture_turning;
-pub(crate) mod manufacture_workspace;
 mod material_card_review;
 mod material_editor;
 #[cfg(test)]
@@ -1154,8 +1139,6 @@ pub struct SolveApp {
     pub viewport: viewport::ViewportState,
     pub render_workspace: render_workspace::State,
     pub drawing_workspace: drawing_workspace::State,
-    /// PureCAD's Manufacture workspace: the toolpaths last generated, for the view and the browser.
-    pub manufacture: manufacture_workspace::State,
     pub tool: Option<tools::Tool>,
     pub(crate) ink_color: Option<[u8; 3]>,
     pub(crate) ink_diameter: f64,
@@ -1741,7 +1724,6 @@ impl SolveApp {
             viewport: viewport::ViewportState::default(),
             render_workspace,
             drawing_workspace: Default::default(),
-            manufacture: Default::default(),
             tool: None,
             ink_color: None,
             ink_diameter: solidcraft_engine::sketch::DEFAULT_INK_DIAMETER,
@@ -3681,10 +3663,6 @@ impl SolveApp {
         // Dialog OK runs OK in the open dialog and starts nothing (#17416).
         if id == "ui.dialog_ok" {
             dialogs::confirm(self);
-            return;
-        }
-        // PureCAD: Manufacture's actions (Generate, Post Process, Machining Time) run at once.
-        if manufacture_workspace::start_action(self, id) {
             return;
         }
         // A tool or dialog started, for usage statistics (`usage_stats`), even if it is cancelled.
@@ -7096,10 +7074,6 @@ impl SolveApp {
         }
         issue_report::CadInput::block(self, ui, report_input);
         params_dialog::show(self, ui.ctx());
-        cam_simulate::show(self, ui.ctx());
-        cam_simulate_turning::show(self, ui.ctx());
-        cam_post_window::show(self, ui.ctx());
-        cam_post_library::show(self, ui.ctx());
         design_properties::show(self, ui.ctx());
         new_linked::show(self, ui.ctx());
         sketch_report::show(self, ui.ctx());

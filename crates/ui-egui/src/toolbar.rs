@@ -1568,10 +1568,6 @@ fn ribbon_tabs(app: &mut SolveApp, ui: &mut egui::Ui, row: Rect) -> Option<bool>
         Vec::new()
     };
     let add_tip = tr!(app, "prefs.toolbar_tabs").to_string();
-    // PureCAD: Manufacture's tabs that are listed but not built yet.
-    let unavailable: std::collections::HashMap<&str, String> =
-        ids.iter().filter_map(|tab| crate::manufacture_workspace::tab_unavailable(app, tab).map(|why| (*tab, why))).collect();
-    let manufacture = crate::manufacture_workspace::active(app);
     let out = {
         let row_data = ribbon::Tabs {
             tabs: ids
@@ -1583,14 +1579,13 @@ fn ribbon_tabs(app: &mut SolveApp, ui: &mut egui::Ui, row: Rect) -> Option<bool>
                     accent: crate::workspace::tab_accent(&t, id),
                     contextual: contextual_tab(app, id),
                     aliases: tab_aliases(id),
-                    unavailable: unavailable.get(*id).map(String::as_str),
                 })
                 .collect(),
             active: &app.ui.tab,
             // A plus after the last tab opens the toolbar's menu, so tabs can be shown or hidden
             // without knowing about the right-click; it stays when every tab is hidden. The
             // Render workspace's one tab can't be hidden.
-            add: (!render && !manufacture).then_some(add_tip.as_str()),
+            add: (!render).then_some(add_tip.as_str()),
             menu_open_from: &|rect| crate::context_menu::open_from(app, rect, &crate::context_menu::Target::Toolbar),
             search_width: if in_ribbon {
                 crate::ui_kit::CommandSearch::closed_width(ui.ctx(), crate::keymap::display_for(app, "ui.palette").as_deref())
@@ -2319,7 +2314,6 @@ fn ribbon_contents(app: &mut SolveApp, ui: &mut egui::Ui, shape: RibbonShape) ->
         let render = crate::render_workspace::active(app);
         let drawing = crate::drawing_workspace::active(app) || crate::workspace::sheet_scope(app);
         let plugin_workspace = app.plugin_workspaces.active_label();
-        let manufacture = crate::manufacture_workspace::active(app);
         let switcher = app_bar::Switcher {
             name: if let Some((name, _)) = plugin_workspace.as_ref() {
                 name
@@ -2327,8 +2321,6 @@ fn ribbon_contents(app: &mut SolveApp, ui: &mut egui::Ui, shape: RibbonShape) ->
                 tr!(app, "ui.render")
             } else if drawing {
                 app.tr_label("Drawing")
-            } else if manufacture {
-                app.tr_label("Manufacture")
             } else {
                 tr!(app, "ui.design")
             },
@@ -2339,8 +2331,6 @@ fn ribbon_contents(app: &mut SolveApp, ui: &mut egui::Ui, shape: RibbonShape) ->
                 "ws_render"
             } else if drawing {
                 "ws_drawing"
-            } else if manufacture {
-                "ws_manufacture"
             } else {
                 "ws_design"
             },
@@ -3217,7 +3207,7 @@ const TOOLTIP_ICON: f32 = 32.0;
 
 /// Source label (or message ID) for the disabled ribbon tooltip.
 pub(crate) fn ribbon_disabled_reason<'a>(app: &SolveApp, command: &solidcraft_engine::CommandSpec, disabled: Option<&'a str>) -> Option<&'a str> {
-    if (crate::drawing_workspace::active(app) || crate::manufacture_workspace::active(app)) && command.planned.is_some() {
+    if crate::drawing_workspace::active(app) && command.planned.is_some() {
         coming_soon(app, command).then_some("ui.drawing_ribbon.planned")
     } else {
         disabled

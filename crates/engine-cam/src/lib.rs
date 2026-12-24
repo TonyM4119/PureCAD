@@ -18,7 +18,7 @@ use solidcraft_sketch::CurveKind;
 use solidcraft_engine::cmd::CommandSpec;
 use solidcraft_engine::cmd::family_support::{active_sketch, read_sketch, sketch_edit};
 use solidcraft_engine::params::{bad, num, str_};
-use solidcraft_engine::schema::lift_cam::{CamLiftLaw, CamParams, CamPlane, CamResult, CamStageReport};
+use solidcraft_engine::schema::cam::{CamLiftLaw, CamParams, CamPlane, CamResult, CamStageReport};
 use solidcraft_engine::schema::{TypedContract, output_schema_for};
 use solidcraft_engine::{EngineError, Result, Session};
 

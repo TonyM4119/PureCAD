@@ -891,8 +891,6 @@ crate::dialog_descriptor::dialog_descriptors! {
             Weld(Box<crate::dialogs_weld::WeldDialog>),
             /// Dogbone reliefs in inside corners (`dialogs_dogbone`).
             Dogbone(crate::dialogs_dogbone::Dogbone),
-            /// PureCAD's Manufacture: a setup or a CAM operation (`dialogs_manufacture`).
-            Cam(crate::dialogs_manufacture::Cam),
             /// Tab and Slot (`dialogs_tab_slot`).
             TabSlot(crate::dialogs_tab_slot::TabSlot),
             /// Living Hinge (`dialogs_living_hinge`).
@@ -1412,8 +1410,6 @@ fn adopt_dialog(app: &mut SolveApp, mut prepared: solidcraft_engine::ComputedCom
     app.drop_stale_undo(revision);
     app.big_operation = true;
     let made = crate::hole_place::holes_made(&replies);
-    let replies: Vec<(String, Value)> = replies.into_iter().collect();
-    let kept = replies.clone();
     for (id, reply) in replies {
         let stop = (id == "joint.drive").then(|| crate::dialogs_assembly::drive_stop(&reply)).flatten();
         // Offset Curve's deviation from the true offset (#22414): what the command measured.
@@ -1431,22 +1427,7 @@ fn adopt_dialog(app: &mut SolveApp, mut prepared: solidcraft_engine::ComputedCom
         }
     }
     crate::hole_place::group_made(app, d, made);
-    generate_cam(app, d, &kept);
     Ok(())
-}
-
-/// A CAM operation made or edited: its setup's toolpaths are generated at once, as Fusion does.
-fn generate_cam(app: &mut SolveApp, d: &Dialog, replies: &[(String, Value)]) {
-    if !matches!(d.kind, Kind::Cam(crate::dialogs_manufacture::Cam::Operation(_))) {
-        return;
-    }
-    let Some(op) =
-        replies.iter().find_map(|(_, r)| r.get("operation").and_then(Value::as_u64)).or_else(|| d.extra.get("operation").and_then(Value::as_u64))
-    else {
-        return;
-    };
-    let setup = app.session.doc.cam.setups.iter().find(|s| s.operations.iter().any(|o| o.id == op)).map(|s| s.id);
-    crate::manufacture_workspace::generate(app, setup);
 }
 
 /// A complete feature transaction, evaluated without changing the displayed session.
@@ -2275,7 +2256,6 @@ impl Dialog {
                     .or_else(|| crate::dialogs_end_plate::start(app, id))
                     .or_else(|| crate::dialogs_weld::start(app, id))
                     .or_else(|| crate::dialogs_dogbone::start(app, id))
-                    .or_else(|| crate::dialogs_manufacture::start(app, id))
                     .or_else(|| crate::dialogs_tab_slot::start(app, id))
                     .or_else(|| crate::dialogs_cell_grid::start(app, id))
                     .or_else(|| crate::dialogs_living_hinge::start(app, id))
@@ -5547,7 +5527,6 @@ fn title(k: &Kind) -> &'static str {
         Kind::EndPlate(_) => "ui.end_plate_title",
         Kind::Weld(_) => "cmd.weld.create",
         Kind::Dogbone(_) => "ui.dogbone_title",
-        Kind::Cam(k) => k.title(),
         Kind::TabSlot(_) => "ui.tab_slot_title",
         Kind::CellGrid(_) => "ui.cell_grid_title",
         Kind::LivingHinge(_) => "ui.living_hinge_title",
@@ -8330,32 +8309,9 @@ pub(crate) fn sync_feature_edit(app: &mut SolveApp) {
 /// Where the Configurations card's dragged width and body height are kept.
 const CONFIGURATIONS_SIZE: crate::card_resize::CardSize =
     crate::card_resize::CardSize { width: "sc_configurations_width", height: "sc_configurations_height", handle: "config" };
-/// Where PureCAD's Tool Library card keeps the size it was dragged to.
-const TOOL_LIBRARY_SIZE: crate::card_resize::CardSize =
-    crate::card_resize::CardSize { width: "sc_tool_library_width", height: "sc_tool_library_height", handle: "tool_library" };
-/// Where PureCAD's setup and operation cards keep the size they were dragged to.
-const CAM_FORM_SIZE: crate::card_resize::CardSize =
-    crate::card_resize::CardSize { width: "sc_cam_form_width", height: "sc_cam_form_height", handle: "cam_form" };
-
 /// Where PureCAD's Arrange card keeps the size it was dragged to.
 const ARRANGE_SIZE: crate::card_resize::CardSize =
     crate::card_resize::CardSize { width: "sc_arrange_width", height: "sc_arrange_height", handle: "arrange" };
-
-/// PureCAD's setup and operation cards: tabbed, so wider than a card, and resizable.
-/// Where a PureCAD CAM card keeps the place it was moved to: the setup's, the operations' (one
-/// for all of them) and the Tool Library's.
-fn cam_place_key(d: &Dialog) -> Option<&'static str> {
-    match &d.kind {
-        Kind::Cam(crate::dialogs_manufacture::Cam::Setup(_)) => Some("sc_cam_setup_place"),
-        Kind::Cam(crate::dialogs_manufacture::Cam::Operation(_)) => Some("sc_cam_operation_place"),
-        Kind::Cam(crate::dialogs_manufacture::Cam::Library(_)) => Some("sc_cam_library_place"),
-        _ => None,
-    }
-}
-
-fn cam_form(d: &Dialog) -> bool {
-    matches!(d.kind, Kind::Cam(crate::dialogs_manufacture::Cam::Setup(_) | crate::dialogs_manufacture::Cam::Operation(_)))
-}
 
 /// The width a dialog's card asks for: the managers' wider form, a study's table, Frame Member's
 /// corner rows, Equation Curve's formulas, or a card.
@@ -8366,12 +8322,8 @@ pub(crate) fn card_width(d: &Dialog) -> f32 {
     } else if matches!(d.kind, Kind::StepExport { .. }) {
         // The entire translated face-name option shares one row with its checkbox.
         t.form_card_width + t.form_label_width + 2.0 * t.space_24
-    } else if matches!(&d.kind, Kind::Motion(k) if k.shows_table()) || matches!(&d.kind, Kind::Cam(crate::dialogs_manufacture::Cam::Library(_))) {
-        // A study's table; PureCAD's Tool Library (its libraries, table and a tool's details).
+    } else if matches!(&d.kind, Kind::Motion(k) if k.shows_table()) {
         t.form_card_width * 3.0
-    } else if cam_form(d) {
-        // The Setup, Stock and Post Process tabs (an operation's five) whole on one row.
-        t.form_card_width * 1.4
     } else if matches!(d.kind, Kind::Arrange { .. }) {
         // PureCAD: Arrange as wide as Fusion's, the parts table's five columns readable.
         t.form_card_width * 1.9
@@ -8399,7 +8351,7 @@ pub(crate) fn card_width(d: &Dialog) -> f32 {
 /// says what it does.
 pub(crate) fn action_labels(kind: &Kind) -> (&'static str, &'static str) {
     match kind {
-        Kind::Measure { .. } | Kind::Cam(crate::dialogs_manufacture::Cam::Library(_)) => ("", "ui.close"),
+        Kind::Measure { .. } => ("", "ui.close"),
         Kind::ConfirmDelete { .. } => ("Delete", "Cancel"),
         Kind::SaveMesh(k) => (crate::dialogs_save_mesh::button(k), "Cancel"),
         Kind::UrdfExport(_) => ("Export URDF…", "Cancel"),
@@ -8631,30 +8583,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
         return;
     }
     let drag_key = side.dialog_offset_key();
-    let mut moved = crate::frame::dock_offset_of(ctx, drag_key, d.opened);
-    // PureCAD's setup, operation and Tool Library cards open where they were last moved to, as
-    // Fusion's windows do: the place is kept with the card's size (in egui's persisted memory,
-    // so it lasts between runs too), one place for each of the three.
-    if let Some(place) = cam_place_key(&d) {
-        let place = egui::Id::unique(place);
-        let seeded = egui::Id::unique("sc_cam_place_seeded");
-        if ctx.data(|m| m.get_temp::<u64>(seeded)) != Some(d.opened) {
-            ctx.data_mut(|m| m.insert_temp(seeded, d.opened));
-            if let Some(saved) = ctx.data_mut(|m| m.get_persisted::<egui::Vec2>(place)).filter(|v| v.is_finite()) {
-                crate::frame::set_dock_offset(ctx, drag_key, saved);
-                moved = saved;
-            }
-        } else {
-            ctx.data_mut(|m| m.insert_persisted(place, moved));
-        }
-    }
-    // PureCAD's Tool Library opens in the middle of the view, at its own size (as Fusion's
-    // window does); the other cards dock at the side.
-    let library_size = matches!(d.kind, Kind::Cam(crate::dialogs_manufacture::Cam::Library(_))).then(|| {
-        let w = TOOL_LIBRARY_SIZE.width(ctx).unwrap_or(vp.width() * 0.8).min(vp.width() - t.space_24);
-        let body = TOOL_LIBRARY_SIZE.height(ctx).unwrap_or(vp.height() * 0.68).min(vp.height() - t.space_24 * 4.0);
-        egui::vec2(w.max(crate::frame::DIALOG_MIN_W), body.max(t.form_card_width))
-    });
+    let moved = crate::frame::dock_offset_of(ctx, drag_key, d.opened);
     let drag_bounds = crate::shell::tool_drag_rect(app, vp);
     // Endplate Connector's dialog ends above History (the shared bounds let a tool sheet cover it).
     let drag_bounds = if matches!(d.kind, Kind::EndPlate(_)) { crate::shell::bottom_readout_rect(app, drag_bounds) } else { drag_bounds };
@@ -8669,13 +8598,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
         crate::small_window::raised_top(top, view, roof, gap, full_height)
     });
     let raised = raised.filter(|raised| *raised < top.max(drag_bounds.top()));
-    let edge = match library_size {
-        Some(size) => {
-            let card = size.y + t.form_header_height + t.form_footer_height;
-            egui::pos2(vp.center().x + size.x / 2.0, (vp.center().y - card / 2.0).max(raised.unwrap_or(top)))
-        }
-        None => egui::pos2(side.anchor_x(placement), raised.unwrap_or(top)),
-    };
+    let edge = egui::pos2(side.anchor_x(placement), raised.unwrap_or(top));
     let drag_bounds = raised.map_or(drag_bounds, |top| drag_bounds.with_min_y(drag_bounds.top().min(top)));
     let dock_key = bar_dock_key(&d);
     // A card along the bottom, or a raised one, docks beside the navigation bar again only once
@@ -8762,37 +8685,24 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
             | Kind::Motion(crate::dialogs_motion::Mo::Configurations { .. })
             | Kind::Plastic(crate::dialogs_plastic::Pl::Rules { .. })
             | Kind::Sheet(crate::dialogs_sheet::Sm::Rules { .. })
-            | Kind::Cam(crate::dialogs_manufacture::Cam::Library(_))
     );
     let fixed_width = manager && !chart_rule;
     let grow_key = egui::Id::unique(("sc_dialog_label_grow", raw_title));
     let label_grow = ctx.data(|data| data.get_temp::<f32>(grow_key)).unwrap_or(0.0).min((vp.width() - t.space_24 - card_width(&d)).max(0.0));
-    // PureCAD: CAM forms put OK before Cancel, both plain, as Fusion's.
-    let panel = crate::ui_kit::Panel::new(&heading, window_id, anchor, card_room, side, frame)
-        .ok_first(matches!(d.kind, Kind::Cam(ref c) if !matches!(c, crate::dialogs_manufacture::Cam::Library(_))));
+    let panel = crate::ui_kit::Panel::new(&heading, window_id, anchor, card_room, side, frame);
     let max_width = (edge.x - drag_bounds.left()).max(crate::frame::DIALOG_MIN_W);
     // The configuration table's card is resized by its edges, like the Parameters card (T-693).
-    // PureCAD's Tool Library too, starting at a height of its own rather than the view's.
-    let tool_library = matches!(d.kind, Kind::Cam(crate::dialogs_manufacture::Cam::Library(_)));
-    let sized = if tool_library {
-        Some(TOOL_LIBRARY_SIZE)
-    } else if cam_form(&d) {
-        Some(CAM_FORM_SIZE)
-    } else if matches!(d.kind, Kind::Arrange { .. }) {
+    let sized = if matches!(d.kind, Kind::Arrange { .. }) {
         Some(ARRANGE_SIZE)
     } else {
         matches!(d.kind, Kind::Motion(crate::dialogs_motion::Mo::Configurations { .. })).then_some(CONFIGURATIONS_SIZE)
     };
-    let default_height = library_size.map(|size| size.y);
-    let body_height = if weld { Some(vp.height()) } else { sized.as_ref().and_then(|size| size.height(ctx)).or(default_height) };
+    let body_height = if weld { Some(vp.height()) } else { sized.as_ref().and_then(|size| size.height(ctx)) };
     let panel = panel.body_height(body_height);
     let panel = if along_bottom {
         panel.width((edge.x - placement.left()).max(0.0))
     } else if fixed_width {
-        let fallback = library_size.map_or_else(|| card_width(&d), |size| size.x);
-        // Centred, the library may be as wide as the view.
-        let max_width = if library_size.is_some() { vp.width() - t.space_24 } else { max_width };
-        panel.width(sized.as_ref().and_then(|size| size.width(ctx)).unwrap_or(fallback).min(max_width))
+        panel.width(sized.as_ref().and_then(|size| size.width(ctx)).unwrap_or_else(|| card_width(&d)).min(max_width))
     } else {
         // A dragged width never goes under what its labels need; translated footer actions wider
         // than the card widen it too, so they stay in one row (#29323).
@@ -8825,8 +8735,6 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let icon = spec.as_ref().map_or("", |s| s.icon);
     let label = spec.as_ref().map_or(heading.as_str(), |s| tr(s.label));
     let label = if d.editing.is_some() { heading.as_str() } else { label };
-    let cam_title = crate::dialogs_manufacture::form_title(app, &d);
-    let label = cam_title.as_deref().unwrap_or(label);
     let header = ToolHeader { icon, title: label };
     let host = ToolHost::new(panel, header, actions, drag_key, moved, docked);
     let window = host.panel.window(ctx);
@@ -10882,7 +10790,6 @@ pub(crate) fn run_dialog(app: &mut SolveApp, d: &Dialog) -> Result<(), String> {
     }
     let made = crate::hole_place::holes_made(&replies);
     crate::hole_place::group_made(app, d, made);
-    generate_cam(app, d, &replies);
     if let Kind::Section { offset, flip, hatch, edit, rx, ry, .. } = &d.kind {
         // The plane made: the one edited, else the one the command says it made (an added plane
         // takes the lowest free id, so it need not be the last).
@@ -13579,7 +13486,6 @@ fn feature_commands(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(St
         // with the picks in the view and the weld it replaces: OK places what the preview shows
         Kind::Weld(_) => return crate::dialogs_weld::request(d).map(|p| vec![("weld.create".into(), p)]),
         Kind::Dogbone(k) => return crate::dialogs_dogbone::commands(app, k, &d.inputs, &d.extra),
-        Kind::Cam(k) => return crate::dialogs_manufacture::commands(app, k, &d.inputs, &d.extra),
         Kind::TabSlot(k) => return crate::dialogs_tab_slot::commands(app, k, &d.inputs, &d.extra),
         Kind::CellGrid(k) => return crate::dialogs_cell_grid::commands(app, k, &d.inputs, &d.extra),
         Kind::LivingHinge(k) => return crate::dialogs_living_hinge::commands(app, k, &d.inputs, &d.extra),

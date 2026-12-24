@@ -52,18 +52,6 @@ pub fn drawing_tab(tab: &str) -> bool {
     DRAWING_TABS.contains(&tab)
 }
 
-/// PureCAD's Manufacture workspace: its tabs, in row order. Their keys carry `CAM ` so saved
-/// ribbon customisations stay apart from Design's; [`tab_label`] gives the names shown.
-pub const MANUFACTURE_TABS: &[&str] =
-    &["CAM MILLING", "CAM TURNING", "CAM ADDITIVE", "CAM INSPECTION", "CAM FABRICATION", "CAM UTILITIES", "CAM AUTOMATION"];
-
-/// Manufacture tabs shown but not open yet: drawn greyed out until their tools are built.
-pub const MANUFACTURE_TABS_COMING: &[&str] = &["CAM ADDITIVE", "CAM INSPECTION", "CAM UTILITIES", "CAM AUTOMATION"];
-
-pub fn manufacture_tab(tab: &str) -> bool {
-    MANUFACTURE_TABS.contains(&tab)
-}
-
 /// Unique saved tab keys keep Drawing customisations separate from Design.
 pub fn tab_label(tab: &str) -> &str {
     match tab {
@@ -71,13 +59,6 @@ pub fn tab_label(tab: &str) -> &str {
         "DRAWING ANNOTATE" => "Annotate",
         "DRAWING PARTS" => "Parts & Tables",
         "DRAWING REVIEW" => "Review",
-        "CAM MILLING" => "Milling",
-        "CAM TURNING" => "Turning",
-        "CAM ADDITIVE" => "Additive",
-        "CAM INSPECTION" => "Inspection",
-        "CAM FABRICATION" => "Fabrication",
-        "CAM UTILITIES" => "Utilities",
-        "CAM AUTOMATION" => "Automation",
         // PureCAD: the solid modelling tab is called Solid, as in Fusion (its key stays MODEL).
         "MODEL" => "Solid",
         // PureCAD: the sketch's constraint group reads Constraints, as in Fusion (its key stays
@@ -92,7 +73,7 @@ pub fn enter(app: &mut crate::SolveApp, workspace: &str) -> Result<(), String> {
     if workspace.starts_with("plugin:") {
         return crate::plugin_workspaces::enter(app, workspace);
     }
-    if !matches!(workspace, "design" | "render" | "drawing" | "manufacture") {
+    if !matches!(workspace, "design" | "render" | "drawing") {
         return Err(tr!(app, "ui.plugin_workspace.unknown").to_owned());
     }
     // Leaving is best effort: a plugin workspace that cannot restore its layout must never trap
@@ -100,22 +81,10 @@ pub fn enter(app: &mut crate::SolveApp, workspace: &str) -> Result<(), String> {
     if let Some(reason) = crate::plugin_workspaces::leave_best_effort(app) {
         app.messages.push(&reason, true, crate::now_ms());
     }
-    // PureCAD: Manufacture shares Design's model view and differs only in its ribbon, so it is
-    // entered on top of Design and left before any other workspace is entered.
-    let manufacture = workspace == "manufacture";
-    let target = if manufacture { "design" } else { workspace };
-    if !manufacture {
-        crate::manufacture_workspace::leave(app);
-    }
     if app.preferences.workspace_follows_view {
-        focus_workspace(app, target)?;
-    } else {
-        enter_legacy(app, target)?;
+        return focus_workspace(app, workspace);
     }
-    if manufacture {
-        crate::manufacture_workspace::enter(app)?;
-    }
-    Ok(())
+    enter_legacy(app, workspace)
 }
 
 /// The workspace shown, as [`enter`] takes it: `design`, `drawing`, `render`, or a plugin
@@ -930,9 +899,6 @@ pub fn visible_tabs(app: &crate::SolveApp) -> Vec<&'static str> {
     if crate::render_workspace::active(app) {
         return Vec::new();
     }
-    if crate::manufacture_workspace::active(app) {
-        return MANUFACTURE_TABS.to_vec();
-    }
     if !app.toolbar_custom.tab_order.is_empty() {
         return ordered_tabs(app, &app.toolbar_custom.tab_order);
     }
@@ -1006,7 +972,7 @@ pub fn sync_context(app: &mut crate::SolveApp) {
         sync_history(app);
         return;
     }
-    if crate::render_workspace::active(app) || crate::drawing_workspace::active(app) || crate::manufacture_workspace::active(app) {
+    if crate::render_workspace::active(app) || crate::drawing_workspace::active(app) {
         return;
     }
     let context = crate::environment::open(app)

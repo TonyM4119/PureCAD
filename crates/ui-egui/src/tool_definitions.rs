@@ -191,7 +191,6 @@ pub(super) fn fields(d: &mut Dialog) -> Option<Vec<Field<'_>>> {
         | Kind::EndPlate { .. }
         | Kind::Weld { .. }
         | Kind::Dogbone { .. }
-        | Kind::Cam(_)
         | Kind::TabSlot { .. }
         | Kind::CellGrid { .. }
         | Kind::LivingHinge { .. }

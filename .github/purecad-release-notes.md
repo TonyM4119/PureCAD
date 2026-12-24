@@ -1,4 +1,4 @@
-PureCAD is free, open-source parametric 3D CAD and CAM in pure Rust, with a workflow that feels
+PureCAD is free, open-source parametric 3D CAD in pure Rust, with a workflow that feels
 familiar if you come from Fusion. This is a **preview**: it is ready to try, and there will be
 rough edges. Please report what you find on the
 [issues page](https://github.com/TonyM4119/PureCAD/issues).
@@ -14,9 +14,6 @@ rough edges. Please report what you find on the
 - **Arrange**: lays bodies out flat on one or more sheets for cutting, with copies, quantities,
   rotations, priorities, spacing and a frame, and draws the sheets in the view.
 - **A start-up splash screen** with the version and loading progress.
-- **CAM for milling**: adaptive clearing, pocket, contour, face, drilling, rest machining, raster,
-  waterline and Z-level toolpaths, stock simulation and posts for Grbl, LinuxCNC, Mach3/4,
-  Carvera, Techno and RepRap. Turning is coming in a later release.
 - Everything from SolidCraft up to v0.62.0, which PureCAD is based on.
 
 ## Download

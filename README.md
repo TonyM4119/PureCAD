@@ -52,10 +52,6 @@ works:
   for now), it opens the solids instead and says why.
 - **A Fusion-style ribbon** (Solid, Surface, Mesh, Sheet Metal, Plastic, Weldments) and
   **Arrange**, which lays bodies out flat on sheets for cutting.
-- **CAM for milling:** adaptive clearing, pocket, contour, face, drilling, rest
-  machining, raster, waterline and Z-level toolpaths, stock simulation, and
-  post-processors for Grbl, LinuxCNC, Mach3/4, Carvera, Techno and RepRap. The goal is CAM as
-  capable as Fusion's, free and open; turning comes next.
 
 ## Features
 

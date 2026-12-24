@@ -46,6 +46,13 @@ pub(crate) mod browser {
     mod tests;
 }
 #[path = "."]
+pub(crate) mod cam {
+    #[allow(unused_imports)]
+    pub use solidcraft_engine::schema::cam::*;
+    #[path = "cam_tests.rs"]
+    mod tests;
+}
+#[path = "."]
 pub(crate) mod canvas {
     #[allow(unused_imports)]
     pub use solidcraft_engine::schema::canvas::*;
@@ -282,13 +289,6 @@ pub(crate) mod libraries {
     #[allow(unused_imports)]
     pub use solidcraft_engine::schema::libraries::*;
     #[path = "libraries_tests.rs"]
-    mod tests;
-}
-#[path = "."]
-pub(crate) mod lift_cam {
-    #[allow(unused_imports)]
-    pub use solidcraft_engine::schema::lift_cam::*;
-    #[path = "lift_cam_tests.rs"]
     mod tests;
 }
 #[path = "."]
