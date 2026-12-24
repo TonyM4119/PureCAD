@@ -39,12 +39,12 @@ fn a_count_or_other_number_that_is_not_a_whole_number_is_refused_instead_of_repl
         } else {
             args.extend([flag, value]);
         }
-        let output = Command::new(env!("CARGO_BIN_EXE_solidcraft-cli")).args(&args).output().unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_purecad-cli")).args(&args).output().unwrap();
         assert_eq!(output.status.code(), Some(1), "{args:?}: {}", String::from_utf8_lossy(&output.stdout));
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(stderr.contains(&format!("fuzz: {flag} must be a whole number, 0 or more, not `{value}`")), "{args:?}: {stderr}");
     }
-    let output = Command::new(env!("CARGO_BIN_EXE_solidcraft-cli")).args(["fuzz-one", "1", "--steps", "many"]).output().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_purecad-cli")).args(["fuzz-one", "1", "--steps", "many"]).output().unwrap();
     assert_eq!(output.status.code(), Some(1), "{}", String::from_utf8_lossy(&output.stdout));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("fuzz-one: --steps must be a whole number, 0 or more, not `many`"), "{stderr}");
