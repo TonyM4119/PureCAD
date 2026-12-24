@@ -1,11 +1,11 @@
-//! solidcraft.exe's Windows resources (build.rs, `build/windows_res.rs`): the `.res` file the build
+//! purecad.exe's Windows resources (build.rs, `build/windows_res.rs`): the `.res` file the build
 //! writes with no resource compiler, read back field by field.
 
 #[path = "../build/windows_res.rs"]
 #[allow(dead_code)]
 mod windows_res;
 
-const ICO: &[u8] = include_bytes!("../../../assets/icons/app/windows/exports/solidcraft-executable.ico");
+const ICO: &[u8] = include_bytes!("../../../assets/icons/app/windows/exports/purecad-executable.ico");
 
 fn u16_at(b: &[u8], at: usize) -> u16 {
     u16::from_le_bytes([b[at], b[at + 1]])
@@ -128,12 +128,12 @@ fn the_version_resource_reads_as_explorer_and_launchers_expect() {
     assert_eq!(table.key, "040904B0");
     let values: Vec<(String, String)> = table.children.iter().map(|s| (s.key.clone(), text(&s.value))).collect();
     let expected = [
-        ("CompanyName", "SolidCraft contributors"),
-        ("FileDescription", "SolidCraft, parametric 3D CAD"),
+        ("CompanyName", "PureCAD contributors"),
+        ("FileDescription", "PureCAD, parametric 3D CAD"),
         ("FileVersion", "0.26.0-rc.1"),
-        ("InternalName", "solidcraft"),
-        ("OriginalFilename", "solidcraft.exe"),
-        ("ProductName", "SolidCraft"),
+        ("InternalName", "purecad"),
+        ("OriginalFilename", "purecad.exe"),
+        ("ProductName", "PureCAD"),
         // A launcher parses this one as semver: the package version verbatim, no fourth number.
         ("ProductVersion", "0.26.0-rc.1"),
     ];
