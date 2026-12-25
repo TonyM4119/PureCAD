@@ -66,7 +66,7 @@ fn a_closed_pipe_does_not_panic_version_crashes_or_benches() {
     for args in cases {
         let (reader, writer) = std::io::pipe().unwrap();
         drop(reader);
-        let output = Command::new(env!("CARGO_BIN_EXE_solidcraft-cli"))
+        let output = Command::new(env!("CARGO_BIN_EXE_purecad-cli"))
             .args(args)
             .env("SOLIDCRAFT_CRASH_DIR", &crashes)
             .stdout(writer)

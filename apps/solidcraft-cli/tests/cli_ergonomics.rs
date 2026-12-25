@@ -271,7 +271,7 @@ fn an_icon_that_cannot_be_written_in_full_leaves_the_old_file_whole() {
     let output = Command::new("sh")
         .arg("-c")
         .arg("trap '' XFSZ; ulimit -f 1; exec \"$0\" icon --out \"$1\" --size 256")
-        .arg(env!("CARGO_BIN_EXE_solidcraft-cli"))
+        .arg(env!("CARGO_BIN_EXE_purecad-cli"))
         .arg(&out)
         .output()
         .unwrap();
@@ -615,7 +615,7 @@ fn thumbnail_refuses_arguments_it_does_not_take() {
     let before = std::fs::read(&design).unwrap();
     let path = design.to_str().unwrap();
     for (args, says) in [
-        (&[][..], "solidcraft-cli thumbnail <design.sc> --out"),
+        (&[][..], "purecad-cli thumbnail <design.sc> --out"),
         (&[path][..], "thumbnail needs --out FILE.png"),
         (&[path, "--out", path][..], "--out must be a .png file"),
         (&[path, path, "--out", "picture.png"][..], "thumbnail takes one design"),
