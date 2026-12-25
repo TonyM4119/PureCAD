@@ -1299,7 +1299,7 @@ fn release_extended_offset(sk: &mut Sketch, doc: &solidcraft_doc::Document, ci: 
         })
         .map(|(i, _)| i)
         .collect();
-    release_offsets(sk, doc, affected, cmd)
+    release_offsets(sk, doc, affected, &|_| false, cmd)
 }
 
 /// Release the offset associations at `affected` (indices into `sk.offsets`) into ordinary
