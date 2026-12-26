@@ -4317,7 +4317,7 @@ mod tests {
         let files = obj_files(&[body("Red", Some([1.0, 0.0, 0.0])), body("Bare", None), body("Plain", None)], "part.mtl");
         let used: Vec<&str> = files.obj.lines().filter(|l| l.starts_with("o ") || l.starts_with("usemtl ")).collect();
         assert_eq!(used, ["o Red", "usemtl Red", "o Bare", "usemtl no-colour", "o Plain", "usemtl no-colour"]);
-        assert_eq!(files.mtl, "# SolidCraft material library\nnewmtl no-colour\nKd 0.690 0.729 0.776\nnewmtl Red\nKd 1.000 0.000 0.000\n");
+        assert_eq!(files.mtl, "# PureCAD material library\nnewmtl no-colour\nKd 0.690 0.729 0.776\nnewmtl Red\nKd 1.000 0.000 0.000\n");
         let files = obj_files(&[body("Bare", None)], "part.mtl");
         assert!(files.mtl.is_empty() && !files.obj.contains("usemtl") && !files.obj.contains("mtllib"), "{}", files.obj);
         // The export that writes one file names no material library it cannot write.

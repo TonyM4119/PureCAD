@@ -258,8 +258,8 @@ pub fn how_to_raise() -> &'static str {
 // The UI gets the engine error as text, often with a path or a command in front. Keep the
 // actionable ending specific to imports. A design, a fixed cap or a filename is not a reason
 // to point at the import field.
-const IMPORT_HELP: &str = "Raise the limit in Preferences > General > File size limits > STEP and import, or start SolidCraft with --max-file-size.";
-const MEMORY_LIMIT: &str = "SolidCraft reached the import memory limit.";
+const IMPORT_HELP: &str = "Raise the limit in Preferences > General > File size limits > STEP and import, or start PureCAD with --max-file-size.";
+const MEMORY_LIMIT: &str = "PureCAD reached the import memory limit.";
 
 fn import_guidance(limit: u64, required: Option<u64>, flag: Option<u64>) -> &'static str {
     if !ADJUSTABLE {
@@ -267,7 +267,7 @@ fn import_guidance(limit: u64, required: Option<u64>, flag: Option<u64>) -> &'st
     } else if limit >= ceiling() || required.is_some_and(|size| size > ceiling()) {
         "This import exceeds the maximum supported limit."
     } else if flag.is_some() {
-        "The --max-file-size option overrides Preferences. Restart SolidCraft with a higher --max-file-size value."
+        "The --max-file-size option overrides Preferences. Restart PureCAD with a higher --max-file-size value."
     } else {
         IMPORT_HELP
     }

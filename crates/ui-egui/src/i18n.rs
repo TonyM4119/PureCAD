@@ -593,7 +593,7 @@ fn save_limit_guidance(locale: Locale, after: &str) -> String {
         return String::new();
     }
     const DESKTOP: &str =
-        " Raise the limit in Preferences > General > File size limits, or start SolidCraft with --max-file-size (for example --max-file-size 2GB).";
+        " Raise the limit in Preferences > General > File size limits, or start PureCAD with --max-file-size (for example --max-file-size 2GB).";
     const WEB_TAB: &str = " the web app can't open larger files: a browser tab can't hold them";
     const WEB_DESKTOP: &str = " The web app can't open larger files; the desktop app can raise the limit.";
     if let Some(rest) = after.strip_prefix(DESKTOP) {
@@ -1504,7 +1504,7 @@ mod tests {
             "Model cache not saved: feature Fillet {1} has an error; opening this design will rebuild its model.",
             "Model cache saved partially: feature Fillet {1} has an error and was left out of the cache; opening this design will re-evaluate only that feature.",
             "Model cache saved partially: 3 features with errors (including Fillet {1}) were left out of the cache; opening this design will re-evaluate only those features.",
-            "Saved, but the design is 12 MB, over the 10 MB design file limit. Raise the limit in Preferences > General > File size limits, or start SolidCraft with --max-file-size (for example --max-file-size 2GB).",
+            "Saved, but the design is 12 MB, over the 10 MB design file limit. Raise the limit in Preferences > General > File size limits, or start PureCAD with --max-file-size (for example --max-file-size 2GB).",
             "Design saved. Reopening it requires a higher file-size limit for its unpacked contents. The web app can't open larger files; the desktop app can raise the limit.",
         ];
         for message in messages {

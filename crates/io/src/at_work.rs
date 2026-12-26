@@ -71,16 +71,16 @@ impl Report {
     }
 }
 
-/// The reports' folder: `at-work` in SolidCraft's per-user cache folder (`%LOCALAPPDATA%\SolidCraft`,
-/// `~/Library/Caches/SolidCraft`, or `$XDG_CACHE_HOME/solidcraft`), as `solidcraft_engine::recovery::cache_dir` has it.
+/// The reports' folder: `at-work` in the app's per-user cache folder (`%LOCALAPPDATA%\PureCAD`,
+/// `~/Library/Caches/PureCAD`, or `$XDG_CACHE_HOME/purecad`), as `solidcraft_engine::recovery::cache_dir` has it.
 pub fn dir() -> Option<PathBuf> {
     let env = |k: &str| std::env::var_os(k).filter(|d| !d.is_empty()).map(PathBuf::from);
     let cache = if cfg!(windows) {
-        env("LOCALAPPDATA")?.join("SolidCraft")
+        env("LOCALAPPDATA")?.join(crate::legacy_dir::DATA_FOLDER)
     } else if cfg!(target_os = "macos") {
-        env("HOME")?.join("Library/Caches/SolidCraft")
+        env("HOME")?.join("Library/Caches").join(crate::legacy_dir::DATA_FOLDER)
     } else {
-        env("XDG_CACHE_HOME").or_else(|| env("HOME").map(|h| h.join(".cache")))?.join("solidcraft")
+        env("XDG_CACHE_HOME").or_else(|| env("HOME").map(|h| h.join(".cache")))?.join(crate::legacy_dir::DATA_FOLDER_LOWER)
     };
     Some(cache.join(FOLDER))
 }

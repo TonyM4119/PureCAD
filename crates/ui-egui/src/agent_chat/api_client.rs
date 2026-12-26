@@ -1259,7 +1259,7 @@ impl Worker {
             let why = if given_up.is_none() && self.cancel.load(Ordering::Relaxed) {
                 Some(CANCELLED)
             } else if std::time::Instant::now() >= deadline {
-                Some("the SolidCraft tools did not answer")
+                Some("the PureCAD tools did not answer")
             } else {
                 None
             };
@@ -4800,7 +4800,7 @@ mod tests {
         assert!(start.elapsed() < STOP_TIMEOUT / 2, "listing the tools has nothing to undo");
         worker.cancel.store(false, Ordering::Relaxed);
         let late = worker.mcp_call_within("tools/call", json!({"name": "run_script"}), short, short).unwrap_err();
-        assert_eq!(late, "the SolidCraft tools did not answer");
+        assert_eq!(late, "the PureCAD tools did not answer");
     }
 
     /// #26214: a model request the operating system has no thread for fails with that reason, plain
