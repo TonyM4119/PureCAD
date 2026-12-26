@@ -21,6 +21,8 @@ Close Fusion, open PureCAD, keep working: Fusion's workflows, dialogs and field 
 - Rust-only app code; builds for wasm: `cargo xtask wasm`.
 - Sorted catalogs, `mod` lines and languages; new UI strings in `assets/locales/pending/<slug>.json`: `cargo xtask lists`. No edits to generated files (`docs/features.md`, `THIRD-PARTY-LICENSES.txt`).
 - One new file per design-format change in `crates/doc/src/format/pending/`: `scripts/test-format-pending.sh`.
+- Commands need I/O schemas (`crates/engine/src/schema/unconverted.txt` only shrinks): `.agents/skills/solidcraft-commands/SKILL.md`.
+- ATTRIBUTION rows go in `attribution/pending/<slug>.md`: `cargo xtask lists`.
 - Features no one has proven on a machine carry the CAM "Untested" tag until the owner marks them proven.
 - Regression tests in existing area files; test expectations change only with a reason.
 - Names: product PureCAD; crates, binaries and ids keep `solidcraft-*`.

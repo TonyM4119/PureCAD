@@ -28,8 +28,8 @@ const READ_METHODS: &[&str] = &[
 ];
 
 /// Commands that write a file and leave the design as it is. `file.save` and `file.save_as`
-/// count: they mark the design saved, but change nothing in it. So do PureCAD's tool libraries
-/// on this computer.
+/// count: they mark the design saved, but change nothing in it. The library ones write a library's
+/// files, as do PureCAD's tool libraries on this computer.
 const FILE_COMMANDS: &[&str] = &[
     "assembly.propagate",
     "cam.library.delete_tool",
@@ -41,6 +41,11 @@ const FILE_COMMANDS: &[&str] = &[
     "file.save_all",
     "file.save_as",
     "file.save_mesh",
+    "library.create",
+    "library.entry.add",
+    "library.entry.copy",
+    "library.entry.edit",
+    "library.entry.remove",
 ];
 
 /// Commands that write a file only when given an `output_path`.
@@ -213,6 +218,11 @@ mod tests {
             ("engine.execute", json!({"command": "file.save_as", "params": {"path": "/tmp/a.solidcraft"}})),
             ("engine.execute", json!({"command": "file.save_mesh", "params": {"path": "/tmp/a.stl"}})),
             ("engine.execute", json!({"command": "sketch.export_dxf", "params": {"path": "/tmp/a.dxf"}})),
+            ("engine.execute", json!({"command": "library.create", "params": {"place": "/tmp/shop", "name": "Shop"}})),
+            ("engine.execute", json!({"command": "library.entry.add", "params": {"library": "user.shop"}})),
+            ("engine.execute", json!({"command": "library.entry.copy", "params": {"entry": "user.shop/material-steel", "to": "user.shop"}})),
+            ("engine.execute", json!({"command": "library.entry.edit", "params": {"entry": "user.shop/material-steel"}})),
+            ("engine.execute", json!({"command": "library.entry.remove", "params": {"entry": "user.shop/material-steel"}})),
             ("engine.execute", json!({"command": "motion.simulate", "params": {"duration": 1, "output_path": "/tmp/run.json"}})),
             ("ui.render", json!({"path": "/tmp/a.png"})),
             ("ui.screenshot", json!({"path": "/tmp/a.png"})),

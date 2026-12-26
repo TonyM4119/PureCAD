@@ -533,6 +533,13 @@ Original SolidCraft drawings, Open for owner review; no runtime assignments.
 | crates/look/icons/design/svg/model/unstitch.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | MIT OR Apache-2.0 (published under these licences before the SolidCraft Brand Licence took effect, 312454f899; its section 5) |
 | crates/look/icons/design/svg/model/untrim.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | MIT OR Apache-2.0 (published under these licences before the SolidCraft Brand Licence took effect, 312454f899; its section 5) |
 | crates/look/icons/design/svg/model/update.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | MIT OR Apache-2.0 (published under these licences before the SolidCraft Brand Licence took effect, 312454f899; its section 5) |
+| crates/look/icons/design/svg/model/view_back.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
+| crates/look/icons/design/svg/model/view_bottom.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
+| crates/look/icons/design/svg/model/view_front.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
+| crates/look/icons/design/svg/model/view_iso.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
+| crates/look/icons/design/svg/model/view_left.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
+| crates/look/icons/design/svg/model/view_right.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
+| crates/look/icons/design/svg/model/view_top.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | SolidCraft Brand Licence (LICENSE-BRAND) |
 | crates/look/icons/design/svg/model/zebra.svg | SolidCraft contributors | two-tone modelling icon master (64 grid), original SolidCraft artwork | MIT OR Apache-2.0 (published under these licences before the SolidCraft Brand Licence took effect, 312454f899; its section 5) |
 | crates/look/icons/design/svg/small/as_built.svg | SolidCraft contributors | small-slot icon master (64 grid), original SolidCraft artwork | MIT OR Apache-2.0 (published under these licences before the SolidCraft Brand Licence took effect, 312454f899; its section 5) |
 | crates/look/icons/design/svg/small/component.svg | SolidCraft contributors | small-slot icon master (64 grid), original SolidCraft artwork | MIT OR Apache-2.0 (published under these licences before the SolidCraft Brand Licence took effect, 312454f899; its section 5) |
@@ -1130,7 +1137,7 @@ Original SolidCraft drawings, Open for owner review; no runtime assignments.
 | assets/locales/pending/czech-translation-completion-5.json | SolidCraft contributors | Original Czech translations of existing UI messages | MIT OR Apache-2.0 |
 | crates/look/icons/design/svg/model/dogbone.svg | PureCAD contributors | original PureCAD icon (64 grid), drawn for PureCAD with the MIT icon style rules and helpers | MIT OR Apache-2.0 |
 | assets/locales/pending/dogbone.json | SolidCraft contributors | Original Dogbone command strings and translations | MIT OR Apache-2.0 |
-| crates/sketch/assets/fonts/drawing-symbols/SolidCraftDrawingSymbols.ttf | The Adwaita Fonts and Iosevka authors, SolidCraft subset | https://github.com/GNOME/adwaita-fonts/blob/51.0/mono/AdwaitaMono-Regular.ttf, three-glyph subset U+21A7, U+2334 and U+2335, renamed for drawing text | SIL OFL 1.1 |
+| crates/sketch/assets/fonts/drawing-symbols/SolidCraftDrawingSymbols.ttf | The Adwaita Fonts and Iosevka authors, SolidCraft contributors | https://github.com/GNOME/adwaita-fonts/blob/51.0/mono/AdwaitaMono-Regular.ttf, subset U+21A7, U+2334 and U+2335 renamed for drawing text, with an original SolidCraft diameter sign U+2300 | SIL OFL 1.1 |
 | crates/sketch/assets/fonts/drawing-symbols/OFL.txt | The Adwaita Fonts authors | Unmodified accompanying licence from https://github.com/GNOME/adwaita-fonts/blob/51.0/LICENSE | SIL OFL 1.1 |
 | assets/locales/pending/forms-support-repair.json | SolidCraft contributors | Original retained Forms support repair labels, help and translations | MIT OR Apache-2.0 |
 | assets/locales/pending/forms-boundary-collapse.json | SolidCraft contributors | Original Forms boundary Collapse messages and translations | MIT OR Apache-2.0 |
@@ -1303,7 +1310,7 @@ into THIRD-PARTY-LICENSES.txt when `main` regenerates it.
 
 FreeCAD `.FCStd` and Creo `.prt`/`.asm` files are read, Rhino `.3dm` files are read and written, OpenUSD files read and written, and STEP and IGES
 files read and written when that is asked for, with
-[cadmpeg](https://github.com/cadmpeg/cadmpeg) 0.7.3 (Apache-2.0), linked as the crates `cadmpeg-core`,
+[cadmpeg](https://github.com/cadmpeg/cadmpeg) 0.7.13 (Apache-2.0), linked as the crates `cadmpeg-core`,
 `cadmpeg-ir`, `cadmpeg-derive`, `cadmpeg-registry`, `cadmpeg-container`, `cadmpeg-codec-creo`, `cadmpeg-codec-freecad`, `cadmpeg-codec-iges`,
 `cadmpeg-codec-rhino`, `cadmpeg-codec-step`, `cadmpeg-codec-usd`, `cadmpeg-measure` and `cadmpeg-tessellate`
 in native and browser builds (`crates/io/src/native_cad.rs`). Only those codecs are built: no
