@@ -140,7 +140,9 @@ fn candidates(doc: &mut Document, c: &Construct, all: &[Construct], place: &Hash
             }
             PlaneDef::Midplane { a, b } => {
                 if let (Some(a), Some(b)) = (geo_plane(doc, place, a), geo_plane(doc, place, b)) {
-                    out.push(FeatureKind::ConstructionPlane { plane: PlaneRef::Midplane { a: Box::new(a), b: Box::new(b), old_frame: false, other_bisector: false } });
+                    out.push(FeatureKind::ConstructionPlane {
+                        plane: PlaneRef::Midplane { a: Box::new(a), b: Box::new(b), old_frame: false, other_bisector: false },
+                    });
                 }
             }
             PlaneDef::Fixed => {}
