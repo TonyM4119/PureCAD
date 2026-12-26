@@ -48,7 +48,7 @@
     // Only for the app's own script, which is written into the page and so has no `src`: another
     // one, such as a browser extension's, says nothing about the app.
     (() => {
-      const key = "solidcraft.reloaded-for-files";
+      const key = "purecad.reloaded-for-files";
       let reloading = false;
       addEventListener("error", (e) => {
         if (reloading || window.wasmBindings || !(e.target instanceof HTMLScriptElement) || e.target.src) return;
