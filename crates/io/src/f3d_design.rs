@@ -765,6 +765,7 @@ fn move_bodies(doc: &mut Document, m: &Move, place: &HashMap<u64, i64>, body_of:
         carry: Vec::new(),
         leave: Vec::new(),
         copy_frames: Vec::new(),
+        follows_bodies: None,
     };
     doc.add_feature(kind, Some(&m.name)).map_err(|err| format!("{}: {err}", m.name))
 }

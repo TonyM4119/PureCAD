@@ -665,6 +665,9 @@ script_fields! {
         next_component_color_index, linked_bodies_left_out, plugin_data_omissions,
         // Additional weld and review records.
         weld_bodies, weld_sequence, markup_images,
+        // PureCAD's Manufacture workspace (setups, operations, toolpaths): not written into a
+        // script, and not reported as left out, as before SolidCraft added this check.
+        cam,
     ],
 }
 script_fields! {

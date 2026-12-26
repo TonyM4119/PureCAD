@@ -113,6 +113,8 @@ fn slots(parent: &NodeId, enabled: bool, fields: &[Field<'_>], out: &mut BTreeMa
             | Element::Binary { .. }
             | Element::Toggle(..)
             | Element::Numeric(Numeric::Integer(..) | Numeric::Unsigned(..))
+            // PureCAD's tables (Arrange's parts) are one field, edited row by row by their keys.
+            | Element::Table { .. }
             | Element::Content(_) => Slot::Ordinary,
             Element::Accessory(_) | Element::Control(_) => return Err(format!("{id}: declare the component bindings of this control")),
         };

@@ -132,6 +132,7 @@ fn candidates(doc: &mut Document, c: &Construct, all: &[Construct], place: &Hash
                                 pivot: None,
                                 through_axis: true,
                                 auto_base: false,
+                                along_line: None,
                             },
                         });
                     }
@@ -139,7 +140,7 @@ fn candidates(doc: &mut Document, c: &Construct, all: &[Construct], place: &Hash
             }
             PlaneDef::Midplane { a, b } => {
                 if let (Some(a), Some(b)) = (geo_plane(doc, place, a), geo_plane(doc, place, b)) {
-                    out.push(FeatureKind::ConstructionPlane { plane: PlaneRef::Midplane { a: Box::new(a), b: Box::new(b), old_frame: false } });
+                    out.push(FeatureKind::ConstructionPlane { plane: PlaneRef::Midplane { a: Box::new(a), b: Box::new(b), old_frame: false, other_bisector: false } });
                 }
             }
             PlaneDef::Fixed => {}
