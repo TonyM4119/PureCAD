@@ -6,6 +6,9 @@
 # vfs has already allowed. `--print` lists the calls.
 crates/engine/src/agent_setup.rs settings files of the AI apps it sets up, and its own wrapper script
 crates/engine/src/cmd/also_export.rs its own staging folder, and whether the target is a link
+crates/engine/src/cmd/cam.rs tool library files: the app's own library folder, and a path cam.tool.import or cam.tool.export is given (not yet through vfs; owner to decide)
+crates/engine/src/cmd/cam_cutting.rs the G-code file a cutting post is given (not yet through vfs; owner to decide)
+crates/engine/src/cmd/cam_turning.rs the G-code file a turning post is given (not yet through vfs; owner to decide)
 crates/engine/src/cmd/design_link.rs where a link's file really is, to compare two paths
 crates/engine/src/cmd/file.rs installed KiCad versions, and where a path given to a command leads
 crates/engine/src/cmd/file_send.rs whether two paths are the same file
