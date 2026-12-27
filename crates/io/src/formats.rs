@@ -908,7 +908,7 @@ mod tests {
         let find = |label: &str| native.iter().find(|(l, _)| *l == label).map(|(_, e)| e.clone()).unwrap_or_default();
         assert_eq!(find("PureCAD design (container or JSON)"), vec!["pcad", "scprt", "scasm", "sc", "solidcraft", "json"]);
         assert_eq!(find("PureCAD drawing"), vec!["scdwg"]);
-        assert_eq!(find("STEP"), vec!["step", "stp"]);
+        assert_eq!(find("STEP"), vec!["step", "stp", "stpz", "stepz", "step.gz", "stp.gz"]);
         assert_eq!(find("IGES"), vec!["igs", "iges"]);
         assert_eq!(find("FreeCAD and Rhino"), vec!["fcstd", "3dm"]);
         assert_eq!(find("Fusion 360 design"), vec!["f3d"]);
