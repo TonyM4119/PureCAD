@@ -201,7 +201,7 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui, rect: Rect) {
             .backing_on_hover_text(format!(
                 "{} view. Drag to orbit{}.",
                 face.label,
-                if app.preferences.free_orbit { "" } else { "; hold Shift to snap" }
+                if app.preferences.navigation.free_orbit { "" } else { "; hold Shift to snap" }
             ));
         if ui.input(|i| i.pointer.primary_clicked()) {
             navigate(app, None, Some(face.direction), None, None);
