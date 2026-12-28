@@ -1075,9 +1075,6 @@ jobs:
           lim=()
           if [ "$SMALL_RUNNER" = true ]; then
             export CARGO_BUILD_JOBS=2
-            # PureCAD: since SolidCraft v0.74.0 a cold lint went over the 12 GB cap while checking
-            # ui-egui (the scope was stopped, "Terminated", three times): one compile at a time then.
-            if [ "$WARM_DISK" != true ]; then export CARGO_BUILD_JOBS=1; fi
             if sudo -n systemd-run --scope --quiet -p MemoryMax=12G -p CPUQuota=300% -- true 2>/dev/null; then
               lim=(sudo -n -E env "PATH=$PATH" "HOME=$HOME" systemd-run --scope --quiet --uid="$(id -u)" --gid="$(id -g)" -p MemoryMax=12G -p CPUQuota=300% -- nice -n 10)
             fi
