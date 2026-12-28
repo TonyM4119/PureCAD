@@ -1701,7 +1701,7 @@ fn default_layout(
                 preferred_extent: None,
                 extent_priority: 0,
             };
-            layout.instances.push(PanelInstance { id, kind, requested_open, memory });
+            layout.instances.push(PanelInstance { id, kind, requested_open, memory, default_extent: None });
             continue;
         }
         let section = SectionId::new(format!("panel-{}", product.id()))?;
